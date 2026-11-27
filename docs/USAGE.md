@@ -1733,8 +1733,10 @@ install a new nightly. Click **Always Allow**. The profile is in
 
 ## Installing the Linux build
 
-A Flatpak for x86_64 Linux, built every night from `develop` (when
-something that goes into the app changed): the
+A Flatpak for x86_64 Linux. Every tagged release has it next to the Mac
+disk image, on the [Releases page](https://github.com/koan-browser/koan/releases):
+`Koan-<version>-x86_64.flatpak` and its `.sha256`. It is also built every
+night from `develop` (when something that goes into the app changed): the
 `nightly-linux` pre-release on the
 [Releases page](https://github.com/koan-browser/koan/releases/tag/nightly-linux),
 `Koan-<version>-<commit>-x86_64.flatpak` and its `.sha256`. Any run of the
