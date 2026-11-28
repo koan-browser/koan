@@ -51,12 +51,13 @@ bool IsWindowCoveredAt(BrowserView* browser_view, const gfx::Point& point);
 // BrowserView, so the window's top edge wouldn't resize (#574).
 int ClientAreaTopForHitTest(int client_area_top);
 
-// Called next in BrowserView::NonClientHitTest(), with the same `point`:
-// whether it is the window's caption, so that dragging there moves the window
-// (and a double click maximizes it): the empty part of a quick window's top
-// row and its read-only address, not the security chip or a page action
-// (KoanQuickWindowController::IsCaptionAt()). Upstream makes everything below
-// a popup's title bar client area, and a quick window has no title bar.
+// Called in BrowserView::NonClientHitTest() after IsWindowCoveredAt(), with
+// the same `point`: whether it is the window's caption, so that dragging there
+// moves the window (and a double click maximizes it): the empty part of a
+// quick window's top row and its read-only address, not the security chip or
+// a page action (KoanQuickWindowController::IsCaptionAt()). Upstream makes
+// everything below a popup's title bar client area, and a quick window has no
+// title bar.
 bool IsWindowCaptionAt(BrowserView* browser_view, const gfx::Point& point);
 
 // Whether Koan draws the window's whole top row itself, so that the frame
