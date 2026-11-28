@@ -1394,7 +1394,7 @@ dragging.
 
 The first time Koan starts with a new profile it offers a short, optional
 setup over the first window: "The only browser you need", then four
-steps. Every step has Skip, and **Skip setup** (top right) or Esc leaves at
+steps (five in the Zen look). Every step but the colours one has Skip, and **Skip setup** (top right) or Esc leaves at
 any point; nothing changes until a step's Next. It shows once (start Koan
 with `--force-first-run` and a new user data directory to see it again).
 It covers the whole window; the window buttons stay usable, and the empty
@@ -1426,6 +1426,12 @@ space around the card drags the window.
   list: if finding the browsers (or loading the search engines, which waits
   for your keyring) takes more than a few seconds, the step offers "Import
   from another browser…" and the list replaces it once it is ready.
+- **Colours** (the Zen look only, as Zen's welcome; the shadcn look has no
+  Space themes): "Your space, your colors." Zen's theme picker opens on the
+  card; what you pick there is your first Space's theme, shown on the
+  window as you go and saved when you leave the step (it fades out). Back
+  and Next only: the picker's theme is the choice. Change it later with the
+  Space's **Theme…**.
 - **Search engine**: Brave Search is chosen; pick another if you like. It
   applies on Next. In the European Economic Area (and the other regions where
   Chromium shows a search engine choice screen) the step *is* that choice
