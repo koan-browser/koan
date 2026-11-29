@@ -271,6 +271,23 @@ if (!FULL) box.trust('testbox');
 // Seconds since `start`.
 const since = start => Math.round((Date.now() - start) / 1000);
 const sshCount = host => sshFor(host).length;
+// Waits up to `timeout` for `host`'s attempt with the ssh `first` to end in a
+// retry: the dot says "Reconnecting: <why>", or (if that second went by
+// between two looks) `first` is gone, a new ssh runs and the dot isn't red.
+// What was seen, or null.
+const RETRY_TEXT = /Reconnecting: The host or the network didn't answer within 30 seconds/;
+async function waitRetry(host, first, timeout) {
+  return await waitFor(async () => {
+    const text = await dotText();
+    if (RETRY_TEXT.test(text)) return text;
+    const now = sshFor(host);
+    if (first.length === 1 && !now.includes(first[0]) && now.length === 1 &&
+        !/Can’t connect/.test(text)) {
+      return `retried: ssh ${first[0]} → ${now[0]}, ${text}`;
+    }
+    return null;
+  }, timeout);
+}
 
 if (!ONLY_REVIEW3) {
   // ---- Review 4, finding 1: a notice doesn't stop the watchdog.
@@ -281,12 +298,12 @@ if (!ONLY_REVIEW3) {
                                            /Waiting for you to sign in$/.test(await dotText()), 15000);
   check('The notice shows, and the dot waits (yellow)', !!notice, await dotText());
   await look(2500);
+  const noticeSsh = sshFor('testbox-notice');
   step('About 30 s after the notice: the attempt ends and is retried (before review 4: stuck on the notice)');
-  const noticeRetry = await waitDot(
-      /Reconnecting: The host or the network didn't answer within 30 seconds/, 45000);
+  const noticeRetry = await waitRetry('testbox-notice', noticeSsh, 45000);
   check('The watchdog ends the attempt after the notice (28-45 s)',
         !!noticeRetry && since(noticeStart) >= 28 && since(noticeStart) <= 45,
-        `${await dotText()} after ${since(noticeStart)} s`);
+        `${noticeRetry ?? await dotText()} after ${since(noticeStart)} s`);
   check('...and closes the notice', !await dialogTitled('Connecting to testbox-notice'));
   // The notice comes once (ssh_proxy.py): the next attempt is the plain tarpit.
   check('The next attempt starts by itself (yellow again, one ssh)',
@@ -308,11 +325,10 @@ if (!ONLY_REVIEW3) {
   check('After 15 s, still connecting (yellow)', /— Connecting…$/.test(await dotText()), await dotText());
   const firstSsh = sshFor('testbox-tarpit');
   step('About 30 s in: the attempt ends and is retried (before review 4: red for good)');
-  const retrying = await waitDot(
-      /Reconnecting: The host or the network didn't answer within 30 seconds/, 30000);
+  const retrying = await waitRetry('testbox-tarpit', firstSsh, 30000);
   check('The attempt ends after the timeout (28-45 s): retried, not red',
         !!retrying && since(tarpitStart) >= 28 && since(tarpitStart) <= 45,
-        `${await dotText()} after ${since(tarpitStart)} s`);
+        `${retrying ?? await dotText()} after ${since(tarpitStart)} s`);
   check('...and its ssh is gone', firstSsh.length === 1 &&
         !firstSsh.some(pid => sshFor('testbox-tarpit').includes(pid)),
         `${JSON.stringify(firstSsh)} → ${JSON.stringify(sshFor('testbox-tarpit'))}`);
