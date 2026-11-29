@@ -161,6 +161,7 @@ prints the listening line *before* `bind()`, then either an error (`bind …`, `
 nothing:
 
 ```
+Authenticated to <host> ([<addr>]:<port>) using "<method>".   kAuthenticated (sshconnect2.c)
 debug1: Local forwarding listening on 127.0.0.1 port <N>.     kBinding (before bind)
 bind [127.0.0.1]:<N>: Address already in use                  kFailed
 channel_setup_fwd_listener_tcpip: cannot listen to port: <N>  kFailed
@@ -168,9 +169,20 @@ channel_setup_fwd_listener_tcpip: cannot listen to port: <N>  kFailed
 debug1: Entering interactive session.                         kSessionStarted (clientloop.c)
 ```
 
+- **Nothing counts before ssh's own `Authenticated to` line** (#470 review 3). The server's
+  banner and keyboard-interactive text, and a ProxyCommand's stderr, reach the same stderr
+  unprefixed and can print every line below. All of them come before authentication ends:
+  `ssh_userauth2()` prints `Authenticated to` (a `verbose()`, shown at DEBUG1) once the server
+  has accepted the login, and afterwards server text only reaches stderr behind a prefix
+  (`debug1: Remote: …`, `channel N: open failed: …`, `Received disconnect from …`). The tunnel
+  starts in `kWaiting`, moves to `kAuthenticated` on each `Authenticated to` line (a ProxyJump's
+  comes before the main ssh's, and the main host's banner after the jump's), and only then
+  reads forward lines. So a forged listening and session line is ignored, and ssh's real bind
+  error for `<N>` that follows still ends the attempt.
 - `kSessionStarted` after `kBinding` for exactly `127.0.0.1 port <N>`, with no `kFailed` for `<N>`
   between, means ssh holds a listening socket on `127.0.0.1:N`. Only then is the port probed,
-  and a SOCKS5 answer means "connected".
+  and a SOCKS5 answer means "connected". A `kFailed` for `<N>` still ends the attempt after the
+  session line (it can't legitimately come then, and the port isn't ssh's if it does).
 - Nobody else can hold the same address and port at that point. ssh sets `SO_REUSEADDR` but not
   `SO_REUSEPORT` (`set_reuseaddr()`), so an exact duplicate bind fails both on Linux and on
   macOS/BSD, where sharing needs `SO_REUSEPORT` on every socket. A wildcard (`0.0.0.0:N`) listener
@@ -198,8 +210,14 @@ debug1: Entering interactive session.                         kSessionStarted (c
 - The lines need `-o LogLevel=DEBUG1`. It is set with `-o`, not `-v`: ssh passes only `-v` on to a
   ProxyJump's ssh (`ssh.c`, "Optional -v arguments if -v set"; verified, the jump's command has
   no `-v`).
-- No timeout: if the lines never come, the tunnel stays `kConnecting` and fails closed. A
-  timeout would need a start point, and ssh prompts for as long as the user takes.
+- **A watchdog** (`SshTunnel::kConfirmTimeout`, 30 s). If ssh neither connects nor fails within
+  30 s of the launch, not counting the time a prompt is open (it starts again when the user
+  answers) or the Mac sleeps, the attempt ends as `kNotConfirmed`: red, with ssh's last line,
+  never retried (Reconnect tries again). That covers a server that stalls in key exchange or
+  authentication (`ConnectTimeout` only covers the TCP connection and the banner, and
+  `ServerAliveInterval` only the session), `StrictHostKeyChecking no` with a changed key (ssh
+  disables forwarding), and an ssh whose lines read differently from OpenSSH's (Apple's, if it
+  ever did). It used to stay yellow for good.
 - Unit tests: an answer without the listening line never connects; the line for another port,
   `::1`, `0.0.0.0`, `127.0.0.2` or without `debug1: ` doesn't count; our bind error retries on a
   new port; the user's failing forward doesn't stop us.
@@ -230,14 +248,15 @@ refused` in two failing runs).
 
 **Residual risk.** The lines share stderr with text that the remote side controls: the
 pre-authentication banner (`sshconnect2.c input_userauth_banner`, `fmprintf`) and a
-keyboard-interactive name or instruction (`logit()`, `VIS_SAFE` keeps newlines). A host could
-print a fake listening line and session line for `<N>`. Only a host whose key the user has
-already accepted can do this, since the banner comes after the key exchange. The destination
-host gains nothing: it is the SOCKS exit and sees all of the Space's traffic anyway. A malicious
-*jump* host could, if a local process also wins the bind race on an unpredictable port. Both
-are accepted. The same text could fake Koan's bind error (a retry on a new port) or the
-`getaddrinfo(127.0.0.1)` line (the attempt ends as `kIpv6Only`), which such a host could cause
-anyway by refusing the login.
+keyboard-interactive name or instruction (`logit()`, `VIS_SAFE` keeps newlines). Before review 3
+a host could print a fake listening line and session line for `<N>`, and with a local process on
+`<N>` the Space's traffic would have gone there; the real bind error after it was ignored. Since
+the `Authenticated to` gate, all of that text comes before the gate and is ignored, including a
+faked bind error or `getaddrinfo(127.0.0.1)` line. A `ProxyCommand` (the user's own config) can
+print anything at any time, but it runs the user's code anyway. Checked against a real run: a
+ProxyCommand that printed both proof lines for Koan's port and listened there with a fake SOCKS5
+server got no connection; ssh's bind error ended the attempt and the next one connected through
+ssh.
 
 **Alternatives considered.**
 - On macOS, `libproc` (`proc_listpgrppids()` over the tunnel's process group, then
@@ -294,6 +313,23 @@ env: inherited (SSH_AUTH_SOCK, HOME) + SSH_ASKPASS=<dir>/askpass
   passphrases and keyboard-interactive answers are never logged (`readpass.c` logs only
   `read_passphrase: requested to askpass`, and `sshconnect2.c` logs the number of prompts at
   debug2, never a response).
+- **Host keys are never accepted without the Trust dialog.** The user's
+  `StrictHostKeyChecking accept-new` (common) or `no` would make ssh add an unknown key by
+  itself. Forcing `-o StrictHostKeyChecking=ask` would weaken `yes` (an unknown key fails, the
+  user adds it in a terminal). So before each launch Koan runs the same command with `-G`
+  (`SshConfigQueryArgv()`), which prints the effective options after `Match`/`Host` blocks and
+  exits without connecting, and adds `-o StrictHostKeyChecking=ask` unless the value is `true`
+  or `ask` (`ShouldForceHostKeyPrompt()`; `fmt_intarg()` prints `true`, `false`, `ask`,
+  `accept-new`). It runs in a process group of its own on the tunnel's blocking sequence, with
+  a 10 s limit (a `Match exec` runs a command), and is killed after. If it fails, Koan asks too.
+  With `ask`, a changed key fails as `kHostKeyChanged` (`check_host_key()` only goes on for
+  `off`), instead of ssh disabling forwarding.
+- **`--koan-ssh-config`** must be the absolute path of a regular file (not a link) of the user's
+  that no one else can write, in a folder no one else can write to (or a sticky one), or ssh
+  isn't started (`UnsafeSshConfigReason()`, `kBadConfig` with Koan's reason). ssh checks
+  `~/.ssh/config` itself but not a `-F` file, and anyone who could change it could add a
+  `ProxyCommand`. A relative path is refused rather than ignored: ignoring it would quietly use
+  the user's own config.
 - **No connection sharing.** A ControlMaster would make this ssh a mux client of another process,
   or a master that outlives it. ForkAfterAuthentication (`-f`) would daemonize out of the process
   group.
@@ -373,7 +409,19 @@ exit "$r"
 ## The askpass helper and its threat model
 
 Per ssh run, Koan makes a fresh `mkdtemp` directory (mode 0700) under the user's `$TMPDIR`.
-`/var/folders/…/T` is per-user on macOS. It holds:
+`/var/folders/…/T` is per-user on macOS.
+
+**noexec.** ssh `exec`s the helper, and a helper that can't run makes `read_passphrase()`
+return `""`, which ssh sends as the password or keyboard-interactive answer: a failed login
+for the server's lockout count, and no dialog. A `noexec` `/tmp` is a common hardening setting
+on Linux. So the directory's file system is checked (`statvfs` `ST_NOEXEC`, `statfs`
+`MNT_NOEXEC` on macOS). If it is noexec, the directory goes in `<profile>/KoanSsh` instead
+(created 0700, must be the user's, not a link), if that file system allows exec. Then
+`access(helper, X_OK)` is checked too (on Linux it includes the mount's noexec). With no such
+folder ssh isn't started at all, and the tunnel fails as `kNoHelperDir` ("Koan can't ask for
+passwords here …"), never retried.
+
+The directory holds:
 
 - `askpass`, mode 0700, the POSIX sh script `kHelperScript`;
 - `ctl`, a FIFO (0600) that Koan opens O_RDWR (never EOF, and helpers' opens never block);
@@ -420,6 +468,13 @@ The design meets the brief's security requirements as follows:
     `(user@host) `. A server therefore can't pass for a host-key question or a confirmation, and
     it can only ever receive "yes" or "no".
   - The dialog's title uses the destination the user typed, not the prompt.
+- **The SOCKS port is open to every local process.** ssh's `-D` listens on `127.0.0.1:<port>`
+  with no authentication, so any process on the machine, of any user, can use the tunnel while
+  it is up, and reach what the host can reach (its `localhost` services included) as the user
+  who connected. That is the same as a manual `ssh -D`. Chromium can't use a SOCKS proxy on a
+  Unix socket, and SOCKS5 username/password auth would be readable by the same processes, so
+  there is no easy fix; on a shared machine, don't connect a Space to a host whose services
+  other local users mustn't reach.
 - **Cleanup.** If Koan crashes, the group dies with the pipe, and the stale directory under
   `$TMPDIR` holds no secrets (macOS cleans `$TMPDIR` periodically).
 
@@ -456,8 +511,12 @@ Retry and recovery:
   `SO_REUSEADDR`, Koan's pick doesn't). Waiting for the old group wouldn't make the port
   stable, so the tunnel doesn't: PR 1 and PR 3 take `status.port` from every `kConnected`.
 - **Never retried:** `kHostKeyChanged`, `kHostKeyNotVerified` (rejected, or strict checking),
-  `kAuthFailed`, `kCancelled`, `kBadConfig`, `kIpv6Only`, `kSshTooOld` and `kSshNotFound`. Only
-  `Reconnect()` (the user) or `Start()` tries again.
+  `kAuthFailed`, `kCancelled`, `kBadConfig`, `kIpv6Only`, `kSshTooOld`, `kSshNotFound`,
+  `kNoHelperDir` and `kNotConfirmed`. Only `Reconnect()` (the user) or `Start()` tries again.
+- **Launch failures** that aren't a missing ssh (the temporary folder, a pipe, the launch
+  itself: a full disk, no file descriptors left) are `kLaunchFailed` and retried with the
+  backoff. The platform reports them with negative exit codes (`kSshExit*`, never a process's
+  status) after a line from Koan saying which step failed.
 - **Sleep, wake and network changes** come through `SshTunnelSystemEvents`, from `PowerMonitor`
   and `NetworkChangeNotifier`.
   - While the Mac sleeps, no attempt starts.

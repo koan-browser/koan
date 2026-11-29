@@ -674,10 +674,19 @@ belongs to a Space, and new tabs open in the active one.
   it connected reloads once it is up. A password, 2FA code, key passphrase
   or an unknown host key is asked in a dialog in the window (Koan passes
   the answer to ssh and keeps nothing); a host key is never accepted for
-  you. The dot at the end of the Space's header shows the tunnel: green
+  you, even if your config says `StrictHostKeyChecking accept-new` or `no`
+  (`yes` stays as strict: an unknown key fails). If the temporary folder is
+  mounted noexec, ssh's sign-in helper runs from the profile's folder, and
+  if that is noexec too, the tunnel isn't started (it would send an empty
+  password). The dot at the end of the Space's header shows the tunnel: green
   connected, yellow connecting or reconnecting, red failed, grey stopped;
   its tooltip says why, and a click gives **Reconnect** and ssh's last
-  error line. Empty the host to connect directly again. Not in the Linux
+  error line. A connection that doesn't come up within 30 s (not counting
+  the time a dialog is open) turns red with ssh's last line. The tunnel's
+  local SOCKS port (`127.0.0.1`, a new port each time) can be used by any
+  program on this computer, of any user, while it is up, as with a manual
+  `ssh -D`: on a shared computer, don't connect a Space to a host whose
+  services other users mustn't reach. Empty the host to connect directly again. Not in the Linux
   Flatpak: its sandbox can't use your ssh config, keys or agent, so the
   dialog and the dot say so and the profile stays disconnected; run
   `ssh -D 1080 host` yourself and use the switch below. WebRTC's UDP still
