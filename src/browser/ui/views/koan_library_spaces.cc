@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -662,6 +663,9 @@ class KoanLibrarySpacesSection : public KoanLibrarySection,
     scroll->SetHorizontalScrollBarMode(
         views::ScrollView::ScrollBarMode::kDisabled);
     scroll->SetDrawOverflowIndicator(false);
+    // Bounded, so that it gives the tabs their height and a long list
+    // scrolls (as the Library's lists, #418).
+    scroll->ClipHeightTo(0, std::numeric_limits<int>::max());
     auto* tabs = scroll->SetContents(std::make_unique<views::BoxLayoutView>());
     tabs->SetOrientation(views::BoxLayout::Orientation::kVertical);
     tabs->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kStretch);

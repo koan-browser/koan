@@ -79,7 +79,8 @@ glance_activation
 glance_split timeout=420
 layout timeout=180
 library
-library_history
+# Long lists scroll (#418): every sort, a search, closed tabs, Downloads.
+library_history timeout=600
 # The Library's downloads: a dangerous download kept never opens by itself
 # (opened flags from the History database once Koan has quit; the row menu
 # through Accessibility).

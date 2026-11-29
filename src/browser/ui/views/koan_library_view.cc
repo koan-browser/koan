@@ -13,6 +13,7 @@
 #include "koan/browser/ui/views/koan_library_view.h"
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -44,6 +45,7 @@
 #include "ui/color/color_provider.h"
 #include "ui/compositor/layer.h"
 #include "ui/events/event.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
@@ -680,6 +682,13 @@ KoanLibrarySearchSection::KoanLibrarySearchSection(
   scroll_->SetHorizontalScrollBarMode(
       views::ScrollView::ScrollBarMode::kDisabled);
   scroll_->SetDrawOverflowIndicator(false);
+  // Unbounded, a ScrollView never gives its contents their height: it only
+  // stretches them to the viewport, so the rows past it were cut off and
+  // the list neither scrolled nor reached the end that loads the next page
+  // (#418). Bounded (with no real limit; the section's layout gives the
+  // scroll view what is left below the search), it sizes them to their
+  // height for the width at every layout, so they grow as pages come in.
+  scroll_->ClipHeightTo(0, std::numeric_limits<int>::max());
   auto* list = scroll_->SetContents(std::make_unique<views::BoxLayoutView>());
   list->SetOrientation(views::BoxLayout::Orientation::kVertical);
   list->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kStretch);
@@ -806,6 +815,16 @@ void KoanLibrarySearchSection::OnShown() {
   if (GetWidget() && !filters_open_) {
     search_field_->RequestFocus();
   }
+}
+
+bool KoanLibrarySearchSection::OnKeyPressed(const ui::KeyEvent& event) {
+  // Keys a row in the list doesn't use reach the scroll view, its ancestor.
+  // The search field, where the keyboard starts, isn't in it: Page Up and
+  // Page Down, which the field doesn't use, scroll the list from there too.
+  if (event.key_code() == ui::VKEY_PRIOR || event.key_code() == ui::VKEY_NEXT) {
+    return scroll_->OnKeyPressed(event);
+  }
+  return false;
 }
 
 void KoanLibrarySearchSection::ContentsChanged(
