@@ -121,8 +121,9 @@ async function unloadOthers(from, others) {
     return;
   }
   const menu = await headerMenu();
-  // ... Unload Space, Unload All Other Spaces, Create Space, Delete Space.
-  await menuMouse(menu, menu.items.at(-3));
+  // ... Unload Space, Unload All Other Spaces, Create Space, Delete Space,
+  // Space Routing Settings.
+  await menuMouse(menu, menu.items.at(-4));
   await sleep(2000);
 }
 
