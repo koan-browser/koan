@@ -972,8 +972,9 @@ Besides the shortcuts above:
   the middle of a pane's top edge while the pointer is over the pane:
   - its **expand** button takes that pane's tab out of the split and selects
     it (Shift-click keeps the selection where it was);
-  - drag its **grip** to rearrange: the panes dim, the dragged one most, a
-    thumbnail of it follows the pointer, and over the other pane a drop zone
+  - drag its **grip** (anywhere on it, also right at the window's top) to
+    rearrange: the panes dim, the dragged one most, a thumbnail of it
+    follows the pointer, and over the other pane a drop zone
     shows where it goes. Dropped on the other pane's middle the two swap; on
     one of its edges the dragged pane goes on that side, side by side or
     stacked, at half the space. Esc (or switching tabs) cancels.

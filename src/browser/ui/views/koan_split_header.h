@@ -96,6 +96,13 @@ class KoanSplitHeaderController : public TabStripModelObserver,
   // window's own chrome, on the Space's colour scheme (KoanThemeController).
   bool OwnsWidget(const views::Widget* widget) const;
 
+  // Whether a shown header's tab covers `screen_point`. On Linux the window
+  // asks its frame, not the child window under the pointer, whether a press
+  // drags it (DesktopWindowTreeHostLinux::DispatchEvent()), and near the
+  // window's top the frame says caption: the header's points are client
+  // area (koan::IsWindowCoveredAt()), so the grip's drag rearranges (#612).
+  bool CoversScreenPoint(const gfx::Point& screen_point) const;
+
   // From the header of `pane` (0 or 1, its index in panes_).
   void OnHeaderHovered(int pane, bool hovered);
   void OnUnsplitPressed(int pane, bool keep_selection);

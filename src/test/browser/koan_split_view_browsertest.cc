@@ -44,7 +44,10 @@
 #include "koan/browser/ui/views/koan_url_bar_controller.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
+#include "ui/base/hit_test.h"
 #include "ui/base/window_open_disposition.h"
+#include "ui/gfx/geometry/point.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/views/widget/widget.h"
 #include "url/gurl.h"
 
@@ -549,6 +552,61 @@ IN_PROC_BROWSER_TEST_F(KoanSplitViewBrowserTest,
   EXPECT_TRUE(base::test::RunUntil(
       [&] { return ChildWidgetShows(browser_view, "KoanSplitHeader"); }));
   header->OnHeaderHovered(0, false);
+}
+
+// Issue #612: pressed on the grip near the window's top, the drag moved the
+// window. On Linux a press is hit tested in the window's frame, not in the
+// header's child window under it (DesktopWindowTreeHostLinux::
+// DispatchEvent()), and with the toolbar slid away the frame said caption
+// there. A shown header is client area all over its grip, and the rest of
+// the window's top answers as before.
+IN_PROC_BROWSER_TEST_F(KoanSplitViewBrowserTest,
+                       TheHeaderIsClientAreaInTheWindowsHitTest) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  TwoPanes panes = SplitTwoPages(browser(), 0.5);
+  ASSERT_TRUE(panes.first && panes.second && panes.first->IsSplit());
+  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser());
+  KoanSplitHeaderController* header =
+      KoanBrowserViewController::From(browser_view)->split_header();
+  ASSERT_TRUE(header);
+  views::Widget* window = browser_view->GetWidget();
+  // The frame's answer at `screen_point`, as the window's host asks it.
+  auto hit_test = [&](gfx::Point screen_point) {
+    views::View::ConvertPointFromScreen(window->GetRootView(), &screen_point);
+    return window->GetNonClientComponent(screen_point);
+  };
+
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    header->OnHeaderHovered(0, true);
+    return ChildWidgetShows(browser_view, "KoanSplitHeader");
+  }));
+  views::Widget* widget = ChildWidgetNamed(browser_view, "KoanSplitHeader");
+  ASSERT_TRUE(widget);
+  // The grip, the header's first button.
+  ASSERT_FALSE(widget->GetContentsView()->children().empty());
+  const gfx::Rect grip =
+      widget->GetContentsView()->children().front()->GetBoundsInScreen();
+  ASSERT_FALSE(grip.IsEmpty());
+  // Its corners, top first (nearest the window's top edge), and its middle.
+  for (const gfx::Point& point :
+       {grip.origin(), grip.top_right() - gfx::Vector2d(1, 0),
+        grip.CenterPoint(), grip.bottom_left() - gfx::Vector2d(0, 1)}) {
+    SCOPED_TRACE(point.ToString());
+    EXPECT_TRUE(header->CoversScreenPoint(point));
+    EXPECT_EQ(hit_test(point), HTCLIENT);
+  }
+
+  // Beside the header, at the grip's height: the window's own answer, the
+  // same with the header hidden.
+  const gfx::Point beside(widget->GetWindowBoundsInScreen().x() - 40, grip.y());
+  EXPECT_FALSE(header->CoversScreenPoint(beside));
+  const int beside_shown = hit_test(beside);
+  header->OnHeaderHovered(0, false);
+  if (!base::test::RunUntil([&] { return !widget->IsVisible(); })) {
+    GTEST_SKIP() << "the header stays: the pointer rests over its pane";
+  }
+  EXPECT_FALSE(header->CoversScreenPoint(grip.CenterPoint()));
+  EXPECT_EQ(hit_test(beside), beside_shown);
 }
 
 // Issue #553: the split shortcut on the only tab of a Space, with another

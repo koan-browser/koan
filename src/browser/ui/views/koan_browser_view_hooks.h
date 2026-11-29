@@ -34,8 +34,9 @@ bool ShowsDownloadAnimation(BrowserView* browser_view);
 
 // Called first in BrowserView::NonClientHitTest(), with its `point` (in the
 // BrowserView's parent's coordinates): whether a Koan view covering the
-// window is there (the first-run welcome, KoanWelcome), so that the point is
-// client area. Otherwise the tab strip's and toolbar's empty space under it
+// window is there (the first-run welcome, KoanWelcome) or a split pane's
+// header (KoanSplitHeaderController, a child window over the pane's top),
+// so that the point is client area. Otherwise the tab strip's and toolbar's empty space under it
 // would be the window's caption, and on macOS a caption hit wins over the
 // views under the point (NativeWidgetMacNSWindowHost::GetHitTestResult()):
 // AppKit would drag the window instead of the page getting the click.
