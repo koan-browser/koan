@@ -146,6 +146,7 @@ class UpdateInstaller : public network::SimpleURLLoaderStreamConsumer {
   void Fetch(int64_t partial);
   void OnResponseStarted(const GURL& final_url,
                          const network::mojom::URLResponseHead& head);
+  void OnOpened(bool ok);
   void OnWritten(base::OnceClosure resume, bool ok);
   void OnFinished(bool ok);
   // Ends this try as a failure, keeping the partial file for the next one

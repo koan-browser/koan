@@ -599,8 +599,22 @@ void UpdateInstaller::OnResponseStarted(
       AbortDownload(/*discard_partial=*/false);
       return;
   }
+  // Open() returns whether it worked: SequenceBound CHECKs that a non-void
+  // result is taken with Then().
   partial_file_.AsyncCall(&UpdatePartialFile::Open)
-      .WithArgs(part_path_, offset_ > 0);
+      .WithArgs(part_path_, offset_ > 0)
+      .Then(base::BindOnce(&UpdateInstaller::OnOpened,
+                           weak_factory_.GetWeakPtr()));
+}
+
+void UpdateInstaller::OnOpened(bool ok) {
+  // Stopped meanwhile, or opened: the writes follow on the same sequence.
+  if (ok || !loader_) {
+    return;
+  }
+  // Open() logged why (permissions, a full disk). The partial file, if any,
+  // is still good.
+  AbortDownload(/*discard_partial=*/false);
 }
 
 void UpdateInstaller::OnDataReceived(std::string_view data,
