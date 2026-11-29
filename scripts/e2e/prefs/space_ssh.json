@@ -1,0 +1,20 @@
+{"koan": {
+  "urlbar": {"replace_newtab": false},
+  "containers": {"user": [
+    {"id": "sboxprofile", "name": "Box", "color": 1, "proxy": {"ssh": "testbox"}},
+    {"id": "snewprofile", "name": "New", "color": 3, "proxy": {"ssh": "testbox-new"}},
+    {"id": "spassprofile", "name": "Pass", "color": 4, "proxy": {"ssh": "testbox-pass"}},
+    {"id": "spwprofile", "name": "Pw", "color": 5, "proxy": {"ssh": "testbox-pw"}},
+    {"id": "sbannerprofile", "name": "Banner", "color": 6, "proxy": {"ssh": "testbox-banner"}},
+    {"id": "starpitprofile", "name": "Tarpit", "color": 7, "proxy": {"ssh": "testbox-tarpit"}}
+  ]},
+  "workspaces": {"list": [
+    {"title": "Start", "color": 0, "theme": "", "active": true, "pinned": []},
+    {"title": "Box", "color": 0, "theme": "", "container": "user:sboxprofile", "pinned": []},
+    {"title": "New", "color": 0, "theme": "", "container": "user:snewprofile", "pinned": []},
+    {"title": "Pass", "color": 0, "theme": "", "container": "user:spassprofile", "pinned": []},
+    {"title": "Pw", "color": 0, "theme": "", "container": "user:spwprofile", "pinned": []},
+    {"title": "Banner", "color": 0, "theme": "", "container": "user:sbannerprofile", "pinned": []},
+    {"title": "Tarpit", "color": 0, "theme": "", "container": "user:starpitprofile", "pinned": []}
+  ]}
+}}
