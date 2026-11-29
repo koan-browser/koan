@@ -2735,8 +2735,9 @@ std::string RelayFailed(int code, const std::string& what) {
 #if BUILDFLAG(IS_LINUX)
   // 127: the dynamic loader could not start it (the line above names the
   // library), or it is not there. koan-relay comes from Koan's Flatpak and
-  // runs on the host, which has to have the libraries //net links: NSS and
-  // GLib (scripts/ci/linux_package.sh prints what it needs).
+  // runs on the host, which has to have the libraries it links: GLib and
+  // glibc (scripts/ci/linux_package.sh prints what it needs; //net's NSS is
+  // dropped by --as-needed).
   base::FilePath self;
   if (code == 127 && base::PathService::Get(base::FILE_EXE, &self)) {
     if (!base::PathExists(self.DirName().Append("koan-relay"))) {
@@ -2744,9 +2745,9 @@ std::string RelayFailed(int code, const std::string& what) {
              self.DirName().value() + ")";
     }
     return "koan-relay could not start on this computer: a library it needs "
-           "is missing (named above). Install your system's NSS and GLib "
-           "(libnss3 and libglib2.0-0 on Debian and Ubuntu, nss and glib2 on "
-           "Fedora and Arch), then try again";
+           "is missing (named above). Install your system's GLib "
+           "(libglib2.0-0 on Debian and Ubuntu, glib2 on Fedora and Arch), "
+           "then try again";
   }
 #endif
   return "koan-relay " + what;

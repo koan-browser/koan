@@ -1091,10 +1091,9 @@ void CdpFacade::KeepAlive(const AgentMessage& message) {
   if (std::optional<FacadeBackend::LowPowerLimits> refused =
           backend_->KeepTabAlive(target_id, hold_id, duration)) {
     deny(target_id, "Koan.lowPower",
-         base::StrCat({"on battery in Low Power Mode a tab is kept alive for "
-                       "at most ",
+         base::StrCat({kLowPowerState, " a tab is kept alive for at most ",
                        base::NumberToString(refused->max_keep_alive_seconds),
-                       " s; ask for less, or plug in"}));
+                       " s; ask for less, or ", kLowPowerRemedy}));
     base::DictValue params;
     params.Set("reason", "battery-low-power-mode");
     params.Set("maxLeases", refused->max_leases);

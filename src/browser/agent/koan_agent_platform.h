@@ -16,9 +16,16 @@ namespace koan::agent {
 #if BUILDFLAG(IS_MAC)
 inline constexpr char kThisMachine[] = "this Mac";
 inline constexpr char kTheMachineThatRunsKoan[] = "the Mac that runs Koan";
+// When the agent's keep-alives are cut short (Koan.lowPower).
+inline constexpr char kLowPowerState[] = "on battery in Low Power Mode";
+inline constexpr char kLowPowerRemedy[] = "plug in";
 #else
 inline constexpr char kThisMachine[] = "this computer";
 inline constexpr char kTheMachineThatRunsKoan[] = "the computer that runs Koan";
+// Chromium's Linux power monitor reports the desktop's power saver profile
+// as battery power (koan_agent_lease.cc, IsLowPowerModeEnabled()).
+inline constexpr char kLowPowerState[] = "in power saver mode";
+inline constexpr char kLowPowerRemedy[] = "leave power saver mode";
 #endif
 
 // Whether this process runs in a Flatpak sandbox (it has /.flatpak-info);
