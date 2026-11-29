@@ -38,7 +38,8 @@ namespace koan::containers {
 struct ProxySetting {
   // A fixed proxy server, canonical (CanonicalProxyServer()).
   std::string server;
-  // An SSH destination ("box", "me@203.0.113.5:2222", a Host alias of the user's
+  // An SSH destination ("box", "me@203.0.113.5:2222", a Host alias of the
+  // user's
   // ~/.ssh/config), canonical (CanonicalSshHost()). Its tunnel's SOCKS port is
   // the container's runtime proxy; until it is up the container is
   // disconnected.

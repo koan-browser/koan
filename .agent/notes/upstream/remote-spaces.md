@@ -495,6 +495,55 @@ Retry and recovery:
 - **The host picker:** `ReadSshConfigHosts(base::GetHomeDir())` on a MayBlock task, plus a free
   text field through `ParseSshDestination()`. Save `SshDestinationToString()`.
 
+## The wiring (#470's last commit)
+
+- **The setting.** A user container's `"proxy"` is `{"server": ...}` or `{"ssh": <destination>}`
+  (`ProxySetting::ssh`, canonical through `ParseSshDestination()`; both keys, or an invalid host,
+  read as no proxy). `EffectiveProxy()` makes an SSH setting with no runtime state
+  **disconnected**, so a profile is never direct before or between tunnels. Set from the Space
+  menu's Connect over SSH… (`ShowSpaceRemoteDialog()`, `koan_space_tunnels.cc`) or
+  `--koan-container-proxy=<name>=ssh:<host>`.
+- **`KoanSpaceTunnels`** (`src/browser/ui/views/koan_space_tunnels.*`, profile user data): one
+  entry per SSH profile with its `SshTunnel`, `SshTunnelSystemEvents` and prompt dialogs, one
+  `SshTunnelPlatformPosix`. Every tab strip change (`KoanWorkspaceController`) and every
+  `koan.containers.user` change posts a recount over the profile's windows: a profile with a
+  tab (not a Space's empty tab) starts a stopped tunnel; without one, the tunnel stops after
+  `kStopAfterLastTab` (30 s). A failed tunnel waits for Reconnect. Profile shutdown destroys the
+  entries (ssh killed); a crash is the supervisor pipe's job.
+- **Runtime proxy**: `kConnected` → `LocalSocks5(port)`, every other state → disconnected. On a
+  new connection the profile's tabs showing an error page reload (they were opened while it
+  connected: Koan can't hold requests, see `space-proxy.md`).
+- **Prompts**: `chrome::ShowBrowserModal()` in the profile's last active window. kSecret: a
+  password field (Sign In / Cancel; cancel kills ssh, never an empty answer). kHostKey: the
+  fingerprint and ssh's text, Don't Connect focused, no default button. kConfirm: Yes / No, No
+  focused. kNotice: Hide. Closing the dialog is a cancel. The typed secret also lives in the
+  dialog model's `std::u16string` until the dialog goes (not wiped; the `SshSecret` copy is).
+- **State UI**: a dot at the end of the Space header (`KoanSpaceHeaderView::remote_`) in the
+  state's alert colour; tooltip "SSH: host — state"; a click opens state, ssh's detail line,
+  Reconnect and Connect over SSH…. Settings > Profiles shows "SSH host · state".
+
+## Linux Flatpak
+
+Checked 2026-11-29 in `org.freedesktop.Platform//25.08`, the Flatpak's runtime:
+- `/usr/bin/ssh` exists (OpenSSH 10.6), but it is the runtime's, owned by the installing user
+  for a `--user` install (uid 1000 inside the sandbox), so `IsTrustedSystemExecutable()` refuses
+  it: before this commit the tunnel would have failed as kSshNotFound with no word why.
+- The sandbox has no `~/.ssh` (no config, keys, known_hosts) and no `SSH_AUTH_SOCK` (Koan's
+  manifest has no `--socket=ssh-auth`); `ProxyCommand` helpers on the host aren't there either.
+- `flatpak-spawn --host ssh` needs `--talk-name=org.freedesktop.Flatpak`, which lets the app run
+  any command on the host: the sandbox would be gone. It also breaks the design: the host ssh
+  can't see the sandbox's askpass FIFOs (private `/tmp`), isn't in Koan's process group, and
+  the trusted-path check means nothing there.
+- The runtime's ssh with `--socket=ssh-auth`, `--filesystem=~/.ssh/config:ro` and
+  `~/.ssh/known_hosts:ro` (plus a Koan-owned known_hosts first in `UserKnownHostsFile` for new
+  keys) could work for agent-only setups, but gives the browser process read access to the
+  user's ssh config and needs Includes, IdentityFile and ProxyCommand to stay inside `~/.ssh`.
+
+Decision for 0.0.4: no tunnel in the Flatpak. `KoanSpaceTunnels::IsSandboxed()` (`/.flatpak-info`)
+keeps the profile disconnected (fail closed), the header dot is red with "SSH tunnels aren't
+available in the Flatpak…" and the manual `ssh -D` + `--koan-container-proxy` route, and the
+dialog says so before saving. The agent-socket design above is a follow-up.
+
 ## Open questions
 
 - **The macOS 15+ Local Network privacy prompt.** ssh connecting to a LAN address is attributed

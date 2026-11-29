@@ -30,8 +30,8 @@ source_set("remote") {
   deps = [ "//third_party/boringssl" ]
 }
 
-# The real SshTunnelPlatform: processes, FIFOs and sockets (POSIX; Koan ships
-# on macOS).
+# The real SshTunnelPlatform: processes, FIFOs and sockets (POSIX: macOS and
+# Linux; not used inside the Flatpak, koan_space_tunnels.h).
 source_set("platform") {
   sources = [
     "koan_ssh_askpass_server.cc",
