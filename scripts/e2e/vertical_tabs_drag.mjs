@@ -96,7 +96,7 @@ check('Left on the clicked resize area many times hides the sidebar with compact
       !railShown(vs) && region(vs)?.w === 0, `${region(vs)?.w}`);
 // (The focus goes back to the page, not on to the URL pill.)
 check('...and the URL bar stays closed',
-      !vs.some(v => v.cls === 'OmniboxViewViews' && v.shown));
+      !vs.some(v => v.cls === 'KoanUrlBarBackdrop' && v.shown));
 await press(VK.S, ACCEL, 's', 1500);
 await focus();
 await arrow(39);
