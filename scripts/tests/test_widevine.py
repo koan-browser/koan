@@ -107,6 +107,24 @@ class LinuxArgsTest(unittest.TestCase):
         [l for l in ini if l.startswith('WidevinePath=')
          and l != 'WidevinePath=WidevineCdm'])
 
+  def test_another_profile_folder_exposes_its_own_cdm(self):
+    # #617: cobalt's path is the default profile's whatever --user-data-dir
+    # says, so Koan points zypak's variable at the running profile's
+    # WidevineCdm right before the browser starts its zygote.
+    patch = (ROOT / 'patches/chrome/browser/chrome_content_browser_client.cc'
+             '.patch').read_text()
+    hunk = patch[patch.index('chromeos::switches::kFeatureFlags};'):]
+    hunk = hunk[:hunk.index('kGpuProcess')]
+    self.assertIn('+#if BUILDFLAG(IS_LINUX)', hunk)
+    self.assertIn('+    koan::ExposeWidevineCdmToZygote();', hunk)
+    self.assertIn('+    "//koan/browser:flatpak_widevine",',
+                  (ROOT / 'patches/chrome/browser/BUILD.gn.patch').read_text())
+    cc = (ROOT / 'src/browser/koan_flatpak_widevine_linux.cc').read_text()
+    # zypak's name for it (src/base/env.h), and the folder the component
+    # updater installs into and the zygote loads from.
+    self.assertIn('"ZYPAK_EXPOSE_WIDEVINE_PATH"', cc)
+    self.assertIn('chrome::DIR_COMPONENT_UPDATED_WIDEVINE_CDM', cc)
+
 
 if __name__ == '__main__':
   unittest.main()

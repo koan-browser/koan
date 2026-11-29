@@ -256,6 +256,20 @@ source_set("renderer_switches") {
   ]
 }
 
+# The Flatpak's Widevine CDM, from any profile folder (#617): called from
+# ChromeContentBrowserClient::AppendExtraCommandLineSwitches() for a zygote.
+source_set("flatpak_widevine") {
+  sources = [ "koan_flatpak_widevine.h" ]
+  if (is_linux) {
+    sources += [ "koan_flatpak_widevine_linux.cc" ]
+    deps = [
+      "//base",
+      "//chrome/common:constants",
+      "//third_party/widevine/cdm:buildflags",
+    ]
+  }
+}
+
 # Default-state overrides for upstream features, registered from
 # chrome/browser/chrome_browser_field_trials.cc.
 source_set("feature_overrides") {

@@ -1277,9 +1277,11 @@ on.
 **On Linux, restart Koan once after the download.** Chromium on Linux loads
 the CDM only when the browser starts (before its sandbox locks down), so the
 first download plays only after a restart; later updates, too, take effect
-at the next start. In the Flatpak the CDM lives in
-`~/.var/app/dev.koan.Koan/config/koan/WidevineCdm/`, and the launcher lets
-the sandbox read that folder. Netflix's VMP signature (below) is a macOS
+at the next start. Each profile folder keeps its own copy: in the Flatpak
+it is `~/.var/app/dev.koan.Koan/config/koan/WidevineCdm/`, or
+`<folder>/WidevineCdm/` for a profile started with `--user-data-dir=<folder>`
+(on the command line or in `koan-flags.conf`), and Koan lets the sandbox read
+the copy of the profile it runs with. Netflix's VMP signature (below) is a macOS
 and Windows matter; on Linux, Netflix and other services that need a
 higher security level may play at a lower resolution or not at all, as in
 other Chromium-based browsers.
@@ -1321,12 +1323,19 @@ similar). See "VMP signing" below for where that stands.
 3. `~/.var/app/dev.koan.Koan/config/koan/WidevineCdm/` has a version folder
    and `latest-component-updated-widevine-cdm`.
 4. Quit Koan completely and start it again.
-5. <https://bitmovin.com/demos/drm>: the Widevine stream plays. The error
-   `DRM_NO_KEY_SYSTEM` means the CDM didn't load (not restarted, or the
-   sandbox can't read the folder: check that `G_MESSAGES_DEBUG=cobalt
-   flatpak run dev.koan.Koan` shows `ZYPAK_EXPOSE_WIDEVINE_PATH` set to the
-   folder above).
+5. <https://bitmovin.com/demos/drm>: the Widevine stream plays. The player's
+   error `DRM_MEDIA_KEY_INITIALIZATION_FAILED` (other players:
+   `DRM_NO_KEY_SYSTEM`, "Unable to instantiate a key system") means the CDM
+   didn't load: Koan wasn't restarted after the download, or the sandbox
+   can't read the folder. `ZYPAK_DEBUG=1 flatpak run dev.koan.Koan` prints
+   the folders zypak lets the sandbox read: the profile's `WidevineCdm`
+   folder must be one of them.
 6. Spotify Web (<https://open.spotify.com>, signed in) plays a song.
+7. The same with another profile folder: steps 1 to 5 with
+   `flatpak run dev.koan.Koan --user-data-dir=<folder>`, where `<folder>` is
+   one the Flatpak can write to (under `~/.var/app/dev.koan.Koan/`, or
+   Downloads, Documents and the other folders it has access to); its CDM
+   goes to `<folder>/WidevineCdm/`.
 
 ### VMP signing
 
