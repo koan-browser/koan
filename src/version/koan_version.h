@@ -27,6 +27,20 @@ std::string FormatDisplayVersion(std::string_view short_version,
                                  std::string_view label,
                                  std::string_view chromium_version);
 
+// The Koan commit the build came from (40 hex digits), or "unknown" for a
+// tree without git or KOAN_SHA (koan_version.py).
+std::string_view Commit();
+
+// What `koan --version` prints after the product name:
+// "0.0.2-alpha.1 (0c3bf7b) · Chromium 158.0.8127.18".
+std::string CommandLineVersion();
+
+// CommandLineVersion() from its parts, with the commit shortened to 7
+// characters as in the build's file names. Exposed for the unit test.
+std::string FormatCommandLineVersion(std::string_view full_version,
+                                     std::string_view commit,
+                                     std::string_view chromium_version);
+
 }  // namespace koan::version
 
 #endif  // KOAN_VERSION_KOAN_VERSION_H_

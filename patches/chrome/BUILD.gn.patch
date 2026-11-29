@@ -36,3 +36,13 @@
      if (enable_updater) {
        bundle_deps += [ ":chromium_updater_privileged_helper" ]
      }
+@@ -1669,6 +1679,9 @@
+     "//components/variations/service",
+     "//components/webui/about",
+     "//content/public/child",
++
++    # Koan: --version prints Koan's version (app/chrome_main_delegate.cc).
++    "//koan/version",
+     "//pdf",
+     "//services/tracing/public/cpp",
+     "//third_party/blink/public:blink_devtools_frontend_resources",

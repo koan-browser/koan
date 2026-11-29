@@ -1,0 +1,24 @@
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -82,6 +82,7 @@
+ #include "content/public/common/profiling.h"
+ #include "content/public/common/url_constants.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "koan/version/koan_version.h"
+ #include "net/http/http_cache.h"
+ #include "net/url_request/url_request.h"
+ #include "pdf/buildflags.h"
+@@ -438,8 +439,11 @@
+   if (print_product_version) {
+     printf("%s\n", CHROME_VERSION_STRING);
+   } else {
+-    printf("%s %s %s\n", PRODUCT_FULLNAME_STRING, CHROME_VERSION_STRING,
+-           chrome::GetChannelName(chrome::WithExtendedStable(true)).c_str());
++    // Koan: Koan's version and commit, then Chromium's (koan_version.h):
++    // "Koan 0.0.2-alpha.1 (0c3bf7b) · Chromium 158.0.8127.18".
++    // --product-version stays Chromium's alone, for scripts.
++    printf("%s %s\n", PRODUCT_FULLNAME_STRING,
++           koan::version::CommandLineVersion().c_str());
+   }
+   fflush(stdout);
+   return true;
