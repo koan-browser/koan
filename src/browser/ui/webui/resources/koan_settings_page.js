@@ -1015,6 +1015,18 @@ function withProfiles(groups, query) {
 }
 
 function renderPane(pane, query) {
+  // Agent control can't run in Koan's Flatpak yet: its rows are hidden, and
+  // the pane says why instead (KoanSettingsHandler, "agentControlOff"), with
+  // no setup and no saved containers.
+  if (pane.id === 'agents' && settings.agentControlOff) {
+    if (query && !matches(query, pane.title, 'agent ready', 'agents',
+                          'flatpak')) {
+      return [];
+    }
+    return [h('h1', {}, pane.title),
+            h('p', {class: 'empty', id: 'agent-control-off'},
+              settings.agentControlOff)];
+  }
   // Chromium's menu lists every pane (settings_menu.html hook); one whose
   // rows are all hidden (agent control off by policy) says so.
   if (!query && !paneHasContent(pane)) {

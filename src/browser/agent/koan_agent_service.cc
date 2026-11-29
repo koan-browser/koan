@@ -41,6 +41,7 @@
 #include "koan/browser/agent/koan_agent_limits.h"
 #include "koan/browser/agent/koan_agent_page_surfaces.h"
 #include "koan/browser/agent/koan_agent_peer.h"
+#include "koan/browser/agent/koan_agent_platform.h"
 #include "koan/browser/agent/koan_agent_socket.h"
 #include "koan/browser/koan_prefs.h"
 
@@ -310,12 +311,16 @@ void AgentControlService::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
 }
 
+bool AgentControlService::IsOn() const {
+  // Enterprise policy RemoteDebuggingAllowed=false keeps it off (T15), and
+  // so does Koan's Flatpak for now (AgentControlUnavailableReason()).
+  return local_state_->GetBoolean(prefs::kAgentControlEnabled) &&
+         local_state_->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed) &&
+         !AgentControlUnavailableReason();
+}
+
 void AgentControlService::Update() {
-  // Enterprise policy RemoteDebuggingAllowed=false keeps it off (T15).
-  const bool on =
-      local_state_->GetBoolean(prefs::kAgentControlEnabled) &&
-      local_state_->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed);
-  if (!on) {
+  if (!IsOn()) {
     host_.AsyncCall(&GatewayHost::Stop);
     // Nothing is kept awake for an agent once Agent ready is off (T-ready-2).
     if (forwarder_) {
@@ -335,9 +340,7 @@ void AgentControlService::Update() {
 void AgentControlService::StopAllAgents() {
   base::FilePath user_data_dir;
   base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir);
-  const bool on =
-      local_state_->GetBoolean(prefs::kAgentControlEnabled) &&
-      local_state_->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed);
+  const bool on = IsOn();
   if (forwarder_) {
     forwarder_->Reset(/*end_tasks=*/true);
   }

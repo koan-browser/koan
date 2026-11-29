@@ -1790,7 +1790,7 @@ remove the profile too).
 - Koan sees your Downloads, Documents, Pictures, Music and Videos folders,
   not the rest of your home folder. `flatpak override --user
   --filesystem=home dev.koan.Koan` gives it more.
-- Agent control works as on the Mac, with one step of your own: see
+- Agent control isn't available in the Flatpak yet: see
   [Agent control on Linux](#agent-control-on-linux).
 - Koan's window is in Koan's colours, as on the Mac, whatever GTK or Qt
   theme the desktop uses: light or dark follows the desktop's colour-scheme
@@ -1835,8 +1835,8 @@ Chromium on this computer uses it.
 **Agent ready** (Settings > Agent Control, on by default) lets a local agent,
 such as Claude Code or a script, open and work in background tabs. Koan listens
 on a private unix socket in `~/Library/Application Support/Koan/AgentControl/`
-(`~/.var/app/dev.koan.Koan/config/koan/AgentControl/` in the Linux Flatpak),
-and **every new program has to be approved in a dialog that names it** before
+(in the profile's `AgentControl/` on Linux; not in the Flatpak yet, see
+[Agent control on Linux](#agent-control-on-linux)), and **every new program has to be approved in a dialog that names it** before
 it can do anything. While an agent is connected, a **chip** at the bottom of the
 sidebar, above the Spaces, shows a dot and the agent's name (and how many tabs
 wait for you, if any); click it to go to an agent's tab (**Go to** *title*
@@ -1925,7 +1925,7 @@ choosers, screen sharing and passkeys are refused.
 ### The `koan` tool
 
 Agents use Koan through `koan`, in `Koan.app/Contents/Resources/bin/`
-(`out/Koan/koan` in a build; in the Linux Flatpak, see [Agent control on
+(`out/Koan/koan` in a build; Linux: see [Agent control on
 Linux](#agent-control-on-linux)). `koan pair --label "Claude Code"` asks you to
 approve the agent; then `koan open <url>`, `koan snapshot <tab>`,
 `koan act <tab> click @12`, `koan screenshot <tab>`, `koan take-over` (asks
@@ -2118,30 +2118,23 @@ stop` ends it; so do Stop and revoking it in Settings.
 
 ### Agent control on Linux
 
-The Flatpak listens on `~/.var/app/dev.koan.Koan/config/koan/AgentControl/agent.sock`
-(the host sees that folder at the same path) and needs no extra permission.
-Agents on the computer use the `koan` inside the Flatpak, run on the host from
-the Flatpak's files: `~/.local/share/flatpak/app/dev.koan.Koan/current/active/files/koan/koan`
-for an install with `--user`, `/var/lib/flatpak/app/...` for a system one. It
-needs Linux 6.5 or later (the kernel tells Koan which program connected) and
-must run on the host, not inside another sandbox (a terminal inside a
-sandboxed editor won't do).
+**Koan's Flatpak has no agent control yet.** Settings > Agent Control says
+so and has no switches, Agent ready is off whatever it was set to, and
+nothing listens for agents. The reason: the Flatpak runs in a user namespace
+of its own, and the kernel won't let it look at a host program's executable
+(`/proc/<pid>/exe`), so Koan couldn't tell you which program asks to connect.
+A later version will ask you again for each new `koan` process instead
+(once per agent session).
 
-Koan's sandbox can't write to your home folder, so **Set up agents on this
-computer** (Settings > Agent Control) shows a command instead of a button;
-copy it and run it once in a terminal:
-
-```sh
-~/.local/share/flatpak/app/dev.koan.Koan/current/active/files/koan/koan setup
-```
-
-It links `~/.local/bin/koan` to that `koan` (by the path that follows
-Koan's updates) and writes the `koan-browser` skill for each agent it finds,
-as the Mac's button does. `koan setup --remove` takes it out. Then, from any
-terminal: `koan status`, and `koan pair --label "Claude Code"`; Koan's dialog
-names the program that asks (Linux has no code signatures, so it says
-"unsigned", and Koan tells programs apart by their executable file: an update
-of the agent or of Koan asks again).
-
-Files an agent attaches (`koan upload`) must be where the Flatpak can read
-them: Documents, Downloads, Music, Pictures or Videos, not `/tmp`.
+Koan run outside the Flatpak (a build of your own, `out/Koan/chrome`) has
+agent control as on the Mac. It needs Linux 6.5 or later (the kernel tells
+Koan which program connected), and the agent's `koan` must run on the same
+host, not inside another sandbox (a terminal inside a sandboxed editor won't
+do). **Set up agents on this computer** (Settings > Agent Control) links
+`~/.local/bin/koan` to `out/Koan/koan` and writes the `koan-browser` skill
+for each agent it finds, as the Mac's button does; `koan setup` and
+`koan setup --remove` do the same from a terminal. Then `koan status`, and
+`koan pair --label "Claude Code"`: Koan's dialog names the program that asks
+(Linux has no code signatures, so it says "unsigned", and Koan tells
+programs apart by their executable file: an update of the agent or of Koan
+asks again).

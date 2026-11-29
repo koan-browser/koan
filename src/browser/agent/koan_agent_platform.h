@@ -32,6 +32,25 @@ inline constexpr char kLowPowerRemedy[] = "leave power saver mode";
 // false off Linux. One stat, the first time.
 bool RunsInFlatpak();
 
+// Agent control is off in Koan's Flatpak for now (#489, PR #514: option A).
+// The Flatpak runs in a user namespace of its own, and the kernel won't let
+// a process there read a host program's /proc/<pid>/exe (EACCES), so the
+// browser can't tell which program connected and can't name it when it
+// asks the user. Asking again per `koan` process (option C) is the plan.
+// The gateway isn't started there, and Settings shows this text instead of
+// the Agent Control pane's rows.
+inline constexpr char kAgentControlNotInFlatpak[] =
+    "Agent control isn't available in the Flatpak yet. In its sandbox Koan "
+    "can't see which program on this computer connects to it, so it couldn't "
+    "tell you which program asks. It works in Koan run outside the Flatpak.";
+
+// Why agent control is off on this machine whatever the settings say
+// (kAgentControlNotInFlatpak in a Flatpak), or nullptr where it can run.
+const char* AgentControlUnavailableReason(bool in_flatpak);
+inline const char* AgentControlUnavailableReason() {
+  return AgentControlUnavailableReason(RunsInFlatpak());
+}
+
 }  // namespace koan::agent
 
 #endif  // KOAN_BROWSER_AGENT_KOAN_AGENT_PLATFORM_H_

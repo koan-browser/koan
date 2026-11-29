@@ -462,6 +462,21 @@ Linux is a product platform equal to the Mac (tracker #490). Before #489 the gat
 `GatewayHost::Start()` → `Gateway::Start()` stopped at `kNoPeerResolver`, because `CreatePlatformPeerResolver()`
 returned null off the Mac. What #489 adds, and why each piece is as it is:
 
+> **Off in the Flatpak for 0.0.3 (owner's decision, 2026-11-29: option A of
+> https://github.com/koan-browser/koan/pull/514#issuecomment-7258726735).** Testing the Flatpak showed the design
+> below can't work there: the Flatpak runs in a user namespace of its own (bwrap isn't setuid), and
+> `ptrace_may_access()` denies a process in a child user namespace a host process's `exe`, `cwd`, `root`,
+> `environ` and `maps` (EACCES); only `stat`, `status`, `cmdline` and `comm`, which the program sets itself, are
+> readable. So the browser can never verify a host program. Under `/.flatpak-info`
+> `AgentControlUnavailableReason()` (`koan_agent_platform.h`) makes `AgentControlService::IsOn()` false (the
+> gateway never starts, whatever Agent ready says), the settings rows unavailable, and the Agent Control pane show
+> only "Agent control isn't available in the Flatpak yet…" (`agentControlOff`), with no setup and no containers
+> (e2e `agent_control_flatpak.mjs`). Everything below still holds outside the Flatpak (an unpacked build); the
+> Flatpak pieces (hello, `koan setup` from the host, `SandboxRuntimeRoot()`) stay for the follow-up, option C:
+> an approval bound to the holder's pidfd, asked again for each new `koan` holder (once per agent session), the
+> dialog showing the client's own name marked "unverified". §3.5's "cost" below doesn't arise: the kernel refuses
+> those reads.
+
 - **Socket.** Unchanged: `<profile>/AgentControl/agent.sock`. The Flatpak's profile is
   `~/.var/app/dev.koan.Koan/config/koan`, which Flatpak bind-mounts at the same path, so the host sees the socket.
   The fallback for a long path goes to `$XDG_RUNTIME_DIR` on Linux, and for a profile in `~/.var/app/<id>/` to

@@ -21,4 +21,8 @@ bool RunsInFlatpak() {
 #endif
 }
 
+const char* AgentControlUnavailableReason(bool in_flatpak) {
+  return in_flatpak ? kAgentControlNotInFlatpak : nullptr;
+}
+
 }  // namespace koan::agent

@@ -105,6 +105,9 @@ class AgentControlService {
 
   // Starts, stops or updates the gateway to match the prefs and the policy.
   void Update();
+  // Agent ready is on, the policy allows it, and agent control can run here
+  // (not in the Flatpak yet).
+  bool IsOn() const;
   void Shutdown();
 
   // From the gateway host, posted to the UI thread.
