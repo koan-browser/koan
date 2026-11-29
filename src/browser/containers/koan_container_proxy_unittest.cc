@@ -77,6 +77,41 @@ TEST(ContainerProxyTest, SettingRoundTripsAndInvalidIsNone) {
   EXPECT_FALSE(ProxySettingFromValue(&not_a_string));
 }
 
+// An SSH tunnel's setting (#470): {"ssh": <destination>}, canonical, one of
+// "server" and "ssh" only.
+TEST(ContainerProxyTest, SshSettingRoundTripsAndIsValidated) {
+  const ProxySetting setting{.ssh = "me@box:2222"};
+  EXPECT_TRUE(setting.is_ssh());
+  const base::Value value(ProxySettingToValue(setting));
+  ASSERT_TRUE(value.GetDict().FindString("ssh"));
+  EXPECT_FALSE(value.GetDict().FindString("server"));
+  EXPECT_EQ(setting, ProxySettingFromValue(&value));
+
+  const base::Value loose(base::DictValue().Set("ssh", "  box "));
+  EXPECT_EQ((ProxySetting{.ssh = "box"}), ProxySettingFromValue(&loose));
+
+  for (const char* host :
+       {"", "-oProxyCommand=sh", "box; rm", "a b", "me@box:99999"}) {
+    const base::Value bad(base::DictValue().Set("ssh", host));
+    EXPECT_FALSE(ProxySettingFromValue(&bad)) << host;
+  }
+  const base::Value both(base::DictValue()
+                             .Set("ssh", "box")
+                             .Set("server", "socks5://127.0.0.1:1080"));
+  EXPECT_FALSE(ProxySettingFromValue(&both));
+}
+
+// Until its tunnel is up, an SSH setting fails closed: nothing goes direct.
+TEST(ContainerProxyTest, SshSettingIsDisconnectedUntilTheTunnelIsUp) {
+  const ProxySetting setting{.ssh = "box"};
+  EXPECT_EQ(RuntimeProxy::Disconnected(),
+            EffectiveProxy(setting, std::nullopt, false));
+  const RuntimeProxy tunnel = RuntimeProxy::LocalSocks5(40123);
+  EXPECT_EQ(tunnel, EffectiveProxy(setting, tunnel, false));
+  EXPECT_EQ(RuntimeProxy::Disconnected(),
+            EffectiveProxy(setting, RuntimeProxy::Disconnected(), false));
+}
+
 TEST(ContainerProxyTest, RuntimeStateCountsOnlyWithASetting) {
   const ProxySetting setting{.server = "socks5://127.0.0.1:1080"};
   const RuntimeProxy tunnel = RuntimeProxy::LocalSocks5(40123);
@@ -180,8 +215,14 @@ TEST(ContainerProxyTest, ParsesTheSwitch) {
   ASSERT_TRUE(parsed);
   EXPECT_EQ(ProxySwitch::Action::kDisconnect, parsed->action);
 
+  parsed = ParseProxySwitch("Linux=ssh:me@box:2222");
+  ASSERT_TRUE(parsed);
+  EXPECT_EQ(ProxySwitch::Action::kSave, parsed->action);
+  EXPECT_EQ((ProxySetting{.ssh = "me@box:2222"}), parsed->setting);
+
   for (const char* value : {"", "Linux", "=socks5://127.0.0.1:1080",
-                            "Linux=", "Linux=socks4://127.0.0.1:1080"}) {
+                            "Linux=", "Linux=socks4://127.0.0.1:1080",
+                            "Linux=ssh:", "Linux=ssh:-oX=y"}) {
     EXPECT_FALSE(ParseProxySwitch(value)) << value;
   }
 }

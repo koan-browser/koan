@@ -201,9 +201,12 @@ base::DictValue KoanProfilesHandler::Profiles() {
       spaces.Append(space);
     }
     base::Value proxy;
-    if (!info.proxy.empty() || info.proxy_disconnected) {
+    if (!info.proxy.empty() || !info.proxy_ssh.empty() ||
+        info.proxy_disconnected) {
       proxy = base::Value(base::DictValue()
                               .Set("server", info.proxy)
+                              .Set("ssh", info.proxy_ssh)
+                              .Set("state", info.proxy_state)
                               .Set("disconnected", info.proxy_disconnected));
     }
     // (32 pixels, drawn at 16: sharp on a Retina screen.)

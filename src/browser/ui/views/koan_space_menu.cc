@@ -25,6 +25,7 @@
 #include "koan/browser/ui/views/koan_space_extensions.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
+#include "koan/browser/ui/views/koan_space_tunnels.h"
 #include "ui/base/models/image_model.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/color/color_id.h"
@@ -49,6 +50,7 @@ enum SpaceMenuCommand {
   kSpaceRouting,
   kSetProfile,
   kExtensions,
+  kRemote,
   // The Spaces to switch to (opened from the header).
   kFirstSwitch = 100,
 };
@@ -100,6 +102,8 @@ KoanSpaceMenu::KoanSpaceMenu(KoanWorkspaceController* controller,
   if (base::FeatureList::IsEnabled(features::kKoanSpaceExtensions)) {
     model_.AddItem(kExtensions, u"Extensions\u2026");
   }
+  // Its profile's SSH tunnel (#470): localhost is the remote host's.
+  model_.AddItem(kRemote, u"Connect over SSH\u2026");
   model_.AddSeparator(ui::NORMAL_SEPARATOR);
   if (from_header_) {
     int command = kFirstSwitch;
@@ -187,6 +191,9 @@ void KoanSpaceMenu::Execute(int command_id) {
       return;
     case kExtensions:
       ShowSpaceExtensions(controller_, space_);
+      return;
+    case kRemote:
+      ShowSpaceRemoteDialog(controller_, space_);
       return;
   }
 }

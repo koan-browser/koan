@@ -106,6 +106,7 @@ source_set("proxy") {
     "//base",
     "//net",
   ]
+  deps = [ "//koan/browser/remote" ]
 }
 
 # The hook in chrome/browser/net/profile_network_context_service.cc

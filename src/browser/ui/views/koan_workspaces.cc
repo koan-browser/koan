@@ -104,6 +104,7 @@
 #include "koan/browser/ui/views/koan_space_routes.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
 #include "koan/browser/ui/views/koan_space_swipe.h"
+#include "koan/browser/ui/views/koan_space_tunnels.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_stored_tab.h"
 #include "koan/browser/ui/views/koan_tab_drag.h"
@@ -3052,6 +3053,10 @@ void KoanWorkspaceController::OnTabStripModelChanged(
     TabStripModel* tab_strip_model,
     const TabStripModelChange& change,
     const TabStripSelectionChange& selection) {
+  // A profile's SSH tunnel runs while it has tabs (koan_space_tunnels.h).
+  if (change.type() != TabStripModelChange::kSelectionOnly) {
+    KoanSpaceTunnels::TabsChanged(browser_view_->GetProfile());
+  }
   // The Essential a restored window opened on (see KeepStartupEssential()):
   // the last tab selected before the first update, not one only on the way
   // there. A restore into a new window selects its first tab (an Essential,
