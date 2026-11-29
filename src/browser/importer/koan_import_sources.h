@@ -42,13 +42,15 @@ inline constexpr auto kChromiumImporterType =
 // (koan_chromium_profile_importer.h takes it out).
 inline constexpr uint16_t kSpacesImportItem = 1 << 7;
 
-// Not an item: a bit of an Arc source's services_supported saying that its
-// Spaces come with their own profiles (Arc has several), so the import
-// dialog's last step says that logins don't come along (#481).
+// Not an item: a bit of a source's services_supported saying that its
+// Spaces come with their own profiles (Arc's, #481; another Chromium
+// browser's "All profiles", #607), so the import dialog's last step says
+// that logins don't come along.
 inline constexpr uint16_t kSpaceProfilesNote = 1 << 8;
 
-// The profile name of Arc's "every profile in one run" source (#481; Zen's
-// "All profiles"), whose source_path is Arc's "User Data" folder itself.
+// The profile name of a Chromium-based browser's "every profile in one run"
+// source (Arc's #481, the others' #631; Zen's "All profiles"), whose
+// source_path is the browser's "User Data" folder itself.
 // Short, as Zen's: the import dialog's list cuts a longer name off.
 inline constexpr char16_t kAllProfilesName[] = u"All profiles";
 
@@ -151,9 +153,11 @@ std::vector<ProfileDir> ChromiumProfilesWithData(
 // profile order, the browsers most recently used first. A browser's only
 // profile has no name (as Chromium lists Firefox's). Zen's profiles with a
 // session file and Arc's with a StorableSidebar.json offer
-// kSpacesImportItem. Arc with several profiles is listed first as "All
-// profiles" (kAllProfilesName, its "User Data" folder), as Zen's import
-// does, then each profile, all with kSpaceProfilesNote.
+// kSpacesImportItem. A Chromium-based browser with several profiles in a
+// data folder is listed first as "All profiles" (kAllProfilesName, its "User
+// Data" folder), as Zen's import does, then each profile; Arc's all with
+// kSpaceProfilesNote, the others' "All profiles" with kSpacesImportItem (a
+// Space per profile, each in its Koan profile; #607) and kSpaceProfilesNote.
 std::vector<user_data_importer::SourceProfile> DetectSourceProfiles(
     const base::FilePath& root,
     const std::string& locale);

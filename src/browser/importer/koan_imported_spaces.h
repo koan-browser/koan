@@ -132,6 +132,14 @@ ImportedSpaces ParseArcSpaces(std::string_view json,
 ImportedSpaces ParseArcSpaces(std::string_view json,
                               base::span<const ArcProfile> profiles);
 
+// The Spaces of another Chromium-based browser's "All profiles" import
+// (Helium's, Chrome's...; #607), which has no Spaces of its own: one per
+// profile of `profiles`, in order, named after it (its folder without a
+// name), each in the Koan profile of that name, which the import makes or
+// reuses, as Arc's (#481). Unlike Arc's, the main profile gets one too: its
+// cookies and logins are its own in that browser. No pinned tabs.
+ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles);
+
 // Adds to `plan` Arc's link rules (Air Traffic Control, `json` from
 // StorableLinkRouting.json) that send links to one of its Spaces, in order:
 // a single "URL contains" or "URL is" condition (urlMatch) and a Space

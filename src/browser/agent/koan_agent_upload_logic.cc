@@ -157,6 +157,7 @@ std::vector<base::FilePath> RefusedHomeFolders(const base::FilePath& home) {
            ".config/BraveSoftware",
            ".config/microsoft-edge",
            ".config/vivaldi",
+           ".config/net.imput.helium",
            ".config/opera",
            // Every Flatpak app's own data, Koan's Flatpak profile with it.
            ".var/app",

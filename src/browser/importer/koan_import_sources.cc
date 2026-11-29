@@ -18,6 +18,7 @@
 #include "base/files/file.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
+#include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/path_service.h"
 #include "base/strings/string_number_conversions.h"
@@ -100,6 +101,15 @@ constexpr KnownBrowser kBrowsers[] = {
      .bundle_id = "org.chromium.Chromium",
      .keychain_service = "Chromium Safe Storage",
      .keychain_account = "Chromium"},
+    // Helium (#607): ungoogled-chromium with its own folder and key
+    // (helium-macos change-product-dir-name.patch, change-keychain-name.patch;
+    // its bundle id from helium's change-chromium-branding.patch).
+    {.name = u"Helium",
+     .engine = Engine::kChromium,
+     .data_dir = "net.imput.helium",
+     .bundle_id = "net.imput.helium",
+     .keychain_service = "Helium Storage Key",
+     .keychain_account = "Helium"},
     {.name = u"Floorp",
      .engine = Engine::kGecko,
      .data_dir = "Floorp",
@@ -246,6 +256,17 @@ constexpr KnownBrowser kBrowsers[] = {
                   "Chromium Safe Storage",
                   "chromium",
                   "Chromium Keys"),
+    // Helium (#607): its folder from helium-linux's
+    // change-chromium-branding.patch (the AppImage and the .deb alike; it has
+    // no Flatpak), its app id that patch's RDN, its icon "helium". It keeps
+    // Chromium's keyring names (no patch of Helium's renames them).
+    ChromiumBased(u"Helium",
+                  ".config/net.imput.helium",
+                  "net.imput.helium",
+                  "helium",
+                  "Chromium Safe Storage",
+                  "chromium",
+                  "Chromium Keys"),
     Gecko(u"Floorp", ".floorp", "one.ablaze.floorp", "floorp"),
     Gecko(u"Floorp", ".config/floorp", "one.ablaze.floorp", "floorp"),
     Gecko(u"Floorp",
@@ -317,10 +338,12 @@ constexpr uint16_t kGeckoServices = user_data_importer::HISTORY |
 
 // A Chromium-based browser's saved passwords need its Safe Storage key: from
 // the keychain (macOS) or the keyring (Linux; without it, only those saved
-// without a keyring), or a test's key file.
-constexpr uint16_t kChromiumServices = user_data_importer::HISTORY |
-                                       user_data_importer::FAVORITES |
-                                       user_data_importer::PASSWORDS;
+// without a keyring), or a test's key file. Its search engines and form
+// entries are in its Web Data (#607).
+constexpr uint16_t kChromiumServices =
+    user_data_importer::HISTORY | user_data_importer::FAVORITES |
+    user_data_importer::PASSWORDS | user_data_importer::SEARCH_ENGINES |
+    user_data_importer::AUTOFILL_FORM_DATA;
 
 // A profiles.ini or a Local State is far smaller.
 constexpr size_t kMaxProfileListBytes = 16 * 1024 * 1024;
@@ -590,6 +613,11 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
     std::u16string_view name;
     base::Time last_used;
     std::vector<SourceProfile> sources;
+    // A Chromium-based browser's: its data folder and table row, unless its
+    // profiles are in several (Linux: native and Flatpak), where no one
+    // folder holds them all for "All profiles".
+    raw_ptr<const KnownBrowser> browser = nullptr;
+    base::FilePath data_dir;
   };
   std::vector<Found> found;
   for (const KnownBrowser& browser : kBrowsers) {
@@ -648,18 +676,10 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
       entry.last_used = std::max(
           entry.last_used,
           LastModified(data_dir.DirName().AppendASCII(kArcSidebarFile)));
-      if (entry.sources.size() > 1) {
-        // Every profile in one run, first (Zen's "All profiles"): their
-        // Spaces each in its profile, and all their bookmarks, history and
-        // passwords, which Koan's profiles share anyway.
-        SourceProfile all = entry.sources[0];
-        all.profile = kAllProfilesName;
-        all.source_path = data_dir;
-        entry.sources.insert(entry.sources.begin(), std::move(all));
-        for (SourceProfile& source : entry.sources) {
-          source.services_supported |= kSpaceProfilesNote;
-        }
-      }
+    }
+    if (browser.engine == Engine::kChromium) {
+      entry.browser = &browser;
+      entry.data_dir = data_dir;
     }
     // A browser found in several folders (Linux: native and Flatpak) is
     // listed once, its profiles together.
@@ -671,8 +691,30 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
     }
     it->last_used = std::max(it->last_used, entry.last_used);
     std::ranges::move(entry.sources, std::back_inserter(it->sources));
+    it->browser = nullptr;
   }
   for (Found& entry : found) {
+    if (entry.browser && entry.sources.size() > 1) {
+      // Every profile in one run, first (Zen's "All profiles"; Arc's since
+      // #481, every Chromium-based browser's since #631): all their
+      // bookmarks (a folder each), history and passwords (one key), which
+      // Koan's profiles share anyway; Arc's Spaces each in its profile, and
+      // the others' profiles as a Space each, in its profile (#607).
+      SourceProfile all = entry.sources[0];
+      all.profile = kAllProfilesName;
+      all.source_path = entry.data_dir;
+      if (!entry.browser->arc_sidebar) {
+        // Another browser's profiles as Koan's, a Space each (#607); their
+        // logins don't come along.
+        all.services_supported |= kSpacesImportItem | kSpaceProfilesNote;
+      }
+      entry.sources.insert(entry.sources.begin(), std::move(all));
+      if (entry.browser->arc_sidebar) {
+        for (SourceProfile& source : entry.sources) {
+          source.services_supported |= kSpaceProfilesNote;
+        }
+      }
+    }
     if (entry.sources.size() == 1) {
       // One profile: no name to tell it from others.
       entry.sources[0].profile.clear();

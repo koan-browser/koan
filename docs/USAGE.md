@@ -1468,19 +1468,47 @@ list the browsers whose data Koan finds in your Mac's
 |---|---|
 | Zen | bookmarks, history, form entries, and its Spaces and pinned tabs (below) |
 | Floorp, LibreWolf, Waterfox | bookmarks, history, form entries |
-| Arc | bookmarks, history, saved passwords, and its Spaces and pinned tabs (below) |
-| Dia, Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium | bookmarks, history, saved passwords |
+| Arc | bookmarks, history, saved passwords, search engines you added, form entries, and its Spaces and pinned tabs (below) |
+| Dia, Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium, Helium | bookmarks, history, saved passwords, search engines you added, form entries; with All profiles, each profile as a Koan profile with its Space (below) |
 | Safari, Firefox (Chromium's own) | bookmarks, history, and what Chromium brings from them |
 | A bookmarks HTML file | bookmarks |
 
 A browser with several profiles is listed once per profile, under the
-profile's name. Pick what to bring in the dialog, then Import. If the
-bookmarks bar is empty the bookmarks go on it; otherwise into an "Imported
-from …" folder on it.
+profile's name. A Chromium-based one (Arc, Dia, Chrome, Brave, Edge,
+Vivaldi, Chromium, Helium) with two profiles or more is listed first as
+**All profiles**, picked by default: one import brings every profile's
+bookmarks (in a folder per profile, named after it), history, saved
+passwords, search engines and form entries, which every Koan profile
+shares anyway. Pick what to bring in the dialog, then Import.
+
+- **Profiles as Koan profiles** (Helium, Chrome and the other Chromium
+  browsers but Arc, below; with All profiles and **Spaces and pinned
+  tabs** on): each of the browser's profiles becomes a Koan profile of the
+  same name (one you already have of that name is reused), with a Space of
+  that name in it, so each keeps its own cookies and logins from then on.
+  The first one takes your window's own Space while that has no pinned
+  tabs. These Spaces start empty: Chromium keeps a profile's open and
+  pinned tabs in its session files, which Koan doesn't read. Sign in again
+  once in each; the dialog says so when it's done.
+- **Search engines**: only the ones you added in that browser (Settings >
+  Search engines), not its built-in ones nor those it picked up from sites;
+  one whose keyword or address Koan already has is skipped. **Form
+  entries** are the values it suggests in forms; its saved addresses and
+  cards don't come along.
+- **What can't come along**: cookies and signed-in sessions (each browser
+  encrypts them with its own key and ties them to its own cookie store;
+  Koan doesn't import cookies from any browser), extensions (installed per
+  browser with their own data; reinstall them from the Chrome Web Store,
+  their settings stay behind), open tabs, site permissions and the browser's
+  settings.
+
+If the bookmarks bar is empty the bookmarks go on it; otherwise into an
+"Imported from …" folder on it.
 
 - **Passwords** from Arc, Chrome and the other Chromium browsers are
   encrypted with that browser's key in your keychain ("Arc Safe Storage",
-  "Chrome Safe Storage"…). When you import them, macOS asks whether Koan may
+  "Chrome Safe Storage", Helium's "Helium Storage Key"…), asked once even
+  for All profiles. When you import them, macOS asks whether Koan may
   use that key: choose **Allow** (or Always Allow). If you deny it, the
   rest is imported without the passwords.
 - **Zen's passwords** can't be imported directly: Chromium can't decrypt
@@ -1537,7 +1565,8 @@ its own package keeps its data and where its Flatpak does
 | Zen | `~/.zen` or `~/.config/zen`; Flatpak `app.zen_browser.zen` | bookmarks, history, form entries, saved passwords, and its Spaces and pinned tabs |
 | Firefox | `~/.mozilla/firefox` or `~/.config/mozilla/firefox`, the Snap's; Flatpak `org.mozilla.firefox` | bookmarks, history, form entries, saved passwords |
 | Floorp, LibreWolf, Waterfox | `~/.floorp`, `~/.librewolf`, `~/.waterfox` (or under `~/.config`); their Flatpaks | bookmarks, history, form entries, saved passwords |
-| Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium | `~/.config/google-chrome`, `BraveSoftware/Brave-Browser`, `microsoft-edge`, `vivaldi`, `chromium`; their Flatpaks | bookmarks, history, saved passwords |
+| Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium | `~/.config/google-chrome`, `BraveSoftware/Brave-Browser`, `microsoft-edge`, `vivaldi`, `chromium`; their Flatpaks | bookmarks, history, saved passwords, search engines, form entries; All profiles as on the Mac |
+| Helium | `~/.config/net.imput.helium` (its AppImage and its packages; it has no Flatpak) | bookmarks, history, saved passwords (its key is Chromium's: "Chromium Safe Storage"), search engines, form entries; All profiles as on the Mac |
 | A bookmarks HTML file | | bookmarks |
 
 Arc and Dia don't exist on Linux. A browser installed both ways is listed

@@ -698,6 +698,28 @@ class ZenSessionReader {
 
 }  // namespace
 
+ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles) {
+  ImportedSpaces plan;
+  for (const ArcProfile& profile : profiles) {
+    std::u16string name(base::TrimWhitespace(profile.name, base::TRIM_ALL));
+    if (name.empty()) {
+      name = base::UTF8ToUTF16(profile.dir);
+    }
+    if (name.empty() ||
+        std::ranges::any_of(plan.spaces, [&](const ImportedSpace& space) {
+          return space.name == name;
+        })) {
+      continue;
+    }
+    ImportedSpace space;
+    space.name = name;
+    space.profile = std::move(name);
+    space.source_id = profile.dir;
+    plan.spaces.push_back(std::move(space));
+  }
+  return plan;
+}
+
 ImportedSpaces ParseArcSpaces(std::string_view json,
                               std::string_view profile_dir_name) {
   const ArcProfile profile{.dir = std::string(profile_dir_name)};
