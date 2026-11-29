@@ -1452,10 +1452,12 @@ space around the card drags the window.
   Chromium shows a search engine choice screen) the step *is* that choice
   screen: Chromium's list in its order, with nothing chosen for you, and Next
   records your choice so Chromium doesn't ask again. If you skip the step
-  there, Chromium asks later. Each engine shows its logo (Brave, Google,
-  DuckDuckGo, Ecosia, Qwant, Startpage, Mojeek, Baidu, Naver), the others
-  their initial (Chromium's own logos are only in Google Chrome builds, and
-  nothing is fetched before you choose).
+  there, Chromium asks later. Each engine shows its logo, bundled with
+  Koan so it shows on a fresh profile and offline (Brave, Google, Bing, Yahoo,
+  DuckDuckGo, Ecosia, Perplexity, Qwant, Startpage, Mojeek, Yandex, Baidu,
+  Sogou, Naver); the few others some regions list (PrivacyWall, Yep, You.com,
+  Seznam, Daum, 360, Cốc Cốc) their initial (Chromium's own logos are only in
+  Google Chrome builds, and nothing is fetched before you choose).
 - **Done**: "You're all set. Enjoy browsing." with **Start browsing**.
 
 ## Importing from another browser

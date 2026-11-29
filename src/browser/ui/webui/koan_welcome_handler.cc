@@ -56,25 +56,34 @@ const TemplateURLPrepopulateData::PrepopulatedEngine& BraveEngine() {
   return TemplateURLPrepopulateData::brave;
 }
 
-// The engine's mark on the search step (welcome_icons/engine-<name>.svg,
-// Simple Icons), by Chromium's prepopulated engine. Chromium's own choice
-// screen shows logos only in Google Chrome builds (IDR_*_IMAGE from the
-// internal search_engines_data resources), and nothing is fetched here before
-// the user chooses, so the rest (Bing and Yahoo among them, which Simple Icons
-// left out at their owners' request) keep their initial.
+// The engine's mark on the search step (welcome_icons/engine-<name>.svg),
+// by Chromium's prepopulated engine, bundled so every row has its logo on a
+// fresh profile and offline (#632). Chromium's own choice screen shows logos
+// only in Google Chrome builds (IDR_*_IMAGE from the internal
+// search_engines_data resources), and a favicon exists only after a visit;
+// nothing is fetched here before the user chooses. The marks are from Simple
+// Icons (CC0), and Bing's, Yahoo's and Yandex's, which Simple Icons left out at
+// their owners' request, from Bootstrap Icons and Tabler Icons (MIT). An
+// engine with none (a few regions' smaller ones) keeps its initial. All of a
+// brand's regional engines share its id (yahoo_in is yahoo's 2).
 std::string_view EngineMark(int prepopulate_id) {
   namespace data = TemplateURLPrepopulateData;
   static constexpr std::pair<const data::PrepopulatedEngine*, std::string_view>
       kMarks[] = {
           {&data::baidu, "engine-baidu"},
+          {&data::bing, "engine-bing"},
           {&data::brave, "engine-brave"},
           {&data::duckduckgo, "engine-duckduckgo"},
           {&data::ecosia, "engine-ecosia"},
           {&data::google, "engine-google"},
           {&data::mojeek, "engine-mojeek"},
           {&data::naver, "engine-naver"},
+          {&data::perplexity, "engine-perplexity"},
           {&data::qwant, "engine-qwant"},
+          {&data::sogou, "engine-sogou"},
           {&data::startpage, "engine-startpage"},
+          {&data::yahoo, "engine-yahoo"},
+          {&data::yandex_ru, "engine-yandex"},
       };
   for (const auto& [engine, mark] : kMarks) {
     if (engine->id == prepopulate_id) {

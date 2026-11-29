@@ -167,7 +167,8 @@ action("resources") {
 
 # chrome://koan-welcome's files as C++ strings (koan_welcome_resources.h):
 # the page, its Lucide icons (ISC) and the search engines' marks (Simple
-# Icons, CC0; see THIRD_PARTY_NOTICES.md).
+# Icons, CC0; Bootstrap Icons and Tabler Icons, MIT; see
+# THIRD_PARTY_NOTICES.md).
 action("welcome_resources") {
   script = "embed_resources.py"
   sources = [
@@ -179,14 +180,19 @@ action("welcome_resources") {
     "resources/welcome_icons/check.svg",
     "resources/welcome_icons/circle-check-big.svg",
     "resources/welcome_icons/engine-baidu.svg",
+    "resources/welcome_icons/engine-bing.svg",
     "resources/welcome_icons/engine-brave.svg",
     "resources/welcome_icons/engine-duckduckgo.svg",
     "resources/welcome_icons/engine-ecosia.svg",
     "resources/welcome_icons/engine-google.svg",
     "resources/welcome_icons/engine-mojeek.svg",
     "resources/welcome_icons/engine-naver.svg",
+    "resources/welcome_icons/engine-perplexity.svg",
     "resources/welcome_icons/engine-qwant.svg",
+    "resources/welcome_icons/engine-sogou.svg",
     "resources/welcome_icons/engine-startpage.svg",
+    "resources/welcome_icons/engine-yahoo.svg",
+    "resources/welcome_icons/engine-yandex.svg",
     "resources/welcome_icons/hard-drive-download.svg",
     "resources/welcome_icons/keyboard.svg",
     "resources/welcome_icons/palette.svg",
@@ -214,6 +220,8 @@ action("welcome_resources") {
                     root_build_dir),
     "kKoanWelcomeIconEngineBaidu=" +
         rebase_path("resources/welcome_icons/engine-baidu.svg", root_build_dir),
+    "kKoanWelcomeIconEngineBing=" +
+        rebase_path("resources/welcome_icons/engine-bing.svg", root_build_dir),
     "kKoanWelcomeIconEngineBrave=" +
         rebase_path("resources/welcome_icons/engine-brave.svg", root_build_dir),
     "kKoanWelcomeIconEngineDuckDuckGo=" +
@@ -230,10 +238,20 @@ action("welcome_resources") {
                     root_build_dir),
     "kKoanWelcomeIconEngineNaver=" +
         rebase_path("resources/welcome_icons/engine-naver.svg", root_build_dir),
+    "kKoanWelcomeIconEnginePerplexity=" +
+        rebase_path("resources/welcome_icons/engine-perplexity.svg",
+                    root_build_dir),
     "kKoanWelcomeIconEngineQwant=" +
         rebase_path("resources/welcome_icons/engine-qwant.svg", root_build_dir),
+    "kKoanWelcomeIconEngineSogou=" +
+        rebase_path("resources/welcome_icons/engine-sogou.svg", root_build_dir),
     "kKoanWelcomeIconEngineStartpage=" +
         rebase_path("resources/welcome_icons/engine-startpage.svg",
+                    root_build_dir),
+    "kKoanWelcomeIconEngineYahoo=" +
+        rebase_path("resources/welcome_icons/engine-yahoo.svg", root_build_dir),
+    "kKoanWelcomeIconEngineYandex=" +
+        rebase_path("resources/welcome_icons/engine-yandex.svg",
                     root_build_dir),
     "kKoanWelcomeIconHardDriveDownload=" +
         rebase_path("resources/welcome_icons/hard-drive-download.svg",

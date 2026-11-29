@@ -14,5 +14,5 @@ A brand-new profile (new user data directory, the welcome shown), default look (
 | SET-1 | ⌘, in dark mode | The header shows Koan's logo, not Chromium's (also History, Downloads, Extensions). |
 | SET-2 | The left menu | "Profile" with the person icon, not "You and Google". Its rows stay (Sync and Google services has the switch that turns sign-in back on, #300 decides the rest). |
 | SET-3 | Select menu items, hover others | The selected item is the shadcn sidebar item (`--sidebar-accent`, a grey), not Chromium's light blue; hover the same grey. Zen look: Chromium's colours as before. |
-| WEL-1 | `--force-first-run`, new profile: Next to the search step | Brave, Google, DuckDuckGo, Ecosia show their logos in the text colour; Bing and Yahoo their initial. `--search-engine-choice-country=FR`: Qwant and others too. |
+| WEL-1 | `--force-first-run`, new profile: Next to the search step | Brave, Google, DuckDuckGo, Ecosia, Bing and Yahoo show their logos in the text colour, none an initial (#632). `--search-engine-choice-country=FR`: Qwant and others too. |
 | WEL-2 | Next | "You're all set" / "Enjoy browsing." |

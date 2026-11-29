@@ -101,10 +101,27 @@ full notice is in `src/browser/ui/webui/resources/welcome_icons/LICENSE`.
 
 `src/browser/ui/webui/resources/welcome_icons/engine-*.svg`, the search
 engines' marks on the welcome screen's search step, are from
-[Simple Icons](https://simpleicons.org) 13.21.0, released under CC0 1.0
-Universal (public domain dedication). The marks themselves are their owners'
+[Simple Icons](https://simpleicons.org) 13.21.0 and 16.39.0 (Perplexity's and
+Sogou's), released under CC0 1.0 Universal (public domain dedication), except
+`engine-bing.svg`, `engine-yahoo.svg` and `engine-yandex.svg` (see Bootstrap
+Icons and Tabler Icons below). The marks themselves are their owners'
 trademarks, shown to name the engine (as a browser's search engine choice
 screen does).
+
+## Bootstrap Icons (MIT)
+
+`src/browser/ui/webui/resources/welcome_icons/engine-bing.svg` is `bing.svg`
+from [Bootstrap Icons](https://icons.getbootstrap.com) 1.13.2, Copyright (c)
+2019-2024 The Bootstrap Authors, under the MIT License; the full notice is in
+`src/browser/ui/webui/resources/welcome_icons/LICENSE`.
+
+## Tabler Icons (MIT)
+
+`src/browser/ui/webui/resources/welcome_icons/engine-yahoo.svg` and
+`engine-yandex.svg` are `brand-yahoo.svg` and `brand-yandex.svg` from
+[Tabler Icons](https://tabler.io/icons) 3.53.0, Copyright (c) 2020-2026 Paweł
+Kuna, under the MIT License; the full notice is in
+`src/browser/ui/webui/resources/welcome_icons/LICENSE`.
 
 ## Geist (SIL Open Font License 1.1)
 
