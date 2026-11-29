@@ -42,6 +42,7 @@ class KoanSplitHeaderController;
 #if BUILDFLAG(IS_LINUX)
 class KoanSystemThemeLock;
 #endif
+class KoanSessionTitles;
 class KoanSidebarTabsController;
 class KoanSpaceExtensionsGuard;
 class KoanTabActivationTracker;
@@ -170,6 +171,7 @@ class KoanBrowserViewController : public views::ViewObserver,
   std::unique_ptr<KoanGlanceController> glance_;
   std::unique_ptr<KoanLibraryController> library_;
   std::unique_ptr<KoanTabActivationTracker> tab_activation_;
+  std::unique_ptr<KoanSessionTitles> session_titles_;
   std::unique_ptr<KoanTabAutoCloser> tab_auto_closer_;
   // Extensions off in a Space's profile: the side panel and toolbar (#473).
   std::unique_ptr<KoanSpaceExtensionsGuard> space_extensions_;
