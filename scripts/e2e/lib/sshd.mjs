@@ -61,7 +61,7 @@ export async function startBox({ dir, pagePort, passwordPort }) {
                                            '-C', 'koan-e2e', '-f', file]);
     }
   };
-  keygen(at('host_ed25519'));
+  keygen(at('box_host_key'));
   keygen(at('id_box'));
   keygen(at('id_pass'), PASSPHRASE);
   write(at('authorized_keys'),
@@ -69,7 +69,7 @@ export async function startBox({ dir, pagePort, passwordPort }) {
   if (!fs.existsSync(at('known_hosts'))) write(at('known_hosts'), '');
   const sshd = (port, auth) => `Port ${port}
 ListenAddress 127.0.0.1
-HostKey ${at('host_ed25519')}
+HostKey ${at('box_host_key')}
 PidFile none
 AuthorizedKeysFile ${at('authorized_keys')}
 StrictModes no
@@ -159,7 +159,7 @@ Host *
     knownHosts: () => read('known_hosts'),
     // Trusts the box's key for `alias`, as if the user had before.
     trust: alias => fs.appendFileSync(at('known_hosts'),
-        `${alias} ${fs.readFileSync(at('host_ed25519.pub'), 'utf8').split(' ').slice(0, 2).join(' ')}\n`),
+        `${alias} ${fs.readFileSync(at('box_host_key.pub'), 'utf8').split(' ').slice(0, 2).join(' ')}\n`),
     keyLog: () => read('sshd-0.log'),
     passwordLog: () => read('sshd-1.log'),
     // Password requests the password-only sshd got (an empty one included).
