@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Glance keys e2e</title>
+<body style="font: 20px sans-serif; margin: 40px">
+  <p><a id="glance" href="glance_keys.html?glance=1"
+        style="display: inline-block; width: 300px; height: 40px">preview me</a></p>
+</body>
+<script>
+  // The keys this page got, for the checks.
+  window.keys = [];
+  addEventListener('keydown', e => keys.push(e.key), true);
+</script>

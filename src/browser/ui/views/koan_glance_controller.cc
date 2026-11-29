@@ -812,10 +812,18 @@ void KoanGlanceController::Open(const content::OpenURLParams& params,
   widget_params.activatable = views::Widget::InitParams::Activatable::kYes;
   widget_params.shadow_type = views::Widget::InitParams::ShadowType::kNone;
 #else
-  // A child widget: Aura gives it keys through the window's focus.
+  // A child widget: Aura gives it keys through the window's focus. It must
+  // be activatable: Aura only focuses a window whose ancestors all can take
+  // focus (aura::Window::CanFocus()), and a child widget's window can only
+  // if its widget can activate (NativeWidgetAura::CanFocus()). A TYPE_CONTROL
+  // widget can't by default, so the Glance page never got the focus and real
+  // keys (Esc, Ctrl+W, Ctrl+O, Ctrl+L, ...) went nowhere while the card was
+  // open (#611). It still never becomes the active window itself: under
+  // DesktopFocusRules only the browser window's content window activates.
   views::Widget::InitParams widget_params(
       views::Widget::InitParams::CLIENT_OWNS_WIDGET,
       views::Widget::InitParams::TYPE_CONTROL);
+  widget_params.activatable = views::Widget::InitParams::Activatable::kYes;
 #endif
   widget_params.parent = browser_view_->GetWidget()->GetNativeView();
   widget_params.opacity =
@@ -1275,7 +1283,8 @@ void KoanGlanceController::FocusPage() {
     return;
   }
   // macOS: the card's window becomes key again (the URL bar made the
-  // browser window key). Elsewhere a no-op: the card can't be activated.
+  // browser window key). Elsewhere it activates the browser window, the
+  // card's activatable ancestor, which already is.
   widget_->Activate();
   view_->web_view()->RequestFocus();
 }
