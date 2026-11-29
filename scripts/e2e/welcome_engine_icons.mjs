@@ -5,7 +5,8 @@
 // welcome_engine_icons.flags: --force-first-run, the region India.
 //
 //   scripts/e2e/run.sh welcome_engine_icons
-import { CDP_PORT, IS_MAC, check, evalIn, finish, sleep } from './lib/koan.mjs';
+import { writeFileSync } from 'node:fs';
+import { CDP_PORT, IS_MAC, check, evalIn, finish, onPage, sleep } from './lib/koan.mjs';
 
 async function welcomePage() {
   for (let i = 0; i < 20; ++i) {
@@ -45,7 +46,8 @@ const rows = await js(`(async () => Promise.all(
   [...document.querySelectorAll('input[name=engine]')].map(async input => {
     const label = input.closest('label');
     const mark = label.querySelector('.tile .icon.mark');
-    const row = { name: label.textContent.trim(), mark: mark?.dataset.icon ?? null };
+    const row = { name: label.querySelector('.choice-title')?.textContent.trim(),
+                  mark: mark?.dataset.icon ?? null };
     const url = mark && getComputedStyle(mark).maskImage.match(/url\\("?([^")]+)"?\\)/)?.[1];
     if (!url) {
       return { ...row, size: null };
@@ -65,7 +67,12 @@ for (const row of rows ?? []) {
   check(`...${row.name}: its logo (${row.mark}) loaded`, row.loaded === true, JSON.stringify(row));
 }
 for (const name of ['Bing', 'Yahoo']) {
-  check(`...${name} listed (India's list)`, !!rows?.find(row => row.name.startsWith(name)),
+  check(`...${name} listed (India's list)`, !!rows?.find(row => row.name?.includes(name)),
         JSON.stringify(rows?.map(row => row.name)));
+}
+// SHOT=<file.png>: a screenshot of the step (for the PR).
+if (process.env.SHOT) {
+  const shot = await onPage(page, c => c.send('Page.captureScreenshot', { format: 'png' }));
+  writeFileSync(process.env.SHOT, Buffer.from(shot.result.data, 'base64'));
 }
 finish();
