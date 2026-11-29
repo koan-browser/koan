@@ -373,6 +373,42 @@ TEST(KoanImportSourcesTest, DetectSkipsSpecialFiles) {
   EXPECT_EQ(std::vector<std::u16string>{u"Google Chrome"}, Names(sources));
 }
 
+// Helium (#607), in its own folder with its own key on macOS and
+// Chromium's keyring names on Linux (Helium's source: helium-macos and
+// helium-linux patches), its app's id for the icon.
+TEST(KoanImportSourcesTest, Helium) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath root = temp.GetPath();
+#if BUILDFLAG(IS_MAC)
+  const base::FilePath helium = root.AppendASCII("net.imput.helium");
+#else
+  const base::FilePath helium = root.AppendASCII(".config/net.imput.helium");
+#endif
+  Write(helium.AppendASCII("Default/Bookmarks"), "{}");
+  const std::vector<SourceProfile> sources =
+      DetectSourceProfiles(root, "en-US");
+  EXPECT_EQ(std::vector<std::u16string>{u"Helium"}, Names(sources));
+  ASSERT_EQ(1u, sources.size());
+  EXPECT_EQ(helium.AppendASCII("Default"), sources[0].source_path);
+  EXPECT_EQ(kChromiumImporterType, sources[0].importer_type);
+  EXPECT_EQ(user_data_importer::HISTORY | user_data_importer::FAVORITES |
+                user_data_importer::PASSWORDS,
+            sources[0].services_supported);
+  const KnownBrowser* browser = FindBrowser(root, sources[0].source_path);
+  ASSERT_TRUE(browser);
+  EXPECT_EQ("net.imput.helium", browser->bundle_id);
+#if BUILDFLAG(IS_MAC)
+  EXPECT_EQ("Helium Storage Key", browser->keychain_service);
+  EXPECT_EQ("Helium", browser->keychain_account);
+#else
+  EXPECT_EQ("helium", browser->icon_names);
+  EXPECT_EQ("Chromium Safe Storage", browser->keychain_service);
+  EXPECT_EQ("chromium", browser->secret_application);
+  EXPECT_EQ("Chromium Keys", browser->kwallet_folder);
+#endif
+}
+
 #if BUILDFLAG(IS_MAC)
 // Arc (macOS only) with two profiles (#481): "All profiles" first (its "User
 // Data" folder), then each profile; all say their Spaces have their own

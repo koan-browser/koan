@@ -69,6 +69,7 @@ finish-args:
   - --filesystem=~/.var/app/com.vivaldi.Vivaldi/config/vivaldi:ro
   - --filesystem=~/.config/chromium:ro
   - --filesystem=~/.var/app/org.chromium.Chromium/config/chromium:ro
+  - --filesystem=~/.config/net.imput.helium:ro
   - --filesystem=~/.floorp:ro
   - --filesystem=~/.config/floorp:ro
   - --filesystem=~/.var/app/one.ablaze.floorp/.floorp:ro

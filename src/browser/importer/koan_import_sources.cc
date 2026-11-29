@@ -100,6 +100,15 @@ constexpr KnownBrowser kBrowsers[] = {
      .bundle_id = "org.chromium.Chromium",
      .keychain_service = "Chromium Safe Storage",
      .keychain_account = "Chromium"},
+    // Helium (#607): ungoogled-chromium with its own folder and key
+    // (helium-macos change-product-dir-name.patch, change-keychain-name.patch;
+    // its bundle id from helium's change-chromium-branding.patch).
+    {.name = u"Helium",
+     .engine = Engine::kChromium,
+     .data_dir = "net.imput.helium",
+     .bundle_id = "net.imput.helium",
+     .keychain_service = "Helium Storage Key",
+     .keychain_account = "Helium"},
     {.name = u"Floorp",
      .engine = Engine::kGecko,
      .data_dir = "Floorp",
@@ -243,6 +252,17 @@ constexpr KnownBrowser kBrowsers[] = {
                   ".var/app/org.chromium.Chromium/config/chromium",
                   "org.chromium.Chromium",
                   "chromium",
+                  "Chromium Safe Storage",
+                  "chromium",
+                  "Chromium Keys"),
+    // Helium (#607): its folder from helium-linux's
+    // change-chromium-branding.patch (the AppImage and the .deb alike; it has
+    // no Flatpak), its app id that patch's RDN, its icon "helium". It keeps
+    // Chromium's keyring names (no patch of Helium's renames them).
+    ChromiumBased(u"Helium",
+                  ".config/net.imput.helium",
+                  "net.imput.helium",
+                  "helium",
                   "Chromium Safe Storage",
                   "chromium",
                   "Chromium Keys"),
