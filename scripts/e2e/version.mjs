@@ -19,7 +19,7 @@ const expected = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
 const [chrome] = process.env.KOAN_CHROME_ARGS.split('\n').filter(Boolean);
 const run = flag => execFileSync(chrome, [flag], { encoding: 'utf8', timeout: 30000 });
 
-const { product } = await browserCall('Browser.getVersion');
+const { product } = (await browserCall('Browser.getVersion')).result;
 const chromium = product.split('/')[1];
 
 const out = run('--version');
