@@ -132,7 +132,8 @@ ToolResult RunTool(const std::vector<std::string>& argv,
                    base::TimeDelta timeout,
                    std::string* output);
 
-// codesign --verify --deep --strict -R `requirement` `app`.
+// codesign --verify --deep --strict -R `requirement` `app`, with
+// `requirement`'s text (CodesignRequirementArgument()).
 ToolResult VerifyCodeSignature(const base::FilePath& app,
                                const std::string& requirement,
                                std::string* output);

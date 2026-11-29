@@ -175,6 +175,12 @@ inline constexpr char kReleaseCertificateSha1[] =
 // staged copy must meet (codesign --verify --deep --strict -R).
 std::string ReleaseCodeRequirement();
 
+// `codesign -R`'s argument for `requirement`, a requirement's text with or
+// without the leading '=' (ReleaseCodeRequirement() and the test hooks' have
+// it, DesignatedRequirementFromCodesign()'s doesn't). Without the '=',
+// codesign reads the argument as a file's path.
+std::string CodesignRequirementArgument(std::string_view requirement);
+
 // What the staged copy's Info.plist says.
 struct StagedBundle {
   std::string bundle_id;

@@ -320,6 +320,13 @@ std::string ReleaseCodeRequirement() {
       {"=certificate leaf = H\"", kReleaseCertificateSha1, "\""});
 }
 
+std::string CodesignRequirementArgument(std::string_view requirement) {
+  if (base::StartsWith(requirement, "=")) {
+    return std::string(requirement);
+  }
+  return base::StrCat({"=", requirement});
+}
+
 bool IsRejection(PrepareError error) {
   switch (error) {
     case PrepareError::kSignature:

@@ -416,7 +416,7 @@ ToolResult VerifyCodeSignature(const base::FilePath& app,
   // -R pins the certificate; the designated requirement's text isn't
   // compared (the release certificate's reads `certificate root`, #458).
   return RunTool({kCodesign, "--verify", "--deep", "--strict", "-R",
-                  requirement, app.value()},
+                  CodesignRequirementArgument(requirement), app.value()},
                  kCodesignTimeout, output);
 }
 

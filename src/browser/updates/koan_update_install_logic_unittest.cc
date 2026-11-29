@@ -314,6 +314,28 @@ TEST(KoanUpdateInstallTest, DesignatedRequirementFromCodesign) {
             std::nullopt);
 }
 
+// codesign -R reads an argument without a leading '=' as a file's path, so
+// the swap back (the old app's requirement, as `codesign -d -r-` printed it)
+// failed with "No such file or directory" (#568's Mac test).
+TEST(KoanUpdateInstallTest, CodesignRequirementArgument) {
+  const std::optional<std::string> old_requirement =
+      DesignatedRequirementFromCodesign(
+          "# designated => cdhash H\"0123abcd\"\n");
+  ASSERT_TRUE(old_requirement);
+  EXPECT_EQ(CodesignRequirementArgument(*old_requirement),
+            R"(=cdhash H"0123abcd")");
+  EXPECT_EQ(CodesignRequirementArgument(
+                R"(identifier "org.koan.Koan" and anchor apple generic)"),
+            R"(=identifier "org.koan.Koan" and anchor apple generic)");
+  // The release pin and the test hooks' requirement have it already.
+  EXPECT_EQ(CodesignRequirementArgument(ReleaseCodeRequirement()),
+            ReleaseCodeRequirement());
+  EXPECT_EQ(CodesignRequirementArgument("=identifier \"a\""),
+            "=identifier \"a\"");
+  // Never a path, even for nothing: codesign rejects a bare '='.
+  EXPECT_EQ(CodesignRequirementArgument(""), "=");
+}
+
 TEST(KoanUpdateInstallTest, LaunchDecisions) {
   const base::FilePath app = P("/Applications/Koan.app");
   EXPECT_EQ(DecideOnLaunch(std::nullopt, "0.0.3", app).action,
