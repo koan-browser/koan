@@ -67,7 +67,13 @@ const PAGE = `http://127.0.0.1:${server.address().port}/glance_keys.html`;
 }
 
 const glanceOpen = async () => shownViews(await views(), 'KoanGlanceView').length > 0;
-const barOpen = async () => shownViews(await views(), 'KoanUrlBarBackdrop').length > 0;
+// The URL bar is open: floating over the page, or (over a Glance) in place
+// in the sidebar with the Glance page's address.
+const barOpen = async () => {
+  const vs = await views();
+  return shownViews(vs, 'KoanUrlBarBackdrop').length > 0 ||
+      shownViews(vs, 'OmniboxViewViews').some(v => (v.props.Text ?? '').includes('glance=1'));
+};
 const tab = async () => (await pages()).find(p => p.url === PAGE);
 const glancePage = async () => (await pages()).find(p => p.url.includes('glance=1'));
 

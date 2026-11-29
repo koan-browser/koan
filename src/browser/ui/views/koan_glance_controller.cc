@@ -1283,7 +1283,8 @@ void KoanGlanceController::FocusPage() {
     return;
   }
   // macOS: the card's window becomes key again (the URL bar made the
-  // browser window key). Elsewhere a no-op: the card can't be activated.
+  // browser window key). Elsewhere it activates the browser window, the
+  // card's activatable ancestor, which already is.
   widget_->Activate();
   view_->web_view()->RequestFocus();
 }
