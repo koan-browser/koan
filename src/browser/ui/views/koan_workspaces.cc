@@ -36,6 +36,8 @@
 #include "chrome/browser/search/search.h"
 #include "chrome/browser/sessions/exit_type_service.h"
 #include "chrome/browser/sessions/session_restore.h"
+#include "chrome/browser/sessions/session_service.h"
+#include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
 #include "chrome/browser/tab_list/tab_removed_reason.h"
 #include "chrome/browser/themes/theme_service.h"
@@ -3090,6 +3092,20 @@ void KoanWorkspaceController::OnTabStripModelChanged(
       }
       // Zen's Space routing: a new page may belong in another Space.
       space_routing_->OnTabInserted(inserted.tab, selection.old_tab);
+    }
+  }
+  // The session's selected tab is an index, and upstream writes it only when
+  // the selection changes, a tab is inserted before it or one is removed. A
+  // move that takes the selected tab along (pinning it, adding it to the
+  // Essentials, a drag) left the old index, so a restart selected the tab
+  // that took its place (#614).
+  if (change.type() == TabStripModelChange::kMoved &&
+      tab_strip_model->active_index() != TabStripModel::kNoTab) {
+    if (SessionService* session =
+            SessionServiceFactory::GetForProfileIfExisting(
+                browser_view_->GetProfile())) {
+      session->SetSelectedTabInWindow(browser_view_->browser()->GetSessionID(),
+                                      tab_strip_model->active_index());
     }
   }
   if (change.type() == TabStripModelChange::kRemoved) {

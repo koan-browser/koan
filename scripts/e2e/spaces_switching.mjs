@@ -16,11 +16,12 @@
 //
 //   scripts/e2e/run.sh spaces_switching
 import { spawn } from 'node:child_process';
+import { openSync } from 'node:fs';
 import { servePages } from '../perf/pages_server.mjs';
 import {
   CDP_PORT, CTRL, ALT, UI_PORT, browserCall, check, connect, createSpace, evalIn, finish, key,
   menuMouse, onPage, openMenus, pages, sleep, tabMenuCommand, viewEvent, viewMouse, viewTree,
-  visiblePage, waitFor, windowTints, ACCEL, NATIVE_MENUS, NATIVE_MENU_WHY,
+  visiblePage, waitFor, windowTints, ACCEL, NATIVE_MENUS, NATIVE_MENU_WHY, SHIFT,
 } from './lib/koan.mjs';
 import { IS_MAC, askTestHelper, skipped } from './lib/mac.mjs';
 
@@ -121,8 +122,9 @@ async function unloadOthers(from, others) {
     return;
   }
   const menu = await headerMenu();
-  // ... Unload Space, Unload All Other Spaces, Create Space, Delete Space.
-  await menuMouse(menu, menu.items.at(-3));
+  // ... Unload Space, Unload All Other Spaces, Create Space, Delete Space,
+  // Space Routing Settings.
+  await menuMouse(menu, menu.items.at(-4));
   await sleep(2000);
 }
 
@@ -229,7 +231,12 @@ if (NATIVE_MENUS) {
   const tints = await windowTints();
   check('Two windows on different Spaces show different colours',
         !!seed && tints.includes(seed) && tints.includes(0), JSON.stringify(tints));
-  await browserCall('Target.closeTarget', { targetId: second });
+  // Closed with its window (Close Window): with Spaces it has the first
+  // window's synced tabs too, and a window left open would come back
+  // after the restart.
+  const secondPage = await waitFor(async () => (await pages()).find(p => p.id === second));
+  await key(secondPage, 87, ACCEL | SHIFT, 'w');
+  await waitFor(async () => (await windowTints()).length === 1);
   await sleep(1500);
 }
 // Back with Ctrl+Alt+Left. (Right after the theme menu, with the emoji
@@ -266,7 +273,9 @@ for (let i = 0; i < 40; i++) {
 }
 await sleep(2000);
 const args = process.env.KOAN_CHROME_ARGS.split('\n').filter(Boolean);
-const relaunched = spawn(args[0], args.slice(1), { stdio: 'ignore' });
+// Its output goes on in the browser's log (shown when the suite fails).
+const log = process.env.KOAN_LOG ? openSync(process.env.KOAN_LOG, 'a') : 'ignore';
+const relaunched = spawn(args[0], args.slice(1), { stdio: ['ignore', log, log] });
 // Never leave it running (it would hold the test ports), even on a crash.
 process.on('exit', () => relaunched.kill());
 for (let i = 0; i < 60; i++) {
@@ -320,8 +329,11 @@ if (NATIVE_MENUS) {
                    !v.path.includes('PinnedTabContainerView'))
       .sort((a, b) => a.ay - b.ay);
   const moved = spaceTabs.at(-1);  // c2, the newest
+  // One after the other: UI DevTools takes one connection at a time and
+  // leaves a second one waiting. (Not waiting for the release's answer:
+  // the menu it opens can hold it.)
   for (const type of ['mousePressed', 'mouseReleased']) {
-    viewEvent(moved, 'DOM.dispatchMouseEvent',
+    await viewEvent(moved, 'DOM.dispatchMouseEvent',
               { type, x: 10, y: 10, button: 'right', wheelDirection: 'none' }, false);
   }
   await sleep(1500);
