@@ -260,12 +260,15 @@ class KoanSpaceTunnels::Entry : public remote::SshTunnel::Observer,
   Entry(const Entry&) = delete;
   Entry& operator=(const Entry&) = delete;
   ~Entry() override {
-    // Before the tunnel: its prompts are this entry's.
-    CloseAllPrompts();
+    stop_timer_.Stop();
+    // The system events point at the tunnel; the tunnel (stopping ssh) may
+    // still cancel its prompts here, so it goes while the entry is whole.
     events_.reset();
     if (tunnel_) {
       tunnel_->RemoveObserver(this);
     }
+    tunnel_.reset();
+    CloseAllPrompts();
   }
 
   const containers::ContainerId& container() const { return container_; }
@@ -663,8 +666,11 @@ void KoanSpaceTunnels::Recount() {
     wanted.insert(key);
     std::unique_ptr<Entry>& entry = entries_[key];
     if (!entry || entry->host() != container.proxy->ssh) {
-      // A new host is a new tunnel.
+      // A new host is a new tunnel. Until it is up, nothing: not the old
+      // tunnel's port, which another program could take once ssh is gone.
       entry.reset();
+      containers::ContainerProxies::For(profile_)->SetRuntimeProxy(
+          container.id, containers::RuntimeProxy::Disconnected());
       entry = std::make_unique<Entry>(this, container.id, container.proxy->ssh,
                                       IsSandboxed() ? nullptr : platform());
       changed = true;
