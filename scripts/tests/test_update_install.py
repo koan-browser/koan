@@ -74,8 +74,11 @@ class UpdateInstallTest(unittest.TestCase):
     self.assertIn('ditto "$app" "$stage/$name.app"', package)
     self.assertIn('plutil -extract KoanVersion', package)
     release = _read('.github/workflows/release.yml')
-    self.assertIn('update_manifest.py make --platform mac-arm64', release)
-    self.assertIn('releases/download/$TAG/$DMG', release)
+    # The manifest's mac-arm64 entry is the disk image, at its URL in the
+    # release (one `make` per platform).
+    self.assertIn('"mac-arm64 $DMG"', release)
+    self.assertIn('update_manifest.py make --platform "$platform"', release)
+    self.assertIn('releases/download/$TAG/$file', release)
 
 
 if __name__ == '__main__':
