@@ -8,10 +8,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <array>
@@ -40,6 +43,13 @@
 #include "build/build_config.h"
 #include "koan/browser/remote/koan_ssh_askpass_server.h"
 #include "koan/browser/remote/koan_ssh_command.h"
+#include "koan/browser/remote/koan_ssh_failure.h"
+
+#if BUILDFLAG(IS_APPLE)
+#include <sys/mount.h>
+#else
+#include <sys/statvfs.h>
+#endif
 
 namespace koan::remote {
 
@@ -53,6 +63,11 @@ constexpr base::TimeDelta kReapPoll = base::Milliseconds(20);
 constexpr size_t kMaxStderrLine = 4096;
 // The supervisor's end of its exit pipe (BuildSupervisedArgv()).
 constexpr int kExitPipeFd = 4;
+// How long `ssh -G` may take to print the effective config (a config's
+// "Match exec" runs a command).
+constexpr base::TimeDelta kConfigQueryTimeout = base::Seconds(10);
+// ssh -G prints a few kilobytes; more than this isn't a config dump.
+constexpr size_t kMaxConfigDump = 1024 * 1024;
 
 constexpr base::TaskTraits kBlockingTraits = {
     base::MayBlock(), base::TaskPriority::USER_VISIBLE,
@@ -66,16 +81,110 @@ bool IsTrustedSystemExecutable(const base::FilePath& path) {
          access(path.value().c_str(), X_OK) == 0;
 }
 
+bool SetBlocking(int fd) {
+  const int flags = fcntl(fd, F_GETFL);
+  return flags != -1 && fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == 0;
+}
+
+// Whether files in `dir` can be executed: its file system isn't mounted
+// noexec. (A noexec /tmp is a common hardening setting on Linux.)
+bool IsOnExecutableFileSystem(const base::FilePath& dir) {
+#if BUILDFLAG(IS_APPLE)
+  struct statfs info;
+  return statfs(dir.value().c_str(), &info) == 0 &&
+         (info.f_flags & MNT_NOEXEC) == 0;
+#else
+  struct statvfs info;
+  return statvfs(dir.value().c_str(), &info) == 0 &&
+         (info.f_flag & ST_NOEXEC) == 0;
+#endif
+}
+
+// Whether `path` is a directory of this user's that only they can use (it is
+// made so if it is theirs).
+bool IsPrivateDirectory(const base::FilePath& path) {
+  struct stat info;
+  if (lstat(path.value().c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
+      info.st_uid != geteuid()) {
+    return false;
+  }
+  return (info.st_mode & 0777) == 0700 ||
+         chmod(path.value().c_str(), 0700) == 0;
+}
+
+// Runs `argv` in a process group of its own, with no stdin and stderr, and
+// returns what it printed if it exited with 0 within `timeout`. Kills the
+// group either way. Blocking.
+std::optional<std::string> ReadOutputOf(const std::vector<std::string>& argv,
+                                        const base::EnvironmentMap& environment,
+                                        base::TimeDelta timeout) {
+  std::array<int, 2> fds;
+  if (!base::CreateLocalNonBlockingPipe(fds)) {
+    return std::nullopt;
+  }
+  base::ScopedFD read_end(fds[0]);
+  base::ScopedFD write_end(fds[1]);
+  base::ScopedFD dev_null(HANDLE_EINTR(open("/dev/null", O_RDWR | O_CLOEXEC)));
+  if (!dev_null.is_valid() || !SetBlocking(write_end.get())) {
+    return std::nullopt;
+  }
+  base::LaunchOptions options;
+  options.fds_to_remap = {{dev_null.get(), STDIN_FILENO},
+                          {write_end.get(), STDOUT_FILENO},
+                          {dev_null.get(), STDERR_FILENO}};
+  options.new_process_group = true;
+  options.environment = environment;
+  base::Process process = base::LaunchProcess(argv, options);
+  write_end.reset();
+  if (!process.IsValid()) {
+    return std::nullopt;
+  }
+  std::string output;
+  bool complete = false;
+  const base::TimeTicks deadline = base::TimeTicks::Now() + timeout;
+  while (output.size() <= kMaxConfigDump) {
+    const base::TimeDelta left = deadline - base::TimeTicks::Now();
+    if (!left.is_positive()) {
+      break;
+    }
+    pollfd watched = {read_end.get(), POLLIN, 0};
+    const int ready = HANDLE_EINTR(
+        poll(&watched, 1, static_cast<int>(left.InMillisecondsRoundedUp())));
+    if (ready <= 0) {
+      break;
+    }
+    std::array<char, 4096> buffer;
+    const ssize_t n =
+        HANDLE_EINTR(read(read_end.get(), buffer.data(), buffer.size()));
+    if (n == 0) {
+      complete = true;
+      break;
+    }
+    if (n < 0) {
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        continue;
+      }
+      break;
+    }
+    output.append(
+        base::as_string_view(base::span(buffer).first(static_cast<size_t>(n))));
+  }
+  // Whatever is left of it (a "Match exec" command) goes; not reaped yet,
+  // so the group id is still its own.
+  kill(-process.Pid(), SIGKILL);
+  int status = 0;
+  if (HANDLE_EINTR(waitpid(process.Pid(), &status, 0)) != process.Pid() ||
+      !complete || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    return std::nullopt;
+  }
+  return output;
+}
+
 base::FilePath ResolveTrusted(const char* path) {
   base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
                                                 base::BlockingType::MAY_BLOCK);
   const base::FilePath file(path);
   return IsTrustedSystemExecutable(file) ? file : base::FilePath();
-}
-
-bool SetBlocking(int fd) {
-  const int flags = fcntl(fd, F_GETFL);
-  return flags != -1 && fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == 0;
 }
 
 // A pipe with close-on-exec on both ends; the end `child_end` (0 read,
@@ -137,12 +246,16 @@ class SshProcessIo {
   };
 
   // `ssh_argv_for_testing`, if not empty, runs in place of ssh.
+  // `helper_fallback_dir` is where the askpass helper goes when the
+  // temporary folder is mounted noexec (empty: nowhere).
   SshProcessIo(SshDestination destination,
                uint16_t port,
+               base::FilePath helper_fallback_dir,
                std::vector<std::string> ssh_argv_for_testing,
                Callbacks callbacks)
       : destination_(std::move(destination)),
         port_(port),
+        helper_fallback_dir_(std::move(helper_fallback_dir)),
         ssh_argv_for_testing_(std::move(ssh_argv_for_testing)),
         callbacks_(std::move(callbacks)) {}
 
@@ -171,16 +284,20 @@ class SshProcessIo {
   }
 
   // Launches the supervisor. Returns the write end of its stdin pipe, or an
-  // invalid fd (and runs on_exit) on failure.
+  // invalid fd on failure, after a stderr line saying why and on_exit with
+  // one of the kSshExit* codes.
   base::ScopedFD Start() {
     DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
     base::ScopedBlockingCall scoped_blocking_call(
         FROM_HERE, base::BlockingType::MAY_BLOCK);
-    base::ScopedFD stdin_write = Launch();
+    base::ScopedFD stdin_write;
+    const LaunchError error = Launch(stdin_write);
     if (!stdin_write.is_valid()) {
       askpass_.reset();
-      std::move(callbacks_.on_exit)
-          .Run(SshTunnelPlatform::kLaunchFailedExitCode);
+      if (!error.reason.empty()) {
+        callbacks_.on_stderr_line.Run(std::string(error.reason));
+      }
+      std::move(callbacks_.on_exit).Run(error.exit_code);
     }
     return stdin_write;
   }
@@ -192,28 +309,99 @@ class SshProcessIo {
     }
   }
 
+  // Why Launch() failed, as Start() reports it.
+  struct LaunchError {
+    int exit_code = kSshExitLaunchFailed;
+    std::string_view reason;
+  };
+
  private:
-  base::ScopedFD Launch() {
-    const base::FilePath sh = ResolveSystemShell();
-    std::vector<std::string> ssh_argv = ssh_argv_for_testing_;
-    if (ssh_argv.empty()) {
-      const base::FilePath ssh = ResolveSystemSsh();
-      if (ssh.empty()) {
-        return base::ScopedFD();
-      }
-      ssh_argv = BuildSshTunnelArgv(ssh, destination_, port_);
-      // --koan-ssh-config=<absolute file>: that config instead of the
-      // user's (ssh -F), for tests with throwaway keys and known hosts.
-      const base::FilePath config =
-          base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
-              kSshConfigSwitch);
-      if (config.IsAbsolute()) {
-        ssh_argv.insert(ssh_argv.begin() + 1, {"-F", config.value()});
-      }
-    }
-    if (sh.empty() || !dir_.CreateUniqueTempDir() ||
+  // A fresh 0700 directory for the askpass helper in the temporary folder,
+  // or, if that is mounted noexec, in helper_fallback_dir_. False if there is
+  // none: a helper ssh can't run would make it send an empty password.
+  bool CreateHelperDir(LaunchError& error) {
+    if (!dir_.CreateUniqueTempDir() ||
         !base::SetPosixFilePermissions(dir_.GetPath(), 0700)) {
-      return base::ScopedFD();
+      error.reason = "Koan couldn't create the tunnel's temporary folder.";
+      return false;
+    }
+    if (IsOnExecutableFileSystem(dir_.GetPath())) {
+      return true;
+    }
+    if (!dir_.Delete()) {
+      error.reason = "Koan couldn't create the tunnel's temporary folder.";
+      return false;
+    }
+    error = {kSshExitNoHelperDir,
+             "Koan can't run ssh's sign-in helper: the temporary folder is "
+             "mounted noexec, and the profile folder can't be used either."};
+    base::FilePath dir;
+    if (helper_fallback_dir_.empty() ||
+        !base::CreateDirectory(helper_fallback_dir_) ||
+        !IsPrivateDirectory(helper_fallback_dir_) ||
+        !IsOnExecutableFileSystem(helper_fallback_dir_) ||
+        !base::CreateTemporaryDirInDir(helper_fallback_dir_, "ssh-", &dir)) {
+      return false;
+    }
+    if (!dir_.Set(dir) || !base::SetPosixFilePermissions(dir, 0700)) {
+      error = LaunchError();
+      error.reason = "Koan couldn't create the tunnel's temporary folder.";
+      return false;
+    }
+    return true;
+  }
+
+  // ssh's arguments for the tunnel, or nullopt (and `error`).
+  std::optional<std::vector<std::string>> BuildArgv(
+      const base::EnvironmentMap& environment,
+      LaunchError& error) {
+    if (!ssh_argv_for_testing_.empty()) {
+      return ssh_argv_for_testing_;
+    }
+    const base::FilePath ssh = ResolveSystemSsh();
+    if (ssh.empty()) {
+      error = {kSshExitNotFound, std::string_view()};
+      return std::nullopt;
+    }
+    std::vector<std::string> argv =
+        BuildSshTunnelArgv(ssh, destination_, port_);
+    // --koan-ssh-config=<absolute file>: that config instead of the user's
+    // (ssh -F), for tests with throwaway keys and known hosts. Refused, not
+    // ignored, if unsafe: ignoring it would use the user's own config.
+    const base::CommandLine& command_line =
+        *base::CommandLine::ForCurrentProcess();
+    if (command_line.HasSwitch(kSshConfigSwitch)) {
+      const base::FilePath config =
+          command_line.GetSwitchValuePath(kSshConfigSwitch);
+      const std::string_view unsafe = UnsafeSshConfigReason(config);
+      if (!unsafe.empty()) {
+        error = {kSshExitUnsafeConfig, unsafe};
+        return std::nullopt;
+      }
+      argv.insert(argv.begin() + 1, {"-F", config.value()});
+    }
+    // The user's StrictHostKeyChecking decides whether ssh asks about an
+    // unknown host key, and "accept-new" or "no" would add one with no
+    // Trust dialog. ssh -G prints the value that applies to this host; Koan
+    // asks unless it's "yes" (stricter: an unknown key fails) or "ask". If
+    // ssh -G fails, ssh itself would fail the same way; asking is the safe
+    // side.
+    const std::optional<std::string> dump = ReadOutputOf(
+        SshConfigQueryArgv(argv), environment, kConfigQueryTimeout);
+    if (!dump || ShouldForceHostKeyPrompt(*dump)) {
+      ForceHostKeyPrompt(argv);
+    }
+    return argv;
+  }
+
+  LaunchError Launch(base::ScopedFD& stdin_write_out) {
+    LaunchError error;
+    const base::FilePath sh = ResolveSystemShell();
+    if (sh.empty()) {
+      return {kSshExitNotFound, std::string_view()};
+    }
+    if (!CreateHelperDir(error)) {
+      return error;
     }
     askpass_ = SshAskpassServer::Create(
         dir_.GetPath(),
@@ -222,19 +410,33 @@ class SshProcessIo {
         base::BindRepeating(&SshProcessIo::OnBadPromptRequest,
                             weak_factory_.GetWeakPtr()));
     if (!askpass_) {
-      return base::ScopedFD();
+      error.reason = "Koan couldn't set up ssh's sign-in helper.";
+      return error;
     }
+    // On Linux, access() also checks the mount's noexec.
+    if (access(askpass_->helper_path().value().c_str(), X_OK) != 0) {
+      return {kSshExitNoHelperDir,
+              "Koan can't run ssh's sign-in helper from its folder."};
+    }
+    base::EnvironmentMap environment = BuildSshEnvironment(
+        askpass_->helper_path(), *base::Environment::Create());
+    std::optional<std::vector<std::string>> ssh_argv =
+        BuildArgv(environment, error);
+    if (!ssh_argv) {
+      return error;
+    }
+    error.reason = "Koan couldn't create the tunnel's pipes.";
     base::ScopedFD stdin_read, stdin_write, stderr_read, stderr_write,
         exit_read, exit_write;
     if (!CreateChildPipe(0, &stdin_read, &stdin_write) ||
         !CreateChildPipe(1, &stderr_read, &stderr_write) ||
         !CreateChildPipe(1, &exit_read, &exit_write)) {
-      return base::ScopedFD();
+      return error;
     }
     base::ScopedFD dev_null(
         HANDLE_EINTR(open("/dev/null", O_RDWR | O_CLOEXEC)));
     if (!dev_null.is_valid()) {
-      return base::ScopedFD();
+      return error;
     }
     base::LaunchOptions options;
     options.fds_to_remap = {{stdin_read.get(), STDIN_FILENO},
@@ -242,11 +444,11 @@ class SshProcessIo {
                             {stderr_write.get(), STDERR_FILENO},
                             {exit_write.get(), kExitPipeFd}};
     options.new_process_group = true;
-    options.environment = BuildSshEnvironment(askpass_->helper_path(),
-                                              *base::Environment::Create());
-    process_ = base::LaunchProcess(BuildSupervisedArgv(sh, ssh_argv), options);
+    options.environment = std::move(environment);
+    process_ = base::LaunchProcess(BuildSupervisedArgv(sh, *ssh_argv), options);
     if (!process_.IsValid()) {
-      return base::ScopedFD();
+      error.reason = "Koan couldn't start ssh.";
+      return error;
     }
     // The supervisor leads its group: its pid is the group's id.
     askpass_->SetProcessGroup(process_.Pid());
@@ -258,7 +460,8 @@ class SshProcessIo {
     exit_watch_ = base::FileDescriptorWatcher::WatchReadable(
         exit_pipe_.get(), base::BindRepeating(&SshProcessIo::OnExitPipeReadable,
                                               base::Unretained(this)));
-    return stdin_write;
+    stdin_write_out = std::move(stdin_write);
+    return error;
   }
 
   void OnPrompt(int id, SshPrompt prompt) {
@@ -343,6 +546,7 @@ class SshProcessIo {
 
   const SshDestination destination_;
   const uint16_t port_;
+  const base::FilePath helper_fallback_dir_;
   const std::vector<std::string> ssh_argv_for_testing_;
   Callbacks callbacks_;
   base::ScopedTempDir dir_;
@@ -363,6 +567,7 @@ class SshProcessHandle : public SshTunnelPlatform::Process {
  public:
   SshProcessHandle(const SshDestination& destination,
                    uint16_t port,
+                   const base::FilePath& helper_fallback_dir,
                    std::vector<std::string> ssh_argv_for_testing,
                    SshTunnelPlatform::ProcessCallbacks callbacks)
       : callbacks_(std::move(callbacks)) {
@@ -380,7 +585,7 @@ class SshProcessHandle : public SshTunnelPlatform::Process {
         base::BindOnce(&SshProcessHandle::OnExit, weak_factory_.GetWeakPtr()));
     io_ = base::SequenceBound<SshProcessIo>(
         base::ThreadPool::CreateSequencedTaskRunner(kBlockingTraits),
-        destination, port, std::move(ssh_argv_for_testing),
+        destination, port, helper_fallback_dir, std::move(ssh_argv_for_testing),
         std::move(io_callbacks));
     // If this handle is gone by the reply, dropping the fd closes the pipe.
     io_.AsyncCall(&SshProcessIo::Start)
@@ -525,7 +730,35 @@ bool ProbeSocks5(uint16_t port) {
   return reply[0] == 0x05 && reply[1] == 0x00;
 }
 
-SshTunnelPlatformPosix::SshTunnelPlatformPosix() = default;
+// ssh checks ~/.ssh/config itself (readconf.c, SSHCONF_CHECKPERM), but not a
+// -F file: anyone who could change the file could add a ProxyCommand.
+std::string_view UnsafeSshConfigReason(const base::FilePath& path) {
+  base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
+                                                base::BlockingType::MAY_BLOCK);
+  constexpr std::string_view kReason =
+      "Koan refused --koan-ssh-config: it must be the absolute path of a "
+      "file you own that no one else can change.";
+  if (!path.IsAbsolute()) {
+    return kReason;
+  }
+  struct stat info;
+  if (lstat(path.value().c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
+      info.st_uid != geteuid() || (info.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+    return kReason;
+  }
+  struct stat parent;
+  if (stat(path.DirName().value().c_str(), &parent) != 0 ||
+      ((parent.st_mode & (S_IWGRP | S_IWOTH)) != 0 &&
+       (parent.st_mode & S_ISVTX) == 0) ||
+      (parent.st_uid != geteuid() && parent.st_uid != 0)) {
+    return kReason;
+  }
+  return std::string_view();
+}
+
+SshTunnelPlatformPosix::SshTunnelPlatformPosix(
+    base::FilePath helper_fallback_dir)
+    : helper_fallback_dir_(std::move(helper_fallback_dir)) {}
 SshTunnelPlatformPosix::~SshTunnelPlatformPosix() = default;
 
 std::unique_ptr<SshTunnelPlatform::Process> SshTunnelPlatformPosix::Launch(
@@ -533,7 +766,8 @@ std::unique_ptr<SshTunnelPlatform::Process> SshTunnelPlatformPosix::Launch(
     uint16_t port,
     ProcessCallbacks callbacks) {
   return std::make_unique<SshProcessHandle>(
-      destination, port, ssh_argv_for_testing_, std::move(callbacks));
+      destination, port, helper_fallback_dir_, ssh_argv_for_testing_,
+      std::move(callbacks));
 }
 
 void SshTunnelPlatformPosix::PickPort(

@@ -65,6 +65,7 @@ void SshTunnel::Stop() {
   process_.reset();
   retry_timer_.Stop();
   probe_timer_.Stop();
+  confirm_timer_.Stop();
   CancelPrompts();
   ResetBackoff();
   status_ = SshTunnelStatus();
@@ -83,8 +84,10 @@ void SshTunnel::Reconnect() {
 void SshTunnel::OnSuspend() {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   suspended_ = true;
-  // A retry waits for the resume.
+  // A retry waits for the resume, and the time asleep doesn't count against
+  // a connecting attempt.
   retry_timer_.Stop();
+  confirm_timer_.Stop();
 }
 
 void SshTunnel::OnResume() {
@@ -94,6 +97,9 @@ void SshTunnel::OnResume() {
     ResetBackoff();
     BeginAttempt();
     return;
+  }
+  if (status_.state == SshTunnelState::kConnecting && process_) {
+    StartConfirmTimer();
   }
   RestartIfStale();
 }
@@ -153,6 +159,7 @@ void SshTunnel::BeginAttempt() {
   process_.reset();
   retry_timer_.Stop();
   probe_timer_.Stop();
+  confirm_timer_.Stop();
   CancelPrompts();
   stderr_lines_.clear();
   forward_ = ForwardState::kWaiting;
@@ -195,6 +202,26 @@ void SshTunnel::OnPortPicked(int attempt, std::optional<uint16_t> port) {
   callbacks.on_exit =
       base::BindOnce(&SshTunnel::OnExit, weak_factory_.GetWeakPtr(), attempt);
   process_ = platform_->Launch(destination_, port_, std::move(callbacks));
+  if (attempt == attempt_ && process_ &&
+      status_.state == SshTunnelState::kConnecting) {
+    StartConfirmTimer();
+  }
+}
+
+void SshTunnel::StartConfirmTimer() {
+  if (suspended_) {
+    return;
+  }
+  confirm_timer_.Start(
+      FROM_HERE, kConfirmTimeout,
+      base::BindOnce(&SshTunnel::OnConfirmTimeout, base::Unretained(this)));
+}
+
+void SshTunnel::OnConfirmTimeout() {
+  if (!process_ || status_.state != SshTunnelState::kConnecting) {
+    return;
+  }
+  EndAttempt(SshFailure::kNotConfirmed, SshFailureDetail(stderr_lines_));
 }
 
 void SshTunnel::OnStderrLine(int attempt, std::string line) {
@@ -207,18 +234,34 @@ void SshTunnel::OnStderrLine(int attempt, std::string line) {
 }
 
 void SshTunnel::OnForwardLine(SshForwardLine line) {
-  if (!process_ || forward_ == ForwardState::kListening) {
+  if (!process_ || line == SshForwardLine::kOther) {
     return;
+  }
+  if (line == SshForwardLine::kAuthenticated) {
+    // ssh's own line comes after the server's banner and prompts, and after
+    // a ProxyJump's: whatever looked like a forward line before it wasn't
+    // ssh's. Once the port is ssh's, nothing undoes that.
+    if (forward_ != ForwardState::kListening) {
+      forward_ = ForwardState::kAuthenticated;
+    }
+    return;
+  }
+  if (forward_ == ForwardState::kWaiting) {
+    return;  // The server's (or a ProxyCommand's) text, not ssh's.
   }
   switch (line) {
     case SshForwardLine::kOther:
+    case SshForwardLine::kAuthenticated:
       return;
     case SshForwardLine::kBinding:
-      forward_ = ForwardState::kBinding;
+      if (forward_ == ForwardState::kAuthenticated) {
+        forward_ = ForwardState::kBinding;
+      }
       return;
     case SshForwardLine::kFailed:
       // ssh would carry on without the forward (ExitOnForwardFailure=no, so
-      // that the user's own forwards can fail harmlessly).
+      // that the user's own forwards can fail harmlessly). Even after the
+      // session line: the port isn't ssh's.
       EndAttempt(SshFailure::kPortInUse, SshFailureDetail(stderr_lines_));
       return;
     case SshForwardLine::kUnsupported:
@@ -246,6 +289,9 @@ void SshTunnel::OnPrompt(int attempt,
   }
   // ssh asks one question at a time: a new one ends any notice.
   CancelPrompts();
+  // The user's time doesn't count; the watchdog starts again once they
+  // answer.
+  confirm_timer_.Stop();
   needed_input_ = true;
   const int id = next_prompt_id_++;
   shown_prompts_.push_back(id);
@@ -292,6 +338,7 @@ void SshTunnel::OnPromptReply(int attempt,
   std::move(reply).Run(std::move(answer));
   if (status_.state == SshTunnelState::kNeedsInput) {
     SetState(SshTunnelState::kConnecting);
+    StartConfirmTimer();
     Notify();
   }
 }
@@ -333,6 +380,7 @@ void SshTunnel::OnProbeResult(int attempt, bool ready) {
     return;
   }
   CancelPrompts();  // A notice ("touch your key") is over.
+  confirm_timer_.Stop();
   last_port_ = port_;
   connected_at_ = base::TimeTicks::Now();
   immediate_port_retries_ = 0;
@@ -348,6 +396,7 @@ void SshTunnel::EndAttempt(SshFailure failure, std::string detail) {
   ++attempt_;
   process_.reset();
   probe_timer_.Stop();
+  confirm_timer_.Stop();
   CancelPrompts();
   if (!connected_at_.is_null() &&
       base::TimeTicks::Now() - connected_at_ >= kStableConnection) {

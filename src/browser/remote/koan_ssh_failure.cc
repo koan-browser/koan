@@ -114,10 +114,13 @@ bool IsRetryableSshFailure(SshFailure failure) {
     case SshFailure::kHostUnreachable:
     case SshFailure::kPortInUse:
     case SshFailure::kConnectionLost:
+    case SshFailure::kLaunchFailed:
     case SshFailure::kUnknown:
       return true;
     case SshFailure::kNone:
     case SshFailure::kSshNotFound:
+    case SshFailure::kNoHelperDir:
+    case SshFailure::kNotConfirmed:
     case SshFailure::kSshTooOld:
     case SshFailure::kBadConfig:
     case SshFailure::kAuthFailed:
@@ -132,9 +135,20 @@ bool IsRetryableSshFailure(SshFailure failure) {
 SshFailure ClassifySshExit(const std::vector<std::string>& stderr_lines,
                            int exit_code,
                            bool was_connected) {
-  // 127/126: the supervisor couldn't run ssh.
-  if (exit_code == 127 || exit_code == 126) {
-    return SshFailure::kSshNotFound;
+  // 127/126: the supervisor couldn't run ssh. The negative codes come from
+  // Koan before ssh ran.
+  switch (exit_code) {
+    case kSshExitNotFound:
+    case 126:
+      return SshFailure::kSshNotFound;
+    case kSshExitLaunchFailed:
+      return SshFailure::kLaunchFailed;
+    case kSshExitNoHelperDir:
+      return SshFailure::kNoHelperDir;
+    case kSshExitUnsafeConfig:
+      return SshFailure::kBadConfig;
+    default:
+      break;
   }
   // The host key and the login were fine; whatever ssh (or the server's
   // text) printed, the connection dropped.
@@ -180,6 +194,11 @@ SshForwardLine ReadSshForwardLine(std::string_view line, uint16_t port) {
   const std::string port_text = base::NumberToString(port);
   if (line == "debug1: Entering interactive session.") {
     return SshForwardLine::kSessionStarted;
+  }
+  // sshconnect2.c ssh_userauth2()'s verbose() (" using '<method>'" since
+  // OpenSSH 8.9; before that it ends after the address).
+  if (line.starts_with("Authenticated to ")) {
+    return SshForwardLine::kAuthenticated;
   }
   if (line ==
       base::StrCat({"debug1: Local forwarding listening on 127.0.0.1 port ",
@@ -230,6 +249,10 @@ std::string_view SshFailureName(SshFailure failure) {
       return "none";
     case SshFailure::kSshNotFound:
       return "ssh-not-found";
+    case SshFailure::kLaunchFailed:
+      return "launch-failed";
+    case SshFailure::kNoHelperDir:
+      return "no-helper-dir";
     case SshFailure::kSshTooOld:
       return "ssh-too-old";
     case SshFailure::kBadConfig:
@@ -252,6 +275,8 @@ std::string_view SshFailureName(SshFailure failure) {
       return "connection-lost";
     case SshFailure::kCancelled:
       return "cancelled";
+    case SshFailure::kNotConfirmed:
+      return "not-confirmed";
     case SshFailure::kUnknown:
       return "unknown";
   }

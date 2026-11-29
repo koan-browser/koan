@@ -154,6 +154,40 @@ TEST(KoanSshCommandTest, TheHostIsAlwaysLastAfterDoubleDash) {
   EXPECT_EQ(std::ranges::count(argv, "-p"), 0);
 }
 
+// ssh -G with exactly the tunnel's options, so the host's Match and Host
+// blocks are evaluated as for the tunnel.
+TEST(KoanSshCommandTest, QueriesTheConfigWithTheTunnelsOwnOptions) {
+  std::vector<std::string> argv = {"/usr/bin/ssh", "-F", "/t/config",
+                                   "-N",           "--", "box"};
+  EXPECT_THAT(
+      SshConfigQueryArgv(argv),
+      ElementsAre("/usr/bin/ssh", "-G", "-F", "/t/config", "-N", "--", "box"));
+  ForceHostKeyPrompt(argv);
+  EXPECT_THAT(
+      argv, ElementsAre("/usr/bin/ssh", "-o", "StrictHostKeyChecking=ask", "-F",
+                        "/t/config", "-N", "--", "box"));
+}
+
+// As OpenSSH 10.4's ssh -G prints each StrictHostKeyChecking (readconf.c
+// fmt_intarg()): only "accept-new" and "no" would add a key with no dialog.
+TEST(KoanSshCommandTest, ForcesTheHostKeyPromptUnlessStrictOrAsk) {
+  auto dump = [](std::string_view value) {
+    return base::StrCat({"host box\nuser me\nport 22\n",
+                         "stricthostkeychecking ", value,
+                         "\nuserknownhostsfile ~/.ssh/known_hosts\n"});
+  };
+  EXPECT_TRUE(ShouldForceHostKeyPrompt(dump("accept-new")));
+  EXPECT_TRUE(ShouldForceHostKeyPrompt(dump("false")));
+  EXPECT_FALSE(ShouldForceHostKeyPrompt(dump("true")));
+  EXPECT_FALSE(ShouldForceHostKeyPrompt(dump("ask")));
+  // Unknown values and a dump without the line take the safe side.
+  EXPECT_TRUE(ShouldForceHostKeyPrompt(dump("maybe")));
+  EXPECT_TRUE(ShouldForceHostKeyPrompt("host box\nuser me\n"));
+  EXPECT_TRUE(ShouldForceHostKeyPrompt(""));
+  // The keyword must be the whole first word.
+  EXPECT_TRUE(ShouldForceHostKeyPrompt("xstricthostkeychecking true\n"));
+}
+
 TEST(KoanSshCommandTest, SupervisesSsh) {
   const std::vector<std::string> argv =
       BuildSupervisedArgv(base::FilePath("/bin/sh"), {"/usr/bin/ssh", "box"});

@@ -17,8 +17,16 @@ namespace koan::remote {
 
 enum class SshFailure {
   kNone,
-  // No usable ssh (or /bin/sh) on this machine, or launching it failed.
+  // No usable ssh (or /bin/sh) on this machine.
   kSshNotFound,
+  // Koan couldn't start ssh: its temporary folder, a pipe or the launch itself
+  // failed (a full disk, no file descriptors left). Retried.
+  kLaunchFailed,
+  // Koan found no folder its sign-in helper (SSH_ASKPASS) can run from: the
+  // temporary folder and the fallback in the profile are both mounted noexec.
+  // ssh isn't started, since a helper that can't run makes it send an empty
+  // password. Never retried.
+  kNoHelperDir,
   // ssh rejected one of the options Koan passes: older than OpenSSH 8.7.
   kSshTooOld,
   // ssh rejected the user's config or the destination.
@@ -46,15 +54,28 @@ enum class SshFailure {
   kConnectionLost,
   // The user cancelled a prompt (password, passphrase, code).
   kCancelled,
+  // ssh neither connected nor failed within SshTunnel::kConfirmTimeout (not
+  // counting the time a prompt was open): the server stalled, or ssh never
+  // printed the lines that prove the tunnel is its own. Never retried.
+  kNotConfirmed,
   // Anything else.
   kUnknown,
 };
+
+// The exit codes a tunnel's platform reports when ssh never ran: 127 is the
+// shell's own "not found"; the others are negative, so never a process's.
+inline constexpr int kSshExitNotFound = 127;
+inline constexpr int kSshExitLaunchFailed = -2;
+inline constexpr int kSshExitNoHelperDir = -3;
+// --koan-ssh-config names a file Koan won't give ssh (kBadConfig).
+inline constexpr int kSshExitUnsafeConfig = -4;
 
 // Whether the tunnel tries again by itself after `failure`.
 bool IsRetryableSshFailure(SshFailure failure);
 
 // The reason for an exit of ssh (through the supervisor) with `exit_code`
-// (-1: the supervisor was killed by a signal; 128 + N: ssh was), given its
+// (-1: the supervisor was killed by a signal; 128 + N: ssh was; or one of
+// the kSshExit* codes above), given its
 // last stderr lines, and whether this run had reached "connected".
 //
 // The server's text shares ssh's stderr: its pre-authentication banner
@@ -96,6 +117,8 @@ bool IsSshChatterLine(std::string_view line);
 // ssh sets up its forwards right after authenticating, one by one, and only
 // then enters its session (ssh.c ssh_session2(), channels.c
 // channel_setup_fwd_listener_tcpip(), clientloop.c client_loop()):
+//   Authenticated to <host> ([<address>]:<port>) using "<method>".
+//                                                            kAuthenticated
 //   debug1: Local forwarding listening on 127.0.0.1 port <port>.   kBinding
 //   bind [127.0.0.1]:<port>: Address already in use                kFailed
 //   ... (the user's own forwards) ...
@@ -104,8 +127,16 @@ bool IsSshChatterLine(std::string_view line);
 // with no kFailed between, means the port is ssh's. With "AddressFamily
 // inet6" ssh can't even look up 127.0.0.1 (kUnsupported: no kBinding, and no
 // other port would help).
+//
+// The server's banner and keyboard-interactive text (and a ProxyCommand's
+// stderr) reach the same stderr unprefixed, so they can contain any of these
+// lines. They all come before ssh's own kAuthenticated (sshconnect2.c
+// ssh_userauth2() prints it once authentication is over, and after that the
+// server's text only appears behind a prefix such as "debug1: Remote: "), so
+// the tunnel ignores every line before the last kAuthenticated.
 enum class SshForwardLine {
   kOther,
+  kAuthenticated,
   kBinding,
   kFailed,
   kUnsupported,

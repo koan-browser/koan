@@ -84,6 +84,15 @@ TEST(KoanSshFailureTest, ClassifiesOpenSshMessages) {
                       "Connection closed by UNKNOWN port 65535"}),
             SshFailure::kHostUnreachable);
   EXPECT_EQ(Classify({}, 127), SshFailure::kSshNotFound);
+  // Koan's own codes, for an ssh that never ran.
+  EXPECT_EQ(Classify({"Koan couldn't create the tunnel's pipes."},
+                     kSshExitLaunchFailed),
+            SshFailure::kLaunchFailed);
+  EXPECT_TRUE(IsRetryableSshFailure(SshFailure::kLaunchFailed));
+  EXPECT_EQ(Classify({}, kSshExitNoHelperDir), SshFailure::kNoHelperDir);
+  EXPECT_FALSE(IsRetryableSshFailure(SshFailure::kNoHelperDir));
+  EXPECT_EQ(Classify({}, kSshExitUnsafeConfig), SshFailure::kBadConfig);
+  EXPECT_FALSE(IsRetryableSshFailure(SshFailure::kNotConfirmed));
   EXPECT_EQ(Classify({}, -1, true), SshFailure::kConnectionLost);
   EXPECT_EQ(Classify({"something new"}), SshFailure::kUnknown);
 }
@@ -211,6 +220,14 @@ TEST(KoanSshFailureTest, ReadsItsOwnForwardsLines) {
   EXPECT_EQ(
       ReadSshForwardLine("debug1: Entering interactive session.\r", kPort),
       SshForwardLine::kSessionStarted);
+  // OpenSSH 8.9+ and older.
+  EXPECT_EQ(ReadSshForwardLine(
+                "Authenticated to box ([192.0.2.10]:22) using \"publickey\".\r",
+                kPort),
+            SshForwardLine::kAuthenticated);
+  EXPECT_EQ(
+      ReadSshForwardLine("Authenticated to box ([192.0.2.10]:22).", kPort),
+      SshForwardLine::kAuthenticated);
   for (const char* line :
        {"bind [127.0.0.1]:41000: Address already in use\r",
         "listen [127.0.0.1]:41000: Invalid argument",
@@ -232,6 +249,7 @@ TEST(KoanSshFailureTest, ReadsItsOwnForwardsLines) {
         "debug1: Local forwarding listening on 127.0.0.10 port 41000.",
         "Local forwarding listening on 127.0.0.1 port 41000.",
         "x debug1: Entering interactive session.",
+        "debug1: Authenticated to box",
         "bind [127.0.0.1]:4100: Address already in use",
         "bind [127.0.0.1]:410001: Address already in use",
         "bind [::1]:41000: Address already in use",

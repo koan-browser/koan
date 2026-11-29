@@ -51,7 +51,9 @@ std::string SshDestinationToString(const SshDestination& destination);
 // --koan-ssh-config=<absolute path>: ssh reads that file instead of the user's
 // ~/.ssh/config (`ssh -F`), so a test can use its own keys, known hosts and
 // no agent (ssh finds ~/.ssh through the passwd entry, not $HOME). Anyone who
-// can pass Koan a switch can already run code as the user.
+// can pass Koan a switch can already run code as the user, but the file must
+// still be the user's and writable by no one else (UnsafeSshConfigReason()),
+// or the tunnel doesn't start.
 inline constexpr char kSshConfigSwitch[] = "koan-ssh-config";
 
 // The keepalive the tunnel asks for: a dead link is noticed within
@@ -68,6 +70,20 @@ inline constexpr int kSshConnectTimeoutSeconds = 15;
 std::vector<std::string> BuildSshTunnelArgv(const base::FilePath& ssh,
                                             const SshDestination& destination,
                                             uint16_t port);
+
+// `ssh -G` with the tunnel's `ssh_argv` (BuildSshTunnelArgv(), plus any -F):
+// ssh prints the options that would apply to the host, its config's Match
+// and Host blocks evaluated, and exits without connecting.
+std::vector<std::string> SshConfigQueryArgv(
+    const std::vector<std::string>& ssh_argv);
+// Whether the `ssh -G` output `dump` sets a StrictHostKeyChecking under which
+// ssh would add an unknown host key by itself ("accept-new", "no"/"off",
+// printed as "false"), or none at all. Not for "yes" (printed as "true",
+// stricter than a prompt: an unknown key fails) or "ask".
+bool ShouldForceHostKeyPrompt(std::string_view dump);
+// Adds "-o StrictHostKeyChecking=ask" to the tunnel's `ssh_argv`; a command
+// line option wins over the config files.
+void ForceHostKeyPrompt(std::vector<std::string>& ssh_argv);
 
 // The supervisor's argv: `sh` -c <script> koan-ssh-tunnel <ssh_argv...>. It
 // must be launched in a process group of its own, with stdin a pipe whose

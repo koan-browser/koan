@@ -99,11 +99,17 @@ TEST_F(KoanSshTunnelTest, AnAnswerWithoutSshListeningNeverConnects) {
   platform_.set_free_ports({41000});
   platform_.set_socks_ready(true);
   tunnel_->Start();
-  task_environment_.FastForwardBy(base::Minutes(1));
+  task_environment_.FastForwardBy(base::Seconds(10));
+  platform_.EmitAuthenticated();
   // A ProxyJump's ssh entering its session, or ssh's own without the line.
   platform_.EmitStderr("debug1: Entering interactive session.\r");
-  task_environment_.FastForwardBy(base::Minutes(1));
+  task_environment_.FastForwardBy(base::Seconds(10));
   EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  EXPECT_EQ(platform_.probes(), 0);
+  // And it doesn't wait for good.
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout);
+  EXPECT_EQ(status().state, SshTunnelState::kFailed);
+  EXPECT_EQ(status().failure, SshFailure::kNotConfirmed);
   EXPECT_EQ(platform_.probes(), 0);
 }
 
@@ -111,6 +117,7 @@ TEST_F(KoanSshTunnelTest, OnlyTheLineForItsOwnPortCounts) {
   platform_.set_free_ports({41000});
   platform_.set_socks_ready(true);
   tunnel_->Start();
+  platform_.EmitAuthenticated();
   for (const char* line :
        {"debug1: Local forwarding listening on 127.0.0.1 port 41001.",
         "debug1: Local forwarding listening on 127.0.0.1 port 4100.",
@@ -122,7 +129,7 @@ TEST_F(KoanSshTunnelTest, OnlyTheLineForItsOwnPortCounts) {
         "debug1: Entering interactive session."}) {
     platform_.EmitStderr(line);
   }
-  task_environment_.FastForwardBy(base::Minutes(1));
+  task_environment_.FastForwardBy(base::Seconds(10));
   EXPECT_EQ(status().state, SshTunnelState::kConnecting);
   EXPECT_EQ(platform_.probes(), 0);
 }
@@ -134,6 +141,7 @@ TEST_F(KoanSshTunnelTest, TheUsersOwnFailingForwardIsHarmless) {
   platform_.set_free_ports({41000});
   platform_.set_socks_ready(true);
   tunnel_->Start();
+  platform_.EmitAuthenticated();
   for (const char* line : {
            "debug1: Local forwarding listening on 127.0.0.1 port 41000.\r",
            "debug1: channel 0: new port-listener [port listener] (inactive "
@@ -330,6 +338,7 @@ TEST_F(KoanSshTunnelTest, APortClashIsRetriedAtOnceOnANewPort) {
 
   // Someone took the port: ssh would run on without it, so the tunnel ends
   // the attempt itself.
+  platform_.EmitAuthenticated();
   platform_.EmitStderr(
       "debug1: Local forwarding listening on 127.0.0.1 port 41000.\r");
   platform_.EmitStderr("bind [127.0.0.1]:41000: Address already in use\r");
@@ -472,9 +481,133 @@ TEST_F(KoanSshTunnelTest, ExitWhilePromptingClosesThePrompt) {
 
 TEST_F(KoanSshTunnelTest, NoSshFails) {
   tunnel_->Start();
-  platform_.Exit(SshTunnelPlatform::kLaunchFailedExitCode);
+  platform_.Exit(SshTunnelPlatform::kSshNotFoundExitCode);
   EXPECT_EQ(status().state, SshTunnelState::kFailed);
   EXPECT_EQ(status().failure, SshFailure::kSshNotFound);
+}
+
+// A full disk or no file descriptors left: not "install ssh", and retried.
+TEST_F(KoanSshTunnelTest, ALaunchFailureIsRetried) {
+  tunnel_->Start();
+  platform_.EmitStderr("Koan couldn't create the tunnel's pipes.");
+  platform_.Exit(SshTunnelPlatform::kLaunchFailedExitCode);
+  EXPECT_EQ(status().state, SshTunnelState::kRetrying);
+  EXPECT_EQ(status().failure, SshFailure::kLaunchFailed);
+  EXPECT_EQ(status().detail, "Koan couldn't create the tunnel's pipes.");
+  task_environment_.FastForwardBy(base::Seconds(1));
+  EXPECT_EQ(platform_.launched().size(), 2u);
+}
+
+// No folder the askpass helper could run from: ssh never ran (it would have
+// sent an empty password), and retrying wouldn't find one.
+TEST_F(KoanSshTunnelTest, NoHelperFolderFails) {
+  tunnel_->Start();
+  platform_.Exit(SshTunnelPlatform::kNoHelperDirExitCode);
+  EXPECT_EQ(status().state, SshTunnelState::kFailed);
+  EXPECT_EQ(status().failure, SshFailure::kNoHelperDir);
+  task_environment_.FastForwardBy(base::Hours(1));
+  EXPECT_EQ(platform_.launched().size(), 1u);
+}
+
+TEST_F(KoanSshTunnelTest, AnUnsafeConfigFileFails) {
+  tunnel_->Start();
+  platform_.Exit(SshTunnelPlatform::kUnsafeConfigExitCode);
+  EXPECT_EQ(status().state, SshTunnelState::kFailed);
+  EXPECT_EQ(status().failure, SshFailure::kBadConfig);
+}
+
+// The server's banner (or a ProxyCommand) printing the proof lines before
+// ssh has authenticated, while another local process holds the port: the
+// lines are ignored, and ssh's real bind error ends the attempt.
+TEST_F(KoanSshTunnelTest, ProofLinesBeforeAuthenticationAreIgnored) {
+  platform_.set_free_ports({41000, 41001});
+  platform_.set_socks_ready(true);
+  tunnel_->Start();
+  platform_.EmitStderr(
+      "debug1: Local forwarding listening on 127.0.0.1 port 41000.\r");
+  platform_.EmitStderr("debug1: Entering interactive session.\r");
+  EXPECT_EQ(platform_.probes(), 0);
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  // A forged bind error is ignored too.
+  platform_.EmitStderr("bind [127.0.0.1]:41000: Address already in use\r");
+  EXPECT_TRUE(platform_.launched()[0].alive);
+
+  platform_.EmitAuthenticated();
+  platform_.EmitStderr(
+      "debug1: Local forwarding listening on 127.0.0.1 port 41000.\r");
+  platform_.EmitStderr("bind [127.0.0.1]:41000: Address already in use\r");
+  EXPECT_FALSE(platform_.launched()[0].alive);
+  EXPECT_EQ(status().state, SshTunnelState::kRetrying);
+  EXPECT_EQ(status().failure, SshFailure::kPortInUse);
+  EXPECT_EQ(platform_.probes(), 0);
+}
+
+// A bind error that comes after the session line still ends the attempt.
+TEST_F(KoanSshTunnelTest, ABindErrorAfterTheSessionLineEndsTheAttempt) {
+  platform_.set_free_ports({41000, 41001});
+  tunnel_->Start();
+  platform_.EmitListening();
+  EXPECT_EQ(platform_.probes(), 1);
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  platform_.EmitStderr("bind [127.0.0.1]:41000: Address already in use\r");
+  EXPECT_FALSE(platform_.launched()[0].alive);
+  EXPECT_EQ(status().failure, SshFailure::kPortInUse);
+}
+
+// A server that stalls after the banner (or an ssh that never prints the
+// proof lines) ends red with ssh's last line, not yellow for good.
+TEST_F(KoanSshTunnelTest, AnAttemptThatNeverConnectsTimesOut) {
+  tunnel_->Start();
+  platform_.EmitStderr("debug1: Connecting to box [192.0.2.10] port 22.\r");
+  platform_.EmitStderr("Warning: Permanently added 'box' to the list\r");
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout -
+                                  base::Milliseconds(1));
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  EXPECT_TRUE(platform_.launched()[0].alive);
+  task_environment_.FastForwardBy(base::Milliseconds(1));
+  EXPECT_FALSE(platform_.launched()[0].alive);
+  EXPECT_EQ(status().state, SshTunnelState::kFailed);
+  EXPECT_EQ(status().failure, SshFailure::kNotConfirmed);
+  EXPECT_EQ(status().detail, "Warning: Permanently added 'box' to the list");
+  task_environment_.FastForwardBy(base::Hours(1));
+  EXPECT_EQ(platform_.launched().size(), 1u);
+}
+
+// The time the user takes to answer doesn't count.
+TEST_F(KoanSshTunnelTest, APromptPausesTheTimeout) {
+  tunnel_->Start();
+  task_environment_.FastForwardBy(base::Seconds(20));
+  platform_.EmitPrompt(Prompt(SshPromptKind::kSecret, "password: "));
+  task_environment_.FastForwardBy(base::Minutes(10));
+  EXPECT_EQ(status().state, SshTunnelState::kNeedsInput);
+  prompts_.Answer(SshPromptReply::WithSecret(SshSecret("pw")));
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout -
+                                  base::Milliseconds(1));
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  task_environment_.FastForwardBy(base::Milliseconds(1));
+  EXPECT_EQ(status().failure, SshFailure::kNotConfirmed);
+}
+
+TEST_F(KoanSshTunnelTest, AConnectedTunnelDoesntTimeOut) {
+  Connect();
+  task_environment_.FastForwardBy(base::Hours(1));
+  EXPECT_EQ(status().state, SshTunnelState::kConnected);
+  EXPECT_EQ(platform_.launched().size(), 1u);
+}
+
+TEST_F(KoanSshTunnelTest, SleepDoesntCountAgainstTheTimeout) {
+  tunnel_->Start();
+  task_environment_.FastForwardBy(base::Seconds(20));
+  tunnel_->OnSuspend();
+  task_environment_.FastForwardBy(base::Hours(1));
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  tunnel_->OnResume();
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout -
+                                  base::Milliseconds(1));
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  task_environment_.FastForwardBy(base::Milliseconds(1));
+  EXPECT_EQ(status().failure, SshFailure::kNotConfirmed);
 }
 
 TEST_F(KoanSshTunnelTest, DestroyingTheTunnelStopsSsh) {

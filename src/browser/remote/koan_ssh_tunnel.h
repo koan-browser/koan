@@ -50,11 +50,19 @@ class SshTunnelPlatform {
                                  SshPromptReplyCallback reply)>
         on_prompt;
     // ssh is gone (after its last stderr line), with the supervisor's exit
-    // code: ssh's own, -1 if killed by a signal, or kLaunchFailedExitCode.
+    // code: ssh's own, -1 if killed by a signal, or one of the codes below
+    // when ssh never ran (after a stderr line from Koan saying why).
     base::OnceCallback<void(int exit_code)> on_exit;
   };
 
-  static constexpr int kLaunchFailedExitCode = 127;
+  // No trusted /usr/bin/ssh or /bin/sh.
+  static constexpr int kSshNotFoundExitCode = kSshExitNotFound;
+  // The temporary folder, a pipe or the launch failed.
+  static constexpr int kLaunchFailedExitCode = kSshExitLaunchFailed;
+  // No folder the askpass helper can run from (noexec).
+  static constexpr int kNoHelperDirExitCode = kSshExitNoHelperDir;
+  // --koan-ssh-config isn't a file Koan will give ssh.
+  static constexpr int kUnsafeConfigExitCode = kSshExitUnsafeConfig;
 
   virtual ~SshTunnelPlatform() = default;
 
@@ -135,6 +143,12 @@ class SshTunnel {
   static constexpr base::TimeDelta kProbeInterval = base::Milliseconds(250);
   // A connection that lasted this long resets the backoff when it drops.
   static constexpr base::TimeDelta kStableConnection = base::Seconds(30);
+  // How long an attempt may take to connect, not counting the time a prompt
+  // is open, before it ends as kNotConfirmed. ssh's own ConnectTimeout only
+  // covers the TCP connection and the banner; a server that stalls in key
+  // exchange or authentication, or an ssh that never prints the proof lines,
+  // would leave the tunnel connecting for good.
+  static constexpr base::TimeDelta kConfirmTimeout = base::Seconds(30);
 
   // `destination` must be valid (ParseSshDestination()). `platform` and
   // `prompts` must outlive the tunnel.
@@ -180,7 +194,11 @@ class SshTunnel {
  private:
   // How far ssh's output has got with Koan's -D listener on port_.
   enum class ForwardState {
+    // Before ssh's "Authenticated to": every forward line is ignored, since
+    // the server's banner or a ProxyCommand can print any of them.
     kWaiting,
+    // ssh authenticated: its forwards come next.
+    kAuthenticated,
     // "Local forwarding listening on 127.0.0.1 port <port_>." (before bind).
     kBinding,
     // ssh entered its session after that with no bind error: the listener on
@@ -204,6 +222,10 @@ class SshTunnel {
   void Probe();
   void OnProbeResult(int attempt, bool ready);
   void OnForwardLine(SshForwardLine line);
+  // The kConfirmTimeout watchdog: runs while the attempt connects with no
+  // prompt open.
+  void StartConfirmTimer();
+  void OnConfirmTimeout();
   void EndAttempt(SshFailure failure, std::string detail);
   void CancelPrompts();
   void RestartIfStale();
@@ -241,6 +263,7 @@ class SshTunnel {
 
   base::OneShotTimer retry_timer_;
   base::OneShotTimer probe_timer_;
+  base::OneShotTimer confirm_timer_;
 
   SEQUENCE_CHECKER(sequence_checker_);
   base::WeakPtrFactory<SshTunnel> weak_factory_{this};

@@ -266,6 +266,35 @@ std::vector<std::string> BuildSshTunnelArgv(const base::FilePath& ssh,
   return argv;
 }
 
+std::vector<std::string> SshConfigQueryArgv(
+    const std::vector<std::string>& ssh_argv) {
+  CHECK(!ssh_argv.empty());
+  std::vector<std::string> argv = ssh_argv;
+  argv.insert(argv.begin() + 1, "-G");
+  return argv;
+}
+
+bool ShouldForceHostKeyPrompt(std::string_view dump) {
+  // readconf.c dump_client_config(): "stricthostkeychecking <value>", the
+  // value one of fmt_intarg()'s "true", "false", "ask" and "accept-new".
+  for (std::string_view line : base::SplitStringPiece(
+           dump, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    std::vector<std::string_view> words = base::SplitStringPiece(
+        line, " \t", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+    if (words.size() == 2 &&
+        base::EqualsCaseInsensitiveASCII(words[0], "stricthostkeychecking")) {
+      const std::string value = base::ToLowerASCII(words[1]);
+      return !(value == "true" || value == "yes" || value == "ask");
+    }
+  }
+  return true;
+}
+
+void ForceHostKeyPrompt(std::vector<std::string>& ssh_argv) {
+  CHECK(!ssh_argv.empty());
+  ssh_argv.insert(ssh_argv.begin() + 1, {"-o", "StrictHostKeyChecking=ask"});
+}
+
 std::vector<std::string> BuildSupervisedArgv(
     const base::FilePath& sh,
     const std::vector<std::string>& ssh_argv) {

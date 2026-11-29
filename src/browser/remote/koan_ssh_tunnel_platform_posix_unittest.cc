@@ -15,7 +15,9 @@
 #include <optional>
 #include <string>
 
+#include "base/files/file_util.h"
 #include "base/files/scoped_file.h"
+#include "base/files/scoped_temp_dir.h"
 #include "base/functional/callback_helpers.h"
 #include "base/posix/eintr_wrapper.h"
 #include "base/process/launch.h"
@@ -75,20 +77,23 @@ TEST(KoanSshTunnelPlatformPosixTest, ProbesForASocks5Server) {
   // Something listens, but no SOCKS5 answer: the probe times out (1 s).
   {
     base::test::TestFuture<bool> probe;
-    SshTunnelPlatformPosix().ProbeSocks(port, probe.GetCallback());
+    SshTunnelPlatformPosix(base::FilePath())
+        .ProbeSocks(port, probe.GetCallback());
     EXPECT_FALSE(probe.Get());
   }
   listener.reset();
   // Nothing listens.
   {
     base::test::TestFuture<bool> probe;
-    SshTunnelPlatformPosix().ProbeSocks(port, probe.GetCallback());
+    SshTunnelPlatformPosix(base::FilePath())
+        .ProbeSocks(port, probe.GetCallback());
     EXPECT_FALSE(probe.Get());
   }
   // ssh's -D listener answers the greeting with "no authentication".
   listener = Listen(&port);
   base::test::TestFuture<bool> probe;
-  SshTunnelPlatformPosix().ProbeSocks(port, probe.GetCallback());
+  SshTunnelPlatformPosix(base::FilePath())
+      .ProbeSocks(port, probe.GetCallback());
   {
     base::ScopedAllowBlockingForTesting allow_blocking;
     base::ScopedFD client(
@@ -223,7 +228,7 @@ class KoanSshTunnelPlatformPosixProcessTest : public testing::Test {
   }
 
   base::test::TaskEnvironment task_environment_;
-  SshTunnelPlatformPosix platform_;
+  SshTunnelPlatformPosix platform_{base::FilePath()};
   base::test::RepeatingTestFuture<std::string> lines_;
   base::test::TestFuture<int> exit_;
   std::unique_ptr<SshTunnelPlatform::Process> process_;
@@ -247,6 +252,38 @@ TEST_F(KoanSshTunnelPlatformPosixProcessTest, StoppingKillsWhatIgnoresTerm) {
   process_.reset();
   EXPECT_TRUE(GroupGoneWithin(group_, base::Seconds(kSshKillGraceSeconds - 1)));
   EXPECT_FALSE(exit_.IsReady());
+}
+
+// --koan-ssh-config must be the user's own file that no one else can change:
+// a group- or world-writable one could get a ProxyCommand added.
+TEST(KoanSshTunnelPlatformPosixTest, ChecksTheSshConfigFile) {
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  ASSERT_TRUE(base::SetPosixFilePermissions(dir.GetPath(), 0700));
+  const base::FilePath config = dir.GetPath().Append("config");
+  ASSERT_TRUE(base::WriteFile(config, "Host box\n"));
+  ASSERT_TRUE(base::SetPosixFilePermissions(config, 0600));
+  EXPECT_TRUE(UnsafeSshConfigReason(config).empty());
+  ASSERT_TRUE(base::SetPosixFilePermissions(config, 0644));
+  EXPECT_TRUE(UnsafeSshConfigReason(config).empty());
+
+  for (int mode : {0620, 0602, 0666}) {
+    ASSERT_TRUE(base::SetPosixFilePermissions(config, mode));
+    EXPECT_FALSE(UnsafeSshConfigReason(config).empty()) << mode;
+  }
+  ASSERT_TRUE(base::SetPosixFilePermissions(config, 0600));
+  // In a folder others can write to (and rename it in).
+  ASSERT_TRUE(base::SetPosixFilePermissions(dir.GetPath(), 0777));
+  EXPECT_FALSE(UnsafeSshConfigReason(config).empty());
+  ASSERT_TRUE(base::SetPosixFilePermissions(dir.GetPath(), 0700));
+  // A link, a folder, a missing file, a relative path.
+  const base::FilePath link = dir.GetPath().Append("link");
+  ASSERT_TRUE(base::CreateSymbolicLink(config, link));
+  EXPECT_FALSE(UnsafeSshConfigReason(link).empty());
+  EXPECT_FALSE(UnsafeSshConfigReason(dir.GetPath()).empty());
+  EXPECT_FALSE(UnsafeSshConfigReason(dir.GetPath().Append("none")).empty());
+  EXPECT_FALSE(UnsafeSshConfigReason(base::FilePath("config")).empty());
 }
 
 TEST(KoanSshTunnelPlatformPosixTest, TrustsOnlyRootOwnedSystemBinaries) {

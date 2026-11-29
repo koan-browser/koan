@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,19 @@ base::FilePath ResolveSystemShell();
 // in a process group of its own, with a fresh 0700 askpass directory, off the
 // calling sequence; probes and picks loopback ports on the thread pool.
 //
+// The askpass directory is in the temporary folder, or, if that is mounted
+// noexec, in `helper_fallback_dir` (created 0700; the profile's folder). ssh
+// isn't started if neither can run the helper (kSshExitNoHelperDir): a
+// helper that fails makes ssh send an empty password.
+//
+// Before each launch, `ssh -G` reads the StrictHostKeyChecking that applies
+// to the host; unless it's "yes" or "ask", Koan passes
+// StrictHostKeyChecking=ask, so an unknown key always goes to the Trust
+// dialog.
+//
+// --koan-ssh-config must name a file of the user's that no one else can
+// write, or ssh isn't started (kSshExitUnsafeConfig).
+//
 // Lifetime: Koan holds the only write end of the supervisor's stdin pipe, on
 // the tunnel's sequence. Destroying the Process closes it, which makes the
 // supervisor kill its whole group; so does Koan's exit, even a crash, since
@@ -38,7 +52,7 @@ base::FilePath ResolveSystemShell();
 // a dead ssh "running".
 class SshTunnelPlatformPosix : public SshTunnelPlatform {
  public:
-  SshTunnelPlatformPosix();
+  explicit SshTunnelPlatformPosix(base::FilePath helper_fallback_dir);
   SshTunnelPlatformPosix(const SshTunnelPlatformPosix&) = delete;
   SshTunnelPlatformPosix& operator=(const SshTunnelPlatformPosix&) = delete;
   ~SshTunnelPlatformPosix() override;
@@ -59,12 +73,18 @@ class SshTunnelPlatformPosix : public SshTunnelPlatform {
   }
 
  private:
+  const base::FilePath helper_fallback_dir_;
   std::vector<std::string> ssh_argv_for_testing_;
 };
 
 // The blocking halves, for tests.
 std::optional<uint16_t> PickFreeLoopbackPort(std::optional<uint16_t> preferred);
 bool ProbeSocks5(uint16_t port);
+// Why --koan-ssh-config's `path` can't be given to ssh (a sentence for the
+// UI), or empty if it can: an absolute path to a regular file (not a link)
+// of this user's that no one else can write, in a folder where no one else
+// can replace it. Blocking.
+std::string_view UnsafeSshConfigReason(const base::FilePath& path);
 
 }  // namespace koan::remote
 

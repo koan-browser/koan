@@ -118,7 +118,12 @@ void FakeSshTunnelPlatform::EmitStderr(std::string line) {
   current().callbacks.on_stderr_line.Run(std::move(line));
 }
 
+void FakeSshTunnelPlatform::EmitAuthenticated() {
+  EmitStderr("Authenticated to box ([192.0.2.10]:22) using \"publickey\".\r");
+}
+
 void FakeSshTunnelPlatform::EmitListening() {
+  EmitAuthenticated();
   EmitStderr(
       base::StrCat({"debug1: Local forwarding listening on 127.0.0.1 "
                     "port ",

@@ -76,6 +76,12 @@ std::u16string DescribeFailure(remote::SshFailure failure) {
       return u"Not connected";
     case SshFailure::kSshNotFound:
       return u"ssh isn't installed (Koan runs /usr/bin/ssh)";
+    case SshFailure::kLaunchFailed:
+      return u"Koan couldn't start ssh (is the disk full?)";
+    case SshFailure::kNoHelperDir:
+      return u"Koan can't ask for passwords here: its temporary folder is "
+             u"mounted noexec, so ssh isn't started (it would send an empty "
+             u"password)";
     case SshFailure::kSshTooOld:
       return u"ssh is too old (OpenSSH 8.7 or later is needed)";
     case SshFailure::kBadConfig:
@@ -100,6 +106,9 @@ std::u16string DescribeFailure(remote::SshFailure failure) {
       return u"The connection was lost";
     case SshFailure::kCancelled:
       return u"Sign-in cancelled";
+    case SshFailure::kNotConfirmed:
+      return u"Koan couldn't confirm the tunnel: ssh didn't connect within "
+             u"30 seconds";
     case SshFailure::kUnknown:
       return u"ssh stopped";
   }
@@ -749,7 +758,10 @@ remote::SshTunnelPlatform* KoanSpaceTunnels::platform() {
     return platform_for_testing_;
   }
   if (!platform_) {
-    platform_ = std::make_unique<remote::SshTunnelPlatformPosix>();
+    // Where the askpass helper goes if the temporary folder is noexec.
+    platform_ = std::make_unique<remote::SshTunnelPlatformPosix>(
+        profile_ ? profile_->GetPath().AppendASCII("KoanSsh")
+                 : base::FilePath());
   }
   return platform_.get();
 }

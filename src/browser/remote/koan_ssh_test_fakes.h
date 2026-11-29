@@ -101,8 +101,11 @@ class FakeSshTunnelPlatform : public SshTunnelPlatform {
 
   // Drive the newest launch, which must be alive.
   void EmitStderr(std::string line);
-  // What ssh prints once its -D listener is up: "Local forwarding listening
-  // on 127.0.0.1 port <port>." and "Entering interactive session.".
+  // ssh's own "Authenticated to box ...", after which forward lines count.
+  void EmitAuthenticated();
+  // What ssh prints once it has authenticated and its -D listener is up:
+  // EmitAuthenticated(), "Local forwarding listening on 127.0.0.1 port
+  // <port>." and "Entering interactive session.".
   void EmitListening();
   // A kNotice comes without a reply callback.
   void EmitPrompt(SshPrompt prompt);
