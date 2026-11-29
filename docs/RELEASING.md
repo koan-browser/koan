@@ -271,6 +271,11 @@ updating (they then offer the release page, and people install by hand):
   (`install.json`, schema 1): the running (old) version's helper installs the
   new one. It checks the copy's signature against the same pinned
   certificate again right before the swap.
+- **The crash handler's place and name:** the helper waits for every
+  process running from the app except another helper and
+  `Contents/Frameworks/<name>.framework[/Versions/<v>]/Helpers/chrome_crashpad_handler`
+  (`BlocksSwap()`), and it hands its inherited exception ports to the
+  system's crash reporter first, so that handler exits with Koan.
 - **`Koan --version` exits 0.** After the swap the helper runs
   `Contents/MacOS/<CFBundleExecutable> --version` and puts the old app back
   if it fails. Before the swap it reads the installed app's own designated

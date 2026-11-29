@@ -334,6 +334,9 @@ bool IsStaleSiblingStaging(const base::FilePath& app,
 
 // In the app bundle (Contents/Resources/bin; //koan/cli's bundle data).
 inline constexpr char kHelperName[] = "koan-update-helper";
+// Chromium's crash handler, in the framework's Helpers folder
+// (components/crash/core/app/crashpad_mac.mm starts it from there).
+inline constexpr char kCrashHandlerName[] = "chrome_crashpad_handler";
 // Its log, next to the marker, and the one before it: helper.log is started
 // again once it is past kMaxHelperLogSize.
 inline constexpr char kHelperLogName[] = "helper.log";
@@ -366,9 +369,18 @@ std::optional<std::string> HelperRefusal(
     const base::FilePath& own_app,
     const base::FilePath& updates_dir);
 
+// Whether `process_path` is `app`'s own crash handler:
+// <app>/Contents/Frameworks/<name>.framework[/Versions/<version>]/Helpers/
+// chrome_crashpad_handler, and nothing else of that name.
+bool IsCrashHandlerIn(const base::FilePath& app, std::string_view process_path);
+
 // Whether a process running the executable `process_path` keeps the helper
 // from replacing `app` (both resolved): anything that runs from inside it,
-// except another helper (two helpers would otherwise wait for each other).
+// except another helper (two helpers would otherwise wait for each other)
+// and the app's crash handler (IsCrashHandlerIn()). The handler stays up
+// while any process that inherited Koan's exception ports runs, wherever that
+// runs from. It writes only to the profile's Crashpad folder and keeps
+// running from the old copy after the swap, so it is never ended.
 bool BlocksSwap(const base::FilePath& app, std::string_view process_path);
 
 // The code requirement switch's value (kCodeRequirementSwitch,

@@ -607,6 +607,56 @@ TEST(KoanUpdateInstallTest, HelpersDontWaitForEachOther) {
   EXPECT_FALSE(BlocksSwap(base::FilePath(), "/Contents/MacOS/Koan"));
 }
 
+// The crash handler outlives Koan while the helper (Koan's child, which
+// inherited its exception ports) runs, so waiting for it never ended (#568's
+// Mac test: "still runs; nothing swapped" after 30 s, every time).
+TEST(KoanUpdateInstallTest, CrashHandlersDontBlockTheSwap) {
+  const base::FilePath app = P("/Applications/Koan.app");
+  constexpr char kHandler[] =
+      "/Applications/Koan.app/Contents/Frameworks/Koan Framework.framework/"
+      "Versions/158.0.8127.18/Helpers/chrome_crashpad_handler";
+  EXPECT_TRUE(IsCrashHandlerIn(app, kHandler));
+  EXPECT_FALSE(BlocksSwap(app, kHandler));
+  // Through the framework's Helpers link.
+  EXPECT_TRUE(IsCrashHandlerIn(app,
+                               "/Applications/Koan.app/Contents/Frameworks/"
+                               "Koan Framework.framework/Helpers/"
+                               "chrome_crashpad_handler"));
+  // Another copy's handler isn't this app's (and doesn't block it either).
+  EXPECT_FALSE(IsCrashHandlerIn(P("/Users/me/Koan.app"), kHandler));
+  EXPECT_FALSE(BlocksSwap(P("/Users/me/Koan.app"), kHandler));
+  EXPECT_FALSE(IsCrashHandlerIn(P("/Applications/Koan.ap"), kHandler));
+  // The handler's name anywhere else in the app still blocks.
+  for (const char* path : {
+           "/Applications/Koan.app/Contents/MacOS/chrome_crashpad_handler",
+           "/Applications/Koan.app/Contents/Resources/bin/"
+           "chrome_crashpad_handler",
+           "/Applications/Koan.app/Contents/Frameworks/Koan "
+           "Framework.framework/Versions/158/Helpers/Koan Helper.app/"
+           "Contents/MacOS/chrome_crashpad_handler",
+           "/Applications/Koan.app/Contents/Frameworks/Koan "
+           "Framework.framework/Versions/../Helpers/chrome_crashpad_handler",
+           "/Applications/Koan.app/Contents/Frameworks/Koan "
+           "Framework.framework/Versions//Helpers/chrome_crashpad_handler",
+           "/Applications/Koan.app/Contents/Frameworks/Koan "
+           "Framework.framework/Other/158/Helpers/chrome_crashpad_handler",
+           "/Applications/Koan.app/Contents/Frameworks/.framework/Helpers/"
+           "chrome_crashpad_handler",
+           "/Applications/Koan.app/Contents/Frameworks/Koan "
+           "Framework.framework/Helpers/chrome_crashpad_handler2",
+       }) {
+    EXPECT_FALSE(IsCrashHandlerIn(app, path)) << path;
+    EXPECT_TRUE(BlocksSwap(app, path)) << path;
+  }
+  // Koan itself and its other helpers still block.
+  EXPECT_TRUE(BlocksSwap(app,
+                         "/Applications/Koan.app/Contents/Frameworks/Koan "
+                         "Framework.framework/Versions/158/Helpers/Koan "
+                         "Helper (Renderer).app/Contents/MacOS/Koan Helper "
+                         "(Renderer)"));
+  EXPECT_FALSE(IsCrashHandlerIn(base::FilePath(), kHandler));
+}
+
 TEST(KoanUpdateInstallTest, PassesOnlyATestRequirementToTheHelper) {
   EXPECT_EQ(CodeRequirementSwitchValue(ReleaseCodeRequirement()), std::nullopt);
   EXPECT_EQ(CodeRequirementSwitchValue(""), std::nullopt);

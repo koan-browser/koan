@@ -11,7 +11,8 @@
 // when the new version failed to start too often). It
 // 1. waits for that process (its parent) to exit, then for every other
 //    process running from the app (another profile's Koan, its helpers; not
-//    another koan-update-helper) to go: the app is never replaced while it
+//    another koan-update-helper, nor the app's crash handler, which the
+//    helper first lets go of) to go: the app is never replaced while it
 //    runs;
 // 2. checks the marker (koan_update_install_logic.h's HelperRefusal(): it
 //    must name the app this helper is part of) and, right before the swap,
@@ -74,6 +75,7 @@
 #include "koan/browser/updates/koan_update_install_logic.h"
 #include "koan/browser/updates/koan_update_platform.h"
 #include "koan/browser/updates/koan_update_source.h"
+#include "third_party/crashpad/crashpad/client/crashpad_client.h"
 
 namespace koan::updates {
 namespace {
@@ -495,6 +497,13 @@ int HelperMain() {
 
 int main(int argc, char* argv[]) {
   base::AtExitManager at_exit;
+  // Koan started the helper, so the helper inherited Koan's exception ports:
+  // its send right keeps Koan's crash handler, which runs from inside the
+  // app, up for as long as the helper runs. Hand crashes to the system's
+  // reporter instead, as Chromium's install-from-DMG relauncher does for the
+  // same reason (components/crash/core/app/crashpad.h), so the handler exits
+  // with Koan. BlocksSwap() doesn't wait for it either way.
+  crashpad::CrashpadClient::UseSystemDefaultHandler();
   base::CommandLine::Init(argc, argv);
   @autoreleasepool {
     return koan::updates::HelperMain();

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <utility>
+#include <vector>
 
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -203,12 +204,44 @@ std::optional<std::string> HelperRefusal(
   return std::nullopt;
 }
 
+bool IsCrashHandlerIn(const base::FilePath& app,
+                      std::string_view process_path) {
+  if (app.empty()) {
+    return false;
+  }
+  const std::string frameworks =
+      app.Append("Contents").Append("Frameworks").value() + "/";
+  if (!base::StartsWith(process_path, frameworks)) {
+    return false;
+  }
+  const std::vector<std::string_view> parts =
+      base::SplitStringPiece(process_path.substr(frameworks.size()), "/",
+                             base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
+  auto is_name = [](std::string_view part) {
+    return !part.empty() && part != "." && part != "..";
+  };
+  constexpr std::string_view kFramework = ".framework";
+  if (parts.size() != 3 && parts.size() != 5) {
+    return false;
+  }
+  if (parts.front().size() <= kFramework.size() ||
+      !base::EndsWith(parts.front(), kFramework)) {
+    return false;
+  }
+  if (parts.size() == 5 && (parts[1] != "Versions" || !is_name(parts[2]))) {
+    return false;
+  }
+  return parts[parts.size() - 2] == "Helpers" &&
+         parts.back() == kCrashHandlerName;
+}
+
 bool BlocksSwap(const base::FilePath& app, std::string_view process_path) {
   if (app.empty() ||
       !base::StartsWith(process_path, base::StrCat({app.value(), "/"}))) {
     return false;
   }
-  return process_path != HelperPathIn(app).value();
+  return process_path != HelperPathIn(app).value() &&
+         !IsCrashHandlerIn(app, process_path);
 }
 
 std::optional<std::string> CodeRequirementSwitchValue(
