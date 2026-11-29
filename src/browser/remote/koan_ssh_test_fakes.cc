@@ -10,6 +10,7 @@
 #include "base/functional/bind.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "koan/browser/remote/koan_ssh_command.h"
 
 namespace koan::remote {
 
@@ -75,10 +76,12 @@ FakeSshTunnelPlatform::~FakeSshTunnelPlatform() = default;
 std::unique_ptr<SshTunnelPlatform::Process> FakeSshTunnelPlatform::Launch(
     const SshDestination& destination,
     uint16_t port,
+    std::string_view ready_token,
     ProcessCallbacks callbacks) {
   Launched launched;
   launched.destination = destination;
   launched.port = port;
+  launched.ready_token = std::string(ready_token);
   launched.callbacks = std::move(callbacks);
   launched_.push_back(std::move(launched));
   return std::make_unique<FakeProcess>(weak_factory_.GetWeakPtr(),
@@ -131,7 +134,12 @@ void FakeSshTunnelPlatform::EmitListening() {
   EmitStderr(
       "debug1: channel 0: new port-listener [port listener] "
       "(inactive timeout: 0)\r");
+  EmitStderr(ReadyLine() + "\r");
   EmitStderr("debug1: Entering interactive session.\r");
+}
+
+std::string FakeSshTunnelPlatform::ReadyLine() {
+  return base::StrCat({kSshReadyLinePrefix, current().ready_token});
 }
 
 void FakeSshTunnelPlatform::EmitPrompt(SshPrompt prompt) {

@@ -204,6 +204,7 @@ TEST(KoanSshFailureTest, DropsDebugChatter) {
   EXPECT_EQ(SshFailureDetail(lines),
             "ssh: connect to host box port 22: Connection refused");
   EXPECT_TRUE(IsSshChatterLine("debug1: Entering interactive session."));
+  EXPECT_TRUE(IsSshChatterLine("koan-ssh-ready 0123456789abcdef"));
   EXPECT_FALSE(IsSshChatterLine("Timeout, server box not responding."));
   EXPECT_FALSE(
       IsSshChatterLine("bind [127.0.0.1]:41000: Address already in "
@@ -213,34 +214,47 @@ TEST(KoanSshFailureTest, DropsDebugChatter) {
 // As OpenSSH 9.9 (channels.c, ssh.c, clientloop.c) and 10.4 print them.
 TEST(KoanSshFailureTest, ReadsItsOwnForwardsLines) {
   constexpr uint16_t kPort = 41000;
+  constexpr char kToken[] = "0123456789abcdef0123456789abcdef";
   EXPECT_EQ(ReadSshForwardLine(
                 "debug1: Local forwarding listening on 127.0.0.1 port 41000.\r",
-                kPort),
+                kPort, kToken),
             SshForwardLine::kBinding);
+  // Koan's LocalCommand's line, with this attempt's token only.
   EXPECT_EQ(
-      ReadSshForwardLine("debug1: Entering interactive session.\r", kPort),
-      SshForwardLine::kSessionStarted);
+      ReadSshForwardLine("koan-ssh-ready 0123456789abcdef0123456789abcdef\r",
+                         kPort, kToken),
+      SshForwardLine::kReady);
+  for (const char* line :
+       {"koan-ssh-ready 0123456789abcdef0123456789abcdee", "koan-ssh-ready ",
+        "koan-ssh-ready", "debug1: Entering interactive session.",
+        "x koan-ssh-ready 0123456789abcdef0123456789abcdef"}) {
+    EXPECT_EQ(ReadSshForwardLine(line, kPort, kToken), SshForwardLine::kOther)
+        << line;
+  }
+  EXPECT_EQ(ReadSshForwardLine("koan-ssh-ready ", kPort, ""),
+            SshForwardLine::kOther);
   // OpenSSH 8.9+ and older.
   EXPECT_EQ(ReadSshForwardLine(
                 "Authenticated to box ([192.0.2.10]:22) using \"publickey\".\r",
-                kPort),
+                kPort, kToken),
             SshForwardLine::kAuthenticated);
-  EXPECT_EQ(
-      ReadSshForwardLine("Authenticated to box ([192.0.2.10]:22).", kPort),
-      SshForwardLine::kAuthenticated);
+  EXPECT_EQ(ReadSshForwardLine("Authenticated to box ([192.0.2.10]:22).", kPort,
+                               kToken),
+            SshForwardLine::kAuthenticated);
   for (const char* line :
        {"bind [127.0.0.1]:41000: Address already in use\r",
         "listen [127.0.0.1]:41000: Invalid argument",
         "socket [127.0.0.1]:41000: Too many open files",
         "channel_setup_fwd_listener_tcpip: cannot listen to port: 41000",
         "Could not request local forwarding."}) {
-    EXPECT_EQ(ReadSshForwardLine(line, kPort), SshForwardLine::kFailed) << line;
+    EXPECT_EQ(ReadSshForwardLine(line, kPort, kToken), SshForwardLine::kFailed)
+        << line;
   }
   // "AddressFamily inet6" in the user's config (OpenSSH 10.4, verified).
   EXPECT_EQ(ReadSshForwardLine("channel_setup_fwd_listener_tcpip: "
                                "getaddrinfo(127.0.0.1): Address family for "
                                "hostname not supported\r",
-                               kPort),
+                               kPort, kToken),
             SshForwardLine::kUnsupported);
   for (const char* line :
        {"debug1: Local forwarding listening on 127.0.0.1 port 41001.",
@@ -257,7 +271,8 @@ TEST(KoanSshFailureTest, ReadsItsOwnForwardsLines) {
         "channel_setup_fwd_listener_tcpip: cannot listen to port: 1000",
         "getaddrinfo(127.0.0.1): Address family for hostname not supported",
         "Timeout, server box not responding."}) {
-    EXPECT_EQ(ReadSshForwardLine(line, kPort), SshForwardLine::kOther) << line;
+    EXPECT_EQ(ReadSshForwardLine(line, kPort, kToken), SshForwardLine::kOther)
+        << line;
   }
 }
 

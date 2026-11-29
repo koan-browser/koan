@@ -9,6 +9,7 @@
 
 #include "base/check.h"
 #include "base/functional/bind.h"
+#include "koan/browser/remote/koan_ssh_command.h"
 
 namespace koan::remote {
 
@@ -167,6 +168,7 @@ void SshTunnel::BeginAttempt() {
   cancelled_ = false;
   connected_at_ = base::TimeTicks();
   port_ = 0;
+  ready_token_.clear();
   if (suspended_) {
     // Wait for OnResume().
     SetState(SshTunnelState::kRetrying);
@@ -194,6 +196,7 @@ void SshTunnel::OnPortPicked(int attempt, std::optional<uint16_t> port) {
     return;
   }
   port_ = *port;
+  ready_token_ = NewSshReadyToken();
   SshTunnelPlatform::ProcessCallbacks callbacks;
   callbacks.on_stderr_line = base::BindRepeating(
       &SshTunnel::OnStderrLine, weak_factory_.GetWeakPtr(), attempt);
@@ -201,7 +204,8 @@ void SshTunnel::OnPortPicked(int attempt, std::optional<uint16_t> port) {
       &SshTunnel::OnPrompt, weak_factory_.GetWeakPtr(), attempt);
   callbacks.on_exit =
       base::BindOnce(&SshTunnel::OnExit, weak_factory_.GetWeakPtr(), attempt);
-  process_ = platform_->Launch(destination_, port_, std::move(callbacks));
+  process_ = platform_->Launch(destination_, port_, ready_token_,
+                               std::move(callbacks));
   if (attempt == attempt_ && process_ &&
       status_.state == SshTunnelState::kConnecting) {
     StartConfirmTimer();
@@ -230,7 +234,7 @@ void SshTunnel::OnStderrLine(int attempt, std::string line) {
     return;
   }
   AddSshStderrLine(stderr_lines_, line);
-  OnForwardLine(ReadSshForwardLine(line, port_));
+  OnForwardLine(ReadSshForwardLine(line, port_, ready_token_));
 }
 
 void SshTunnel::OnForwardLine(SshForwardLine line) {
@@ -261,7 +265,7 @@ void SshTunnel::OnForwardLine(SshForwardLine line) {
     case SshForwardLine::kFailed:
       // ssh would carry on without the forward (ExitOnForwardFailure=no, so
       // that the user's own forwards can fail harmlessly). Even after the
-      // session line: the port isn't ssh's.
+      // ready line: the port isn't ssh's.
       EndAttempt(SshFailure::kPortInUse, SshFailureDetail(stderr_lines_));
       return;
     case SshForwardLine::kUnsupported:
@@ -269,9 +273,9 @@ void SshTunnel::OnForwardLine(SshForwardLine line) {
       // user's config.
       EndAttempt(SshFailure::kIpv6Only, SshFailureDetail(stderr_lines_));
       return;
-    case SshForwardLine::kSessionStarted:
-      // Without kBinding first, this is another ssh's (a ProxyJump's at the
-      // user's LogLevel), or Koan's -D wasn't set up: wait.
+    case SshForwardLine::kReady:
+      // Without kBinding first, Koan's -D wasn't set up (the watchdog ends
+      // the attempt).
       if (forward_ == ForwardState::kBinding) {
         forward_ = ForwardState::kListening;
         Probe();

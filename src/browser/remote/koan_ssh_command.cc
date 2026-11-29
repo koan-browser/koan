@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 
+#include "base/rand_util.h"
 #include "base/strings/cstring_view.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -187,10 +188,23 @@ std::string SshDestinationToString(const SshDestination& destination) {
   return text;
 }
 
+bool IsValidSshReadyToken(std::string_view token) {
+  return token.size() >= 16 && token.size() <= 64 &&
+         std::ranges::all_of(token, [](char c) {
+           return base::IsAsciiDigit(c) || (c >= 'a' && c <= 'f');
+         });
+}
+
+std::string NewSshReadyToken() {
+  return base::ToLowerASCII(base::HexEncode(base::RandBytesAsVector(16)));
+}
+
 std::vector<std::string> BuildSshTunnelArgv(const base::FilePath& ssh,
                                             const SshDestination& destination,
-                                            uint16_t port) {
+                                            uint16_t port,
+                                            std::string_view ready_token) {
   CHECK(IsValidSshHost(destination.host));
+  CHECK(IsValidSshReadyToken(ready_token));
   CHECK(destination.user.empty() || IsValidSshUser(destination.user));
   CHECK_NE(port, 0);
   std::vector<std::string> argv = {
@@ -238,15 +252,21 @@ std::vector<std::string> BuildSshTunnelArgv(const base::FilePath& ssh,
       "RemoteCommand=none",
       "-o",
       "RequestTTY=no",
+      // The ready line (kSshReadyLinePrefix): ssh runs LocalCommand through
+      // the user's shell once the forwards are set up (bound, or failed with
+      // an error line), right before its session. /bin/sh -c and single
+      // quotes read the same in any shell (fish, csh); the token is hex.
       "-o",
-      "PermitLocalCommand=no",
+      "PermitLocalCommand=yes",
+      "-o",
+      base::StrCat({"LocalCommand=/bin/sh -c 'echo ", kSshReadyLinePrefix,
+                    ready_token, " >&2'"}),
       // Koan reads ssh's errors to tell the user what went wrong (a config's
       // LogLevel QUIET would hide them), and debug1's "Local forwarding
-      // listening on" and "Entering interactive session." to know that the
-      // -D listener is ssh's. The tunnel drops the other debug lines
-      // (IsSshChatterLine()); ssh never logs a password or an answer. Set
-      // with -o, not -v, so a ProxyJump's ssh doesn't inherit it (ssh.c
-      // passes only -v on).
+      // listening on" to know that the -D listener is set up. The tunnel
+      // drops the other debug lines (IsSshChatterLine()); ssh never logs a
+      // password or an answer. Set with -o, not -v, so a ProxyJump's ssh
+      // doesn't inherit it (ssh.c passes only -v on).
       "-o",
       "LogLevel=DEBUG1",
   };

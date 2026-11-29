@@ -10,6 +10,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "koan/browser/remote/koan_ssh_command.h"
 #include "koan/browser/remote/koan_ssh_text.h"
 
 namespace koan::remote {
@@ -183,17 +184,22 @@ bool IsSshChatterLine(std::string_view line) {
          line.starts_with("Authenticated using ") ||
          line.starts_with("Transferred: sent ") ||
          line.starts_with("Bytes per second: ") ||
+         // Koan's own ready line (and a server's attempt at one).
+         line.starts_with(kSshReadyLinePrefix) ||
          // A ProxyJump's ssh at the user's LogLevel VERBOSE, after Koan's
          // ssh exited and hung it up; or Koan's own ssh killed in its session.
          line.starts_with("Killed by signal ");
 }
 
-SshForwardLine ReadSshForwardLine(std::string_view line, uint16_t port) {
+SshForwardLine ReadSshForwardLine(std::string_view line,
+                                  uint16_t port,
+                                  std::string_view ready_token) {
   // ssh ends its lines with "\r\n".
   line = base::TrimWhitespaceASCII(line, base::TRIM_TRAILING);
   const std::string port_text = base::NumberToString(port);
-  if (line == "debug1: Entering interactive session.") {
-    return SshForwardLine::kSessionStarted;
+  if (!ready_token.empty() &&
+      line == base::StrCat({kSshReadyLinePrefix, ready_token})) {
+    return SshForwardLine::kReady;
   }
   // sshconnect2.c ssh_userauth2()'s verbose() (" using '<method>'" since
   // OpenSSH 8.9; before that it ends after the address).

@@ -67,6 +67,7 @@ class FakeSshTunnelPlatform : public SshTunnelPlatform {
 
     SshDestination destination;
     uint16_t port = 0;
+    std::string ready_token;
     ProcessCallbacks callbacks;
     bool alive = true;
   };
@@ -77,6 +78,7 @@ class FakeSshTunnelPlatform : public SshTunnelPlatform {
   // SshTunnelPlatform:
   std::unique_ptr<Process> Launch(const SshDestination& destination,
                                   uint16_t port,
+                                  std::string_view ready_token,
                                   ProcessCallbacks callbacks) override;
   void PickPort(
       std::optional<uint16_t> preferred,
@@ -105,8 +107,10 @@ class FakeSshTunnelPlatform : public SshTunnelPlatform {
   void EmitAuthenticated();
   // What ssh prints once it has authenticated and its -D listener is up:
   // EmitAuthenticated(), "Local forwarding listening on 127.0.0.1 port
-  // <port>." and "Entering interactive session.".
+  // <port>.", the ready line and "Entering interactive session.".
   void EmitListening();
+  // The newest launch's ready line ("koan-ssh-ready <token>").
+  std::string ReadyLine();
   // A kNotice comes without a reply callback.
   void EmitPrompt(SshPrompt prompt);
   void Exit(int exit_code);

@@ -122,27 +122,32 @@ bool IsSshChatterLine(std::string_view line);
 //   debug1: Local forwarding listening on 127.0.0.1 port <port>.   kBinding
 //   bind [127.0.0.1]:<port>: Address already in use                kFailed
 //   ... (the user's own forwards) ...
-//   debug1: Entering interactive session.                  kSessionStarted
-// kBinding is printed just before bind(), so only kSessionStarted after it,
-// with no kFailed between, means the port is ssh's. With "AddressFamily
-// inet6" ssh can't even look up 127.0.0.1 (kUnsupported: no kBinding, and no
-// other port would help).
+//   koan-ssh-ready <ready_token>                                   kReady
+// kBinding is printed just before bind(), so only kReady after it, with no
+// kFailed between, means the port is ssh's. kReady is the LocalCommand's
+// line (koan_ssh_command.h), with a token the server never sees. With
+// "AddressFamily inet6" ssh can't even look up 127.0.0.1 (kUnsupported: no
+// kBinding, and no other port would help).
 //
 // The server's banner and keyboard-interactive text (and a ProxyCommand's
 // stderr) reach the same stderr unprefixed, so they can contain any of these
 // lines. They all come before ssh's own kAuthenticated (sshconnect2.c
 // ssh_userauth2() prints it once authentication is over, and after that the
 // server's text only appears behind a prefix such as "debug1: Remote: "), so
-// the tunnel ignores every line before the last kAuthenticated.
+// the tunnel ignores every forward line before kAuthenticated. A banner can
+// forge kAuthenticated and kBinding too, but not kReady, which ssh prints
+// only after the real forwards (and their errors).
 enum class SshForwardLine {
   kOther,
   kAuthenticated,
   kBinding,
   kFailed,
   kUnsupported,
-  kSessionStarted,
+  kReady,
 };
-SshForwardLine ReadSshForwardLine(std::string_view line, uint16_t port);
+SshForwardLine ReadSshForwardLine(std::string_view line,
+                                  uint16_t port,
+                                  std::string_view ready_token);
 
 // A debug name for logs and tests (never ssh's text).
 std::string_view SshFailureName(SshFailure failure);

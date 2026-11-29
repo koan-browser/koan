@@ -250,11 +250,13 @@ class SshProcessIo {
   // temporary folder is mounted noexec (empty: nowhere).
   SshProcessIo(SshDestination destination,
                uint16_t port,
+               std::string ready_token,
                base::FilePath helper_fallback_dir,
                std::vector<std::string> ssh_argv_for_testing,
                Callbacks callbacks)
       : destination_(std::move(destination)),
         port_(port),
+        ready_token_(std::move(ready_token)),
         helper_fallback_dir_(std::move(helper_fallback_dir)),
         ssh_argv_for_testing_(std::move(ssh_argv_for_testing)),
         callbacks_(std::move(callbacks)) {}
@@ -364,7 +366,7 @@ class SshProcessIo {
       return std::nullopt;
     }
     std::vector<std::string> argv =
-        BuildSshTunnelArgv(ssh, destination_, port_);
+        BuildSshTunnelArgv(ssh, destination_, port_, ready_token_);
     // --koan-ssh-config=<absolute file>: that config instead of the user's
     // (ssh -F), for tests with throwaway keys and known hosts. Refused, not
     // ignored, if unsafe: ignoring it would use the user's own config.
@@ -546,6 +548,7 @@ class SshProcessIo {
 
   const SshDestination destination_;
   const uint16_t port_;
+  const std::string ready_token_;
   const base::FilePath helper_fallback_dir_;
   const std::vector<std::string> ssh_argv_for_testing_;
   Callbacks callbacks_;
@@ -567,6 +570,7 @@ class SshProcessHandle : public SshTunnelPlatform::Process {
  public:
   SshProcessHandle(const SshDestination& destination,
                    uint16_t port,
+                   std::string_view ready_token,
                    const base::FilePath& helper_fallback_dir,
                    std::vector<std::string> ssh_argv_for_testing,
                    SshTunnelPlatform::ProcessCallbacks callbacks)
@@ -585,8 +589,8 @@ class SshProcessHandle : public SshTunnelPlatform::Process {
         base::BindOnce(&SshProcessHandle::OnExit, weak_factory_.GetWeakPtr()));
     io_ = base::SequenceBound<SshProcessIo>(
         base::ThreadPool::CreateSequencedTaskRunner(kBlockingTraits),
-        destination, port, helper_fallback_dir, std::move(ssh_argv_for_testing),
-        std::move(io_callbacks));
+        destination, port, std::string(ready_token), helper_fallback_dir,
+        std::move(ssh_argv_for_testing), std::move(io_callbacks));
     // If this handle is gone by the reply, dropping the fd closes the pipe.
     io_.AsyncCall(&SshProcessIo::Start)
         .Then(base::BindOnce(&SshProcessHandle::OnStarted,
@@ -764,10 +768,11 @@ SshTunnelPlatformPosix::~SshTunnelPlatformPosix() = default;
 std::unique_ptr<SshTunnelPlatform::Process> SshTunnelPlatformPosix::Launch(
     const SshDestination& destination,
     uint16_t port,
+    std::string_view ready_token,
     ProcessCallbacks callbacks) {
   return std::make_unique<SshProcessHandle>(
-      destination, port, helper_fallback_dir_, ssh_argv_for_testing_,
-      std::move(callbacks));
+      destination, port, ready_token, helper_fallback_dir_,
+      ssh_argv_for_testing_, std::move(callbacks));
 }
 
 void SshTunnelPlatformPosix::PickPort(

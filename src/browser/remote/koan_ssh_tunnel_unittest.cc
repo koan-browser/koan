@@ -101,8 +101,10 @@ TEST_F(KoanSshTunnelTest, AnAnswerWithoutSshListeningNeverConnects) {
   tunnel_->Start();
   task_environment_.FastForwardBy(base::Seconds(10));
   platform_.EmitAuthenticated();
-  // A ProxyJump's ssh entering its session, or ssh's own without the line.
+  // The ready line without the listening line first: Koan's -D wasn't set
+  // up (a ProxyJump's ssh entering its session doesn't count either).
   platform_.EmitStderr("debug1: Entering interactive session.\r");
+  platform_.EmitStderr(platform_.ReadyLine());
   task_environment_.FastForwardBy(base::Seconds(10));
   EXPECT_EQ(status().state, SshTunnelState::kConnecting);
   EXPECT_EQ(platform_.probes(), 0);
@@ -129,6 +131,7 @@ TEST_F(KoanSshTunnelTest, OnlyTheLineForItsOwnPortCounts) {
         "debug1: Entering interactive session."}) {
     platform_.EmitStderr(line);
   }
+  platform_.EmitStderr(platform_.ReadyLine());
   task_environment_.FastForwardBy(base::Seconds(10));
   EXPECT_EQ(status().state, SshTunnelState::kConnecting);
   EXPECT_EQ(platform_.probes(), 0);
@@ -158,6 +161,7 @@ TEST_F(KoanSshTunnelTest, TheUsersOwnFailingForwardIsHarmless) {
        }) {
     platform_.EmitStderr(line);
   }
+  platform_.EmitStderr(platform_.ReadyLine() + "\r");
   EXPECT_EQ(status().state, SshTunnelState::kConnected);
   EXPECT_EQ(status().port, 41000);
   // Its bind error doesn't make a later drop a port clash.
@@ -516,20 +520,27 @@ TEST_F(KoanSshTunnelTest, AnUnsafeConfigFileFails) {
   EXPECT_EQ(status().failure, SshFailure::kBadConfig);
 }
 
-// The server's banner (or a ProxyCommand) printing the proof lines before
-// ssh has authenticated, while another local process holds the port: the
-// lines are ignored, and ssh's real bind error ends the attempt.
-TEST_F(KoanSshTunnelTest, ProofLinesBeforeAuthenticationAreIgnored) {
+// The server's banner (or a ProxyCommand) printing every line ssh would,
+// with a guessed token, while another local process holds the port and
+// answers SOCKS5: nothing is probed, and ssh's real bind error ends the
+// attempt.
+TEST_F(KoanSshTunnelTest, ForgedProofLinesNeverConnect) {
   platform_.set_free_ports({41000, 41001});
   platform_.set_socks_ready(true);
   tunnel_->Start();
-  platform_.EmitStderr(
-      "debug1: Local forwarding listening on 127.0.0.1 port 41000.\r");
-  platform_.EmitStderr("debug1: Entering interactive session.\r");
+  // Before any "Authenticated to", even a bind error is ignored.
+  platform_.EmitStderr("bind [127.0.0.1]:41000: Address already in use\r");
+  EXPECT_TRUE(platform_.launched()[0].alive);
+  for (const char* line :
+       {"Authenticated to box ([192.0.2.10]:22) using \"publickey\".\r",
+        "debug1: Local forwarding listening on 127.0.0.1 port 41000.\r",
+        "debug1: Entering interactive session.\r",
+        "koan-ssh-ready 0123456789abcdef0123456789abcdef\r",
+        "koan-ssh-ready \r"}) {
+    platform_.EmitStderr(line);
+  }
   EXPECT_EQ(platform_.probes(), 0);
   EXPECT_EQ(status().state, SshTunnelState::kConnecting);
-  // A forged bind error is ignored too.
-  platform_.EmitStderr("bind [127.0.0.1]:41000: Address already in use\r");
   EXPECT_TRUE(platform_.launched()[0].alive);
 
   platform_.EmitAuthenticated();
@@ -542,8 +553,8 @@ TEST_F(KoanSshTunnelTest, ProofLinesBeforeAuthenticationAreIgnored) {
   EXPECT_EQ(platform_.probes(), 0);
 }
 
-// A bind error that comes after the session line still ends the attempt.
-TEST_F(KoanSshTunnelTest, ABindErrorAfterTheSessionLineEndsTheAttempt) {
+// A bind error that comes after the ready line still ends the attempt.
+TEST_F(KoanSshTunnelTest, ABindErrorAfterTheReadyLineEndsTheAttempt) {
   platform_.set_free_ports({41000, 41001});
   tunnel_->Start();
   platform_.EmitListening();

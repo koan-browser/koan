@@ -66,9 +66,12 @@ class SshTunnelPlatform {
 
   virtual ~SshTunnelPlatform() = default;
 
-  // Starts ssh for a SOCKS tunnel to `destination` on 127.0.0.1:`port`.
+  // Starts ssh for a SOCKS tunnel to `destination` on 127.0.0.1:`port`,
+  // printing the ready line with `ready_token` once its forwards are set up
+  // (BuildSshTunnelArgv()).
   virtual std::unique_ptr<Process> Launch(const SshDestination& destination,
                                           uint16_t port,
+                                          std::string_view ready_token,
                                           ProcessCallbacks callbacks) = 0;
 
   // A free loopback port: `preferred` if it's free, else any. Nullopt if none.
@@ -199,9 +202,11 @@ class SshTunnel {
     kWaiting,
     // ssh authenticated: its forwards come next.
     kAuthenticated,
-    // "Local forwarding listening on 127.0.0.1 port <port_>." (before bind).
+    // "Local forwarding listening on 127.0.0.1 port <port_>." (before bind),
+    // after kAuthenticated.
     kBinding,
-    // ssh entered its session after that with no bind error: the listener on
+    // The ready line (with this attempt's token, which only ssh's
+    // LocalCommand knows) after that, with no bind error: the listener on
     // port_ is ssh's, and only now is it probed.
     kListening,
   };
@@ -244,6 +249,8 @@ class SshTunnel {
   int attempt_ = 0;
   std::unique_ptr<SshTunnelPlatform::Process> process_;
   uint16_t port_ = 0;
+  // This attempt's ready line token (NewSshReadyToken()).
+  std::string ready_token_;
   std::optional<uint16_t> last_port_;
   std::vector<std::string> stderr_lines_;
   ForwardState forward_ = ForwardState::kWaiting;

@@ -22,6 +22,8 @@ namespace {
 using ::testing::ElementsAre;
 using ::testing::Optional;
 
+constexpr char kToken[] = "0123456789abcdef0123456789abcdef";
+
 // Koan's own environment, as the test sets it.
 class FakeEnvironment : public base::Environment {
  public:
@@ -128,8 +130,9 @@ TEST(KoanSshCommandTest, RoundTripsDestinations) {
 }
 
 TEST(KoanSshCommandTest, BuildsTheTunnelCommand) {
-  const std::vector<std::string> argv = BuildSshTunnelArgv(
-      base::FilePath("/usr/bin/ssh"), Destination("me", "box", 2222), 41234);
+  const std::vector<std::string> argv =
+      BuildSshTunnelArgv(base::FilePath("/usr/bin/ssh"),
+                         Destination("me", "box", 2222), 41234, kToken);
   EXPECT_THAT(
       argv,
       ElementsAre("/usr/bin/ssh", "-N", "-n", "-T", "-D", "127.0.0.1:41234",
@@ -138,14 +141,29 @@ TEST(KoanSshCommandTest, BuildsTheTunnelCommand) {
                   "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=15",
                   "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o",
                   "ForkAfterAuthentication=no", "-o", "RemoteCommand=none",
-                  "-o", "RequestTTY=no", "-o", "PermitLocalCommand=no", "-o",
-                  "LogLevel=DEBUG1", "-p", "2222", "-l", "me", "--", "box"));
+                  "-o", "RequestTTY=no", "-o", "PermitLocalCommand=yes", "-o",
+                  "LocalCommand=/bin/sh -c 'echo koan-ssh-ready "
+                  "0123456789abcdef0123456789abcdef >&2'",
+                  "-o", "LogLevel=DEBUG1", "-p", "2222", "-l", "me", "--",
+                  "box"));
+}
+
+TEST(KoanSshCommandTest, ReadyTokensAreFreshHex) {
+  const std::string a = NewSshReadyToken();
+  EXPECT_TRUE(IsValidSshReadyToken(a)) << a;
+  EXPECT_EQ(a.size(), 32u);
+  EXPECT_NE(a, NewSshReadyToken());
+  EXPECT_TRUE(IsValidSshReadyToken(kToken));
+  for (const char* bad : {"", "0123456789abcde", "0123456789ABCDEF",
+                          "0123456789abcdef'", "0123456789abcdef x"}) {
+    EXPECT_FALSE(IsValidSshReadyToken(bad)) << bad;
+  }
 }
 
 TEST(KoanSshCommandTest, TheHostIsAlwaysLastAfterDoubleDash) {
   const std::vector<std::string> argv =
       BuildSshTunnelArgv(base::FilePath("/usr/bin/ssh"),
-                         Destination("", "box", std::nullopt), 1080);
+                         Destination("", "box", std::nullopt), 1080, kToken);
   ASSERT_GE(argv.size(), 2u);
   EXPECT_EQ(argv[argv.size() - 2], "--");
   EXPECT_EQ(argv.back(), "box");

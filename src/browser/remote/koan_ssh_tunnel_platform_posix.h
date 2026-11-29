@@ -60,6 +60,7 @@ class SshTunnelPlatformPosix : public SshTunnelPlatform {
   // SshTunnelPlatform:
   std::unique_ptr<Process> Launch(const SshDestination& destination,
                                   uint16_t port,
+                                  std::string_view ready_token,
                                   ProcessCallbacks callbacks) override;
   void PickPort(
       std::optional<uint16_t> preferred,

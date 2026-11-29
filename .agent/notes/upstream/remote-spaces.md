@@ -151,7 +151,7 @@ sandboxed app allowed to listen) can bind `127.0.0.1:N` in between. A SOCKS5 ans
 therefore proves nothing on its own: before this fix, Koan would have sent the Space's traffic
 (cookies, dev-site sessions) to that process.
 
-**The proof Koan uses: ssh's own debug1 lines, in order** (`SshForwardLine`,
+**The proof Koan uses: ssh's own lines, in order, ending with a line only ssh can print** (`SshForwardLine`,
 `ReadSshForwardLine()`, `SshTunnel::OnForwardLine()`). ssh sets up its local forwards one after
 another, synchronously, right after authenticating, and only then enters `client_loop()`. Koan's
 `-D` is always the first local forward: command-line forwards are added while the options are
@@ -166,8 +166,24 @@ debug1: Local forwarding listening on 127.0.0.1 port <N>.     kBinding (before b
 bind [127.0.0.1]:<N>: Address already in use                  kFailed
 channel_setup_fwd_listener_tcpip: cannot listen to port: <N>  kFailed
 ... the user's own forwards ...
-debug1: Entering interactive session.                         kSessionStarted (clientloop.c)
+koan-ssh-ready <token>                                        kReady (Koan's LocalCommand)
+debug1: Entering interactive session.                         (clientloop.c, no longer used)
 ```
+
+**The ready line** (#470 review 3). The server's banner can print every debug line above, the
+`Authenticated to` line included, so no debug line proves anything by itself. Koan passes
+`-o PermitLocalCommand=yes -o "LocalCommand=/bin/sh -c 'echo koan-ssh-ready <token> >&2'"`
+with a fresh random token per attempt (`NewSshReadyToken()`, 32 hex digits). ssh runs
+`LocalCommand` (`ssh.c ssh_session2()`: `ssh_init_forwarding()`, then `ssh_local_cmd()`, then
+`client_loop()`) through the user's shell, synchronously, after every forward is bound or has
+printed its error, and before its session. The token is in Koan's argv only, never sent to the
+server, so the server can't print that line. Verified with OpenSSH 10.4: `Authenticated to`,
+the listening line, then (with the port taken) `bind [127.0.0.1]:N: Address already in use`,
+`cannot listen to port: N`, `Could not request local forwarding.`, and only then
+`koan-ssh-ready <token>` and `Entering interactive session.`. `/bin/sh -c '…'` reads the same in
+any login shell (fish and csh included). It replaces the user's own `LocalCommand` for this ssh
+(a command-line option wins), which is the price: a notification command in the config doesn't
+run for Koan's tunnel.
 
 - **Nothing counts before ssh's own `Authenticated to` line** (#470 review 3). The server's
   banner and keyboard-interactive text, and a ProxyCommand's stderr, reach the same stderr
@@ -177,20 +193,20 @@ debug1: Entering interactive session.                         kSessionStarted (c
   (`debug1: Remote: …`, `channel N: open failed: …`, `Received disconnect from …`). The tunnel
   starts in `kWaiting`, moves to `kAuthenticated` on each `Authenticated to` line (a ProxyJump's
   comes before the main ssh's, and the main host's banner after the jump's), and only then
-  reads forward lines. So a forged listening and session line is ignored, and ssh's real bind
-  error for `<N>` that follows still ends the attempt.
-- `kSessionStarted` after `kBinding` for exactly `127.0.0.1 port <N>`, with no `kFailed` for `<N>`
+  reads forward lines. A banner can forge `Authenticated to` as well, so this gate only keeps
+  a forged bind error or `getaddrinfo` line from ending an attempt; the ready line is what
+  keeps forged proof from connecting.
+- `kReady` after `kBinding` for exactly `127.0.0.1 port <N>`, with no `kFailed` for `<N>`
   between, means ssh holds a listening socket on `127.0.0.1:N`. Only then is the port probed,
   and a SOCKS5 answer means "connected". A `kFailed` for `<N>` still ends the attempt after the
-  session line (it can't legitimately come then, and the port isn't ssh's if it does).
+  ready line (it can't legitimately come then, and the port isn't ssh's if it does).
 - Nobody else can hold the same address and port at that point. ssh sets `SO_REUSEADDR` but not
   `SO_REUSEPORT` (`set_reuseaddr()`), so an exact duplicate bind fails both on Linux and on
   macOS/BSD, where sharing needs `SO_REUSEPORT` on every socket. A wildcard (`0.0.0.0:N`) listener
   can coexist on macOS, but a connection to `127.0.0.1` goes to the more specific socket, ssh's.
 - The listening line alone is no proof: it comes before `bind()`, and Koan could probe between
-  it and the bind error. Neither is `Entering interactive session.` alone: a ProxyJump's ssh
-  prints it too if the user's config gives that hop `LogLevel DEBUG`, and it comes before ours.
-  So a session line without the listening line first is ignored. A ProxyJump's ssh has no
+  it and the bind error. The ready line without the listening line first means Koan's `-D`
+  wasn't set up, and the watchdog ends the attempt. A ProxyJump's ssh has no
   forwards at all (`-W` implies `ClearAllForwardings`, `readconf.c fill_default_options()`), so
   every forward line is the main ssh's.
 - `kFailed` (a bind, listen or socket error for `127.0.0.1:N`, `cannot listen to port: N`, or
@@ -253,10 +269,11 @@ a host could print a fake listening line and session line for `<N>`, and with a 
 `<N>` the Space's traffic would have gone there; the real bind error after it was ignored. Since
 the `Authenticated to` gate, all of that text comes before the gate and is ignored, including a
 faked bind error or `getaddrinfo(127.0.0.1)` line. A `ProxyCommand` (the user's own config) can
-print anything at any time, but it runs the user's code anyway. Checked against a real run: a
-ProxyCommand that printed both proof lines for Koan's port and listened there with a fake SOCKS5
-server got no connection; ssh's bind error ended the attempt and the next one connected through
-ssh.
+print anything at any time, but it runs the user's code anyway, and can't know the token either.
+Checked against a real build (`scripts/e2e/space_ssh.mjs`, host `testbox-banner`): a
+ProxyCommand that printed `Authenticated to`, the listening line and the session line for Koan's
+port and listened there with a fake SOCKS5 server got no connection; ssh's bind error ended the
+attempt and the next one connected through ssh.
 
 **Alternatives considered.**
 - On macOS, `libproc` (`proc_listpgrppids()` over the tunnel's process group, then
@@ -277,7 +294,10 @@ ssh.
     -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
     -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none \
     -o ForkAfterAuthentication=no -o RemoteCommand=none -o RequestTTY=no \
-    -o PermitLocalCommand=no -o LogLevel=DEBUG1 [-p port] [-l user] -- <host>
+    -o PermitLocalCommand=yes \
+    -o "LocalCommand=/bin/sh -c 'echo koan-ssh-ready <token> >&2'" \
+    -o LogLevel=DEBUG1 [-p port] [-l user] -- <host>
+  [-F <--koan-ssh-config>] [-o StrictHostKeyChecking=ask] right after ssh's path
 env: inherited (SSH_AUTH_SOCK, HOME) + SSH_ASKPASS=<dir>/askpass
      SSH_ASKPASS_REQUIRE=force, SSH_ASKPASS_PROMPT unset
      PATH=<inherited, or /usr/bin:/bin:/usr/sbin:/sbin>:/opt/homebrew/bin:/usr/local/bin

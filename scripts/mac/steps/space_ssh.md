@@ -56,6 +56,14 @@ sleep, Wi-Fi and the Local Network prompt.
 13. **Back to direct.** Connect over SSH…, empty the field, Save. Expected: the dot goes, `localhost:3000` in the
     Box Space shows the Mac's page, no ssh in `ps`.
 
-Report each step with what was seen, and any ssh line from the dot's menu when something failed. If the dot stays
-yellow forever while ssh is connected (step 3), Apple's ssh prints different debug1 lines from OpenSSH's: say so
-with `ssh -v -N -D 1080 <box>` output (the "Local forwarding listening" and "Entering interactive session" lines).
+Report each step with what was seen, and any ssh line from the dot's menu when something failed. If the dot turns
+red with "Koan couldn't confirm the tunnel" while a terminal's ssh to the same host works (step 3), Apple's ssh
+prints different lines from OpenSSH's: say so, with the output of
+`ssh -v -N -D 1080 -o PermitLocalCommand=yes -o "LocalCommand=/bin/sh -c 'echo koan-ssh-ready 0123456789abcdef >&2'" <box>`
+(the "Authenticated to", "Local forwarding listening" and "koan-ssh-ready" lines, in that order).
+
+Review-3 additions:
+- With `StrictHostKeyChecking accept-new` under `Host *` in `~/.ssh/config` and nitro removed from `known_hosts`,
+  the Trust dialog still appears, and `known_hosts` has no nitro entry until Trust and Connect.
+- A host that sends an SSH version line and then nothing (on nitro: `(printf 'SSH-2.0-tarpit\r\n'; sleep 600) | nc -l 2222`, host `nitro:2222`) turns the dot red
+  about 30 s after the tab opens, with "Koan couldn't confirm the tunnel".

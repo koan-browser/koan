@@ -62,14 +62,27 @@ inline constexpr int kSshServerAliveIntervalSeconds = 10;
 inline constexpr int kSshServerAliveCountMax = 3;
 inline constexpr int kSshConnectTimeoutSeconds = 15;
 
+// The line ssh prints once its forwards are set up: kSshReadyLinePrefix and
+// the attempt's random token. Koan's LocalCommand prints it, which ssh runs
+// after setting up the forwards and before its session (ssh.c
+// ssh_session2()). The server never learns the token, so unlike ssh's debug
+// lines its banner can't forge this one.
+inline constexpr char kSshReadyLinePrefix[] = "koan-ssh-ready ";
+// A token: 16 to 64 lowercase hex digits (a shell word that needs no quoting).
+bool IsValidSshReadyToken(std::string_view token);
+// A fresh random token.
+std::string NewSshReadyToken();
+
 // ssh's arguments (argv[0] is `ssh`) for a SOCKS5 tunnel on 127.0.0.1:`port`:
 // no remote command, no tty, no connection sharing, no forking, keepalives,
-// and an exit if the forward can't be set up. Everything else comes from the
-// user's own config, keys and agent. `destination` must be valid; its host
-// comes after "--", so it can never be an option.
+// and the ready line with `ready_token` once the forward is set up.
+// Everything else comes from the user's own config, keys and agent (but the
+// config's LocalCommand is replaced by Koan's). `destination` must be valid;
+// its host comes after "--", so it can never be an option.
 std::vector<std::string> BuildSshTunnelArgv(const base::FilePath& ssh,
                                             const SshDestination& destination,
-                                            uint16_t port);
+                                            uint16_t port,
+                                            std::string_view ready_token);
 
 // `ssh -G` with the tunnel's `ssh_argv` (BuildSshTunnelArgv(), plus any -F):
 // ssh prints the options that would apply to the host, its config's Match

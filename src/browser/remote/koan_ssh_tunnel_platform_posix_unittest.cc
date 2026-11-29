@@ -222,7 +222,9 @@ class KoanSshTunnelPlatformPosixProcessTest : public testing::Test {
     callbacks.on_stderr_line = lines_.GetCallback();
     callbacks.on_prompt = base::DoNothing();
     callbacks.on_exit = exit_.GetCallback();
-    process_ = platform_.Launch(destination, 41000, std::move(callbacks));
+    process_ =
+        platform_.Launch(destination, 41000, "0123456789abcdef0123456789abcdef",
+                         std::move(callbacks));
     ASSERT_TRUE(base::StringToInt(lines_.Take(), &group_));
     ASSERT_GT(group_, 1);
   }
