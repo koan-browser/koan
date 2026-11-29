@@ -1282,6 +1282,21 @@ void KoanGlanceController::FocusPage() {
   if (!is_open() || closing_ || !view_) {
     return;
   }
+#if BUILDFLAG(IS_MAC)
+  // The card's window has a FocusManager of its own. The browser window's
+  // focus leaves the URL bar first, while that window is still key: made
+  // inactive with the focus there, it would only store it, and the bar would
+  // stay open behind the card and come back when the card closes (#629).
+  // The tab's page gets the focus then.
+  views::FocusManager* focus_manager = browser_view_->GetFocusManager();
+  if (focus_manager && focus_manager->GetFocusedView() &&
+      browser_view_->GetWidget()->IsActive()) {
+    focus_manager->ClearFocus();
+    if (views::WebView* tab = browser_view_->GetActiveContentsWebView()) {
+      focus_manager->SetStoredFocusView(tab);
+    }
+  }
+#endif
   // macOS: the card's window becomes key again (the URL bar made the
   // browser window key). Elsewhere it activates the browser window, the
   // card's activatable ancestor, which already is.

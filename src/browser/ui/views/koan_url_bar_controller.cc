@@ -624,12 +624,16 @@ bool KoanUrlBarController::OpenForGlance(const GURL& url) {
     return false;
   }
   EndNewTabSession(/*committed=*/false);
-  glance_edit_ = true;
-  UpdateKeyHandler();
 #if BUILDFLAG(IS_MAC)
-  // The card's window is key; the omnibox is in the browser window.
+  // The card's window is key; the omnibox is in the browser window. Before
+  // the edit starts: making the browser window key restores its focus (the
+  // tab's page), and that focus change ends a Glance edit (OnFocusChanged()).
+  // The bar then floated, Enter loaded the address in the tab, and Esc gave
+  // the focus to the tab under the card, so Esc no longer closed it (#629).
   browser_view_->GetWidget()->Activate();
 #endif
+  glance_edit_ = true;
+  UpdateKeyHandler();
   bar->FocusLocation(/*is_user_initiated=*/true,
                      /*clear_focus_if_failed=*/false);
   if (!bar->omnibox_view()->HasFocus()) {
@@ -710,7 +714,9 @@ void KoanUrlBarController::Close() {
   LocationBarView* bar = location_bar();
   KoanBrowserViewController* controller =
       KoanBrowserViewController::From(browser_view_);
-  if (glance_edit_ && controller && controller->glance()->is_open() &&
+  // Over a Glance its page gets the focus back, however the bar was opened:
+  // the tab's page is under the card (Zen: the Glance is the selected tab).
+  if (controller && controller->glance()->is_open() &&
       !controller->glance()->is_closing()) {
     controller->glance()->FocusPage();
   } else if (views::WebView* web_view =
