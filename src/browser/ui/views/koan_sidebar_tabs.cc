@@ -19,6 +19,7 @@
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -40,6 +41,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_group.h"
 #include "components/vector_icons/vector_icons.h"
+#include "content/public/browser/web_contents.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
@@ -1421,6 +1423,14 @@ void KoanSidebarTabsController::OnKeyEvent(ui::KeyEvent* event) {
       base::i18n::IsRTL() == on_right ? ui::VKEY_LEFT : ui::VKEY_RIGHT;
   if (event->key_code() != narrow) {
     return;
+  }
+  // The keyboard goes back to the page first: the edge is about to hide with
+  // the sidebar, and the focus manager would move on to the URL pill and
+  // open the URL bar.
+  if (content::WebContents* contents = browser_view_->browser()
+                                           ->GetTabStripModel()
+                                           ->GetActiveWebContents()) {
+    contents->Focus();
   }
   // To the snap width, through upstream's resize as a drag ends there.
   // (OnResize() turns the amount round for a sidebar on the right.)
