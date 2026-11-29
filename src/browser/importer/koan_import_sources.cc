@@ -668,14 +668,17 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
       entry.last_used = std::max(
           entry.last_used,
           LastModified(data_dir.DirName().AppendASCII(kArcSidebarFile)));
-      if (entry.sources.size() > 1) {
-        // Every profile in one run, first (Zen's "All profiles"): their
-        // Spaces each in its profile, and all their bookmarks, history and
-        // passwords, which Koan's profiles share anyway.
-        SourceProfile all = entry.sources[0];
-        all.profile = kAllProfilesName;
-        all.source_path = data_dir;
-        entry.sources.insert(entry.sources.begin(), std::move(all));
+    }
+    if (browser.engine == Engine::kChromium && entry.sources.size() > 1) {
+      // Every profile in one run, first (Zen's "All profiles"; Arc's since
+      // #481, every Chromium-based browser's since #631): all their
+      // bookmarks (a folder each), history and passwords (one key), which
+      // Koan's profiles share anyway; Arc's Spaces each in its profile.
+      SourceProfile all = entry.sources[0];
+      all.profile = kAllProfilesName;
+      all.source_path = data_dir;
+      entry.sources.insert(entry.sources.begin(), std::move(all));
+      if (browser.arc_sidebar) {
         for (SourceProfile& source : entry.sources) {
           source.services_supported |= kSpaceProfilesNote;
         }

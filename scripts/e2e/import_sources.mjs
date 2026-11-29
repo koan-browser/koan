@@ -12,6 +12,9 @@
 // - Arc with two profiles (#481) is listed first as "All profiles", whose
 //   import makes the Work profile, puts each Space in its own, brings Arc's
 //   link rules as Space routes and says on the last step to sign in again;
+// - Helium with two profiles (#607, #631) is listed first as "All
+//   profiles" too, with no Spaces and no sign-in note, and its import
+//   brings every profile's bookmarks (a folder each) and passwords (one key);
 // - "Spaces and pinned tabs" (#363) is offered for Zen and Arc only, in the
 //   welcome and in the dialog, and brings their Spaces, pinned tabs and
 //   folders (kept for the next start in koan.workspaces.list and
@@ -21,7 +24,7 @@
 //   scripts/e2e/run.sh import_sources      (scripts/mac/suite.sh on the Mac)
 import fs from 'node:fs';
 import { CDP_PORT, IS_MAC, browserCall, check, evalIn, finish, pages, readPref, sleep, waitFor } from './lib/koan.mjs';
-import { ARC_PINNED, CHROME_BOOKMARK, ZEN_BOOKMARK, ZEN_FOLDER_TAB, ZEN_PINNED, importRoot, statusFile }
+import { ARC_PINNED, CHROME_BOOKMARK, HELIUM_BOOKMARK, HELIUM_LOGINS, HELIUM_SHARED, ZEN_BOOKMARK, ZEN_FOLDER_TAB, ZEN_PINNED, importRoot, statusFile }
   from './lib/import_fixtures.mjs';
 import { skipped } from './lib/mac.mjs';
 
@@ -35,7 +38,8 @@ try {
 check('The fixture profiles were written before Koan started (setup/import_sources.mjs)', !!fixtures,
       process.env.KOAN_PROFILE ?? 'no KOAN_PROFILE');
 if (!fixtures) finish();
-const { zen: zenOk, chromeHistory: chromeHistoryOk, chromeLogin: chromeLoginOk } = fixtures;
+const { zen: zenOk, chromeHistory: chromeHistoryOk, chromeLogin: chromeLoginOk,
+        heliumLogins: heliumLoginsOk } = fixtures;
 
 // A page's text with every shadow root's (WebUI pages are custom elements).
 const DEEP = `(() => {
@@ -115,6 +119,12 @@ check('Arc with two profiles is listed first as "All profiles", then each profil
       ['Work', 'Personal'].every(name => choices.some(c => c.title === 'Arc' && c.detail === name)),
       JSON.stringify(choices.filter(c => c.title === 'Arc')));
 
+check('Helium with two profiles is listed first as "All profiles", then each profile (#631)',
+      choices[indexOf('Helium')]?.detail?.startsWith('All profiles') &&
+      ['Helium Personal', 'Helium Work'].every(name =>
+          choices.some(c => c.title === 'Helium' && c.detail === name)),
+      JSON.stringify(choices.filter(c => c.title === 'Helium')));
+
 // "Spaces and pinned tabs" shows for the browsers that have them.
 const pick = async name => {
   await js(`document.querySelector('input[name=import][value="${choices[indexOf(name)]?.value}"]')?.click()`);
@@ -126,6 +136,8 @@ const pick = async name => {
 };
 check('..."Spaces and pinned tabs" for Zen', await pick('Zen') === true);
 check('...and for Arc', await pick('Arc') === true);
+check('...not for Helium', await pick('Helium') === false);
+// Google Chrome last: the welcome's pick.
 check('...not for Google Chrome', await pick('Google Chrome') === false);
 
 // Pick Google Chrome, then finish the setup: the import dialog opens on it.
@@ -217,6 +229,21 @@ if (zenOk) {
   skipped('the Zen import', 'no node:sqlite or python3 to write its places.sqlite');
 }
 
+check('Helium\'s first entry in the dialog is "All profiles", without Spaces',
+      profiles.find(p => p.name === 'Helium')?.profileName?.startsWith('All profiles') &&
+      !profiles.find(p => p.name === 'Helium')?.koanSpaces,
+      JSON.stringify(profiles.filter(p => p.name === 'Helium')));
+check('Importing every Helium profile\'s bookmarks and passwords succeeds',
+      await importFrom('Helium', { history: false, bookmarks: true, passwords: true }) === 'succeeded');
+if (await pickInDialog('Helium')) {
+  await sleep(300);
+  const heliumNote = await evalIn(dialog, `window.__deepQuery('#koanSpaceProfilesNote')?.hidden ?? true`);
+  check('...with no "sign in again" note (Arc\'s only)', heliumNote === true, String(heliumNote));
+}
+// Arc the dialog's pick again, for its last step's note below.
+await pickInDialog('Arc');
+await sleep(300);
+
 check('Arc\'s first entry in the dialog is "All profiles"',
       profiles.find(p => p.name === 'Arc')?.profileName?.startsWith('All profiles'),
       JSON.stringify(profiles.filter(p => p.name === 'Arc')));
@@ -278,6 +305,22 @@ const bookmarksPage = await open('chrome://bookmarks/');
 const bookmarked = url => evalIn(bookmarksPage,
     `new Promise(r => chrome.bookmarks.search({url: ${JSON.stringify(url)}}, r)).then(found => found.length > 0)`);
 check('Chrome\'s bookmark is in the bookmarks', await waitFor(() => bookmarked(CHROME_BOOKMARK), 5000));
+// Helium's: each profile's in a folder named after it, the one in both
+// profiles once in each, never twice in one.
+const heliumMarks = await evalIn(bookmarksPage, `new Promise(r => chrome.bookmarks.getTree(r)).then(tree => {
+  const out = [];
+  const walk = (node, path) => {
+    if (node.url) out.push({ url: node.url, path: path.join('/') });
+    for (const child of node.children ?? []) walk(child, node.title ? [...path, node.title] : path);
+  };
+  walk(tree[0], []);
+  return out.filter(b => b.url.includes('helium-'));
+})`) ?? [];
+const inFolder = (url, folder) => heliumMarks.filter(b => b.url === url && b.path.split('/').includes(folder)).length;
+check('Helium\'s bookmarks are in a folder per profile, none doubled',
+      inFolder(HELIUM_BOOKMARK, 'Helium Personal') === 1 && inFolder(HELIUM_BOOKMARK, 'Helium Work') === 0 &&
+      inFolder(HELIUM_SHARED, 'Helium Personal') === 1 && inFolder(HELIUM_SHARED, 'Helium Work') === 1 &&
+      heliumMarks.length === 3, JSON.stringify(heliumMarks));
 if (zenOk) {
   check('Zen\'s bookmark is in the bookmarks', await waitFor(() => bookmarked(ZEN_BOOKMARK), 5000));
 }
@@ -297,6 +340,12 @@ if (zenOk) {
 if (chromeLoginOk) {
   check('Chrome\'s saved password is in Passwords',
         await inPage('chrome://password-manager/passwords', 'chrome-login.example'));
+}
+if (heliumLoginsOk) {
+  for (const login of HELIUM_LOGINS) {
+    check(`Helium's saved password for ${new URL(login).host} is in Passwords (one key, both profiles)`,
+          await inPage('chrome://password-manager/passwords', new URL(login).host));
+  }
 }
 if (!chromeHistoryOk || !chromeLoginOk) {
   skipped('Chrome\'s history and password', 'no node:sqlite or python3 to write its files');

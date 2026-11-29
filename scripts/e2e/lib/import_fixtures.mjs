@@ -1,6 +1,7 @@
 // The fixture profiles of import_sources.mjs (#348, #363, #481): a Zen (with
-// its Spaces in zen-sessions.jsonlz4), a Chrome and an Arc with two
-// profiles (src/test/data/arc_import: Spaces in each, link rules), written
+// its Spaces in zen-sessions.jsonlz4), a Chrome, an Arc with two
+// profiles (src/test/data/arc_import: Spaces in each, link rules) and a
+// Helium with two (#607, #631), written
 // under the test root that
 // import_sources.flags passes
 // (--koan-import-test-root={profile}/import-root) by
@@ -20,6 +21,11 @@ export const CHROME_LOGIN = 'https://chrome-login.example/';
 export const ARC_FIXTURE = fileURLToPath(new URL('../../../src/test/data/arc_import/Arc', import.meta.url));
 export const ARC_PINNED = 'https://projects-pinned.example/';
 export const ARC_FAVORITE = 'https://work-favorite.example/';
+// Helium with two profiles (#607, #631): a bookmark in each, the same one in
+// both, and a saved password in each.
+export const HELIUM_BOOKMARK = 'https://helium-bookmark.example/';
+export const HELIUM_SHARED = 'https://helium-both.example/';
+export const HELIUM_LOGINS = ['https://helium-personal.example/', 'https://helium-work.example/'];
 export const ZEN_PINNED = 'https://zen-pinned.example/';
 export const ZEN_ESSENTIAL = 'https://zen-essential.example/';
 export const ZEN_FOLDER_TAB = 'https://zen-folder.example/';
@@ -154,7 +160,28 @@ export async function writeImportFixtures(root) {
   write(path.join(ROOT, 'Keychain', 'Chrome Safe Storage'), 'peanuts');
   // Arc: two profiles, their Spaces, pinned tabs, Favorites and link rules.
   fs.cpSync(ARC_FIXTURE, path.join(ROOT, 'Arc'), { recursive: true });
-  const status = { zen, chromeHistory, chromeLogin };
+  // Helium (#607): two profiles, so "All profiles" first (#631), and its
+  // own Safe Storage item ("Helium Storage Key").
+  const helium = path.join(ROOT, 'net.imput.helium');
+  write(path.join(helium, 'Local State'), JSON.stringify({ profile: { last_used: 'Default',
+    info_cache: { Default: { name: 'Helium Personal' }, 'Profile 1': { name: 'Helium Work' } } } }));
+  let heliumLogins = true;
+  for (const [i, dir] of ['Default', 'Profile 1'].entries()) {
+    write(path.join(helium, dir, 'Bookmarks'), JSON.stringify({ version: 1, roots: {
+      bookmark_bar: { type: 'folder', name: 'Bookmarks bar', children: [
+        { type: 'url', name: 'Helium both', url: HELIUM_SHARED },
+        ...(i === 0 ? [{ type: 'url', name: 'Helium bookmark', url: HELIUM_BOOKMARK }] : [])] } } }));
+    heliumLogins = await sqlite(path.join(helium, dir, 'Login Data'), `
+      CREATE TABLE logins (origin_url VARCHAR NOT NULL, action_url VARCHAR,
+        username_element VARCHAR, username_value VARCHAR, password_element VARCHAR,
+        password_value BLOB, signon_realm VARCHAR NOT NULL,
+        blacklisted_by_user INTEGER NOT NULL, scheme INTEGER NOT NULL);
+      INSERT INTO logins VALUES ('${HELIUM_LOGINS[i]}', '${HELIUM_LOGINS[i]}', 'user', 'ana', 'pass',
+        X'763130${HUNTER2}', '${HELIUM_LOGINS[i]}', 0, 0);
+    `) && heliumLogins;
+  }
+  write(path.join(ROOT, 'Keychain', 'Helium Storage Key'), 'peanuts');
+  const status = { zen, chromeHistory, chromeLogin, heliumLogins };
   write(statusFile(root), JSON.stringify(status));
   return status;
 }

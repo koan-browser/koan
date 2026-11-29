@@ -141,11 +141,14 @@ TEST(KoanImportSourcesTest, Detect) {
 
   const std::vector<SourceProfile> sources =
       DetectSourceProfiles(root, "en-US");
-  // The most recently used browser first; a browser's only profile unnamed.
-  EXPECT_EQ((std::vector<std::u16string>{u"Arc", u"Zen", u"Google Chrome/Work",
-                                         u"Google Chrome/Person 1"}),
-            Names(sources));
-  ASSERT_EQ(4u, sources.size());
+  // The most recently used browser first; a browser's only profile unnamed;
+  // Chrome's two profiles after its "All profiles" (#631).
+  EXPECT_EQ(
+      (std::vector<std::u16string>{
+          u"Arc", u"Zen", std::u16string(u"Google Chrome/") + kAllProfilesName,
+          u"Google Chrome/Work", u"Google Chrome/Person 1"}),
+      Names(sources));
+  ASSERT_EQ(5u, sources.size());
   EXPECT_EQ(kChromiumImporterType, sources[0].importer_type);
   EXPECT_EQ(root.AppendASCII("Arc/User Data/Default"), sources[0].source_path);
   EXPECT_EQ(user_data_importer::TYPE_FIREFOX, sources[1].importer_type);
@@ -155,7 +158,8 @@ TEST(KoanImportSourcesTest, Detect) {
   EXPECT_EQ(user_data_importer::HISTORY | user_data_importer::FAVORITES |
                 user_data_importer::AUTOFILL_FORM_DATA,
             sources[1].services_supported);
-  EXPECT_EQ(chrome.AppendASCII("Profile 1"), sources[2].source_path);
+  EXPECT_EQ(chrome, sources[2].source_path);
+  EXPECT_EQ(chrome.AppendASCII("Profile 1"), sources[3].source_path);
   // Passwords need the keychain: macOS only (or a test root).
   EXPECT_EQ(user_data_importer::HISTORY | user_data_importer::FAVORITES |
                 (BUILDFLAG(IS_MAC) ? user_data_importer::PASSWORDS : 0),
@@ -407,6 +411,69 @@ TEST(KoanImportSourcesTest, Helium) {
   EXPECT_EQ("chromium", browser->secret_application);
   EXPECT_EQ("Chromium Keys", browser->kwallet_folder);
 #endif
+}
+
+// Every Chromium-based browser with two profiles or more (#631): "All
+// profiles" first (its "User Data" folder, one key for every profile's
+// passwords), then each profile; Arc's Spaces note isn't theirs. One
+// profile: no "All profiles".
+TEST(KoanImportSourcesTest, ChromiumAllProfiles) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  base::test::ScopedCommandLine command_line;
+  command_line.GetProcessCommandLine()->AppendSwitchPath(
+      switches::kImportTestRoot, temp.GetPath());
+  const base::FilePath root = temp.GetPath();
+#if BUILDFLAG(IS_MAC)
+  const base::FilePath chrome = root.AppendASCII("Google/Chrome");
+  const base::FilePath helium = root.AppendASCII("net.imput.helium");
+#else
+  const base::FilePath chrome = root.AppendASCII(".config/google-chrome");
+  const base::FilePath helium = root.AppendASCII(".config/net.imput.helium");
+#endif
+  Write(chrome.AppendASCII("Local State"),
+        R"({"profile": {"last_used": "Default",
+            "info_cache": {"Default": {"name": "Personal"},
+                           "Profile 1": {"name": "Work"},
+                           "Profile 2": {"name": "Unused"}}}})");
+  Write(chrome.AppendASCII("Default/Bookmarks"), "{}");
+  Write(chrome.AppendASCII("Profile 1/History"), "");
+  ASSERT_TRUE(base::CreateDirectory(chrome.AppendASCII("Profile 2")));
+  Age(chrome.AppendASCII("Default/Bookmarks"), 1);
+  Age(chrome.AppendASCII("Profile 1/History"), 1);
+  Write(helium.AppendASCII("Default/History"), "");
+  Age(helium.AppendASCII("Default/History"), 5);
+
+  const std::vector<SourceProfile> sources =
+      DetectSourceProfiles(root, "en-US");
+  EXPECT_EQ((std::vector<std::u16string>{
+                std::u16string(u"Google Chrome/") + kAllProfilesName,
+                u"Google Chrome/Personal", u"Google Chrome/Work", u"Helium"}),
+            Names(sources));
+  ASSERT_EQ(4u, sources.size());
+  EXPECT_EQ(chrome, sources[0].source_path);
+  EXPECT_EQ(kChromiumImporterType, sources[0].importer_type);
+  EXPECT_TRUE(IsAllProfilesPath(sources[0].source_path));
+  EXPECT_FALSE(IsAllProfilesPath(sources[1].source_path));
+  EXPECT_FALSE(IsAllProfilesPath(sources[3].source_path));
+  EXPECT_FALSE(IsAllProfilesPath(helium));
+  // One browser, one key: the profiles' and "All profiles"' are the same.
+  EXPECT_EQ(FindBrowser(root, sources[0].source_path),
+            FindBrowser(root, sources[1].source_path));
+  for (const SourceProfile& source : sources) {
+    EXPECT_EQ(user_data_importer::HISTORY | user_data_importer::FAVORITES |
+                  user_data_importer::PASSWORDS,
+              source.services_supported);
+  }
+  // The profiles an "All profiles" import reads: those with data.
+  const std::vector<ProfileDir> profiles = ChromiumProfilesWithData(chrome);
+  ASSERT_EQ(2u, profiles.size());
+  EXPECT_EQ(u"Personal", profiles[0].name);
+  EXPECT_EQ(u"Work", profiles[1].name);
+
+  ASSERT_TRUE(base::DeletePathRecursively(chrome.AppendASCII("Profile 1")));
+  EXPECT_EQ((std::vector<std::u16string>{u"Google Chrome", u"Helium"}),
+            Names(DetectSourceProfiles(root, "en-US")));
 }
 
 #if BUILDFLAG(IS_MAC)

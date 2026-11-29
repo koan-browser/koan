@@ -113,8 +113,8 @@ void AddProfileBookmarks(
 }
 
 // On the thread pool: what `items` asks for from `source_path`, one
-// profile's folder or, for Arc's "All profiles", the "User Data" folder
-// (every profile with data, in one run; #481).
+// profile's folder or, for "All profiles", the "User Data" folder (every
+// profile with data, in one run; Arc's #481, every Chromium browser's #631).
 ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
   ProfileData data;
   const KnownBrowser* browser = FindBrowser(SearchRoot(), source_path);
