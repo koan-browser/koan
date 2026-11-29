@@ -660,17 +660,47 @@ belongs to a Space, and new tabs open in the active one.
   browsing data and `chrome://history` cover every profile's history. One
   thing is not kept apart: a link to a page you visited is drawn in the
   visited colour on that same site in every profile.
-- **A proxy per profile** (#445; no UI yet). A profile can send all its
-  tabs through a proxy, e.g. an SSH tunnel to another machine, so that
-  `localhost:3000` in its Space is that machine's. Everything goes through
-  it, `localhost` too, and nothing goes direct: if the proxy is down, the
-  Space's pages fail. For now, set it with a switch: run `ssh -D 1080 host`,
-  then start Koan with
-  `--koan-container-proxy="<profile name>=socks5://127.0.0.1:1080"` (saved
-  with the profile; `=none` removes it, `=disconnected` makes the Space's
-  pages fail for that run). `http://` and `https://` proxies work too;
-  SOCKS4 doesn't (it would resolve names on this Mac). WebRTC's UDP still
+- **Connect a Space over SSH** (#445, #470). Right-click the Space's
+  header > **Connect over SSH…** and give a host as you would to `ssh`
+  (`box`, `me@203.0.113.5:2222`, or a `Host` from `~/.ssh/config`); the
+  Space needs a profile of its own (Set Profile) first. The profile's tabs
+  then go through an SSH tunnel Koan runs itself (`/usr/bin/ssh -N -D`, with
+  your own config, keys and agent), so `localhost:3000` in that Space is the
+  host's. Everything goes through it, `localhost` too, and nothing goes
+  direct: while the tunnel is down the Space's pages fail. The tunnel starts
+  when the profile has a tab, reconnects with a growing wait after a drop,
+  after the Mac wakes and when the network changes, and stops 30 s after
+  the profile's last tab closes and when Koan quits. A tab that failed while
+  it connected reloads once it is up. A password, 2FA code, key passphrase
+  or an unknown host key is asked in a dialog in the window (Koan passes
+  the answer to ssh and keeps nothing); a host key is never accepted for
+  you, even if your config says `StrictHostKeyChecking accept-new` or `no`
+  (`yes` stays as strict: an unknown key fails). If the temporary folder is
+  mounted noexec, ssh's sign-in helper runs from the profile's folder, and
+  if that is noexec too, the tunnel isn't started (it would send an empty
+  password). The dot at the end of the Space's header shows the tunnel: green
+  connected, yellow connecting or reconnecting, red failed, grey stopped;
+  its tooltip says why, and a click gives **Reconnect** and ssh's last
+  error line. A connection that doesn't come up within 30 s (not counting
+  the time a dialog is open; a "touch your security key" notice counts)
+  ends with ssh's last line. If ssh hadn't signed in yet (the host or the
+  network stalled, e.g. DNS after a Wi-Fi change), the tunnel tries again
+  with the growing wait; if it had, the dot turns red until you press
+  Reconnect. The tunnel's
+  local SOCKS port (`127.0.0.1`, a new port each time) can be used by any
+  program on this computer, of any user, while it is up, as with a manual
+  `ssh -D`: on a shared computer, don't connect a Space to a host whose
+  services other users mustn't reach. Empty the host to connect directly again. Not in the Linux
+  Flatpak: its sandbox can't use your ssh config, keys or agent, so the
+  dialog and the dot say so and the profile stays disconnected; run
+  `ssh -D 1080 host` yourself and use the switch below. WebRTC's UDP still
   goes direct.
+- **A fixed proxy per profile** (#445; switch only). Start Koan with
+  `--koan-container-proxy="<profile name>=socks5://127.0.0.1:1080"` (saved
+  with the profile; `=ssh:<host>` sets an SSH host, `=none` removes it,
+  `=disconnected` makes the Space's pages fail for that run). `http://` and
+  `https://` proxies work too; SOCKS4 doesn't (it would resolve names on
+  this Mac).
 - **Extensions per profile.** Right-click the header > **Extensions…**
   (or right-click the URL pill's Extensions button > **Extensions in This
   Space…**) lists your extensions with a switch each for the Space's
@@ -697,9 +727,10 @@ belongs to a Space, and new tabs open in the active one.
 - **Manage profiles** in Settings > Tab Management > **Profiles**. Each
   profile shows its colour, its name, the Spaces that use it, its open tabs
   and how much it keeps on this device, and what else is kept with it:
-  - **Proxy**: the profile's proxy server ("Disconnected" when its pages
-    can't connect), or **Direct** without one. Read only for now: a proxy is
-    set with the switch below.
+  - **Proxy**: the profile's SSH host and its tunnel's state, its proxy
+    server ("Disconnected" when its pages can't connect), or **Direct**
+    without one. Read only here: an SSH host is set with Connect over SSH…,
+    a server with the switch above.
   - **Extensions off**: the extensions that are off in the profile, with
     their icons, or **All extensions on**. **Change…** opens the Space
     menu's Extensions… for a Space that uses the profile (greyed out when no

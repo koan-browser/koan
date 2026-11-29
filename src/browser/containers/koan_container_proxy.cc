@@ -10,6 +10,7 @@
 #include "base/files/file_path.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "koan/browser/remote/koan_ssh_command.h"
 #include "net/base/proxy_server.h"
 #include "net/base/proxy_string_util.h"
 #include "net/proxy_resolution/proxy_config.h"
@@ -20,6 +21,8 @@ namespace koan::containers {
 namespace {
 
 constexpr char kServerKey[] = "server";
+constexpr char kSshKey[] = "ssh";
+constexpr char kSshSwitchPrefix[] = "ssh:";
 
 constexpr char kRemoveValue[] = "none";
 constexpr char kDisconnectValue[] = "disconnected";
@@ -73,20 +76,41 @@ std::optional<std::string> CanonicalProxyServer(std::string_view text) {
   }
 }
 
+std::optional<std::string> CanonicalSshHost(std::string_view text) {
+  std::optional<remote::SshDestination> destination =
+      remote::ParseSshDestination(text);
+  if (!destination) {
+    return std::nullopt;
+  }
+  return remote::SshDestinationToString(*destination);
+}
+
 std::optional<ProxySetting> ProxySettingFromValue(const base::Value* value) {
   const base::DictValue* dict = value ? value->GetIfDict() : nullptr;
-  const std::string* server = dict ? dict->FindString(kServerKey) : nullptr;
-  if (!server) {
+  if (!dict) {
     return std::nullopt;
   }
-  std::optional<std::string> canonical = CanonicalProxyServer(*server);
-  if (!canonical) {
-    return std::nullopt;
+  const std::string* server = dict->FindString(kServerKey);
+  const std::string* ssh = dict->FindString(kSshKey);
+  // One or the other; both is a setting Koan never wrote.
+  if (server && !ssh) {
+    std::optional<std::string> canonical = CanonicalProxyServer(*server);
+    if (canonical) {
+      return ProxySetting{.server = std::move(*canonical)};
+    }
+  } else if (ssh && !server) {
+    std::optional<std::string> canonical = CanonicalSshHost(*ssh);
+    if (canonical) {
+      return ProxySetting{.ssh = std::move(*canonical)};
+    }
   }
-  return ProxySetting{.server = std::move(*canonical)};
+  return std::nullopt;
 }
 
 base::DictValue ProxySettingToValue(const ProxySetting& setting) {
+  if (setting.is_ssh()) {
+    return base::DictValue().Set(kSshKey, setting.ssh);
+  }
   return base::DictValue().Set(kServerKey, setting.server);
 }
 
@@ -118,6 +142,11 @@ std::optional<RuntimeProxy> EffectiveProxy(
   }
   if (runtime) {
     return runtime;
+  }
+  // An SSH tunnel's port is only known once it is up: until its manager says
+  // so, nothing loads (never directly).
+  if (saved->is_ssh()) {
+    return RuntimeProxy::Disconnected();
   }
   return RuntimeProxy::Through(saved->server);
 }
@@ -169,6 +198,13 @@ std::optional<ProxySwitch> ParseProxySwitch(std::string_view value) {
     parsed.action = ProxySwitch::Action::kRemove;
   } else if (action == kDisconnectValue) {
     parsed.action = ProxySwitch::Action::kDisconnect;
+  } else if (action.starts_with(kSshSwitchPrefix)) {
+    std::optional<std::string> host = CanonicalSshHost(
+        action.substr(std::string_view(kSshSwitchPrefix).size()));
+    if (!host) {
+      return std::nullopt;
+    }
+    parsed.setting = ProxySetting{.ssh = std::move(*host)};
   } else if (std::optional<std::string> server = CanonicalProxyServer(action)) {
     parsed.setting = ProxySetting{.server = std::move(*server)};
   } else {

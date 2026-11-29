@@ -823,17 +823,25 @@ function sayInProfiles(text, error = false) {
 }
 
 // What else is kept with a profile (#477's last item): its proxy (#445) and
-// the extensions that are off in it (#473). The proxy is read only: Koan has
-// no setting for it yet, only the --koan-container-proxy switch.
+// the extensions that are off in it (#473). The proxy is read only here: an
+// SSH host is set with the Space menu's Connect over SSH… (#470), a fixed
+// server with the --koan-container-proxy switch.
 function profileProxy(profile) {
   const proxy = profile.proxy;
   const value = h('span', {
     class: 'profile-detail-value',
     id: `profile-proxy-${profile.id}`,
-    title: 'Set with the --koan-container-proxy switch for now',
+    title: 'Set an SSH host with Connect over SSH… in the Space menu',
   });
   if (!proxy) {
     value.append('Direct');
+  } else if (proxy.ssh) {
+    value.append(h('span', {class: 'profile-proxy-server'}, `SSH ${proxy.ssh}`));
+    if (proxy.state) {
+      value.append(h('span', {
+        class: proxy.disconnected ? 'profile-proxy-down' : '',
+      }, ` · ${proxy.state}`));
+    }
   } else {
     if (proxy.server) {
       value.append(h('span', {class: 'profile-proxy-server'}, proxy.server));

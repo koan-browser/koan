@@ -9,10 +9,13 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/strings/strcat.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "koan/browser/ui/color/koan_color_id.h"
 #include "koan/browser/ui/views/koan_essentials_promo.h"
 #include "koan/browser/ui/views/koan_sidebar_metrics.h"
@@ -21,6 +24,8 @@
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/base/mojom/menu_source_type.mojom.h"
+#include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/compositor/layer.h"
 #include "ui/events/event.h"
@@ -33,17 +38,34 @@
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/border.h"
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/image_button_factory.h"
+#include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/controls/menu/menu_runner.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/layout/proposed_layout.h"
 #include "ui/views/vector_icons.h"
 #include "ui/views/view_utils.h"
 
 namespace koan {
+
+namespace {
+
+// The tunnel's menu.
+enum RemoteCommand {
+  kRemoteState = 1,
+  kRemoteDetail,
+  kRemoteReconnect,
+  kRemoteChange,
+};
+
+constexpr int kRemoteMarkSize = 16;
+
+}  // namespace
 
 KoanSpaceHeaderView::KoanSpaceHeaderView(KoanWorkspaceController* controller)
     : controller_(controller) {
@@ -103,6 +125,22 @@ KoanSpaceHeaderView::KoanSpaceHeaderView(KoanWorkspaceController* controller)
   actions_->layer()->SetFillsBoundsOpaquely(false);
   actions_->layer()->SetOpacity(0);
   child_observations_.AddObservation(actions_);
+
+  // The SSH tunnel's mark (#470, koan_space_tunnels.h): a dot in the state's
+  // colour; its tooltip says the host and the state, a click gives
+  // Reconnect.
+  remote_ = AddChildView(std::make_unique<views::LabelButton>(
+      base::BindRepeating(&KoanSpaceHeaderView::ShowRemoteMenu,
+                          base::Unretained(this)),
+      u"\u25CF"));
+  remote_->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+  remote_->SetBorder(views::CreateEmptyBorder(gfx::Insets()));
+  remote_->SetVisible(false);
+  remote_->GetViewAccessibility().SetHasPopup(ax::mojom::HasPopup::kMenu);
+  if (KoanSpaceTunnels* tunnels =
+          KoanSpaceTunnels::For(controller_->browser_view()->GetProfile())) {
+    tunnels_observation_.Observe(tunnels);
+  }
 }
 
 KoanSpaceHeaderView::~KoanSpaceHeaderView() = default;
@@ -115,11 +153,126 @@ void KoanSpaceHeaderView::Update(const std::u16string& icon,
   name_->SetText(name);
   SetTooltipText(name);
   GetViewAccessibility().SetName(name);
+  UpdateRemote();
   InvalidateLayout();
+}
+
+std::string KoanSpaceHeaderView::ActiveContainer() const {
+  const std::optional<tab_groups::TabGroupId> space =
+      controller_->GetActiveSpace();
+  return space ? controller_->GetSpaceContainer(*space) : std::string();
+}
+
+void KoanSpaceHeaderView::OnSpaceTunnelsChanged() {
+  UpdateRemote();
+}
+
+void KoanSpaceHeaderView::UpdateRemote() {
+  KoanSpaceTunnels* tunnels = tunnels_observation_.GetSource();
+  const std::string container = ActiveContainer();
+  const std::optional<KoanSpaceTunnels::Status> status =
+      tunnels && has_space_ && !container.empty()
+          ? tunnels->StatusFor(container)
+          : std::nullopt;
+  const bool was_visible = remote_->GetVisible();
+  remote_->SetVisible(status.has_value());
+  if (status) {
+    ui::ColorId color = kColorKoanSpaceForeground;
+    using remote::SshTunnelState;
+    switch (status->tunnel.state) {
+      case SshTunnelState::kConnected:
+        color = ui::kColorAlertLowSeverity;
+        break;
+      case SshTunnelState::kConnecting:
+      case SshTunnelState::kNeedsInput:
+      case SshTunnelState::kRetrying:
+        color = ui::kColorAlertMediumSeverityIcon;
+        break;
+      case SshTunnelState::kFailed:
+        color = ui::kColorAlertHighSeverity;
+        break;
+      case SshTunnelState::kStopped:
+        break;
+    }
+    remote_->SetEnabledTextColors(color);
+    const std::u16string text =
+        base::StrCat({u"SSH: ", base::UTF8ToUTF16(status->host), u" — ",
+                      KoanSpaceTunnels::DescribeState(*status)});
+    remote_->SetTooltipText(text);
+    remote_->GetViewAccessibility().SetName(text);
+  }
+  if (was_visible != remote_->GetVisible()) {
+    InvalidateLayout();
+  }
+}
+
+void KoanSpaceHeaderView::ShowRemoteMenu() {
+  KoanSpaceTunnels* tunnels = tunnels_observation_.GetSource();
+  const std::optional<KoanSpaceTunnels::Status> status =
+      tunnels ? tunnels->StatusFor(ActiveContainer()) : std::nullopt;
+  if (!status) {
+    return;
+  }
+  remote_menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
+  remote_menu_model_->AddItem(
+      kRemoteState, base::StrCat({base::UTF8ToUTF16(status->host), u": ",
+                                  KoanSpaceTunnels::DescribeState(*status)}));
+  const std::u16string detail = KoanSpaceTunnels::DescribeDetail(*status);
+  if (!detail.empty()) {
+    // ssh's own last line (untrusted, sanitized), as text.
+    remote_menu_model_->AddItem(kRemoteDetail, detail);
+  }
+  remote_menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+  remote_menu_model_->AddItem(kRemoteReconnect, u"Reconnect");
+  remote_menu_model_->AddItem(kRemoteChange, u"Connect over SSH\u2026");
+  remote_menu_runner_ = std::make_unique<views::MenuRunner>(
+      remote_menu_model_.get(), views::MenuRunner::HAS_MNEMONICS);
+  gfx::Rect bounds = remote_->GetLocalBounds();
+  views::View::ConvertRectToScreen(remote_, &bounds);
+  remote_menu_runner_->RunMenuAt(GetWidget(), nullptr, bounds,
+                                 views::MenuAnchorPosition::kTopLeft,
+                                 ui::mojom::MenuSourceType::kMouse);
+}
+
+void KoanSpaceHeaderView::ExecuteCommand(int command_id, int event_flags) {
+  KoanSpaceTunnels* tunnels = tunnels_observation_.GetSource();
+  switch (command_id) {
+    case kRemoteReconnect:
+      if (tunnels) {
+        tunnels->Reconnect(ActiveContainer());
+      }
+      return;
+    case kRemoteChange:
+      if (std::optional<tab_groups::TabGroupId> space =
+              controller_->GetActiveSpace()) {
+        // After the menu has closed.
+        base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+            FROM_HERE, base::BindOnce(
+                           [](base::WeakPtr<KoanWorkspaceController> controller,
+                              tab_groups::TabGroupId space) {
+                             if (controller) {
+                               ShowSpaceRemoteDialog(controller.get(), space);
+                             }
+                           },
+                           controller_->GetWeakPtr(), *space));
+      }
+      return;
+  }
+}
+
+bool KoanSpaceHeaderView::IsCommandIdEnabled(int command_id) const {
+  if (command_id == kRemoteReconnect) {
+    const KoanSpaceTunnels* tunnels = tunnels_observation_.GetSource();
+    const std::optional<KoanSpaceTunnels::Status> status =
+        tunnels ? tunnels->StatusFor(ActiveContainer()) : std::nullopt;
+    return status && status->available;
+  }
+  return command_id == kRemoteChange;
 }
 
 void KoanSpaceHeaderView::Clear() {
   has_space_ = false;
+  UpdateRemote();
   CancelRename();
   InvalidateLayout();
 }
@@ -237,7 +390,13 @@ void KoanSpaceHeaderView::Layout(PassKey) {
   place(actions_,
         gfx::Rect(actions_x, (bounds.height() - kSpaceActionsSize) / 2,
                   kSpaceActionsSize, kSpaceActionsSize));
-  const int text_width = std::max(0, actions_x - 4 - x);
+  int text_end = actions_x;
+  if (remote_->GetVisible()) {
+    text_end -= kRemoteMarkSize + 4;
+    place(remote_, gfx::Rect(text_end, (bounds.height() - kRemoteMarkSize) / 2,
+                             kRemoteMarkSize, kRemoteMarkSize));
+  }
+  const int text_width = std::max(0, text_end - 4 - x);
   place(name_, gfx::Rect(x, 0, text_width, bounds.height()));
   const int field_height = rename_field_->GetPreferredSize().height();
   place(rename_field_, gfx::Rect(x - 4, (bounds.height() - field_height) / 2,

@@ -5,13 +5,17 @@
 #ifndef KOAN_BROWSER_UI_VIEWS_KOAN_SPACE_HEADER_H_
 #define KOAN_BROWSER_UI_VIEWS_KOAN_SPACE_HEADER_H_
 
+#include <memory>
 #include <optional>
 #include <string>
 
 #include "base/memory/raw_ptr.h"
 #include "base/scoped_multi_source_observation.h"
+#include "base/scoped_observation.h"
 #include "components/tab_groups/tab_group_id.h"
+#include "koan/browser/ui/views/koan_space_tunnels.h"
 #include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/menus/simple_menu_model.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/view.h"
@@ -20,6 +24,8 @@
 namespace views {
 class Button;
 class Label;
+class LabelButton;
+class MenuRunner;
 class Textfield;
 }  // namespace views
 
@@ -35,7 +41,9 @@ class KoanWorkspaceController;
 class KoanSpaceHeaderView : public views::View,
                             public views::ContextMenuController,
                             public views::TextfieldController,
-                            public views::ViewObserver {
+                            public views::ViewObserver,
+                            public KoanSpaceTunnels::Observer,
+                            public ui::SimpleMenuModel::Delegate {
   METADATA_HEADER(KoanSpaceHeaderView, views::View)
 
  public:
@@ -57,6 +65,9 @@ class KoanSpaceHeaderView : public views::View,
   bool IsRenaming() const;
 
   views::View* icon_view();
+  // The mark of the Space's SSH tunnel (#470), null-free; visible only while
+  // the Space's profile connects over SSH.
+  views::LabelButton* remote_view() { return remote_; }
   std::u16string GetName() const;
   std::u16string GetIcon() const;
 
@@ -84,18 +95,35 @@ class KoanSpaceHeaderView : public views::View,
   void OnViewFocused(views::View* observed_view) override;
   void OnViewBlurred(views::View* observed_view) override;
 
+  // KoanSpaceTunnels::Observer:
+  void OnSpaceTunnelsChanged() override;
+
+  // ui::SimpleMenuModel::Delegate (the tunnel's menu):
+  void ExecuteCommand(int command_id, int event_flags) override;
+  bool IsCommandIdEnabled(int command_id) const override;
+
  private:
   void FinishRename(bool keep);
   void ShowMenu(const gfx::Point& screen_point);
   // The "..." button shows while the header is hovered or has focus.
   void UpdateActionsVisibility();
   bool IsHighlighted() const;
+  // The active Space's profile, Serialize()d, or empty.
+  std::string ActiveContainer() const;
+  // Shows the tunnel's state in remote_.
+  void UpdateRemote();
+  void ShowRemoteMenu();
 
   const raw_ptr<KoanWorkspaceController> controller_;
   raw_ptr<views::Label> icon_ = nullptr;
   raw_ptr<views::Label> name_ = nullptr;
   raw_ptr<views::Textfield> rename_field_ = nullptr;
   raw_ptr<views::Button> actions_ = nullptr;
+  raw_ptr<views::LabelButton> remote_ = nullptr;
+  std::unique_ptr<ui::SimpleMenuModel> remote_menu_model_;
+  std::unique_ptr<views::MenuRunner> remote_menu_runner_;
+  base::ScopedObservation<KoanSpaceTunnels, KoanSpaceTunnels::Observer>
+      tunnels_observation_{this};
   bool has_space_ = false;
   bool hovered_ = false;
   // The Space being renamed (it stays the one renamed if the window

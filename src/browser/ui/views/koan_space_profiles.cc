@@ -45,6 +45,7 @@
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_space_extensions.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
+#include "koan/browser/ui/views/koan_space_tunnels.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_tab_auto_closer.h"
 #include "koan/browser/ui/views/koan_window_sync.h"
@@ -166,7 +167,14 @@ std::vector<SpaceProfileInfo> GetSpaceProfiles(Profile* profile) {
     info.id = containers::Serialize(container.id);
     info.name = container.name;
     info.color = static_cast<int>(container.color);
-    if (container.proxy) {
+    if (container.proxy && container.proxy->is_ssh()) {
+      info.proxy_ssh = container.proxy->ssh;
+      const KoanSpaceTunnels* tunnels = KoanSpaceTunnels::Find(profile);
+      if (const std::optional<KoanSpaceTunnels::Status> status =
+              tunnels ? tunnels->StatusFor(info.id) : std::nullopt) {
+        info.proxy_state = KoanSpaceTunnels::DescribeState(*status);
+      }
+    } else if (container.proxy) {
       info.proxy = container.proxy->server;
     }
     const std::optional<containers::RuntimeProxy> now =

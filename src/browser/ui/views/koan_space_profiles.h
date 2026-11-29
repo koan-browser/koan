@@ -51,6 +51,10 @@ struct SpaceProfileInfo {
   // Its proxy (#445, koan_container_proxy.h): the saved server, empty for
   // none (its tabs connect as every other tab does, "Direct").
   std::string proxy;
+  // Or the SSH host its tunnel goes to (#470), and the tunnel's state in
+  // words (KoanSpaceTunnels::DescribeState()).
+  std::string proxy_ssh;
+  std::u16string proxy_state;
   // Whether its tabs can't connect at all right now: --koan-container-proxy's
   // "disconnected" for this run, or a proxy whose server is only known at
   // runtime and isn't up.

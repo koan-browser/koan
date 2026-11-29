@@ -41,8 +41,10 @@ inline constexpr char kAutoCloseTabsAfter[] = "koan-auto-close-tabs-after";
 // user's container (a Space's profile) with that name when the profile's first
 // container tab loads. The value is a proxy server, e.g.
 // socks5://127.0.0.1:1080 for `ssh -D 1080 host` (saved, as the setting would
-// be), "none" (removes the setting) or "disconnected" (this run only: the
-// container's tabs fail, as while a tunnel is down). ParseProxySwitch() in
+// be), "ssh:<destination>" (an SSH tunnel Koan runs for it, #470: "ssh:box",
+// "ssh:me@203.0.113.5:2222"; saved), "none" (removes the setting) or
+// "disconnected" (this run only: the container's tabs fail, as while a tunnel
+// is down). ParseProxySwitch() in
 // koan/browser/containers/koan_container_proxy.h.
 inline constexpr char kContainerProxy[] = "koan-container-proxy";
 

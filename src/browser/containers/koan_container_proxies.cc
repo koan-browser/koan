@@ -218,7 +218,8 @@ void ContainerProxies::ApplySwitch() {
   if (!parsed) {
     LOG(ERROR) << "--" << switches::kContainerProxy << "=" << value
                << ": expected <container name>=<socks5://host:port, "
-                  "http(s)://host:port, none or disconnected>";
+                  "http(s)://host:port, ssh:<destination>, none or "
+                  "disconnected>";
     return;
   }
   for (const UserContainer& container : ParseUserContainers(
