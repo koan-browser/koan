@@ -161,7 +161,8 @@ TEST_F(KoanCookieStoreKeyringTest, LockedKeyringKeepsCookiesForTheNextStart) {
   Quit();
 }
 
-TEST_F(KoanCookieStoreKeyringTest, LockedKeyringStillLoadsTheSitesOtherCookies) {
+TEST_F(KoanCookieStoreKeyringTest,
+       LockedKeyringStillLoadsTheSitesOtherCookies) {
   Start(Keyring::kUnlocked);
   SetCookie("sid", "signed-in");
   Quit();
