@@ -509,6 +509,10 @@ its pinned URL, as in Zen), or a tab above the line to pin it on its
 current page; dragging within either part only reorders. Moving a tab with
 ⌃⇧Page Up / Page Down never pins or unpins it. With several pinned tabs selected,
 ⌘W does the same to each of them and closes none of the others.
+"Duplicate" on a pinned tab or an Essential gives a normal tab of the active
+Space showing the page the original is on, as in Zen: the Essentials and
+pinned tabs stay as they were, and the copy has no pinned URL, also after a
+restart.
 
 Any tab's context menu has "Change Label…" (edit the name in place; Enter
 keeps it, Esc cancels, an empty name goes back to the page title, and "Tab

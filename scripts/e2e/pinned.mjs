@@ -803,26 +803,34 @@ if (profileDir) {
           JSON.stringify((await rows()).map(t => t.p.Url)));
   }
 
-  // An Essential's duplicate is an Essential whose pinned URL is the page it
-  // was duplicated on, kept across the restart while it is away from it.
+  // An Essential's duplicate is a normal tab of the active Space, as in Zen
+  // (its SessionStore duplicateTab clears pinned and zenEssential): the
+  // Essentials stay as they were, and the copy comes back unpinned after a
+  // restart.
   const ESSENTIAL_PINNED = (await essentialRow()).p.PinnedUrl;
   const DUP_URL = `${ESSENTIAL_PINNED}&dup`;
   if (NATIVE_MENUS) {
-    skipMenu(['Duplicating an Essential makes an Essential pinned on that page']);
+    skipMenu(['Duplicating an Essential makes a normal tab, not another Essential']);
   } else {
     await activate(await pageByUrl(ESSENTIAL_PINNED));
     await navigate(await pageByUrl(ESSENTIAL_PINNED), DUP_URL);
+    const essentials = async () => (await rows()).filter(r => r.p.Essential === 'true');
+    const essentialsBefore = (await essentials()).length;
     const pagesBefore = new Set((await pages()).map(p => p.id));
     await tabMenuCommand(await tabShowing(DUP_URL), 'kKoanDuplicateMenuItem');
     await sleep(1500);
     const dup = (await pages()).find(p => !pagesBefore.has(p.id));
-    const dupRow = (await rows()).filter(r => r.p.Essential === 'true' &&
-                                              r.p.PinnedUrl === DUP_URL);
-    check('Duplicating an Essential makes an Essential pinned on that page',
-          !!dup && dupRow.length === 1, JSON.stringify((await rows()).map(r => r.p.PinnedUrl)));
+    const dupRows = (await rows()).filter(r => r.p.Url === DUP_URL &&
+                                               r.p.Essential !== 'true');
+    check('Duplicating an Essential makes a normal tab, not another Essential',
+          !!dup && (await essentials()).length === essentialsBefore &&
+          dupRows.length === 1 && dupRows[0].p.PinnedInSpace !== 'true' &&
+          !dupRows[0].path.includes('PinnedTabContainerView'),
+          JSON.stringify((await rows()).map(r => ({ url: r.p.Url, essential: r.p.Essential,
+                                                    inSpace: r.p.PinnedInSpace }))));
     if (dup) await navigate(dup, `${DUP_URL}&away`);
     // The original back at its pinned URL for the checks below.
-    await navigate(await pageByUrl(DUP_URL), ESSENTIAL_PINNED);
+    await navigate((await pages()).find(p => p.url === DUP_URL), ESSENTIAL_PINNED);
   }
   await navigate((await pages()).find(p => p.url === PIN_URL), AWAY_URL);
   // The Essential away from its pinned URL too.
@@ -863,13 +871,15 @@ if (profileDir) {
         JSON.stringify(pinned && { away: pinned.p.AwayFromPinnedUrl, url: pinned.p.Url,
                                    inSpace: pinned.p.PinnedInSpace }));
   if (NATIVE_MENUS) {
-    skipMenu(['...and the Essential\'s duplicate keeps the pinned URL it got',
+    skipMenu(['...and the Essential\'s duplicate comes back as a normal tab',
               '...and its label (Change Label…)']);
   } else {
     const dupAfter = (await rows()).find(r => r.p.Url === `${DUP_URL}&away`);
-    check('...and the Essential\'s duplicate keeps the pinned URL it got',
-          dupAfter?.p.Essential === 'true' && dupAfter.p.PinnedUrl === DUP_URL,
-          JSON.stringify(dupAfter && { pinned: dupAfter.p.PinnedUrl, essential: dupAfter.p.Essential }));
+    check('...and the Essential\'s duplicate comes back as a normal tab',
+          !!dupAfter && dupAfter.p.Essential !== 'true' &&
+          dupAfter.p.PinnedInSpace !== 'true' && !dupAfter.p.PinnedUrl,
+          JSON.stringify(dupAfter && { pinned: dupAfter.p.PinnedUrl, essential: dupAfter.p.Essential,
+                                       inSpace: dupAfter.p.PinnedInSpace }));
     check('...and its label', restoredTitle?.p.Text === 'Mail',
           JSON.stringify(restoredTitle?.p.Text));
   }
