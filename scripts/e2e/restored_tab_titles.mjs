@@ -156,6 +156,8 @@ if (epsilon) {
   await c.send('Runtime.evaluate', { expression: 'document.title = "Epsilon Renamed"' });
   c.close();
 }
+// Epsilon unloaded at the next start: its row shows the saved title.
+check('Show the first Space again', await showSpace('Space'));
 await sleep(4000);
 await crash();
 await start();
