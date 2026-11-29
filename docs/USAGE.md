@@ -682,7 +682,11 @@ belongs to a Space, and new tabs open in the active one.
   connected, yellow connecting or reconnecting, red failed, grey stopped;
   its tooltip says why, and a click gives **Reconnect** and ssh's last
   error line. A connection that doesn't come up within 30 s (not counting
-  the time a dialog is open) turns red with ssh's last line. The tunnel's
+  the time a dialog is open; a "touch your security key" notice counts)
+  ends with ssh's last line. If ssh hadn't signed in yet (the host or the
+  network stalled, e.g. DNS after a Wi-Fi change), the tunnel tries again
+  with the growing wait; if it had, the dot turns red until you press
+  Reconnect. The tunnel's
   local SOCKS port (`127.0.0.1`, a new port each time) can be used by any
   program on this computer, of any user, while it is up, as with a manual
   `ssh -D`: on a shared computer, don't connect a Space to a host whose

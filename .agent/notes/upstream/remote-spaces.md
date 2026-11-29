@@ -227,13 +227,27 @@ run for Koan's tunnel.
   ProxyJump's ssh (`ssh.c`, "Optional -v arguments if -v set"; verified, the jump's command has
   no `-v`).
 - **A watchdog** (`SshTunnel::kConfirmTimeout`, 30 s). If ssh neither connects nor fails within
-  30 s of the launch, not counting the time a prompt is open (it starts again when the user
-  answers) or the Mac sleeps, the attempt ends as `kNotConfirmed`: red, with ssh's last line,
-  never retried (Reconnect tries again). That covers a server that stalls in key exchange or
-  authentication (`ConnectTimeout` only covers the TCP connection and the banner, and
-  `ServerAliveInterval` only the session), `StrictHostKeyChecking no` with a changed key (ssh
-  disables forwarding), and an ssh whose lines read differently from OpenSSH's (Apple's, if it
-  ever did). It used to stay yellow for good.
+  30 s of the launch, not counting the time a prompt that needs an answer is open (it starts
+  again when the user answers) or the Mac sleeps, the attempt ends as `kNotConfirmed`, with
+  ssh's last line. That covers a server that stalls in key exchange or authentication
+  (`ConnectTimeout` only covers the TCP connection and the banner, and `ServerAliveInterval`
+  only the session), `StrictHostKeyChecking no` with a changed key (ssh disables forwarding),
+  and an ssh whose lines read differently from OpenSSH's (Apple's, if it ever did). It used to
+  stay yellow for good.
+  - **Before ssh's "Authenticated to"** (`ForwardState::kWaiting`) the stall is the network's
+    or the server's: DNS after a Wi-Fi change or a captive portal (`ConnectTimeout` doesn't
+    cover `getaddrinfo()`), a slow ProxyJump chain, a server stuck in key exchange. It is
+    retried with the usual backoff ("Reconnecting: The host or the network didn't answer
+    within 30 seconds"), so a tunnel that drops and wakes on another network still comes back
+    by itself (review 4). A banner that forges "Authenticated to" before stalling only makes
+    its own host's attempt red: availability, never a leak.
+  - **After it**, the host and the network answered, and ssh never printed the ready line:
+    red ("Koan couldn't confirm the tunnel: ssh signed in but didn't open it within 30
+    seconds"), never retried (Reconnect tries again).
+  - **A notice** (`kNotice`, "Confirm user presence for key …") has no answer that could
+    restart the watchdog, so it doesn't pause it: the notice restarts it with the full 30 s
+    for the touch and what follows. Before review 4 a notice stopped it for the rest of the
+    attempt, and a server stalling after the touch left the Space on the notice for good.
 - Unit tests: an answer without the listening line never connects; the line for another port,
   `::1`, `0.0.0.0`, `127.0.0.2` or without `debug1: ` doesn't count; our bind error retries on a
   new port; the user's failing forward doesn't stop us.
@@ -349,7 +363,8 @@ env: inherited (SSH_AUTH_SOCK, HOME) + SSH_ASKPASS=<dir>/askpass
   isn't started (`UnsafeSshConfigReason()`, `kBadConfig` with Koan's reason). ssh checks
   `~/.ssh/config` itself but not a `-F` file, and anyone who could change it could add a
   `ProxyCommand`. A relative path is refused rather than ignored: ignoring it would quietly use
-  the user's own config.
+  the user's own config. Files it pulls in with `Include` aren't checked (ssh doesn't check
+  them either); the switch is for tests, which write the whole config themselves.
 - **No connection sharing.** A ControlMaster would make this ssh a mux client of another process,
   or a master that outlives it. ForkAfterAuthentication (`-f`) would daemonize out of the process
   group.
@@ -496,7 +511,11 @@ The design meets the brief's security requirements as follows:
   there is no easy fix; on a shared machine, don't connect a Space to a host whose services
   other local users mustn't reach.
 - **Cleanup.** If Koan crashes, the group dies with the pipe, and the stale directory under
-  `$TMPDIR` holds no secrets (macOS cleans `$TMPDIR` periodically).
+  `$TMPDIR` holds no secrets (macOS cleans `$TMPDIR` periodically). Nothing cleans
+  `<profile>/KoanSsh`, so the profile's first launch in a session deletes the `ssh-*` folders
+  there (the user's own, not links) last changed over a minute before it, on the thread pool
+  (`DeleteStaleSshHelperDirs()`). A running tunnel's folder is newer: it is created after
+  that launch, and the minute covers the file system's coarse clock.
 
 ### Alternatives considered
 
@@ -532,7 +551,8 @@ Retry and recovery:
   stable, so the tunnel doesn't: PR 1 and PR 3 take `status.port` from every `kConnected`.
 - **Never retried:** `kHostKeyChanged`, `kHostKeyNotVerified` (rejected, or strict checking),
   `kAuthFailed`, `kCancelled`, `kBadConfig`, `kIpv6Only`, `kSshTooOld`, `kSshNotFound`,
-  `kNoHelperDir` and `kNotConfirmed`. Only `Reconnect()` (the user) or `Start()` tries again.
+  `kNoHelperDir`, and `kNotConfirmed` after authentication (before it, it is retried: the
+  watchdog above). Only `Reconnect()` (the user) or `Start()` tries again.
 - **Launch failures** that aren't a missing ssh (the temporary folder, a pipe, the launch
   itself: a full disk, no file descriptors left) are `kLaunchFailed` and retried with the
   backoff. The platform reports them with negative exit codes (`kSshExit*`, never a process's

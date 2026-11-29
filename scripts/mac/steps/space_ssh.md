@@ -57,7 +57,8 @@ sleep, Wi-Fi and the Local Network prompt.
     Box Space shows the Mac's page, no ssh in `ps`.
 
 Report each step with what was seen, and any ssh line from the dot's menu when something failed. If the dot turns
-red with "Koan couldn't confirm the tunnel" while a terminal's ssh to the same host works (step 3), Apple's ssh
+red with "Koan couldn't confirm the tunnel", or keeps reconnecting with "didn't answer within 30 seconds", while a
+terminal's ssh to the same host works (step 3), Apple's ssh
 prints different lines from OpenSSH's: say so, with the output of
 `ssh -v -N -D 1080 -o PermitLocalCommand=yes -o "LocalCommand=/bin/sh -c 'echo koan-ssh-ready 0123456789abcdef >&2'" <box>`
 (the "Authenticated to", "Local forwarding listening" and "koan-ssh-ready" lines, in that order).
@@ -65,5 +66,6 @@ prints different lines from OpenSSH's: say so, with the output of
 Review-3 additions:
 - With `StrictHostKeyChecking accept-new` under `Host *` in `~/.ssh/config` and nitro removed from `known_hosts`,
   the Trust dialog still appears, and `known_hosts` has no nitro entry until Trust and Connect.
-- A host that sends an SSH version line and then nothing (on nitro: `(printf 'SSH-2.0-tarpit\r\n'; sleep 600) | nc -l 2222`, host `nitro:2222`) turns the dot red
-  about 30 s after the tab opens, with "Koan couldn't confirm the tunnel".
+- A host that sends an SSH version line and then nothing (on nitro: `(printf 'SSH-2.0-tarpit\r\n'; sleep 600) | nc -l 2222`, host `nitro:2222`): about 30 s after
+  the tab opens the dot says "Reconnecting: The host or the network didn't answer within 30 seconds", then turns
+  yellow again for the next attempt (review 4: a stall before sign-in is retried, with a growing wait).
