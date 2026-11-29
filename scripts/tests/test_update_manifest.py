@@ -25,6 +25,13 @@ VERSION = '0.0.3-alpha.1'
 CHROMIUM = '158.0.8127.18'
 NOTES = 'https://github.com/koan-browser/koan/releases/tag/v0.0.3-alpha.1'
 URL = 'https://github.com/koan-browser/koan/releases/download/v0.0.3-alpha.1/'
+REPO = 'koan-browser/koan'
+TAG = 'v0.0.3-alpha.1'
+# The names release.yml publishes (mac_package.sh, linux_package.sh).
+DMG = 'Koan-0.0.3-alpha.1-arm64.dmg'
+FLATPAK = 'Koan-0.0.3-alpha.1-x86_64.flatpak'
+# koan_update_logic.h's kDownloadUrlPrefix, which the app requires.
+APP_DOWNLOAD_PREFIX = 'https://github.com/koan-browser/koan/releases/download/'
 
 
 def run_main(args):
@@ -298,6 +305,50 @@ class ManifestTest(unittest.TestCase):
     with self.assertRaises(update_manifest.ManifestError):
       update_manifest.check_url('http://example.com/x.dmg')
 
+  def test_a_release_with_the_mac_and_the_flatpak(self):
+    # What release.yml's "Make the update manifest" does: both files, one
+    # key, one manifest; then verify and check-release for both.
+    dmg = self.path / DMG
+    dmg.write_bytes(b'disk image' * 1000)
+    flatpak = self.path / FLATPAK
+    flatpak.write_bytes(b'flatpak bundle' * 3000)
+    self.make(file=dmg)
+    self.make(platform='linux-x86_64', file=flatpak)
+    manifest = self.load()
+    self.assertEqual(sorted(manifest['platforms']),
+                     ['linux-x86_64', 'mac-arm64'])
+    linux = manifest['platforms']['linux-x86_64']
+    self.assertEqual(linux['url'], APP_DOWNLOAD_PREFIX + TAG + '/' + FLATPAK)
+    self.assertEqual(linux['size'], flatpak.stat().st_size)
+    self.assertEqual(linux['sha256'],
+                     hashlib.sha256(flatpak.read_bytes()).hexdigest())
+    # The Linux signature is over the documented message, with its own
+    # platform: what the app's ParseManifest checks.
+    signed = ('koan-update-v1\nlinux-x86_64\n%s\n%s\n%d\n' %
+              (VERSION, linux['sha256'], linux['size'])).encode()
+    self.assertTrue(update_manifest.signature_is_valid(
+        self.public, signed, base64.b64decode(linux['signature'])))
+    self.assertFalse(update_manifest.signature_is_valid(
+        self.public, signed.replace(b'linux-x86_64', b'mac-arm64'),
+        base64.b64decode(linux['signature'])))
+    self.verify(file=dmg)
+    self.verify(file=flatpak, platform='linux-x86_64')
+    # One platform's file never passes as the other's.
+    self.assert_fails(file=flatpak)
+    self.assert_fails(file=dmg, platform='linux-x86_64')
+    update_manifest.check_release(self.manifest, VERSION, REPO, TAG,
+                                  ['mac-arm64', 'linux-x86_64'])
+    self.assertEqual(
+        run_main(['check-release', '--manifest', str(self.manifest),
+                  '--version', VERSION, '--repo', REPO, '--tag', TAG,
+                  '--platform', 'mac-arm64', '--platform', 'linux-x86_64']),
+        0)
+    # The manifest the Mac alone used to get fails the release check.
+    self.make(file=dmg, chromium='158.0.8127.19')
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.check_release(self.manifest, VERSION, REPO, TAG,
+                                    ['mac-arm64', 'linux-x86_64'])
+
   def test_make_with_a_missing_key_fails(self):
     self.assertEqual(
         run_main([
@@ -308,6 +359,80 @@ class ManifestTest(unittest.TestCase):
             str(self.manifest)
         ]), 1)
     self.assertFalse(self.manifest.exists())
+
+
+class CheckReleaseTest(unittest.TestCase):
+  """check-release on hand-made manifests (no keys needed)."""
+
+  def setUp(self):
+    self.work = tempfile.TemporaryDirectory()
+    self.addCleanup(self.work.cleanup)
+    self.manifest = pathlib.Path(self.work.name) / 'koan-update.json'
+
+  def entry(self, file):
+    return {'url': URL + file, 'size': 1, 'sha256': '0' * 64,
+            'signature': base64.b64encode(b'x' * 64).decode()}
+
+  def write(self, **changes):
+    manifest = {
+        'schema': 1, 'version': VERSION, 'chromium': CHROMIUM,
+        'notes_url': NOTES,
+        'platforms': {'mac-arm64': self.entry(DMG),
+                      'linux-x86_64': self.entry(FLATPAK)},
+    }
+    manifest.update(changes)
+    self.manifest.write_text(update_manifest.dump(manifest))
+
+  def check(self, version=VERSION, tag=TAG, repo=REPO,
+            platforms=('mac-arm64', 'linux-x86_64')):
+    update_manifest.check_release(self.manifest, version, repo, tag,
+                                  list(platforms))
+
+  def assert_fails(self, **kwargs):
+    with self.assertRaises(update_manifest.ManifestError):
+      self.check(**kwargs)
+
+  def test_the_release_passes(self):
+    self.write()
+    self.check()
+
+  def test_a_missing_or_extra_platform_fails(self):
+    self.write(platforms={'mac-arm64': self.entry(DMG)})
+    self.assert_fails()
+    self.write()
+    self.assert_fails(platforms=['mac-arm64'])
+
+  def test_another_version_tag_or_repository_fails(self):
+    self.write()
+    self.assert_fails(version='0.0.4-alpha.1')
+    self.assert_fails(tag='v0.0.4-alpha.1')
+    self.assert_fails(repo='someone/koan')
+    self.write(notes_url=NOTES.replace('v0.0.3', 'v0.0.2'))
+    self.assert_fails()
+
+  def test_a_file_the_app_would_not_take_fails(self):
+    for name in ('Koan.tar.xz', 'Koan 1.flatpak', 'dir/Koan.flatpak',
+                 '.flatpak', "Koan';x.flatpak", 'Koan.flatpak?x'):
+      self.write(platforms={'mac-arm64': self.entry(DMG),
+                            'linux-x86_64': self.entry(name)})
+      self.assert_fails()
+    self.write(platforms={'mac-arm64': self.entry(FLATPAK),
+                          'linux-x86_64': self.entry(FLATPAK)})
+    self.assert_fails()
+    entries = {'mac-arm64': self.entry(DMG),
+               'linux-x86_64': self.entry(FLATPAK)}
+    entries['linux-x86_64']['url'] = (
+        'https://example.com/releases/download/%s/%s' % (TAG, FLATPAK))
+    self.write(platforms=entries)
+    self.assert_fails()
+
+  def test_through_the_cli(self):
+    self.write(platforms={'mac-arm64': self.entry(DMG)})
+    self.assertEqual(
+        run_main(['check-release', '--manifest', str(self.manifest),
+                  '--version', VERSION, '--repo', REPO, '--tag', TAG,
+                  '--platform', 'mac-arm64', '--platform', 'linux-x86_64']),
+        1)
 
 
 if __name__ == '__main__':

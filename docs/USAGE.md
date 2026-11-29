@@ -1561,7 +1561,8 @@ releases, not at your clone.
   **Download** the release's page. On Linux, **Download** also copies the
   command that installs it once it is in your Downloads folder, `flatpak
   install --user --reinstall ~/Downloads/Koan-<version>-x86_64.flatpak`.
-  Linux shows the notice only once releases carry a Flatpak (#468).
+  Releases from 0.0.3 on carry the Flatpak and a signed Linux entry in the
+  manifest, so a Linux Koan 0.0.3 hears about the next release.
 - **Trust:** Koan only believes a manifest signed with the release key built
   into it (Ed25519; the key is
   [`src/browser/updates/koan_update_public_key.txt`](../src/browser/updates/koan_update_public_key.txt)).
@@ -1733,8 +1734,10 @@ install a new nightly. Click **Always Allow**. The profile is in
 
 ## Installing the Linux build
 
-A Flatpak for x86_64 Linux, built every night from `develop` (when
-something that goes into the app changed): the
+A Flatpak for x86_64 Linux. Every tagged release has it next to the Mac
+disk image, on the [Releases page](https://github.com/koan-browser/koan/releases):
+`Koan-<version>-x86_64.flatpak` and its `.sha256`. It is also built every
+night from `develop` (when something that goes into the app changed): the
 `nightly-linux` pre-release on the
 [Releases page](https://github.com/koan-browser/koan/releases/tag/nightly-linux),
 `Koan-<version>-<commit>-x86_64.flatpak` and its `.sha256`. Any run of the
@@ -1753,11 +1756,18 @@ flatpak install --user ./Koan-*.flatpak
 flatpak run dev.koan.Koan
 ```
 
-Flatpak fetches the Freedesktop runtime and the Chromium base app from
-Flathub the first time. Koan then shows up in your app menu. To update,
-install the newer file the same way, with `--reinstall` (Koan's "Update
-Available!" copies that command for you, see [Updates](#updates)). To remove it, `flatpak uninstall
-dev.koan.Koan` (add `--delete-data` to remove the profile too).
+Flatpak fetches the Freedesktop runtime (and your graphics drivers for it)
+from Flathub the first time. Koan then shows up in your app menu. To
+update, install the newer file over the old one, which keeps your profile
+(a plain `flatpak install` stops at "already installed"; Koan's "Update
+Available!" copies this command for you, see [Updates](#updates)):
+
+```sh
+flatpak install --user --reinstall ./Koan-*.flatpak
+```
+
+To remove it, `flatpak uninstall dev.koan.Koan` (add `--delete-data` to
+remove the profile too).
 
 - The profile is in `~/.var/app/dev.koan.Koan/config/koan`.
 - Extra command-line flags go in

@@ -10,8 +10,8 @@ build, the packaging and the release workflow all use.
 
 | Channel | What it is | Where |
 |---|---|---|
-| **Nightly** | An ad hoc signed dev build of `develop`, every night that something changed. Replaced each time. | The rolling [`nightly`](https://github.com/koan-browser/koan/releases/tag/nightly) pre-release (`macos.yml`) |
-| **Alpha** | Tagged releases for early testers: `vX.Y.Z-alpha.N`. | [Releases](https://github.com/koan-browser/koan/releases), marked **Latest** |
+| **Nightly** | An ad hoc signed dev build of `develop`, every night that something changed. Replaced each time. | The rolling [`nightly`](https://github.com/koan-browser/koan/releases/tag/nightly) pre-release (`macos.yml`), and [`nightly-linux`](https://github.com/koan-browser/koan/releases/tag/nightly-linux) for the Linux Flatpak (`linux.yml`) |
+| **Alpha** | Tagged releases for early testers: `vX.Y.Z-alpha.N`. The Mac app and the Linux Flatpak. | [Releases](https://github.com/koan-browser/koan/releases), marked **Latest** |
 | Beta, Stable | Later. Alphas update in the app first ([Signing and updates](#signing-and-updates)). | |
 
 Every tagged release, alphas included, is a full GitHub release marked
@@ -49,8 +49,9 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
     site or server sees keep Chromium's version.
 - **Nightlies** carry the same `VERSION` as `develop` (the next release's),
   and their disk image names add the commit:
-  `Koan-0.0.2-alpha.1-1a2b3c4-arm64.dmg`. Releases are
-  `Koan-0.0.2-alpha.1-arm64.dmg`.
+  `Koan-0.0.2-alpha.1-1a2b3c4-arm64.dmg` (Linux:
+  `Koan-0.0.2-alpha.1-1a2b3c4-x86_64.flatpak`). Releases are
+  `Koan-0.0.2-alpha.1-arm64.dmg` and `Koan-0.0.2-alpha.1-x86_64.flatpak`.
 
 ## Cadence
 
@@ -68,7 +69,8 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
 2. **Write `docs/releases/<version>.md`.** Copy the sections of the last one
    (Download/Installing, What's new, Known issues, Build), or start from the
    skeleton the previous release left. `@DMG@` and `@SHA256@` are filled in
-   by the workflow. Remove every `TODO(release)`: the workflow refuses to
+   by the workflow, and so are `@FLATPAK@` and `@FLATPAK_SHA256@` (the Linux
+   Flatpak; notes without them get a short Linux section added). Remove every `TODO(release)`: the workflow refuses to
    publish while one is left. House rules: say what Koan does and how; **no
    comparisons with other browsers and no benchmark tables against
    anything**, Koan's older builds included. Add the version's line to
@@ -84,19 +86,24 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
    `gh workflow run release.yml -f tag=v0.0.2-alpha.1` (`-f draft=true`
    keeps the release as a draft to look at first).
 5. **The workflow** checks the tag, `VERSION` and the notes in a few minutes
-   (a mismatch fails there, not a day later), then builds (the nightly's
-   chain, `macos-chain.yml`; an hour or two, or about 16 hours when it is
-   the first build after a full-build input changed: see
-   [How releases are built](#how-releases-are-built)), then publishes the release: the
-   title, the notes followed by GitHub's generated notes since the previous
-   release tag, the `.dmg`, its `.sha256` and `koan-update.json` (see
-   [Signing and updates](#signing-and-updates)). Publishing waits for the
-   owner's approval in the `release` environment (the run's page shows
-   **Review deployments**); the environment only accepts `v*` tags and
-   `develop`.
+   (a mismatch fails there, not a day later), then builds the Mac app (the
+   nightly's chain, `macos-chain.yml`; an hour or two, or about 16 hours
+   when it is the first build after a full-build input changed: see
+   [How releases are built](#how-releases-are-built)) and, in parallel, the
+   Linux Flatpak (`linux-chain.yml`, see [The Linux build](#the-linux-build)),
+   then publishes the release: the title, the notes followed by GitHub's
+   generated notes since the previous release tag, the `.dmg`, the
+   `Koan-<version>-x86_64.flatpak`, their `.sha256` files and
+   `koan-update.json` (see [Signing and updates](#signing-and-updates)).
+   Publishing needs both builds: if one fails, nothing is published.
+   Publishing waits for the owner's approval in the `release` environment
+   (the run's page shows **Review deployments**); the environment only
+   accepts `v*` tags and `develop`.
 6. **Check the release:** download the `.dmg`, compare its SHA-256, install
-   it, and look at About Koan (`0.0.2 (Alpha) · Chromium …`). Then bump
-   `VERSION` for the next one (step 1).
+   it, and look at About Koan (`0.0.2 (Alpha) · Chromium …`). Do the same
+   with the Flatpak (`flatpak install --user ./Koan-*.flatpak`, then
+   `flatpak run dev.koan.Koan`). Then bump `VERSION` for the next one
+   (step 1).
 
 To redo a release, delete it (and any leftover draft of it) on GitHub first;
 the workflow refuses a tag that already has one. Never move a published tag.
@@ -141,6 +148,30 @@ their first matching label: Features (`enhancement`, `feature`), Fixes
 everything else. `skip-changelog`, `duplicate`, `invalid`, `wontfix`, `repo`
 and `tracker` are left out.
 
+## The Linux build
+
+The Flatpak is built by the nightly's chain, `linux-chain.yml`, called by
+`release.yml` as `build-linux` with `release: true` (the bundle is named
+`Koan-<version>-x86_64.flatpak`, without the commit) and `keep_base: true`.
+It has no secrets and isn't part of the `release` environment. The rule is
+the Mac's: every build after the first is incremental, and releases are
+bases too. So it builds on the newest trusted Linux build (a `develop`
+nightly or an earlier release, `find_base.sh linux.yml koan-linux`) that is
+at most 14 days old and has the same Chromium and fetch inputs, rebuilding
+only what changed (25 to 45 minutes for a few commits, in the nightly's
+runs), and the next nightly or release builds on it. Without such a base
+it's a full build in up to 8 chained jobs (about 8 to 11 hours, less than
+the Mac's). [.agent/notes/linux-ci.md](../.agent/notes/linux-ci.md) has the
+details.
+
+The Flatpak isn't code-signed, but `koan-update.json` has a signed
+`linux-x86_64` entry for it, made in the same step and with the same key as
+the Mac's (see [Signing and updates](#signing-and-updates)). A Linux Koan
+that finds a newer release says "Update Available!"; its Download button
+opens the release page and copies
+`flatpak install --user --reinstall ~/Downloads/Koan-<version>-x86_64.flatpak`
+(the Downloads folder the user set) to run once the file is there.
+
 ## Signing and updates
 
 **The app's signature.** Releases (a tag, through `release.yml`) are signed
@@ -159,8 +190,10 @@ reads it from the fixed address
 and believes it only if the signature verifies with the public key built
 into the app
 ([`src/browser/updates/koan_update_public_key.txt`](../src/browser/updates/koan_update_public_key.txt),
-a raw Ed25519 key in base64): it then says "Update Available!" (#549), and
-on the Mac it will download the disk image it names and install it (#550).
+a raw Ed25519 key in base64): it then says "Update Available!" (#549). On
+the Mac it will download the disk image it names and install it (#550); on
+Linux it opens the release page and copies the `flatpak install --user
+--reinstall` command for the `.flatpak` it names.
 Only a test build (CI makes one for a pull request, never for a release or a
 nightly: `koan_update_test_hooks`, `src/browser/updates/BUILD.gn`) can be
 pointed at another manifest and key; a release or nightly build that has the
@@ -176,6 +209,12 @@ hooks fails before it is packaged (`scripts/ci/check_update_test_hooks.sh`).
       "signature": "<base64, 64 bytes>",
       "size": 123456789,
       "url": "https://github.com/koan-browser/koan/releases/download/v0.0.3-alpha.1/Koan-0.0.3-alpha.1-arm64.dmg"
+    },
+    "linux-x86_64": {
+      "sha256": "<64 hex digits>",
+      "signature": "<base64, 64 bytes>",
+      "size": 234567890,
+      "url": "https://github.com/koan-browser/koan/releases/download/v0.0.3-alpha.1/Koan-0.0.3-alpha.1-x86_64.flatpak"
     }
   },
   "schema": 1,
@@ -187,7 +226,13 @@ The signature covers the UTF-8 bytes of
 `"koan-update-v1\n" + platform + "\n" + version + "\n" + sha256 + "\n" + size + "\n"`
 (`update_manifest.py message` prints them). The version is part of it, so an
 older, genuinely signed disk image can't be served as a newer version.
-`update_manifest.py verify` checks a manifest against a file and a public key.
+The platform is part of it too, so one platform's file can't be served as
+another's. `update_manifest.py verify` checks a manifest against a file and
+a public key; `release.yml` verifies both entries with the committed public
+key, then `update_manifest.py check-release` checks that the manifest has
+exactly those two platforms, the release's version, and URLs of the form
+`https://github.com/<repo>/releases/download/<tag>/<file>` with a plain
+`.dmg` and `.flatpak` name, as the app accepts them.
 
 - `latest/download` finds the newest release that is not a pre-release and
   not a draft. Alphas must therefore stay full releases (see

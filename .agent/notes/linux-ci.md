@@ -1,11 +1,12 @@
 # Linux CI and the Flatpak
 
-The nightly Linux build in `.github/workflows/linux.yml`: Koan for x86_64
-as a Flatpak bundle, built on GitHub's free runners. User-facing docs are in
+The Linux build: Koan for x86_64 as a Flatpak bundle, built on GitHub's
+free runners, nightly (`.github/workflows/linux.yml`) and for every tagged
+release (`release.yml`, "Releases" below). User-facing docs are in
 docs/USAGE.md ("Installing the Linux build").
 
-**Status:** Linux x86_64 ships as a Flatpak nightly built by CI (the owner
-decided on 2026-11-26, decisions.md). It was built on a fork (#442) and taken
+**Status:** Linux x86_64 ships as a Flatpak, nightly and with tagged
+releases, built by CI (the owner decided on 2026-11-26, decisions.md). It was built on a fork (#442) and taken
 over as #466. There is still no Windows build. Nothing here changes the Linux
 development build.
 
@@ -56,7 +57,8 @@ release, `scripts/ci/trusted_base.sh`) that kept its tree and finished
 **Who is a base.** Only a *trusted* run (`keep_base` in `linux-chain.yml` and
 `linux-build.yml`, set by `linux.yml`'s plan job): one that built `develop`
 itself, on a schedule or by hand with no other `ref`, the same condition
-that lets the release job publish `nightly-linux`. Only such a run uploads
+that lets the release job publish `nightly-linux`, or a `release.yml` run
+of a `v*` tag (its `build-linux` job; see "Releases"). Only such a run uploads
 `koan-linux-out-final.tar.zst` and keeps its source for 14 days, and its
 cleanup deletes the source and out-final of older `develop` runs (see
 "When bases are deleted" in macos-ci.md: not while another run may still
@@ -106,6 +108,49 @@ Checked locally on a fake tree (2026-11-22, with the earlier Linux-only
 scripts, since replaced by the shared ones): new, changed and removed
 patches; a changed and a deleted repo file; untouched files keep their
 mtimes; branding change exits 3.
+
+## Releases
+
+`release.yml`'s `build-linux` job calls `linux-chain.yml` with
+`ref: <the tag's commit>` and `release: true` (bundle
+`Koan-<version>-x86_64.flatpak`, no commit) and `keep_base: true`, with no
+secrets and no environment. It runs in parallel with the Mac `build` job. `publish`
+(the `release` environment, on macOS) `needs` both, so a failed leg means no
+release. It downloads the chain's `flatpak` artifact, checks the name, that
+it's not empty and that the chain built the same commit and Chromium as the
+Mac one, writes its `.sha256` with `shasum -a 256` (as `mac_package.sh` does
+for the .dmg) and uploads both. Not code-signed, but `koan-update.json`
+gets a `linux-x86_64` entry for it (URL, size, SHA-256, Ed25519 signature),
+made by `update_manifest.py make` in the same step and with the same key as
+the `mac-arm64` one, then both are verified against the committed public key
+and `update_manifest.py check-release` checks the platforms, version and
+URLs. The app's `ParseManifest` takes only
+`https://github.com/koan-browser/koan/releases/download/<tag>/<file>` and
+`FlatpakInstallCommand` only a plain `*.flatpak` name, which
+`Koan-<version>-x86_64.flatpak` is. A Linux Koan then shows "Update
+Available!" and copies `flatpak install --user --reinstall <Downloads>/<file>`.
+`release_info.py notes` fills `@FLATPAK@` and `@FLATPAK_SHA256@` in the
+notes, or adds a Linux section when the notes don't have them.
+
+- **Artifact names don't collide** between the two chains of a run:
+  `koan-mac-source.tar.zst`, `koan-mac-out-<n>.tar.zst`,
+  `koan-mac-out-final.tar.zst`, `koan-mac-logs-<n>` and `Koan-….dmg`, against
+  `koan-linux-…` (same shapes) and `Koan-….flatpak`.
+- **Base:** every build after the first is incremental, and releases are
+  bases too, as on the Mac. `linux-chain.yml` always looks for a base
+  (`find_base.sh linux.yml koan-linux`; it has no `incremental` input), and
+  `find_base.sh` / `trusted_base.sh` take a `release.yml` run of a `v*` tag
+  that points at the run's commit as well as a develop nightly. So a tag's
+  Linux build builds on the newest of those that still has its
+  `koan-linux-source` and `koan-linux-out-final` (kept 14 days), when
+  `CHROMIUM_VERSION`, the branding and the fetch inputs match and the runner
+  image is the same; otherwise it's a full build. With `keep_base: true` it
+  keeps its own source and `out-final` 14 days, so the next nightly or
+  release builds on it; the cleanup prunes with `BRANCH: develop`, not the
+  tag. Nothing release-only is in the base: `KOAN_RELEASE` only names the
+  `.flatpak`, `linux_package.sh` only copies out of `out/Release`, and the
+  update test hooks are off for both `release` and `keep_base`.
+- Nothing here ran against a real tag yet.
 
 ## Runner
 
@@ -233,8 +278,3 @@ runtime repo, so `flatpak install ./Koan-….flatpak` fetches the runtime.
   makes it, but agents outside the sandbox reach Koan's socket under
   `~/.var/app/dev.koan.Koan/config/koan/AgentControl/` only if they
   know that path. Not looked at yet.
-- Tagged releases (`release.yml`) build only the Mac; a Linux leg (#468)
-  must call `linux-chain.yml` with `release: true` and `keep_base: true`, so
-  the release builds on the newest trusted Linux build and is one itself
-  (`find_base.sh` already looks at release.yml's runs; the chain's cleanup
-  prunes with `BRANCH: develop` also in a release run).

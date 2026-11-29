@@ -1,5 +1,6 @@
-# Koan releases: builds the arm64 Mac app of a v* tag and publishes it as a
-# GitHub release with its notes. docs/RELEASING.md has the steps.
+# Koan releases: builds the arm64 Mac app and the x86_64 Linux Flatpak of a
+# v* tag and publishes them as one GitHub release with its notes.
+# docs/RELEASING.md has the steps.
 #
 #   git tag v0.0.2-alpha.1 && git push origin v0.0.2-alpha.1
 #   gh workflow run release.yml -f tag=v0.0.2-alpha.1 [-f draft=true]
@@ -23,18 +24,33 @@
 #    check_update_test_hooks.sh), VERSION from the commit; only the .dmg's
 #    name (KOAN_RELEASE, mac_package.sh, after out/Koan is packed) and the
 #    publish job's signing differ, and neither is in the base.
+#    build-linux, in parallel: the nightly's Linux chain (linux-chain.yml)
+#    with release: true, so the Flatpak is Koan-<version>-x86_64.flatpak.
+#    The same rule as the Mac: it builds on the newest trusted Linux build
+#    (a develop nightly or a release; find_base.sh with the koan-linux
+#    prefix) and, keep_base, becomes the base for the next one. Only the
+#    .flatpak's name (KOAN_RELEASE, linux_package.sh) is release-only, and
+#    it is not in the base. No secrets, no environment.
+#    .agent/notes/linux-ci.md, "Releases".
 # 3. publish (macOS, the only job with the "release" environment, so one
-#    approval): takes Koan.app out of the build's ad hoc .dmg, signs it with
+#    approval; it needs both builds, so a failed one means no release at
+#    all): takes Koan.app out of the build's ad hoc .dmg, signs it with
 #    the self-signed "Koan Release Signing" certificate (scripts/ci/
 #    mac_codesign.sh, mac_package.sh; the same app identity in every release,
 #    so the keychain items survive in-app updates), redoes the Widevine VMP
 #    signature that the new seal needs, and makes the final .dmg with the
-#    build's file name. koan-update.json, the update manifest (the .dmg's
-#    URL, size and SHA-256, signed with the ed25519 update key;
-#    scripts/ci/update_manifest.py), is verified against the committed public
-#    key. The release has the .dmg, its .sha256 and koan-update.json. Title
-#    "Koan <x.y.z> (<Label>) · Chromium <version>"; always a full release
-#    marked Latest, alphas too (the "(Alpha)" in the title and the notes'
+#    build's file name. The Flatpak is not code-signed: it is checked (named
+#    for the version, not empty, the same commit and Chromium as the Mac
+#    build) and given a .sha256 as the .dmg has. koan-update.json, the
+#    update manifest, has an entry for each: mac-arm64 (the .dmg) and
+#    linux-x86_64 (the .flatpak), each with its URL, size and SHA-256,
+#    signed with the ed25519 update key (scripts/ci/update_manifest.py) in
+#    one step, and both verified against the committed public key. A Mac
+#    installs from its entry; a Linux Koan shows "Update Available!" and
+#    copies the `flatpak install --user --reinstall` command for the file.
+#    The release has the .dmg, the .flatpak, their .sha256 files and
+#    koan-update.json. Title "Koan <x.y.z> (<Label>) · Chromium <version>";
+#    always a full release marked Latest, alphas too (the "(Alpha)" in the title and the notes'
 #    warning carry the stage; only the rolling Nightly is a GitHub
 #    pre-release, so /releases/latest and the repository's sidebar always
 #    show the newest tagged release); the body is the notes, then GitHub's
@@ -180,9 +196,26 @@ jobs:
       EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
       EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
 
+  # The Linux twin of the build job: no secrets, no environment. Like the
+  # Mac, it builds on the newest trusted Linux build (a develop nightly or
+  # a release) and is the base for the next one. linux-chain.yml has no
+  # incremental input: it always looks for a base.
+  build-linux:
+    name: Build for Linux
+    needs: prepare
+    uses: ./.github/workflows/linux-chain.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+      release: true
+      keep_base: true
+
   publish:
     name: Sign and publish the release
-    needs: [prepare, build]
+    # Both builds: if either fails nothing is published.
+    needs: [prepare, build, build-linux]
     # The runner the build used: signing needs macOS (codesign, hdiutil).
     runs-on: xcode-27
     timeout-minutes: 90
@@ -207,6 +240,7 @@ jobs:
       LATEST: ${{ needs.prepare.outputs.latest }}
       DRAFT: ${{ inputs.draft && 'true' || 'false' }}
       DMG: ${{ needs.build.outputs.dmg }}
+      FLATPAK: ${{ needs.build-linux.outputs.flatpak }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -270,30 +304,75 @@ jobs:
           scripts/ci/mac_signing_check.sh check-image "dist/$DMG" \
             "$(tr -d '[:space:]' < scripts/ci/codesign_identity.txt)"
 
-      # The update manifest the app fetches from releases/latest/download.
+      # Not code-signed. Downloaded after the Mac signing steps, so those
+      # never see it, and before the manifest, which signs its entry. The
+      # .sha256 is written the way the .dmg's is (mac_package.sh).
+      - name: Download the Flatpak
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build-linux.outputs.flatpak }}
+          path: dist
+
+      - name: Check the Flatpak
+        env:
+          LINUX_SHA: ${{ needs.build-linux.outputs.sha }}
+          LINUX_CHROMIUM: ${{ needs.build-linux.outputs.chromium }}
+        run: |
+          if [[ $FLATPAK != "Koan-$VERSION-x86_64.flatpak" ]]; then
+            echo "the Flatpak is '$FLATPAK', not Koan-$VERSION-x86_64.flatpak" >&2
+            exit 1
+          fi
+          if [[ ! -s dist/$FLATPAK ]]; then
+            echo "dist/$FLATPAK is missing or empty" >&2
+            exit 1
+          fi
+          # The Linux chain built the tag's commit, as the Mac one did.
+          if [[ $LINUX_SHA != "$SHA" || $LINUX_CHROMIUM != "$CHROMIUM" ]]; then
+            echo "the Linux build is of another commit or Chromium than the Mac one" >&2
+            exit 1
+          fi
+          (cd dist && shasum -a 256 "$FLATPAK" > "$FLATPAK.sha256")
+
+      # The update manifest the app fetches from releases/latest/download:
+      # one signed entry per platform, each pointing at its file in this
+      # release (releases/download/<tag>/<file>, what the app accepts).
+      # The second `make` adds its platform to the same file (same version
+      # and Chromium). The key is only in this step's env and a 0600 file
+      # that is removed here and again in the last step.
       - name: Make the update manifest
         env:
           KOAN_UPDATE_SIGNING_KEY: ${{ secrets.KOAN_UPDATE_SIGNING_KEY }}
         run: |
           key="$RUNNER_TEMP/update-key.pem"
           (umask 077 && printf '%s\n' "$KOAN_UPDATE_SIGNING_KEY" > "$key")
-          python3 -I scripts/ci/update_manifest.py make --platform mac-arm64 \
-            --file "dist/$DMG" \
-            --url "https://github.com/$GH_REPO/releases/download/$TAG/$DMG" \
-            --version "$VERSION" --chromium "$CHROMIUM" \
-            --notes-url "https://github.com/$GH_REPO/releases/tag/$TAG" \
-            --key-file "$key" --output dist/koan-update.json
+          rm -f dist/koan-update.json
+          for platform_file in "mac-arm64 $DMG" "linux-x86_64 $FLATPAK"; do
+            read -r platform file <<< "$platform_file"
+            python3 -I scripts/ci/update_manifest.py make --platform "$platform" \
+              --file "dist/$file" \
+              --url "https://github.com/$GH_REPO/releases/download/$TAG/$file" \
+              --version "$VERSION" --chromium "$CHROMIUM" \
+              --notes-url "https://github.com/$GH_REPO/releases/tag/$TAG" \
+              --key-file "$key" --output dist/koan-update.json
+          done
           rm -f "$key"
-          python3 -I scripts/ci/update_manifest.py verify \
-            --manifest dist/koan-update.json --file "dist/$DMG" \
-            --platform mac-arm64 \
-            --public-key-file src/browser/updates/koan_update_public_key.txt
+          for platform_file in "mac-arm64 $DMG" "linux-x86_64 $FLATPAK"; do
+            read -r platform file <<< "$platform_file"
+            python3 -I scripts/ci/update_manifest.py verify \
+              --manifest dist/koan-update.json --file "dist/$file" \
+              --platform "$platform" \
+              --public-key-file src/browser/updates/koan_update_public_key.txt
+          done
+          python3 -I scripts/ci/update_manifest.py check-release \
+            --manifest dist/koan-update.json --version "$VERSION" \
+            --repo "$GH_REPO" --tag "$TAG" \
+            --platform mac-arm64 --platform linux-x86_64
 
       - name: Checksum and notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat "dist/$DMG.sha256"
+          cat "dist/$DMG.sha256" "dist/$FLATPAK.sha256"
           # GitHub's notes: the pull requests since the previous release tag
           # (never the rolling "nightly" tag), sorted by .github/release.yml.
           args=(-f "tag_name=$TAG" -f "target_commitish=$SHA")
@@ -302,6 +381,8 @@ jobs:
             --jq .body > "$RUNNER_TEMP/generated.md"
           python3 -I scripts/ci/release_info.py notes --notes "$NOTES" \
             --dmg "$DMG" --sha256 "$(cut -d' ' -f1 "dist/$DMG.sha256")" \
+            --flatpak "$FLATPAK" \
+            --flatpak-sha256 "$(cut -d' ' -f1 "dist/$FLATPAK.sha256")" \
             --generated "$RUNNER_TEMP/generated.md" --output "$RUNNER_TEMP/body.md"
 
       - name: Publish
@@ -315,12 +396,14 @@ jobs:
           args=(--verify-tag "$latest" --title "$TITLE" --notes-file "$RUNNER_TEMP/body.md")
           if [[ $DRAFT == true ]]; then args+=(--draft); fi
           gh release create "$TAG" "dist/$DMG" "dist/$DMG.sha256" \
+            "dist/$FLATPAK" "dist/$FLATPAK.sha256" \
             dist/koan-update.json "${args[@]}"
           {
             echo "### $TITLE"
             echo
             echo "- $(gh release view "$TAG" --json url --jq .url)"
             echo "- \`$(cat "dist/$DMG.sha256")\`"
+            echo "- \`$(cat "dist/$FLATPAK.sha256")\`"
             [[ $DRAFT != true ]] || echo "- Draft: publish it from the release page"
           } >> "$GITHUB_STEP_SUMMARY"
 
