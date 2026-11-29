@@ -48,6 +48,12 @@ std::optional<SshDestination> ParseSshDestination(std::string_view text);
 // The text ParseSshDestination() reads back, for saving a Space's host.
 std::string SshDestinationToString(const SshDestination& destination);
 
+// --koan-ssh-config=<absolute path>: ssh reads that file instead of the user's
+// ~/.ssh/config (`ssh -F`), so a test can use its own keys, known hosts and
+// no agent (ssh finds ~/.ssh through the passwd entry, not $HOME). Anyone who
+// can pass Koan a switch can already run code as the user.
+inline constexpr char kSshConfigSwitch[] = "koan-ssh-config";
+
 // The keepalive the tunnel asks for: a dead link is noticed within
 // interval * count.
 inline constexpr int kSshServerAliveIntervalSeconds = 10;

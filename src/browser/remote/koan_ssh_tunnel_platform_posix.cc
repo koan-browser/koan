@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/command_line.h"
 #include "base/containers/span.h"
 #include "base/environment.h"
 #include "base/files/file_descriptor_watcher_posix.h"
@@ -201,6 +202,14 @@ class SshProcessIo {
         return base::ScopedFD();
       }
       ssh_argv = BuildSshTunnelArgv(ssh, destination_, port_);
+      // --koan-ssh-config=<absolute file>: that config instead of the
+      // user's (ssh -F), for tests with throwaway keys and known hosts.
+      const base::FilePath config =
+          base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
+              kSshConfigSwitch);
+      if (config.IsAbsolute()) {
+        ssh_argv.insert(ssh_argv.begin() + 1, {"-F", config.value()});
+      }
     }
     if (sh.empty() || !dir_.CreateUniqueTempDir() ||
         !base::SetPosixFilePermissions(dir_.GetPath(), 0700)) {
