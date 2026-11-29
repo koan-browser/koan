@@ -570,6 +570,23 @@ bool KoanSplitHeaderController::OwnsWidget(const views::Widget* widget) const {
   return false;
 }
 
+bool KoanSplitHeaderController::CoversScreenPoint(
+    const gfx::Point& screen_point) const {
+  for (const Pane& pane : panes_) {
+    if (!pane.widget || !pane.widget->IsVisible() || !pane.view ||
+        !pane.view->GetVisible()) {
+      continue;
+    }
+    // The tab itself, not its shadow around it.
+    gfx::Rect header = pane.widget->GetWindowBoundsInScreen();
+    header.Inset(kShadowMargin);
+    if (header.Contains(screen_point)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void KoanSplitHeaderController::OnHeaderHovered(int pane, bool hovered) {
   panes_[pane].header_hovered = hovered;
   // Off the header, the pointer is back over the window's page (Zen's

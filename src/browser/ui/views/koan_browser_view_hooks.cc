@@ -6,12 +6,16 @@
 
 #include <algorithm>
 
+#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_compact_mode_controller.h"
 #include "koan/browser/ui/views/koan_download_animation.h"
+#include "koan/browser/ui/views/koan_split_header.h"
 #include "koan/browser/ui/views/koan_welcome.h"
 #include "koan/browser/ui/views/koan_window_glass.h"
 #include "ui/gfx/animation/animation.h"
+#include "ui/gfx/geometry/point.h"
+#include "ui/views/view.h"
 
 namespace koan {
 
@@ -41,7 +45,20 @@ bool ShowsDownloadAnimation(BrowserView* browser_view) {
 bool IsWindowCoveredAt(BrowserView* browser_view, const gfx::Point& point) {
   const KoanBrowserViewController* controller =
       browser_view ? KoanBrowserViewController::From(browser_view) : nullptr;
-  return controller && controller->welcome()->CoversPoint(point);
+  if (!controller) {
+    return false;
+  }
+  if (controller->welcome()->CoversPoint(point)) {
+    return true;
+  }
+  // The split headers are child windows: on Linux the press on one is hit
+  // tested here, in the frame, first.
+  if (controller->split_header() && browser_view->parent()) {
+    gfx::Point screen_point(point);
+    views::View::ConvertPointToScreen(browser_view->parent(), &screen_point);
+    return controller->split_header()->CoversScreenPoint(screen_point);
+  }
+  return false;
 }
 
 int ClientAreaTopForHitTest(int client_area_top) {
