@@ -1406,7 +1406,8 @@ void KoanSidebarTabsController::OnKeyEvent(ui::KeyEvent* event) {
   auto* target = static_cast<views::View*>(event->target());
   if (!region || !target || !features::IsSidebarEnabled() ||
       event->type() != ui::EventType::kKeyPressed ||
-      event->flags() != ui::EF_NONE ||
+      (event->flags() & (ui::EF_SHIFT_DOWN | ui::EF_CONTROL_DOWN |
+                         ui::EF_ALT_DOWN | ui::EF_COMMAND_DOWN)) ||
       !views::IsViewClass<views::ResizeArea>(target) ||
       target->parent() != region || !target->HasFocus() ||
       region->width() <= 0 || region->width() > kSidebarMinWidth) {
