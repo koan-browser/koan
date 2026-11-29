@@ -305,6 +305,32 @@ TEST(KoanImportedSpacesTest, ArcSpacesOfProfiles) {
 // describe it) as routes to the imported Spaces: "contains" and "is" (both
 // id forms), never Little Arc, the most recent Space, several conditions,
 // another condition, a Space not imported or a rule twice.
+// Another Chromium browser's profiles (Helium's...; #607): a Space each,
+// named after it (its folder without a name), in the Koan profile of that
+// name, the main profile's too; a name twice is one Space.
+TEST(KoanImportedSpacesTest, ChromiumProfileSpaces) {
+  const ArcProfile profiles[] = {{.dir = "Default", .name = u" Personal "},
+                                 {.dir = "Profile 1", .name = u"Work"},
+                                 {.dir = "Profile 2"},
+                                 {.dir = "Profile 3", .name = u"Work"}};
+  const ImportedSpaces plan = ChromiumProfileSpaces(profiles);
+  ASSERT_EQ(3u, plan.spaces.size());
+  EXPECT_EQ(u"Personal", plan.spaces[0].name);
+  EXPECT_EQ(u"Personal", plan.spaces[0].profile);
+  EXPECT_EQ("Default", plan.spaces[0].source_id);
+  EXPECT_EQ(u"Work", plan.spaces[1].name);
+  EXPECT_EQ(u"Work", plan.spaces[1].profile);
+  EXPECT_EQ(u"Profile 2", plan.spaces[2].name);
+  EXPECT_EQ(u"Profile 2", plan.spaces[2].profile);
+  for (const ImportedSpace& space : plan.spaces) {
+    EXPECT_TRUE(space.items.empty());
+    EXPECT_TRUE(space.icon.empty());
+  }
+  EXPECT_TRUE(plan.essentials.empty());
+  EXPECT_TRUE(plan.routes.empty());
+  EXPECT_TRUE(ChromiumProfileSpaces(base::span<const ArcProfile>()).empty());
+}
+
 TEST(KoanImportedSpacesTest, ArcLinkRules) {
   const ArcProfile main_profile[] = {{.dir = "Default"}};
   ImportedSpaces plan = ParseArcSpaces(kArcSidebar, main_profile);

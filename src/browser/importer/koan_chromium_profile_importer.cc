@@ -24,6 +24,7 @@
 #include "chrome/browser/importer/in_process_importer_bridge.h"
 #include "chrome/browser/importer/profile_writer.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/common/importer/importer_autofill_form_data_entry.h"
 #include "chrome/common/importer/importer_bridge.h"
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
 #include "koan/browser/importer/koan_import_platform.h"
@@ -41,7 +42,11 @@ struct ProfileData {
   std::vector<user_data_importer::ImportedBookmarkEntry> bookmarks;
   std::vector<user_data_importer::ImporterURLRow> history;
   std::vector<user_data_importer::ImportedPasswordForm> passwords;
-  // Asked for (kSpacesImportItem) and found (Arc).
+  // Web Data's (#607).
+  std::vector<user_data_importer::SearchEngineInfo> search_engines;
+  std::vector<FormEntry> form_entries;
+  // Asked for (kSpacesImportItem) and found (Arc), or a Space per profile
+  // (another browser's "All profiles").
   std::optional<ImportedSpaces> spaces;
 };
 
@@ -176,10 +181,42 @@ ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
       }
     }
   }
+  // Another browser's "All profiles" (Helium's, Chrome's...; #607): a Space
+  // per profile, each in its Koan profile.
+  if (all_profiles && browser && !browser->arc_sidebar &&
+      (items & kSpacesImportItem)) {
+    std::vector<ArcProfile> source_profiles;
+    for (const ProfileDir& profile : profiles) {
+      source_profiles.push_back({.dir = profile.path.BaseName().AsUTF8Unsafe(),
+                                 .name = profile.name});
+    }
+    data.spaces = ChromiumProfileSpaces(source_profiles);
+  }
   if (items & user_data_importer::HISTORY) {
     for (const ProfileDir& profile : profiles) {
       std::ranges::move(ReadHistory(profile.path.AppendASCII("History")),
                         std::back_inserter(data.history));
+    }
+  }
+  // Each profile's own search engines (a keyword once: the first
+  // profile's) and form entries, all in Koan's, which its profiles share.
+  for (const ProfileDir& profile : profiles) {
+    const base::FilePath web_data = profile.path.AppendASCII("Web Data");
+    if (items & user_data_importer::SEARCH_ENGINES) {
+      for (user_data_importer::SearchEngineInfo& engine :
+           ReadSearchEngines(web_data)) {
+        if (std::ranges::none_of(
+                data.search_engines,
+                [&](const user_data_importer::SearchEngineInfo& other) {
+                  return other.keyword == engine.keyword;
+                })) {
+          data.search_engines.push_back(std::move(engine));
+        }
+      }
+    }
+    if (items & user_data_importer::AUTOFILL_FORM_DATA) {
+      std::ranges::move(ReadFormEntries(web_data),
+                        std::back_inserter(data.form_entries));
     }
   }
   std::vector<base::FilePath> login_files;
@@ -270,6 +307,28 @@ void WriteProfile(scoped_refptr<ImporterBridge> bridge,
          data.passwords) {
       bridge->SetPasswordForm(form);
     }
+  });
+  write(user_data_importer::SEARCH_ENGINES, [&] {
+    if (!data.search_engines.empty()) {
+      // Not one with the host and path of one Koan has (its own Google).
+      bridge->SetKeywords(data.search_engines,
+                          /*unique_on_host_and_path=*/true);
+    }
+  });
+  write(user_data_importer::AUTOFILL_FORM_DATA, [&] {
+    if (data.form_entries.empty()) {
+      return;
+    }
+    std::vector<ImporterAutofillFormDataEntry> entries;
+    for (FormEntry& entry : data.form_entries) {
+      ImporterAutofillFormDataEntry& out = entries.emplace_back();
+      out.name = std::move(entry.name);
+      out.value = std::move(entry.value);
+      out.times_used = entry.times_used;
+      out.first_used = entry.first_used;
+      out.last_used = entry.last_used;
+    }
+    bridge->SetAutofillFormData(entries);
   });
   if (host && (items & kSpacesImportItem) && data.spaces) {
     WriteSpaces(bridge, host, profile, items, *data.spaces);

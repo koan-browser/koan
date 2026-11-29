@@ -343,4 +343,53 @@ TEST(KoanChromiumProfileReaderTest, Logins) {
   EXPECT_TRUE(ReadLogins(dir.GetPath().AppendASCII("missing"), keys).empty());
 }
 
+// Web Data (#607): the search engines the user added, and the form entries.
+TEST(KoanChromiumProfileReaderTest, WebData) {
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  const base::FilePath file = dir.GetPath().AppendASCII("Web Data");
+  {
+    sql::Database db(sql::Database::Tag("Test"));
+    ASSERT_TRUE(db.Open(file));
+    ASSERT_TRUE(db.Execute(
+        "CREATE TABLE keywords (id INTEGER PRIMARY KEY, short_name VARCHAR "
+        "NOT NULL, keyword VARCHAR NOT NULL, favicon_url VARCHAR NOT NULL, "
+        "url VARCHAR NOT NULL, safe_for_autoreplace INTEGER, prepopulate_id "
+        "INTEGER DEFAULT 0)"));
+    ASSERT_TRUE(db.Execute(
+        "INSERT INTO keywords (short_name, keyword, favicon_url, url, "
+        "safe_for_autoreplace, prepopulate_id) VALUES "
+        "('Wiki', 'w', '', 'https://wiki.example/?q={searchTerms}', 0, 0), "
+        "('Google', 'google.com', '', '{google:baseURL}search', 0, 1), "
+        "('Site', 'site.example', '', 'https://site.example/s?{searchTerms}', "
+        "1, 0), "
+        "('Bad', 'js', '', 'javascript:alert(1)', 0, 0)"));
+    ASSERT_TRUE(db.Execute(
+        "CREATE TABLE autofill (name VARCHAR, value VARCHAR, value_lower "
+        "VARCHAR, date_created INTEGER DEFAULT 0, date_last_used INTEGER "
+        "DEFAULT 0, count INTEGER DEFAULT 1)"));
+    ASSERT_TRUE(db.Execute(
+        "INSERT INTO autofill VALUES "
+        "('email', 'ana@example.com', 'ana@example.com', 1700000000, "
+        "1700000100, 4), ('', 'nameless', 'nameless', 0, 0, 1)"));
+  }
+  const std::vector<user_data_importer::SearchEngineInfo> engines =
+      ReadSearchEngines(file);
+  ASSERT_EQ(1u, engines.size());
+  EXPECT_EQ(u"Wiki", engines[0].display_name);
+  EXPECT_EQ(u"w", engines[0].keyword);
+  EXPECT_EQ(u"https://wiki.example/?q={searchTerms}", engines[0].url);
+
+  const std::vector<FormEntry> entries = ReadFormEntries(file);
+  ASSERT_EQ(1u, entries.size());
+  EXPECT_EQ(u"email", entries[0].name);
+  EXPECT_EQ(u"ana@example.com", entries[0].value);
+  EXPECT_EQ(4, entries[0].times_used);
+  EXPECT_EQ(base::Time::FromTimeT(1700000000), entries[0].first_used);
+  EXPECT_EQ(base::Time::FromTimeT(1700000100), entries[0].last_used);
+
+  EXPECT_TRUE(ReadSearchEngines(dir.GetPath().AppendASCII("missing")).empty());
+  EXPECT_TRUE(ReadFormEntries(dir.GetPath().AppendASCII("missing")).empty());
+}
+
 }  // namespace koan::importer

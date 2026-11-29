@@ -13,8 +13,9 @@
 //   import makes the Work profile, puts each Space in its own, brings Arc's
 //   link rules as Space routes and says on the last step to sign in again;
 // - Helium with two profiles (#607, #631) is listed first as "All
-//   profiles" too, with no Spaces and no sign-in note, and its import
-//   brings every profile's bookmarks (a folder each) and passwords (one key);
+//   profiles" too, whose import makes each profile a Koan profile with a
+//   Space of its name, brings every profile's bookmarks (a folder each) and
+//   passwords (one key), and says on the last step to sign in again;
 // - "Spaces and pinned tabs" (#363) is offered for Zen and Arc only, in the
 //   welcome and in the dialog, and brings their Spaces, pinned tabs and
 //   folders (kept for the next start in koan.workspaces.list and
@@ -136,7 +137,7 @@ const pick = async name => {
 };
 check('..."Spaces and pinned tabs" for Zen', await pick('Zen') === true);
 check('...and for Arc', await pick('Arc') === true);
-check('...not for Helium', await pick('Helium') === false);
+check('...and for Helium\'s "All profiles" (a Space per profile)', await pick('Helium') === true);
 // Google Chrome last: the welcome's pick.
 check('...not for Google Chrome', await pick('Google Chrome') === false);
 
@@ -229,16 +230,17 @@ if (zenOk) {
   skipped('the Zen import', 'no node:sqlite or python3 to write its places.sqlite');
 }
 
-check('Helium\'s first entry in the dialog is "All profiles", without Spaces',
-      profiles.find(p => p.name === 'Helium')?.profileName?.startsWith('All profiles') &&
-      !profiles.find(p => p.name === 'Helium')?.koanSpaces,
+const heliumAll = profiles.find(p => p.name === 'Helium');
+check('Helium\'s first entry in the dialog is "All profiles", with Spaces, search engines and form entries',
+      heliumAll?.profileName?.startsWith('All profiles') && heliumAll?.koanSpaces === true &&
+      heliumAll?.search && heliumAll?.autofillFormData,
       JSON.stringify(profiles.filter(p => p.name === 'Helium')));
-check('Importing every Helium profile\'s bookmarks and passwords succeeds',
-      await importFrom('Helium', { history: false, bookmarks: true, passwords: true }) === 'succeeded');
+check('Importing every Helium profile (Spaces, bookmarks, passwords) succeeds',
+      await importFrom('Helium', { history: false, bookmarks: true, passwords: true, spaces: true }) === 'succeeded');
 if (await pickInDialog('Helium')) {
   await sleep(300);
   const heliumNote = await evalIn(dialog, `window.__deepQuery('#koanSpaceProfilesNote')?.hidden ?? true`);
-  check('...with no "sign in again" note (Arc\'s only)', heliumNote === true, String(heliumNote));
+  check('...and its last step says to sign in again in each profile', heliumNote === false, String(heliumNote));
 }
 // Arc the dialog's pick again, for its last step's note below.
 await pickInDialog('Arc');
@@ -292,6 +294,12 @@ const containerOf = name => spaceNamed(name)?.container ?? '';
 check('...and its Spaces are in it, the Personal one in the Default',
       !!work && containerOf('Projects').includes(work.id) && containerOf('Clients').includes(work.id) &&
       !containerOf('Home'), JSON.stringify((spacesLanded || []).map(s => [s.title, s.container])));
+// Helium's profiles (#607): each a Koan profile with a Space of its name.
+check('Helium\'s profiles are Koan profiles, each with its Space',
+      ['Helium Personal', 'Helium Work'].every(name => {
+        const container = userContainers.find(c => c.name === name);
+        return !!container && containerOf(name).includes(container.id);
+      }), JSON.stringify([userContainers, (spacesLanded || []).map(s => [s.title, s.container])]));
 const routes = (await readPref('koan.space_routing.routes')) ?? [];
 check('Arc\'s link rules are Space routes (those Koan can take)',
       routes.some(r => r.reference === 'git.example' && r.space === 'Projects') &&

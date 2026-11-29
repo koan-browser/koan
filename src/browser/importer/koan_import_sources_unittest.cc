@@ -27,6 +27,13 @@ namespace {
 
 using user_data_importer::SourceProfile;
 
+// What a Chromium-based browser's profile offers (#607: its Web Data's
+// search engines and form entries too).
+constexpr uint16_t kChromiumData =
+    user_data_importer::HISTORY | user_data_importer::FAVORITES |
+    user_data_importer::PASSWORDS | user_data_importer::SEARCH_ENGINES |
+    user_data_importer::AUTOFILL_FORM_DATA;
+
 void Write(const base::FilePath& file, std::string_view contents) {
   ASSERT_TRUE(base::CreateDirectory(file.DirName()));
   ASSERT_TRUE(base::WriteFile(file, contents));
@@ -161,15 +168,17 @@ TEST(KoanImportSourcesTest, Detect) {
   EXPECT_EQ(chrome, sources[2].source_path);
   EXPECT_EQ(chrome.AppendASCII("Profile 1"), sources[3].source_path);
   // Passwords need the keychain: macOS only (or a test root).
-  EXPECT_EQ(user_data_importer::HISTORY | user_data_importer::FAVORITES |
-                (BUILDFLAG(IS_MAC) ? user_data_importer::PASSWORDS : 0),
-            sources[2].services_supported);
+  EXPECT_EQ(kChromiumData, sources[3].services_supported);
+  // Chrome's "All profiles": a Space per profile, in its profile (#607).
+  EXPECT_EQ(
+      sources[3].services_supported | kSpacesImportItem | kSpaceProfilesNote,
+      sources[2].services_supported);
 
   // Spaces and pinned tabs: Arc's sidebar is there, Zen has no session file
-  // yet, Chrome has no Spaces.
+  // yet, a Chrome profile has no Spaces.
   EXPECT_TRUE(sources[0].services_supported & kSpacesImportItem);
   EXPECT_FALSE(sources[1].services_supported & kSpacesImportItem);
-  EXPECT_FALSE(sources[2].services_supported & kSpacesImportItem);
+  EXPECT_FALSE(sources[3].services_supported & kSpacesImportItem);
   Write(zen.AppendASCII("zen-sessions.jsonlz4"), "");
   EXPECT_TRUE(DetectSourceProfiles(root, "en-US")[1].services_supported &
               kSpacesImportItem);
@@ -246,9 +255,7 @@ TEST(KoanImportSourcesTest, DetectLinux) {
   EXPECT_EQ(chrome_flatpak.AppendASCII("Default"), sources[2].source_path);
   for (size_t i = 1; i < 3; ++i) {
     EXPECT_EQ(kChromiumImporterType, sources[i].importer_type);
-    EXPECT_EQ(user_data_importer::HISTORY | user_data_importer::FAVORITES |
-                  user_data_importer::PASSWORDS,
-              sources[i].services_supported);
+    EXPECT_EQ(kChromiumData, sources[i].services_supported);
   }
   EXPECT_EQ(firefox, sources[3].source_path);
   EXPECT_FALSE(sources[3].services_supported & kSpacesImportItem);
@@ -396,9 +403,7 @@ TEST(KoanImportSourcesTest, Helium) {
   ASSERT_EQ(1u, sources.size());
   EXPECT_EQ(helium.AppendASCII("Default"), sources[0].source_path);
   EXPECT_EQ(kChromiumImporterType, sources[0].importer_type);
-  EXPECT_EQ(user_data_importer::HISTORY | user_data_importer::FAVORITES |
-                user_data_importer::PASSWORDS,
-            sources[0].services_supported);
+  EXPECT_EQ(kChromiumData, sources[0].services_supported);
   const KnownBrowser* browser = FindBrowser(root, sources[0].source_path);
   ASSERT_TRUE(browser);
   EXPECT_EQ("net.imput.helium", browser->bundle_id);
@@ -415,7 +420,8 @@ TEST(KoanImportSourcesTest, Helium) {
 
 // Every Chromium-based browser with two profiles or more (#631): "All
 // profiles" first (its "User Data" folder, one key for every profile's
-// passwords), then each profile; Arc's Spaces note isn't theirs. One
+// passwords), with a Space per profile in its own profile and the note that
+// logins stay behind (#607), then each profile, without either. One
 // profile: no "All profiles".
 TEST(KoanImportSourcesTest, ChromiumAllProfiles) {
   base::ScopedTempDir temp;
@@ -460,10 +466,11 @@ TEST(KoanImportSourcesTest, ChromiumAllProfiles) {
   // One browser, one key: the profiles' and "All profiles"' are the same.
   EXPECT_EQ(FindBrowser(root, sources[0].source_path),
             FindBrowser(root, sources[1].source_path));
-  for (const SourceProfile& source : sources) {
-    EXPECT_EQ(user_data_importer::HISTORY | user_data_importer::FAVORITES |
-                  user_data_importer::PASSWORDS,
-              source.services_supported);
+  constexpr uint16_t kData = kChromiumData;
+  EXPECT_EQ(kData | kSpacesImportItem | kSpaceProfilesNote,
+            sources[0].services_supported);
+  for (size_t i = 1; i < sources.size(); ++i) {
+    EXPECT_EQ(kData, sources[i].services_supported);
   }
   // The profiles an "All profiles" import reads: those with data.
   const std::vector<ProfileDir> profiles = ChromiumProfilesWithData(chrome);

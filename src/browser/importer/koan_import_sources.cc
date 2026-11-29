@@ -337,10 +337,12 @@ constexpr uint16_t kGeckoServices = user_data_importer::HISTORY |
 
 // A Chromium-based browser's saved passwords need its Safe Storage key: from
 // the keychain (macOS) or the keyring (Linux; without it, only those saved
-// without a keyring), or a test's key file.
-constexpr uint16_t kChromiumServices = user_data_importer::HISTORY |
-                                       user_data_importer::FAVORITES |
-                                       user_data_importer::PASSWORDS;
+// without a keyring), or a test's key file. Its search engines and form
+// entries are in its Web Data (#607).
+constexpr uint16_t kChromiumServices =
+    user_data_importer::HISTORY | user_data_importer::FAVORITES |
+    user_data_importer::PASSWORDS | user_data_importer::SEARCH_ENGINES |
+    user_data_importer::AUTOFILL_FORM_DATA;
 
 // A profiles.ini or a Local State is far smaller.
 constexpr size_t kMaxProfileListBytes = 16 * 1024 * 1024;
@@ -673,10 +675,16 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
       // Every profile in one run, first (Zen's "All profiles"; Arc's since
       // #481, every Chromium-based browser's since #631): all their
       // bookmarks (a folder each), history and passwords (one key), which
-      // Koan's profiles share anyway; Arc's Spaces each in its profile.
+      // Koan's profiles share anyway; Arc's Spaces each in its profile, and
+      // the others' profiles as a Space each, in its profile (#607).
       SourceProfile all = entry.sources[0];
       all.profile = kAllProfilesName;
       all.source_path = data_dir;
+      if (!browser.arc_sidebar) {
+        // Another browser's profiles as Koan's, a Space each (#607); their
+        // logins don't come along.
+        all.services_supported |= kSpacesImportItem | kSpaceProfilesNote;
+      }
       entry.sources.insert(entry.sources.begin(), std::move(all));
       if (browser.arc_sidebar) {
         for (SourceProfile& source : entry.sources) {

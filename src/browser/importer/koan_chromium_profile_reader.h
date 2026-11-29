@@ -88,6 +88,27 @@ std::vector<user_data_importer::ImportedPasswordForm> ReadLogins(
     const base::FilePath& login_data_file,
     base::span<const PasswordKey> keys);
 
+// The search engines the user added (Settings > Search engines: not the
+// browser's own, prepopulated ones, nor those it made from sites visited) of
+// a Web Data file's keywords table (#607).
+std::vector<user_data_importer::SearchEngineInfo> ReadSearchEngines(
+    const base::FilePath& web_data_file);
+
+// A form entry the browser suggests (its autocomplete table), as
+// ImporterAutofillFormDataEntry (chrome/common/importer), which this
+// target can't depend on.
+struct FormEntry {
+  std::u16string name;
+  std::u16string value;
+  int times_used = 0;
+  base::Time first_used;
+  base::Time last_used;
+};
+
+// The form entries of a Web Data file's autofill table (#607). Addresses and
+// cards (its other tables) are left out.
+std::vector<FormEntry> ReadFormEntries(const base::FilePath& web_data_file);
+
 }  // namespace koan::importer
 
 #endif  // KOAN_BROWSER_IMPORTER_KOAN_CHROMIUM_PROFILE_READER_H_

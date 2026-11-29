@@ -42,9 +42,10 @@ inline constexpr auto kChromiumImporterType =
 // (koan_chromium_profile_importer.h takes it out).
 inline constexpr uint16_t kSpacesImportItem = 1 << 7;
 
-// Not an item: a bit of an Arc source's services_supported saying that its
-// Spaces come with their own profiles (Arc has several), so the import
-// dialog's last step says that logins don't come along (#481).
+// Not an item: a bit of a source's services_supported saying that its
+// Spaces come with their own profiles (Arc's, #481; another Chromium
+// browser's "All profiles", #607), so the import dialog's last step says
+// that logins don't come along.
 inline constexpr uint16_t kSpaceProfilesNote = 1 << 8;
 
 // The profile name of a Chromium-based browser's "every profile in one run"
@@ -155,7 +156,8 @@ std::vector<ProfileDir> ChromiumProfilesWithData(
 // kSpacesImportItem. A Chromium-based browser with several profiles in a
 // data folder is listed first as "All profiles" (kAllProfilesName, its "User
 // Data" folder), as Zen's import does, then each profile; Arc's all with
-// kSpaceProfilesNote.
+// kSpaceProfilesNote, the others' "All profiles" with kSpacesImportItem (a
+// Space per profile, each in its Koan profile; #607) and kSpaceProfilesNote.
 std::vector<user_data_importer::SourceProfile> DetectSourceProfiles(
     const base::FilePath& root,
     const std::string& locale);

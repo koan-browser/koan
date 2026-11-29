@@ -337,4 +337,61 @@ std::vector<ImportedPasswordForm> ReadLogins(
   return forms;
 }
 
+std::vector<user_data_importer::SearchEngineInfo> ReadSearchEngines(
+    const base::FilePath& web_data_file) {
+  std::vector<user_data_importer::SearchEngineInfo> engines;
+  base::ScopedTempDir temp_dir;
+  sql::Database db(kDatabaseTag);
+  // A user's own: no prepopulate_id, and not safe_for_autoreplace (the ones
+  // the browser made from sites' search forms are).
+  static constexpr char kQuery[] =
+      "SELECT short_name, keyword, url FROM keywords "
+      "WHERE prepopulate_id = 0 AND safe_for_autoreplace = 0";
+  if (!OpenCopy(web_data_file, temp_dir, db) || !db.IsSQLValid(kQuery)) {
+    return engines;
+  }
+  sql::Statement s(db.GetUniqueStatement(kQuery));
+  while (s.Step()) {
+    user_data_importer::SearchEngineInfo engine;
+    engine.display_name = s.ColumnString16(0);
+    engine.keyword = s.ColumnString16(1);
+    engine.url = s.ColumnString16(2);
+    // A page's address with the search terms ({searchTerms}, kept as is):
+    // http(s) only, never a browser page or script.
+    const GURL url(engine.url);
+    if (engine.keyword.empty() || !url.is_valid() ||
+        !url.SchemeIsHTTPOrHTTPS()) {
+      continue;
+    }
+    engines.push_back(std::move(engine));
+  }
+  return engines;
+}
+
+std::vector<FormEntry> ReadFormEntries(const base::FilePath& web_data_file) {
+  std::vector<FormEntry> entries;
+  base::ScopedTempDir temp_dir;
+  sql::Database db(kDatabaseTag);
+  // Its dates are seconds since 1970 (autocomplete_table.cc).
+  static constexpr char kQuery[] =
+      "SELECT name, value, count, date_created, date_last_used FROM autofill";
+  if (!OpenCopy(web_data_file, temp_dir, db) || !db.IsSQLValid(kQuery)) {
+    return entries;
+  }
+  sql::Statement s(db.GetUniqueStatement(kQuery));
+  while (s.Step()) {
+    FormEntry entry;
+    entry.name = s.ColumnString16(0);
+    entry.value = s.ColumnString16(1);
+    if (entry.name.empty() || entry.value.empty()) {
+      continue;
+    }
+    entry.times_used = s.ColumnInt(2);
+    entry.first_used = base::Time::FromTimeT(s.ColumnInt64(3));
+    entry.last_used = base::Time::FromTimeT(s.ColumnInt64(4));
+    entries.push_back(std::move(entry));
+  }
+  return entries;
+}
+
 }  // namespace koan::importer
