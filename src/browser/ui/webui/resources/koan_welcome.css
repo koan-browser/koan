@@ -124,6 +124,26 @@ kbd {
   --icon: url(icons/engine-qwant.svg);
 }
 
+.icon[data-icon='engine-bing'] {
+  --icon: url(icons/engine-bing.svg);
+}
+
+.icon[data-icon='engine-perplexity'] {
+  --icon: url(icons/engine-perplexity.svg);
+}
+
+.icon[data-icon='engine-sogou'] {
+  --icon: url(icons/engine-sogou.svg);
+}
+
+.icon[data-icon='engine-yahoo'] {
+  --icon: url(icons/engine-yahoo.svg);
+}
+
+.icon[data-icon='engine-yandex'] {
+  --icon: url(icons/engine-yandex.svg);
+}
+
 .icon[data-icon='engine-startpage'] {
   --icon: url(icons/engine-startpage.svg);
 }

@@ -68,9 +68,9 @@ await next();
 check('Next: search engine', await step() === 'search', await step());
 check('...Brave chosen', await js(
     `document.querySelector('input[name=engine]:checked')?.closest('label')?.textContent.trim()`) === 'Brave');
-// The engines' logos (Simple Icons, welcome_icons/engine-*.svg), not a letter
-// (#349), where Koan has one: Brave's and Google's at least, whatever the
-// region; the others keep their initial.
+// The engines' logos (welcome_icons/engine-*.svg), not a letter (#349):
+// Brave's and Google's at least, whatever the region. Every row's, in India's
+// list: welcome_engine_icons.mjs (#632).
 const marks = await js(`[...document.querySelectorAll('input[name=engine]')].map(input => {
   const label = input.closest('label');
   const mark = label.querySelector('.tile .icon.mark');
