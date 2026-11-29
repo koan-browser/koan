@@ -19,6 +19,8 @@ welcome_input timeout=240
 # folder (--koan-import-test-root), the welcome's list and the dialog.
 import_sources timeout=240
 lights_hover_steady timeout=120
+# --version: Koan's version and commit, then Chromium's (#618).
+version timeout=60
 agent_cli timeout=540
 # Agent control's indicator (#180, design 6.2): the pill on the taken-over
 # tab only, the sidebar chip elsewhere, the corner dot in compact mode.

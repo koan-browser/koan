@@ -33,6 +33,12 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
 - **In the app:**
   - About Koan and `chrome://version` show `0.0.2 (Alpha) · Chromium
     158.0.8127.18` after the product name.
+  - `koan --version` (`Koan.app/Contents/MacOS/Koan --version`, `flatpak run
+    dev.koan.Koan --version`) prints the whole version and the Koan commit
+    the build came from, then Chromium's:
+    `Koan 0.0.2-alpha.1 (0c3bf7b) · Chromium 158.0.8127.18`. The commit is
+    the checkout's `HEAD`, else `KOAN_SHA`, else `unknown`.
+    `--product-version` (Linux) still prints Chromium's version alone.
   - `Info.plist`: `CFBundleShortVersionString` is `0.0.2` (Apple allows only
     three integers there), `KoanVersion` is the whole `0.0.2-alpha.1`.
   - `CFBundleVersion` is `<Chromium BUILD>.<Chromium PATCH>.<Koan counter>`,

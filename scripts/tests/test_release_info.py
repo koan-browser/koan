@@ -4,12 +4,14 @@
 # found in the LICENSE file.
 """Tests for src/version/koan_version.py and scripts/ci/release_info.py."""
 
+import os
 import pathlib
 import plistlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src' / 'version'))
@@ -89,10 +91,41 @@ class VersionTest(unittest.TestCase):
         koan_version.read_chromium_version_file(path)
 
   def test_header(self):
-    text = koan_version.header(koan_version.parse('0.0.2-alpha.1'))
+    sha = '0c3bf7bc' * 5
+    text = koan_version.header(koan_version.parse('0.0.2-alpha.1'), sha)
     self.assertIn('#define KOAN_VERSION_FULL "0.0.2-alpha.1"\n', text)
     self.assertIn('#define KOAN_VERSION_SHORT "0.0.2"\n', text)
     self.assertIn('#define KOAN_VERSION_LABEL "Alpha"\n', text)
+    self.assertIn('#define KOAN_VERSION_COMMIT "%s"\n' % sha, text)
+
+  def test_commit_is_head(self):
+    head = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'],
+                          capture_output=True, text=True)
+    if head.returncode:
+      self.skipTest('not a git checkout')
+    self.assertEqual(koan_version.commit(), head.stdout.strip())
+
+  def test_commit_falls_back_to_koan_sha(self):
+    sha = 'ab' * 20
+    with mock.patch.object(koan_version, '_git', return_value=''), \
+        mock.patch.dict(os.environ, {'KOAN_SHA': sha.upper()}):
+      self.assertEqual(koan_version.commit(), sha)
+    with mock.patch.object(koan_version, '_git', return_value=''), \
+        mock.patch.dict(os.environ, {'KOAN_SHA': 'nope'}):
+      self.assertEqual(koan_version.commit(), 'unknown')
+
+  def test_header_depfile_follows_head(self):
+    if not koan_version.commit_inputs():
+      self.skipTest('not a git checkout')
+    with tempfile.TemporaryDirectory() as tmp:
+      tmp = pathlib.Path(tmp)
+      result = self.run_script('header', '--output', str(tmp / 'h'),
+                               '--depfile', str(tmp / 'd'))
+      self.assertEqual(result.returncode, 0, result.stderr)
+      deps = (tmp / 'd').read_text()
+      self.assertIn('HEAD', deps)
+      self.assertIn('KOAN_VERSION_COMMIT "%s"' % koan_version.commit(),
+                    (tmp / 'h').read_text())
 
   def run_script(self, *args):
     return subprocess.run(
