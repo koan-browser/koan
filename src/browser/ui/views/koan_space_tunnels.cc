@@ -19,6 +19,7 @@
 #include "base/location.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/timer/timer.h"
@@ -43,6 +44,7 @@
 #include "koan/browser/remote/koan_ssh_askpass.h"
 #include "koan/browser/remote/koan_ssh_command.h"
 #include "koan/browser/remote/koan_ssh_failure.h"
+#include "koan/browser/remote/koan_ssh_tunnel.h"
 #include "koan/browser/remote/koan_ssh_tunnel_platform_posix.h"
 #include "koan/browser/remote/koan_ssh_tunnel_system_events.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
@@ -68,8 +70,9 @@ bool HasSpaceProfiles(Profile* profile) {
   return profile && !profile->IsOffTheRecord() && profile->IsRegularProfile();
 }
 
-// What a failure means to the user. ssh's own line is DescribeDetail().
-std::u16string DescribeFailure(remote::SshFailure failure) {
+// What a failure means to the user, for a tunnel that is `retrying` or has
+// failed. ssh's own line is DescribeDetail().
+std::u16string DescribeFailure(remote::SshFailure failure, bool retrying) {
   using remote::SshFailure;
   switch (failure) {
     case SshFailure::kNone:
@@ -106,9 +109,19 @@ std::u16string DescribeFailure(remote::SshFailure failure) {
       return u"The connection was lost";
     case SshFailure::kCancelled:
       return u"Sign-in cancelled";
-    case SshFailure::kNotConfirmed:
-      return u"Koan couldn't confirm the tunnel: ssh didn't connect within "
-             u"30 seconds";
+    case SshFailure::kNotConfirmed: {
+      const std::u16string seconds = base::NumberToString16(
+          remote::SshTunnel::kConfirmTimeout.InSeconds());
+      // Retried only before ssh signed in (SshTunnel::kConfirmTimeout).
+      if (retrying) {
+        return base::StrCat({u"The host or the network didn't answer within ",
+                             seconds, u" seconds"});
+      }
+      return base::StrCat(
+          {u"Koan couldn't confirm the tunnel: ssh signed in "
+           u"but didn't open it within ",
+           seconds, u" seconds"});
+    }
     case SshFailure::kUnknown:
       return u"ssh stopped";
   }
@@ -618,10 +631,12 @@ std::u16string KoanSpaceTunnels::DescribeState(const Status& status) {
       return u"Connected";
     case SshTunnelState::kRetrying:
       return base::StrCat(
-          {u"Reconnecting: ", DescribeFailure(status.tunnel.failure)});
+          {u"Reconnecting: ", DescribeFailure(status.tunnel.failure,
+                                              /*retrying=*/true)});
     case SshTunnelState::kFailed:
       return base::StrCat(
-          {u"Can’t connect: ", DescribeFailure(status.tunnel.failure)});
+          {u"Can’t connect: ", DescribeFailure(status.tunnel.failure,
+                                               /*retrying=*/false)});
   }
   return std::u16string();
 }

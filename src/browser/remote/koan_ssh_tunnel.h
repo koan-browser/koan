@@ -147,10 +147,13 @@ class SshTunnel {
   // A connection that lasted this long resets the backoff when it drops.
   static constexpr base::TimeDelta kStableConnection = base::Seconds(30);
   // How long an attempt may take to connect, not counting the time a prompt
-  // is open, before it ends as kNotConfirmed. ssh's own ConnectTimeout only
-  // covers the TCP connection and the banner; a server that stalls in key
-  // exchange or authentication, or an ssh that never prints the proof lines,
-  // would leave the tunnel connecting for good.
+  // that needs an answer is open, before it ends as kNotConfirmed. ssh's own
+  // ConnectTimeout only covers the TCP connection and the banner; a server
+  // that stalls in key exchange or authentication, or an ssh that never
+  // prints the proof lines, would leave the tunnel connecting for good. A
+  // notice (kNotice) starts it afresh and doesn't pause it. Before ssh's
+  // "Authenticated to" the timeout is retried with the backoff; after it, it
+  // isn't.
   static constexpr base::TimeDelta kConfirmTimeout = base::Seconds(30);
 
   // `destination` must be valid (ParseSshDestination()). `platform` and
@@ -228,7 +231,8 @@ class SshTunnel {
   void OnProbeResult(int attempt, bool ready);
   void OnForwardLine(SshForwardLine line);
   // The kConfirmTimeout watchdog: runs while the attempt connects with no
-  // prompt open.
+  // prompt open, or with only a notice open.
+  bool WatchdogRuns() const;
   void StartConfirmTimer();
   void OnConfirmTimeout();
   void EndAttempt(SshFailure failure, std::string detail);

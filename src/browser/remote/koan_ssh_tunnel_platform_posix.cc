@@ -26,6 +26,7 @@
 #include "base/containers/span.h"
 #include "base/environment.h"
 #include "base/files/file_descriptor_watcher_posix.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_file.h"
 #include "base/files/scoped_temp_dir.h"
@@ -734,6 +735,24 @@ bool ProbeSocks5(uint16_t port) {
   return reply[0] == 0x05 && reply[1] == 0x00;
 }
 
+void DeleteStaleSshHelperDirs(const base::FilePath& dir, base::Time before) {
+  base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
+                                                base::BlockingType::MAY_BLOCK);
+  base::FileEnumerator folders(
+      dir, /*recursive=*/false,
+      base::FileEnumerator::DIRECTORIES | base::FileEnumerator::SHOW_SYM_LINKS,
+      "ssh-*");
+  // SHOW_SYM_LINKS: lstat(), so a link to a folder isn't one.
+  for (base::FilePath path = folders.Next(); !path.empty();
+       path = folders.Next()) {
+    const base::FileEnumerator::FileInfo info = folders.GetInfo();
+    if (info.IsDirectory() && info.stat().st_uid == geteuid() &&
+        info.GetLastModifiedTime() < before) {
+      base::DeletePathRecursively(path);
+    }
+  }
+}
+
 // ssh checks ~/.ssh/config itself (readconf.c, SSHCONF_CHECKPERM), but not a
 // -F file: anyone who could change the file could add a ProxyCommand.
 std::string_view UnsafeSshConfigReason(const base::FilePath& path) {
@@ -770,6 +789,17 @@ std::unique_ptr<SshTunnelPlatform::Process> SshTunnelPlatformPosix::Launch(
     uint16_t port,
     std::string_view ready_token,
     ProcessCallbacks callbacks) {
+  if (!deleted_stale_helper_dirs_ && !helper_fallback_dir_.empty()) {
+    deleted_stale_helper_dirs_ = true;
+    // Left by a crash: a running tunnel's folder is newer. The margin covers
+    // the file system's coarse clock.
+    base::ThreadPool::PostTask(
+        FROM_HERE,
+        {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
+         base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
+        base::BindOnce(&DeleteStaleSshHelperDirs, helper_fallback_dir_,
+                       base::Time::Now() - base::Minutes(1)));
+  }
   return std::make_unique<SshProcessHandle>(
       destination, port, ready_token, helper_fallback_dir_,
       ssh_argv_for_testing_, std::move(callbacks));

@@ -99,7 +99,7 @@ void SshTunnel::OnResume() {
     BeginAttempt();
     return;
   }
-  if (status_.state == SshTunnelState::kConnecting && process_) {
+  if (WatchdogRuns()) {
     StartConfirmTimer();
   }
   RestartIfStale();
@@ -212,6 +212,17 @@ void SshTunnel::OnPortPicked(int attempt, std::optional<uint16_t> port) {
   }
 }
 
+bool SshTunnel::WatchdogRuns() const {
+  if (!process_) {
+    return false;
+  }
+  // A notice ("touch your key") waits for nothing Koan could answer: if ssh
+  // stalls after it, nothing would end the attempt.
+  return status_.state == SshTunnelState::kConnecting ||
+         (status_.state == SshTunnelState::kNeedsInput && status_.prompt &&
+          status_.prompt->kind == SshPromptKind::kNotice);
+}
+
 void SshTunnel::StartConfirmTimer() {
   if (suspended_) {
     return;
@@ -222,7 +233,7 @@ void SshTunnel::StartConfirmTimer() {
 }
 
 void SshTunnel::OnConfirmTimeout() {
-  if (!process_ || status_.state != SshTunnelState::kConnecting) {
+  if (!WatchdogRuns()) {
     return;
   }
   EndAttempt(SshFailure::kNotConfirmed, SshFailureDetail(stderr_lines_));
@@ -293,13 +304,20 @@ void SshTunnel::OnPrompt(int attempt,
   }
   // ssh asks one question at a time: a new one ends any notice.
   CancelPrompts();
-  // The user's time doesn't count; the watchdog starts again once they
-  // answer.
-  confirm_timer_.Stop();
+  const SshPromptKind kind = prompt.kind;
+  if (kind == SshPromptKind::kNotice) {
+    // The watchdog keeps running through a notice, which has no answer that
+    // could restart it, with a fresh kConfirmTimeout for the touch and for
+    // what ssh does after it.
+    StartConfirmTimer();
+  } else {
+    // The user's time doesn't count; the watchdog starts again once they
+    // answer.
+    confirm_timer_.Stop();
+  }
   needed_input_ = true;
   const int id = next_prompt_id_++;
   shown_prompts_.push_back(id);
-  const SshPromptKind kind = prompt.kind;
   SetState(SshTunnelState::kNeedsInput);
   status_.prompt = prompt;
   Notify();
@@ -407,7 +425,14 @@ void SshTunnel::EndAttempt(SshFailure failure, std::string detail) {
     backoff_failures_ = 0;
   }
   connected_at_ = base::TimeTicks();
-  if (!IsRetryableSshFailure(failure)) {
+  // A watchdog timeout before ssh authenticated is the network's or the
+  // server's (DNS after a network change, a captive portal, a slow ProxyJump):
+  // retried, like an unreachable host. After it, ssh never printed the ready
+  // line, which retrying won't fix.
+  const bool retryable =
+      IsRetryableSshFailure(failure) || (failure == SshFailure::kNotConfirmed &&
+                                         forward_ == ForwardState::kWaiting);
+  if (!retryable) {
     SetState(SshTunnelState::kFailed);
     status_.failure = failure;
     status_.detail = std::move(detail);

@@ -288,6 +288,37 @@ TEST(KoanSshTunnelPlatformPosixTest, ChecksTheSshConfigFile) {
   EXPECT_FALSE(UnsafeSshConfigReason(base::FilePath("config")).empty());
 }
 
+// A crash leaves the askpass folders in <profile>/KoanSsh behind; a running
+// tunnel's folder (newer than the cutoff) and anything else stay.
+TEST(KoanSshTunnelPlatformPosixTest, DeletesStaleHelperFolders) {
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  const base::Time cutoff = base::Time::Now() - base::Minutes(1);
+  const base::Time old = cutoff - base::Hours(1);
+  const base::FilePath stale = dir.GetPath().Append("ssh-stale");
+  const base::FilePath live = dir.GetPath().Append("ssh-live");
+  const base::FilePath other = dir.GetPath().Append("other");
+  const base::FilePath target = dir.GetPath().Append("target");
+  const base::FilePath link = dir.GetPath().Append("ssh-link");
+  for (const base::FilePath& folder : {stale, live, other, target}) {
+    ASSERT_TRUE(base::CreateDirectory(folder));
+  }
+  ASSERT_TRUE(base::WriteFile(stale.Append("askpass"), "#!/bin/sh\n"));
+  ASSERT_TRUE(base::CreateSymbolicLink(target, link));
+  for (const base::FilePath& path : {stale, other, target}) {
+    ASSERT_TRUE(base::TouchFile(path, old, old));
+  }
+
+  DeleteStaleSshHelperDirs(dir.GetPath(), cutoff);
+  EXPECT_FALSE(base::PathExists(stale));
+  EXPECT_TRUE(base::DirectoryExists(live));
+  EXPECT_TRUE(base::DirectoryExists(other));
+  EXPECT_TRUE(base::IsLink(link));
+  EXPECT_TRUE(base::DirectoryExists(target));
+  // A missing folder (no tunnel ever needed it) is fine.
+  DeleteStaleSshHelperDirs(dir.GetPath().Append("none"), cutoff);
+}
+
 TEST(KoanSshTunnelPlatformPosixTest, TrustsOnlyRootOwnedSystemBinaries) {
   // /bin/sh always qualifies; on macOS so does /usr/bin/ssh.
   EXPECT_EQ(ResolveSystemShell(), base::FilePath("/bin/sh"));

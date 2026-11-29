@@ -565,9 +565,10 @@ TEST_F(KoanSshTunnelTest, ABindErrorAfterTheReadyLineEndsTheAttempt) {
   EXPECT_EQ(status().failure, SshFailure::kPortInUse);
 }
 
-// A server that stalls after the banner (or an ssh that never prints the
-// proof lines) ends red with ssh's last line, not yellow for good.
-TEST_F(KoanSshTunnelTest, AnAttemptThatNeverConnectsTimesOut) {
+// A server or network that stalls before ssh authenticates (key exchange,
+// DNS after a network change, a captive portal) ends the attempt with ssh's
+// last line, not yellow for good, and is retried with the backoff.
+TEST_F(KoanSshTunnelTest, AStallBeforeAuthenticationIsRetried) {
   tunnel_->Start();
   platform_.EmitStderr("debug1: Connecting to box [192.0.2.10] port 22.\r");
   platform_.EmitStderr("Warning: Permanently added 'box' to the list\r");
@@ -577,11 +578,91 @@ TEST_F(KoanSshTunnelTest, AnAttemptThatNeverConnectsTimesOut) {
   EXPECT_TRUE(platform_.launched()[0].alive);
   task_environment_.FastForwardBy(base::Milliseconds(1));
   EXPECT_FALSE(platform_.launched()[0].alive);
-  EXPECT_EQ(status().state, SshTunnelState::kFailed);
+  EXPECT_EQ(status().state, SshTunnelState::kRetrying);
   EXPECT_EQ(status().failure, SshFailure::kNotConfirmed);
   EXPECT_EQ(status().detail, "Warning: Permanently added 'box' to the list");
+  EXPECT_EQ(status().next_attempt,
+            base::TimeTicks::Now() + SshTunnel::kFirstRetryDelay);
+
+  // The next attempt stalls too: it backs off further.
+  task_environment_.FastForwardBy(SshTunnel::kFirstRetryDelay);
+  ASSERT_EQ(platform_.launched().size(), 2u);
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout);
+  EXPECT_EQ(status().state, SshTunnelState::kRetrying);
+  EXPECT_EQ(status().next_attempt,
+            base::TimeTicks::Now() + 2 * SshTunnel::kFirstRetryDelay);
+
+  // Once the network is back, the tunnel connects by itself.
+  task_environment_.FastForwardBy(2 * SshTunnel::kFirstRetryDelay);
+  ASSERT_EQ(platform_.launched().size(), 3u);
+  platform_.set_socks_ready(true);
+  platform_.EmitListening();
+  EXPECT_EQ(status().state, SshTunnelState::kConnected);
+  EXPECT_EQ(status().failed_attempts, 0);
+}
+
+// After "Authenticated to", the host and the network answered: ssh never
+// printing the ready line (Apple's ssh reading differently, a changed key
+// under StrictHostKeyChecking=no) isn't fixed by retrying. Red until the user
+// reconnects.
+TEST_F(KoanSshTunnelTest, AStallAfterAuthenticationIsNotRetried) {
+  tunnel_->Start();
+  platform_.EmitAuthenticated();
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout);
+  EXPECT_FALSE(platform_.launched()[0].alive);
+  EXPECT_EQ(status().state, SshTunnelState::kFailed);
+  EXPECT_EQ(status().failure, SshFailure::kNotConfirmed);
   task_environment_.FastForwardBy(base::Hours(1));
   EXPECT_EQ(platform_.launched().size(), 1u);
+  tunnel_->Reconnect();
+  EXPECT_EQ(platform_.launched().size(), 2u);
+  EXPECT_EQ(status().state, SshTunnelState::kConnecting);
+}
+
+// A notice ("touch your key") has no answer to restart the watchdog with:
+// it keeps running, from the notice, so a server that stalls after the touch
+// still ends the attempt.
+TEST_F(KoanSshTunnelTest, ANoticeDoesntStopTheTimeout) {
+  tunnel_->Start();
+  task_environment_.FastForwardBy(base::Seconds(25));
+  platform_.EmitPrompt(
+      Prompt(SshPromptKind::kNotice, "Confirm user presence for key"));
+  EXPECT_EQ(status().state, SshTunnelState::kNeedsInput);
+  // The touch gets the full time, however long connecting took before.
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout -
+                                  base::Milliseconds(1));
+  EXPECT_EQ(status().state, SshTunnelState::kNeedsInput);
+  EXPECT_TRUE(platform_.launched()[0].alive);
+  task_environment_.FastForwardBy(base::Milliseconds(1));
+  EXPECT_FALSE(platform_.launched()[0].alive);
+  EXPECT_EQ(status().failure, SshFailure::kNotConfirmed);
+  EXPECT_EQ(status().state, SshTunnelState::kRetrying);
+  EXPECT_THAT(prompts_.cancelled(), ElementsAre(prompts_.shown()[0].id));
+}
+
+// Asleep, a notice's watchdog waits too, and runs again on resume.
+TEST_F(KoanSshTunnelTest, ANoticesTimeoutResumesAfterSleep) {
+  tunnel_->Start();
+  platform_.EmitPrompt(
+      Prompt(SshPromptKind::kNotice, "Confirm user presence for key"));
+  tunnel_->OnSuspend();
+  task_environment_.FastForwardBy(base::Hours(1));
+  EXPECT_EQ(status().state, SshTunnelState::kNeedsInput);
+  tunnel_->OnResume();
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout);
+  EXPECT_EQ(status().failure, SshFailure::kNotConfirmed);
+}
+
+// A secret prompt after a notice pauses the watchdog as usual.
+TEST_F(KoanSshTunnelTest, APromptAfterANoticePausesTheTimeout) {
+  tunnel_->Start();
+  platform_.EmitPrompt(
+      Prompt(SshPromptKind::kNotice, "Confirm user presence for key"));
+  platform_.EmitPrompt(Prompt(SshPromptKind::kSecret, "Enter PIN: "));
+  task_environment_.FastForwardBy(base::Minutes(10));
+  EXPECT_EQ(status().state, SshTunnelState::kNeedsInput);
+  EXPECT_TRUE(platform_.launched()[0].alive);
 }
 
 // The time the user takes to answer doesn't count.

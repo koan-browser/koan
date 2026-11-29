@@ -55,8 +55,12 @@ enum class SshFailure {
   // The user cancelled a prompt (password, passphrase, code).
   kCancelled,
   // ssh neither connected nor failed within SshTunnel::kConfirmTimeout (not
-  // counting the time a prompt was open): the server stalled, or ssh never
-  // printed the lines that prove the tunnel is its own. Never retried.
+  // counting the time a prompt that needs an answer was open). Before ssh's
+  // "Authenticated to", the network or the server stalled (DNS after a
+  // network change, a captive portal, a server stuck in key exchange): the
+  // tunnel retries it with the backoff (SshTunnel, not
+  // IsRetryableSshFailure()). After it, ssh never printed the lines that
+  // prove the tunnel is its own: never retried.
   kNotConfirmed,
   // Anything else.
   kUnknown,
@@ -70,7 +74,8 @@ inline constexpr int kSshExitNoHelperDir = -3;
 // --koan-ssh-config names a file Koan won't give ssh (kBadConfig).
 inline constexpr int kSshExitUnsafeConfig = -4;
 
-// Whether the tunnel tries again by itself after `failure`.
+// Whether the tunnel tries again by itself after `failure`. kNotConfirmed is
+// false here: the tunnel retries it only before authentication.
 bool IsRetryableSshFailure(SshFailure failure);
 
 // The reason for an exit of ssh (through the supervisor) with `exit_code`

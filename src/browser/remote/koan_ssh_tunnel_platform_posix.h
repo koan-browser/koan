@@ -32,7 +32,9 @@ base::FilePath ResolveSystemShell();
 // The askpass directory is in the temporary folder, or, if that is mounted
 // noexec, in `helper_fallback_dir` (created 0700; the profile's folder). ssh
 // isn't started if neither can run the helper (kSshExitNoHelperDir): a
-// helper that fails makes ssh send an empty password.
+// helper that fails makes ssh send an empty password. The first Launch()
+// deletes the folders a crash left in `helper_fallback_dir`, on the thread
+// pool (DeleteStaleSshHelperDirs()).
 //
 // Before each launch, `ssh -G` reads the StrictHostKeyChecking that applies
 // to the host; unless it's "yes" or "ask", Koan passes
@@ -75,16 +77,21 @@ class SshTunnelPlatformPosix : public SshTunnelPlatform {
 
  private:
   const base::FilePath helper_fallback_dir_;
+  bool deleted_stale_helper_dirs_ = false;
   std::vector<std::string> ssh_argv_for_testing_;
 };
 
 // The blocking halves, for tests.
 std::optional<uint16_t> PickFreeLoopbackPort(std::optional<uint16_t> preferred);
 bool ProbeSocks5(uint16_t port);
+// Deletes the askpass folders ("ssh-*", this user's, not links) in `dir`
+// last changed before `before`. Blocking.
+void DeleteStaleSshHelperDirs(const base::FilePath& dir, base::Time before);
 // Why --koan-ssh-config's `path` can't be given to ssh (a sentence for the
 // UI), or empty if it can: an absolute path to a regular file (not a link)
 // of this user's that no one else can write, in a folder where no one else
-// can replace it. Blocking.
+// can replace it. Files the config pulls in with Include aren't checked
+// (ssh doesn't check them either); the switch is for tests. Blocking.
 std::string_view UnsafeSshConfigReason(const base::FilePath& path);
 
 }  // namespace koan::remote
