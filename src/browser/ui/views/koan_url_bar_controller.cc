@@ -1897,20 +1897,27 @@ bool MaybeOpenOmniboxMatchInGlance(BrowserWindowInterface* browser,
   // New Quick Window's bar (OpenForQuickWindow()): the pick opens in a quick
   // window, except an open tab's row, which switches to it.
   if (controller && controller->url_bar()->TakeQuickWindowPick() &&
-      disposition != WindowOpenDisposition::kSwitchToTab) {
-    if (OpenQuickWindowFromUrlBar(browser, url, transition, extra_headers)) {
-      // Not while the omnibox runs the match.
-      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE,
-          base::BindOnce(
-              [](base::WeakPtr<KoanBrowserViewController> controller) {
-                if (controller) {
-                  controller->url_bar()->Close();
-                }
-              },
-              controller->GetWeakPtr()));
-      return true;
-    }
+      disposition != WindowOpenDisposition::kSwitchToTab &&
+      CanOpenQuickWindow(browser->GetProfile())) {
+    // Not while the omnibox runs the match. The bar closes first: that gives
+    // the focus back to this window's page, and the quick window, shown
+    // after it, stays in front with the focus (it opened behind this window
+    // on macOS when the bar closed after it).
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](base::WeakPtr<KoanBrowserViewController> controller,
+               const GURL& url, ui::PageTransition transition,
+               const std::string& extra_headers) {
+              if (!controller) {
+                return;
+              }
+              controller->url_bar()->Close();
+              OpenQuickWindowFromUrlBar(controller->browser_view()->browser(),
+                                        url, transition, extra_headers);
+            },
+            controller->GetWeakPtr(), url, transition, extra_headers));
+    return true;
   }
   if (!controller || !controller->url_bar()->is_glance_edit()) {
     return false;

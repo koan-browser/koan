@@ -18,12 +18,15 @@
 #include "base/files/file_path.h"
 #include "base/test/run_until.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_init_state.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/startup/startup_browser_creator.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -45,17 +48,22 @@
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_browser_view_hooks.h"
 #include "koan/browser/ui/views/koan_content_card.h"
+#include "koan/browser/ui/views/koan_quick_window.h"
 #include "koan/browser/ui/views/koan_quick_window_controller.h"
 #include "koan/browser/ui/views/koan_url_bar.h"
+#include "koan/browser/ui/views/koan_url_bar_controller.h"
 #include "koan/browser/ui/views/koan_window_controls.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/hit_test.h"
+#include "ui/base/page_transition_types.h"
+#include "ui/base/window_open_disposition.h"
 #include "ui/color/color_provider.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/test/views_test_utils.h"
 #include "ui/views/widget/widget.h"
 #include "url/gurl.h"
@@ -319,6 +327,107 @@ IN_PROC_BROWSER_TEST_F(KoanQuickWindowBrowserTest, EscCloses) {
   closed.Wait();
   EXPECT_EQ(WindowCount(), 1u);
 }
+
+// Mac test, bug 1: a background tab the quick window's page opens (Cmd-click)
+// goes to the main window without bringing it to the front; a foreground one
+// still shows it, and a normal window's own background tabs are upstream's.
+IN_PROC_BROWSER_TEST_F(KoanQuickWindowBrowserTest,
+                       BackgroundTabLeavesQuickWindowInFront) {
+  ChooseQuickWindow();
+  ui_test_utils::BrowserCreatedObserver created;
+  OpenFromOtherApp(PageUrl());
+  BrowserWindowInterface* quick = created.Wait();
+  ASSERT_TRUE(quick);
+  ASSERT_TRUE(browser()->GetWindow()->IsVisible());
+
+  // As Navigate() has them for a user's Cmd-click, once the main window is
+  // its target (OpenURLFromTab()'s kShowWindow).
+  const auto params_for = [&](WindowOpenDisposition disposition) {
+    NavigateParams params(quick, PageUrl(), ui::PAGE_TRANSITION_LINK);
+    params.disposition = disposition;
+    params.window_action = NavigateParams::WindowAction::kShowWindow;
+    params.browser = browser();
+    return params;
+  };
+  NavigateParams background =
+      params_for(WindowOpenDisposition::kNewBackgroundTab);
+  MaybeKeepQuickWindowInFront(quick, background);
+  EXPECT_EQ(background.window_action, NavigateParams::WindowAction::kNoAction);
+
+  NavigateParams foreground =
+      params_for(WindowOpenDisposition::kNewForegroundTab);
+  MaybeKeepQuickWindowInFront(quick, foreground);
+  EXPECT_EQ(foreground.window_action,
+            NavigateParams::WindowAction::kShowWindow);
+
+  NavigateParams from_normal =
+      params_for(WindowOpenDisposition::kNewBackgroundTab);
+  MaybeKeepQuickWindowInFront(browser(), from_normal);
+  EXPECT_EQ(from_normal.window_action,
+            NavigateParams::WindowAction::kShowWindow);
+
+  // The whole way: the tab lands in the main window, in the background, and
+  // the quick window keeps its page.
+  const int count = tabs()->count();
+  content::WebContents* active = tabs()->GetActiveWebContents();
+  NavigateParams click(quick, PageUrl(), ui::PAGE_TRANSITION_LINK);
+  click.disposition = WindowOpenDisposition::kNewBackgroundTab;
+  click.window_action = NavigateParams::WindowAction::kShowWindow;
+  click.user_gesture = true;
+  Navigate(&click);
+  EXPECT_EQ(click.browser, browser());
+  EXPECT_EQ(click.window_action, NavigateParams::WindowAction::kNoAction);
+  EXPECT_EQ(tabs()->count(), count + 1);
+  EXPECT_EQ(tabs()->GetActiveWebContents(), active);
+  EXPECT_EQ(quick->GetTabStripModel()->count(), 1);
+}
+
+// Mac test, bug 2: New Quick Window's pick opens the quick window after the
+// URL bar has closed, so the bar's closing (which gives the focus back to the
+// main window's page) can't put the main window over it.
+IN_PROC_BROWSER_TEST_F(KoanQuickWindowBrowserTest,
+                       UrlBarPickOpensAfterTheBarCloses) {
+  KoanBrowserViewController* controller = KoanBrowserViewController::From(
+      BrowserView::GetBrowserViewForBrowser(browser()));
+  ASSERT_TRUE(controller);
+  const int count = tabs()->count();
+  ASSERT_TRUE(OpenEmptyQuickWindow(profile()));
+  ui_test_utils::BrowserCreatedObserver created;
+  ASSERT_TRUE(MaybeOpenOmniboxMatchInGlance(
+      browser(), PageUrl(), ui::PAGE_TRANSITION_TYPED,
+      WindowOpenDisposition::kCurrentTab, std::string()));
+  // Not yet: the omnibox is still running the match.
+  EXPECT_FALSE(FindQuickWindow());
+  BrowserWindowInterface* quick = created.Wait();
+  ASSERT_TRUE(quick);
+  EXPECT_TRUE(IsQuickWindow(quick));
+  EXPECT_FALSE(controller->url_bar()->is_open());
+  EXPECT_EQ(quick->GetTabStripModel()->GetActiveWebContents()->GetVisibleURL(),
+            PageUrl());
+  EXPECT_EQ(tabs()->count(), count);
+}
+
+#if BUILDFLAG(IS_MAC)
+// Mac test, bug 3: Shift+Cmd+W (Close Window) closes it, as in Zen. Upstream
+// hides that menu item for a window without tabs.
+IN_PROC_BROWSER_TEST_F(KoanQuickWindowBrowserTest, CloseWindowKeyCloses) {
+  ChooseQuickWindow();
+  ui_test_utils::BrowserCreatedObserver created;
+  OpenFromOtherApp(PageUrl());
+  BrowserWindowInterface* quick = created.Wait();
+  ASSERT_TRUE(quick);
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(quick);
+  KoanBrowserViewController* controller = KoanBrowserViewController::From(view);
+  ASSERT_TRUE(controller && controller->quick_window());
+  const ui::Accelerator close_window(ui::VKEY_W,
+                                     ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN);
+  EXPECT_TRUE(view->GetFocusManager()->IsAcceleratorRegistered(close_window));
+  ui_test_utils::BrowserDestroyedObserver closed(quick);
+  EXPECT_TRUE(view->GetFocusManager()->ProcessAccelerator(close_window));
+  closed.Wait();
+  EXPECT_EQ(WindowCount(), 1u);
+}
+#endif
 
 }  // namespace
 

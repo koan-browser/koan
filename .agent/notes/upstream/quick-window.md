@@ -142,6 +142,14 @@ tab's own features (find bar text, ...) start fresh.
 12. **Agent tabs and Incognito:** unchanged. Agent control never opens tabs through `OpenTabsInBrowser()`; an
     off-the-record profile never gets a quick window.
 
+## Fixes after the Mac test at 43baf435 (2026-11-30)
+
+Zen has no quick window, so the reference is Firefox's own handling in Zen and Arc's Little Arc.
+
+1. **A Cmd-click in a quick window brought the main window to the front.** Upstream: `BrowserWebContentsDelegate::OpenURLFromTab()` asks `kShowWindow` for every user click; `Navigate()` sends a popup's background tab to `FindTabbedBrowser()`, and `ScopedBrowserShower` then calls `Show()` on that window, which orders it front and activates it (macOS; Linux asks the compositor to activate it). Firefox's `openLinkIn()` also focuses the target window, but Little Arc, the model here, stays in front. Fix: `koan::MaybeKeepQuickWindowInFront()` in `Navigate()` lowers `kShowWindow` to `kNoAction` for a background tab from a quick window (`kShowWindowInactive` if `Navigate()` just made the window). A foreground tab (target=_blank, Shift+Cmd-click) still shows its window. Every platform.
+2. **A quick window from New Quick Window's bar opened behind the main window (macOS).** The pick opened the quick window synchronously inside `OnAutocompleteAccept()`, and a posted task then closed the bar, which gives the focus back to the main window's page (`KoanUrlBarController::Close()`). Fix: one posted task closes the bar first, then opens the quick window, so the last window shown and activated is the quick window. `CanOpenQuickWindow()` is checked before the pick is taken, so a profile that can't open one still falls through to the omnibox, as before.
+3. **Shift+Cmd+W did nothing in a quick window (macOS).** Upstream's `AppController -updateMenuItemKeyEquivalents` hides the Close Window item for a window without browser tabs and moves Close Window to Cmd+W. Firefox (so Zen) keeps Shift+Cmd+W as Close Window in every window, popups too. Fix: the controller registers Shift+Cmd+W on its focus manager under `BUILDFLAG(IS_MAC)`; the key is no browser command on the Mac, so `BrowserView::PreHandleKeyboardEvent()` runs it before the page. Linux's Ctrl+Shift+W is upstream's Close Window accelerator, which already works in a popup.
+
 ## Hooks
 
 One new patch, `chrome/browser/ui/startup/startup_browser_creator_impl.cc.patch`: on top of #500's hunks (the include

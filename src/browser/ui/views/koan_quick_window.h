@@ -9,6 +9,7 @@
 
 class BrowserWindowInterface;
 class Profile;
+struct NavigateParams;
 struct StartupTab;
 
 namespace base {
@@ -41,6 +42,17 @@ bool TakeQuickWindowLinks(const std::vector<StartupTab>& tabs,
                           Profile* profile,
                           BrowserWindowInterface*& browser,
                           std::vector<StartupTab>& rest);
+
+// Hook in Navigate() (browser_navigator.cc), once `params`' window and
+// window_action are settled. A background tab that a quick window's page
+// opens (Cmd-click, a middle-click) lands in the most recent normal window,
+// which upstream shows, and so brings to the front, for a user's click
+// (kShowWindow from BrowserWebContentsDelegate::OpenURLFromTab()), covering
+// the page being read. When `source` is a quick window, that window is left
+// where it is, or shown inactive if Navigate() has just made it. A foreground
+// tab still shows its window, as upstream: the user asked to see it.
+void MaybeKeepQuickWindowInFront(BrowserWindowInterface* source,
+                                 NavigateParams& params);
 
 }  // namespace koan
 

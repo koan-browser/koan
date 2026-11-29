@@ -619,7 +619,7 @@ belongs to a Space, and new tabs open in the active one.
   maximize), Move to Space and Close; on a Mac the window buttons sit at the
   row's start and the red one is the close. The page is below it, inset with
   rounded corners like the main window's. Read it and close it (Esc, ⌘W,
-  Close or the red button), or keep it:
+  ⇧⌘W, Close or the red button), or keep it:
   **Move to Space** lists your Spaces (the one you used last first) and
   moves the page there as a tab, as it is (no reload, the scroll position
   and what you typed stay); ⌘O moves it to the Space you used last at once.
@@ -628,7 +628,9 @@ belongs to a Space, and new tabs open in the active one.
   external links, else the Space you used last), so your logins there
   apply; moved to a Space with another profile it keeps its own and shows
   the colour line. Links the page opens in a new tab open in the main
-  window. **New Quick Window** (⌘⌥N on a Mac, Ctrl+Alt+Shift+N on Linux,
+  window: a background tab (⌘-click, middle-click) leaves the quick window
+  in front, a foreground one brings the main window forward. **New Quick
+  Window** (⌘⌥N on a Mac, Ctrl+Alt+Shift+N on Linux,
   File > New Quick Window, or the command palette) opens the floating URL
   bar for a quick window: what you open from it opens in one. Quick
   windows have no Spaces, aren't synced, aren't in the Library and don't

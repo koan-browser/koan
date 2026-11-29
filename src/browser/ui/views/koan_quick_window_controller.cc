@@ -21,6 +21,7 @@
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
@@ -50,8 +51,10 @@
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_url_bar_controller.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "ui/base/base_window.h"
 #include "ui/base/class_property.h"
 #include "ui/base/l10n/l10n_util.h"
+#include "ui/base/window_open_disposition.h"
 #include "ui/display/screen.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
@@ -259,13 +262,17 @@ std::string QuickWindowContainer(const KoanWorkspaceController* spaces,
   return space ? spaces->GetSpaceContainer(*space) : std::string();
 }
 
+bool CanOpenQuickWindow(Profile* profile) {
+  return profile && !profile->IsOffTheRecord() &&
+         GetBrowserWindowCreationStatusForProfile(*profile) ==
+             BrowserWindowInterface::CreationStatus::kOk;
+}
+
 BrowserWindowInterface* OpenQuickWindow(Profile* profile,
                                         const GURL& url,
                                         const std::string& container,
                                         const QuickWindowLoad& load) {
-  if (!profile || profile->IsOffTheRecord() ||
-      GetBrowserWindowCreationStatusForProfile(*profile) !=
-          BrowserWindowInterface::CreationStatus::kOk) {
+  if (!CanOpenQuickWindow(profile)) {
     return nullptr;
   }
   BrowserWindowCreateParams params(BrowserWindowInterface::TYPE_POPUP, profile,
@@ -413,6 +420,20 @@ bool TakeQuickWindowLinks(const std::vector<StartupTab>& tabs,
   return true;
 }
 
+void MaybeKeepQuickWindowInFront(BrowserWindowInterface* source,
+                                 NavigateParams& params) {
+  if (params.window_action != NavigateParams::WindowAction::kShowWindow ||
+      params.disposition != WindowOpenDisposition::kNewBackgroundTab ||
+      !params.browser || params.browser == source || !IsQuickWindow(source)) {
+    return;
+  }
+  ui::BaseWindow* window = params.browser->GetWindow();
+  params.window_action =
+      window && (window->IsVisible() || window->IsMinimized())
+          ? NavigateParams::WindowAction::kNoAction
+          : NavigateParams::WindowAction::kShowWindowInactive;
+}
+
 // KoanQuickWindowController.
 
 KoanQuickWindowController::KoanQuickWindowController(BrowserView* browser_view)
@@ -435,6 +456,17 @@ void KoanQuickWindowController::OnAddedToWidget() {
   focus_manager_->RegisterAccelerator(
       ui::Accelerator(ui::VKEY_O, ui::EF_PLATFORM_ACCELERATOR),
       ui::AcceleratorManager::kNormalPriority, this);
+#if BUILDFLAG(IS_MAC)
+  // Close Window (Shift+Cmd+W), as Firefox's (Zen's) in any window, popups
+  // too. Upstream's AppController hides that menu item for a window without
+  // tabs (-updateMenuItemKeyEquivalents), so the key ran nothing here. Not a
+  // browser command on the Mac (its keys are the menu's), so BrowserView's
+  // PreHandleKeyboardEvent() runs it before the page, as it would the item.
+  focus_manager_->RegisterAccelerator(
+      ui::Accelerator(ui::VKEY_W,
+                      ui::EF_PLATFORM_ACCELERATOR | ui::EF_SHIFT_DOWN),
+      ui::AcceleratorManager::kNormalPriority, this);
+#endif
   CreateButtons();
   StyleRow();
   OnBrowserViewLayout();
@@ -699,6 +731,10 @@ bool KoanQuickWindowController::AcceleratorPressed(
     if (browser_view_->IsFullscreen()) {
       return false;
     }
+    Close();
+    return true;
+  }
+  if (accelerator.key_code() == ui::VKEY_W) {
     Close();
     return true;
   }

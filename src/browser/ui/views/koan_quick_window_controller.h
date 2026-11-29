@@ -56,7 +56,7 @@ class KoanWorkspaceController;
 // traffic lights at the row's start close it, Close. The page is the content
 // card below it (DrawsContentCard()). Keys: Esc (close) and Accel+O (Arc's
 // "Open in", to the most recent Space); Accel+W closes it as upstream's Close
-// Tab.
+// Tab, and on macOS Shift+Cmd+W as Close Window.
 //
 // Links from other apps open in one when the user chose it
 // (prefs::kExternalLinksOpenIn, TakeQuickWindowLinks() in
@@ -99,6 +99,8 @@ struct QuickWindowLoad {
   // The launcher asked not to take the focus (--open-in-background).
   bool in_background = false;
 };
+// Whether OpenQuickWindow() can make a window for `profile`.
+bool CanOpenQuickWindow(Profile* profile);
 // Opens `url` in a new quick window of `profile` (not off the record), its
 // page in `container`'s partition, on the display for new windows. Returns
 // the window, or null if none can be made.
