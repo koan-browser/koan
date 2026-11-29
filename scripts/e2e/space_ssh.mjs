@@ -201,7 +201,7 @@ if (!ONLY_REVIEW3) {
       { url: 'chrome://settings/koan/tabs' })).result.targetId;
   const settings = await waitFor(async () => (await pages()).find(p => p.id === settingsId), 8000);
   const proxyText = settings && await waitFor(() => evalIn(settings,
-      `(() => { try { return koanSettingsRoot.getElementById('profile-proxy-sboxprofile')
+      `(() => { try { return koanSettingsRoot.getElementById('profile-proxy-user:sboxprofile')
           .textContent; } catch { return null; } })()`), 15000);
   check('Box\'s row says SSH testbox · Connected', proxyText === 'SSH testbox · Connected',
         String(proxyText));
