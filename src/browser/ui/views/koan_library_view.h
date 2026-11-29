@@ -271,6 +271,9 @@ class KoanLibrarySearchSection : public KoanLibrarySection,
   // KoanLibrarySection:
   void OnShown() override;
 
+  // views::View:
+  bool OnKeyPressed(const ui::KeyEvent& event) override;
+
   // views::TextfieldController:
   void ContentsChanged(views::Textfield* sender,
                        const std::u16string& new_contents) override;
@@ -299,6 +302,7 @@ class KoanLibrarySearchSection : public KoanLibrarySection,
  private:
   void ToggleFilter(const FilterGroup& group, const std::string& option);
   void OnSearchTimer();
+  void ScrollToTop();
   void OnScrolled();
 
   raw_ptr<views::View> search_header_ = nullptr;
