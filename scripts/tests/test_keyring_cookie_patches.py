@@ -96,7 +96,9 @@ class KeyringCookiePatchesTest(unittest.TestCase):
     self.assertIn('Cookies survive a locked keyring (#610)', rebase)
     self.assertIn('If the keyring is locked when Koan starts',
                   (ROOT / 'docs/USAGE.md').read_text())
-    self.assertTrue((ROOT / 'scripts/e2e/keyring_cookies.mjs').is_file())
+    for suite in ('keyring_cookies', 'keyring_cookies_clear'):
+      self.assertTrue((ROOT / 'scripts/e2e' / (suite + '.mjs')).is_file())
+      self.assertIn(suite, rebase)
     self.assertIn('koan_cookie_store_keyring_unittest.cc',
                   (ROOT / 'src/test/BUILD.gn').read_text())
 
