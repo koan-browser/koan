@@ -1803,6 +1803,16 @@ Chromium-based browser on the same computer:
   `koan-flags.conf`), Koan falls back to a fixed key, as Chromium does,
   which protects nothing on disk. Use a keyring.
 
+**If the keyring is locked when Koan starts** (it isn't unlocked at
+login), Koan asks to unlock it, and pages wait until you answer. If you
+cancel, Koan can't read what the keyring's key encrypted: you are signed
+out of sites for this session, and saved passwords don't fill. Nothing is
+deleted. Unlock the keyring (or have it unlock at login), quit Koan
+(Ctrl+Q) and start it again, and the sign-ins come back. A site you sign
+in to again while the keyring is locked keeps that newer sign-in.
+Clearing cookies while the keyring is locked doesn't reach the cookies
+Koan couldn't read; clear them again once it is unlocked.
+
 **Profiles from nightlies before this change** (built before #503) used
 Chromium's item, "Chromium Safe Storage" (application `chromium`, KWallet
 folder "Chromium Keys"). Koan doesn't read or copy that item: it may belong

@@ -26,6 +26,7 @@ test("koan_unittests") {
     "//koan/browser/updates/koan_update_logic_unittest.cc",
     "//koan/browser/updates/koan_update_source_unittest.cc",
     "//koan/browser/window_sync/koan_window_sync_model_unittest.cc",
+    "//koan/common/koan_cookie_store_keyring_unittest.cc",
     "//koan/common/koan_glance_trigger_unittest.cc",
     "//koan/version/koan_version_unittest.cc",
   ]
@@ -57,6 +58,8 @@ test("koan_unittests") {
     "//koan/browser/window_sync:model",
     "//koan/common:glance_trigger",
     "//koan/version",
+    "//net",
+    "//net:extras",
     "//sql",
     "//testing/gmock",
     "//testing/gtest",
