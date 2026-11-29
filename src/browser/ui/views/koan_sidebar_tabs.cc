@@ -19,6 +19,7 @@
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -40,6 +41,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_group.h"
 #include "components/vector_icons/vector_icons.h"
+#include "content/public/browser/web_contents.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
@@ -101,6 +103,7 @@
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/scrollbar/scroll_bar.h"
 #include "ui/views/controls/separator.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/layout_types.h"
 #include "ui/views/layout/proposed_layout.h"
@@ -1366,6 +1369,9 @@ void KoanSidebarTabsController::OnMouseEvent(ui::MouseEvent* event) {
     OnSidebarPressed(event);
     return;
   }
+  if (event->type() == ui::EventType::kMouseReleased) {
+    OnSidebarReleased(event);
+  }
 #if BUILDFLAG(IS_LINUX)
   if (empty_space_press_) {
     if (event->type() == ui::EventType::kMouseDragged) {
@@ -1397,9 +1403,48 @@ void KoanSidebarTabsController::OnMouseEvent(ui::MouseEvent* event) {
   }
 }
 
+void KoanSidebarTabsController::OnKeyEvent(ui::KeyEvent* event) {
+  auto* region = views::AsViewClass<VerticalTabStripRegionView>(region_.get());
+  auto* target = static_cast<views::View*>(event->target());
+  if (!region || !target || !features::IsSidebarEnabled() ||
+      event->type() != ui::EventType::kKeyPressed ||
+      (event->flags() & (ui::EF_SHIFT_DOWN | ui::EF_CONTROL_DOWN |
+                         ui::EF_ALT_DOWN | ui::EF_COMMAND_DOWN)) ||
+      !views::IsViewClass<views::ResizeArea>(target) ||
+      target->parent() != region || !target->HasFocus() ||
+      region->width() <= 0 || region->width() > kSidebarMinWidth) {
+    return;
+  }
+  // The key that narrows the sidebar: Left for one on the left, Right for one
+  // on the right, the other way round in a right-to-left UI (upstream's
+  // VerticalTabStripRegionView::OnKeyPressed()).
+  const bool on_right = IsSidebarOnRight(browser_view_);
+  const ui::KeyboardCode narrow =
+      base::i18n::IsRTL() == on_right ? ui::VKEY_LEFT : ui::VKEY_RIGHT;
+  if (event->key_code() != narrow) {
+    return;
+  }
+  // The keyboard goes back to the page first: the edge is about to hide with
+  // the sidebar, and the focus manager would move on to the URL pill and
+  // open the URL bar.
+  if (content::WebContents* contents = browser_view_->browser()
+                                           ->GetTabStripModel()
+                                           ->GetActiveWebContents()) {
+    contents->Focus();
+  }
+  // To the snap width, through upstream's resize as a drag ends there.
+  // (OnResize() turns the amount round for a sidebar on the right.)
+  const int narrow_by =
+      SidebarCollapseSnapWidth(tabs::kVerticalTabStripCollapseSnapWidth) -
+      region->width();
+  region->OnResize(on_right ? -narrow_by : narrow_by, /*done_resizing=*/true);
+  event->SetHandled();
+}
+
 void KoanSidebarTabsController::OnSidebarPressed(ui::MouseEvent* event) {
   // (A tab drag starts with a press.)
   drag_moves_ = 0;
+  resize_area_press_.reset();
 #if BUILDFLAG(IS_LINUX)
   empty_space_press_.reset();
 #endif
@@ -1420,6 +1465,8 @@ void KoanSidebarTabsController::OnSidebarPressed(ui::MouseEvent* event) {
       region->OnResize(IsSidebarOnRight(browser_view_) ? -widen : widen,
                        /*done_resizing=*/true);
       event->SetHandled();
+    } else if (event->IsOnlyLeftMouseButton()) {
+      resize_area_press_ = event->root_location();
     }
     return;
   }
@@ -1462,6 +1509,23 @@ void KoanSidebarTabsController::OnSidebarPressed(ui::MouseEvent* event) {
     empty_space_press_ = event->root_location();
   }
 #endif
+}
+
+void KoanSidebarTabsController::OnSidebarReleased(ui::MouseEvent* event) {
+  const std::optional<gfx::Point> press = std::exchange(resize_area_press_, {});
+  auto* target = static_cast<views::View*>(event->target());
+  if (!press || !region_ || !target ||
+      !views::IsViewClass<views::ResizeArea>(target) ||
+      target->parent() != region_.get() ||
+      views::View::ExceededDragThreshold(event->root_location() - *press)) {
+    return;
+  }
+  // Upstream's VerticalTabStripRegionView::OnKeyPressed() resizes while the
+  // edge has the focus. (FocusManager doesn't ask whether the view takes the
+  // focus from a click; RequestFocus() would turn ACCESSIBLE_ONLY down.)
+  if (views::FocusManager* focus_manager = target->GetFocusManager()) {
+    focus_manager->SetFocusedView(target);
+  }
 }
 
 #if BUILDFLAG(IS_LINUX)

@@ -415,7 +415,10 @@ same as ⌘⇧K. The Space stays: an emptied one shows its empty
 tab, a blank page with no row (nothing is left in its list), and a toast reminds you that ⌘⇧T reopens them, the last closed
 tab first, one per press.
 
-Drag the sidebar's edge to resize it (163 to 500 px, as in Zen). At the
+Drag the sidebar's edge to resize it (163 to 500 px, as in Zen), or click
+the edge and press Left or Right (50 px a press; at the narrowest width one
+more press toward the window's edge hides the sidebar with compact mode, as
+a drag there does). At the
 bottom is Zen's bottom bar: the Library button on the left, **+** on the
 right (the other way round with tabs on the right, so the Library button is
 at the window's edge, where the open Library's back button is), which opens the Create menu (Create Space, Create Folder, New Split
