@@ -416,8 +416,9 @@ tab, a blank page with no row (nothing is left in its list), and a toast reminds
 tab first, one per press.
 
 Drag the sidebar's edge to resize it (163 to 500 px, as in Zen), or click
-the edge and press Left or Right (50 px a press; below the narrowest width
-the sidebar hides with compact mode, as a drag there does). At the
+the edge and press Left or Right (50 px a press; at the narrowest width one
+more press toward the window's edge hides the sidebar with compact mode, as
+a drag there does). At the
 bottom is Zen's bottom bar: the Library button on the left, **+** on the
 right, which opens the Create menu (Create Space, Create Folder, New Split
 and New Tab), and the Space switcher in the middle: one narrow button per

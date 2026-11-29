@@ -1401,6 +1401,35 @@ void KoanSidebarTabsController::OnMouseEvent(ui::MouseEvent* event) {
   }
 }
 
+void KoanSidebarTabsController::OnKeyEvent(ui::KeyEvent* event) {
+  auto* region = views::AsViewClass<VerticalTabStripRegionView>(region_.get());
+  auto* target = static_cast<views::View*>(event->target());
+  if (!region || !target || !features::IsSidebarEnabled() ||
+      event->type() != ui::EventType::kKeyPressed ||
+      event->flags() != ui::EF_NONE ||
+      !views::IsViewClass<views::ResizeArea>(target) ||
+      target->parent() != region || !target->HasFocus() ||
+      region->width() <= 0 || region->width() > kSidebarMinWidth) {
+    return;
+  }
+  // The key that narrows the sidebar: Left for one on the left, Right for one
+  // on the right, the other way round in a right-to-left UI (upstream's
+  // VerticalTabStripRegionView::OnKeyPressed()).
+  const bool on_right = IsSidebarOnRight(browser_view_);
+  const ui::KeyboardCode narrow =
+      base::i18n::IsRTL() == on_right ? ui::VKEY_LEFT : ui::VKEY_RIGHT;
+  if (event->key_code() != narrow) {
+    return;
+  }
+  // To the snap width, through upstream's resize as a drag ends there.
+  // (OnResize() turns the amount round for a sidebar on the right.)
+  const int narrow_by =
+      SidebarCollapseSnapWidth(tabs::kVerticalTabStripCollapseSnapWidth) -
+      region->width();
+  region->OnResize(on_right ? -narrow_by : narrow_by, /*done_resizing=*/true);
+  event->SetHandled();
+}
+
 void KoanSidebarTabsController::OnSidebarPressed(ui::MouseEvent* event) {
   // (A tab drag starts with a press.)
   drag_moves_ = 0;

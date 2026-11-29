@@ -74,8 +74,12 @@ class KoanSidebarTabsController : public TabStripModelObserver,
   void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override;
 
   // ui::EventHandler (the pointer entering and leaving the sidebar; presses
-  // on its empty space and its edge):
+  // on its empty space and its edge; the arrow keys on its edge):
   void OnMouseEvent(ui::MouseEvent* event) override;
+  // Upstream's arrow keys stop at the narrowest width (50 px a press, which
+  // from there never goes below the snap width): one more press toward the
+  // window's edge hides the sidebar, as a drag below the snap width does.
+  void OnKeyEvent(ui::KeyEvent* event) override;
 
   // views::ViewObserver (the rows going away with their tab strip):
   void OnViewIsDeleting(views::View* observed_view) override;

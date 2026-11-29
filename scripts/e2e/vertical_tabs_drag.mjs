@@ -71,10 +71,15 @@ await sleep(1500);
 // makes it focusable for accessibility only, ACCESSIBLE_ONLY, #616), and the
 // arrow keys resize while it has it. The keys go to the window like real
 // ones (its focus manager, then the focused view), not to the page.
+// The click goes through the window's root view, so it is routed like a
+// real one (Koan's handler on the sidebar sees it); sent to the resize area
+// itself it would skip that.
 const focus = async () => {
-  const resize = resizeArea(await views());
-  await mouseOn(resize, 'mousePressed', 2, 300);
-  await mouseOn(resize, 'mouseReleased', 2, 300);
+  const vs = await views();
+  const resize = resizeArea(vs);
+  const root = vs.find(v => v.cls === 'BrowserRootView' && v.shown);
+  await mouseOn(root, 'mousePressed', resize.x + 2, 300);
+  await mouseOn(root, 'mouseReleased', resize.x + 2, 300);
 };
 const arrow = async code => {
   for (let i = 0; i < 8; i++) {
@@ -82,7 +87,7 @@ const arrow = async code => {
     await sleep(300);
   }
 };
-// Left until the width would be below the snap width.
+// Left: 50 px a press down to the narrowest width, then the sidebar hides.
 await focus();
 await arrow(37);
 await sleep(1500);
