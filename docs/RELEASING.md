@@ -152,19 +152,25 @@ and `tracker` are left out.
 
 The Flatpak is built by the nightly's chain, `linux-chain.yml`, called by
 `release.yml` as `build-linux` with `release: true` (the bundle is named
-without the commit) and without `keep_base` (a tag's build is never a base
-for later ones, and it deletes only its own archives). It has no secrets and
-isn't part of the `release` environment. Like the nightly's, it builds on
-the newest finished `develop` build when there is one that is at most 14
-days old and has the same Chromium and fetch inputs, and then rebuilds only
-what changed (25 to 45 minutes for a few commits, in the nightly's runs);
-otherwise it's a full build in up to 8 chained jobs
-(about 8 to 11 hours, less than the Mac's). A tag on a `release/<major>`
-branch has an older Chromium than `develop`, so it's a full build.
-[.agent/notes/linux-ci.md](../.agent/notes/linux-ci.md) has the details.
+`Koan-<version>-x86_64.flatpak`, without the commit) and `keep_base: true`.
+It has no secrets and isn't part of the `release` environment. The rule is
+the Mac's: every build after the first is incremental, and releases are
+bases too. So it builds on the newest trusted Linux build (a `develop`
+nightly or an earlier release, `find_base.sh linux.yml koan-linux`) that is
+at most 14 days old and has the same Chromium and fetch inputs, rebuilding
+only what changed (25 to 45 minutes for a few commits, in the nightly's
+runs), and the next nightly or release builds on it. Without such a base
+it's a full build in up to 8 chained jobs (about 8 to 11 hours, less than
+the Mac's). [.agent/notes/linux-ci.md](../.agent/notes/linux-ci.md) has the
+details.
 
-The Flatpak isn't signed, and `koan-update.json` only has the Mac: Linux has
-no in-app updates yet, testers install the new file by hand.
+The Flatpak isn't code-signed, but `koan-update.json` has a signed
+`linux-x86_64` entry for it, made in the same step and with the same key as
+the Mac's (see [Signing and updates](#signing-and-updates)). A Linux Koan
+that finds a newer release says "Update Available!"; its Download button
+opens the release page and copies
+`flatpak install --user --reinstall ~/Downloads/Koan-<version>-x86_64.flatpak`
+(the Downloads folder the user set) to run once the file is there.
 
 ## Signing and updates
 
@@ -184,8 +190,10 @@ reads it from the fixed address
 and believes it only if the signature verifies with the public key built
 into the app
 ([`src/browser/updates/koan_update_public_key.txt`](../src/browser/updates/koan_update_public_key.txt),
-a raw Ed25519 key in base64): it then says "Update Available!" (#549), and
-on the Mac it will download the disk image it names and install it (#550).
+a raw Ed25519 key in base64): it then says "Update Available!" (#549). On
+the Mac it will download the disk image it names and install it (#550); on
+Linux it opens the release page and copies the `flatpak install --user
+--reinstall` command for the `.flatpak` it names.
 Only a test build (CI makes one for a pull request, never for a release or a
 nightly: `koan_update_test_hooks`, `src/browser/updates/BUILD.gn`) can be
 pointed at another manifest and key; a release or nightly build that has the
@@ -201,6 +209,12 @@ hooks fails before it is packaged (`scripts/ci/check_update_test_hooks.sh`).
       "signature": "<base64, 64 bytes>",
       "size": 123456789,
       "url": "https://github.com/koan-browser/koan/releases/download/v0.0.3-alpha.1/Koan-0.0.3-alpha.1-arm64.dmg"
+    },
+    "linux-x86_64": {
+      "sha256": "<64 hex digits>",
+      "signature": "<base64, 64 bytes>",
+      "size": 234567890,
+      "url": "https://github.com/koan-browser/koan/releases/download/v0.0.3-alpha.1/Koan-0.0.3-alpha.1-x86_64.flatpak"
     }
   },
   "schema": 1,
@@ -212,7 +226,13 @@ The signature covers the UTF-8 bytes of
 `"koan-update-v1\n" + platform + "\n" + version + "\n" + sha256 + "\n" + size + "\n"`
 (`update_manifest.py message` prints them). The version is part of it, so an
 older, genuinely signed disk image can't be served as a newer version.
-`update_manifest.py verify` checks a manifest against a file and a public key.
+The platform is part of it too, so one platform's file can't be served as
+another's. `update_manifest.py verify` checks a manifest against a file and
+a public key; `release.yml` verifies both entries with the committed public
+key, then `update_manifest.py check-release` checks that the manifest has
+exactly those two platforms, the release's version, and URLs of the form
+`https://github.com/<repo>/releases/download/<tag>/<file>` with a plain
+`.dmg` and `.flatpak` name, as the app accepts them.
 
 - `latest/download` finds the newest release that is not a pre-release and
   not a draft. Alphas must therefore stay full releases (see

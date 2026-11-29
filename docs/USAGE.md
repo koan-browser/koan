@@ -1561,7 +1561,8 @@ releases, not at your clone.
   **Download** the release's page. On Linux, **Download** also copies the
   command that installs it once it is in your Downloads folder, `flatpak
   install --user --reinstall ~/Downloads/Koan-<version>-x86_64.flatpak`.
-  Linux shows the notice only once releases carry a Flatpak (#468).
+  Releases from 0.0.3 on carry the Flatpak and a signed Linux entry in the
+  manifest, so a Linux Koan 0.0.3 hears about the next release.
 - **Trust:** Koan only believes a manifest signed with the release key built
   into it (Ed25519; the key is
   [`src/browser/updates/koan_update_public_key.txt`](../src/browser/updates/koan_update_public_key.txt)).

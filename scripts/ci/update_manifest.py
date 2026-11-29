@@ -24,6 +24,16 @@ KOAN_UPDATE_SIGNING_KEY secret of the `release` environment.
       Recomputes the file's size and SHA-256 and checks the signature.
       Exits non-zero, saying what differs, on any mismatch.
 
+  update_manifest.py check-release --manifest koan-update.json
+      --version <v> --repo owner/name --tag v<v> --platform mac-arm64
+      [--platform linux-x86_64 ...]
+      Checks what release.yml publishes: the version, exactly these
+      platforms, and that each entry's URL is the file of that name in this
+      release (https://github.com/<repo>/releases/download/<tag>/<file>), a
+      plain file name ending in the platform's suffix (.dmg, .flatpak), as
+      the app accepts it (koan_update_logic.cc: IsReleaseDownloadUrl,
+      FlatpakInstallCommand).
+
   update_manifest.py message --platform mac-arm64 --version <v>
       --sha256 <hex> --size <n>
       Prints the exact bytes that get signed (for the app's test vectors).
@@ -70,6 +80,10 @@ MESSAGE_PREFIX = 'koan-update-v1\n'
 # DER of an Ed25519 SubjectPublicKeyInfo up to the 32 raw key bytes.
 _SPKI_PREFIX = bytes.fromhex('302a300506032b6570032100')
 _SHA256 = re.compile(r'[0-9a-f]{64}')
+# The file each platform's entry must name (FlatpakInstallCommand takes only
+# these characters, and only a .flatpak).
+SUFFIXES = {'mac-arm64': '.dmg', 'linux-x86_64': '.flatpak'}
+_PLAIN_FILE = re.compile(r'[A-Za-z0-9._-]+')
 _CHUNK = 1 << 20
 
 
@@ -318,6 +332,45 @@ def verify(manifest_path, file, platform, public_key):
                         'this public key' % (platform, version, sha256))
 
 
+def check_release(manifest_path, version, repo, tag, platforms):
+  """Raises ManifestError unless the manifest is this release's, as above."""
+  check_version(version)
+  for platform in platforms:
+    check_platform(platform)
+  try:
+    manifest = json.loads(pathlib.Path(manifest_path).read_text())
+  except ValueError as e:
+    raise ManifestError('%s is not JSON: %s' % (manifest_path, e))
+  if not isinstance(manifest, dict) or manifest.get('schema') != SCHEMA:
+    raise ManifestError('%s is not a schema %d manifest' %
+                        (manifest_path, SCHEMA))
+  if manifest.get('version') != version:
+    raise ManifestError('the manifest is of version %r, not %s' %
+                        (manifest.get('version'), version))
+  notes_url = 'https://github.com/%s/releases/tag/%s' % (repo, tag)
+  if manifest.get('notes_url') != notes_url:
+    raise ManifestError('the notes URL is %r, not %s' %
+                        (manifest.get('notes_url'), notes_url))
+  entries = manifest.get('platforms')
+  if not isinstance(entries, dict) or sorted(entries) != sorted(platforms):
+    raise ManifestError('the manifest has the platforms %s, not %s' %
+                        (', '.join(sorted(entries or ())) or 'none',
+                         ', '.join(sorted(platforms))))
+  prefix = 'https://github.com/%s/releases/download/%s/' % (repo, tag)
+  for platform in platforms:
+    url = entries[platform].get('url') if isinstance(
+        entries[platform], dict) else None
+    if not isinstance(url, str) or not url.startswith(prefix):
+      raise ManifestError('the %s URL %r is not under %s' %
+                          (platform, url, prefix))
+    file = url[len(prefix):]
+    suffix = SUFFIXES[platform]
+    if (not _PLAIN_FILE.fullmatch(file) or len(file) <= len(suffix) or
+        not file.endswith(suffix)):
+      raise ManifestError('the %s file %r is not a plain *%s name' %
+                          (platform, file, suffix))
+
+
 def _make(args):
   platform = check_platform(args.platform)
   version = check_version(args.version)
@@ -355,6 +408,12 @@ def main(argv):
   p.add_argument('--file', required=True)
   p.add_argument('--platform', required=True)
   p.add_argument('--public-key-file', required=True)
+  p = sub.add_parser('check-release')
+  p.add_argument('--manifest', required=True)
+  p.add_argument('--version', required=True)
+  p.add_argument('--repo', required=True)
+  p.add_argument('--tag', required=True)
+  p.add_argument('--platform', required=True, action='append')
   p = sub.add_parser('message')
   p.add_argument('--platform', required=True)
   p.add_argument('--version', required=True)
@@ -370,6 +429,11 @@ def main(argv):
              read_public_key(args.public_key_file))
       print('%s: %s matches the manifest and its signature' %
             (args.file, args.platform))
+    elif args.command == 'check-release':
+      check_release(args.manifest, args.version, args.repo, args.tag,
+                    args.platform)
+      print('%s: %s %s for %s' % (args.manifest, args.version,
+                                  ', '.join(args.platform), args.tag))
     else:
       sys.stdout.buffer.write(
           message(args.platform, args.version, args.sha256, args.size))

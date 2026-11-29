@@ -251,6 +251,13 @@ class ReleaseInfoTest(unittest.TestCase):
     with self.assertRaises(release_info.ReleaseError):
       release_info.render_notes('x', 'a.dmg', sha, '', flatpak, 'nope')
 
+  def test_the_published_flatpak_name_is_one_the_app_installs(self):
+    # release.yml requires Koan-<version>-x86_64.flatpak; the app's
+    # FlatpakInstallCommand takes only [A-Za-z0-9._-] names ending .flatpak.
+    for text in ('0.0.3', '0.0.4-alpha.1', '1.2.3-beta.10'):
+      name = 'Koan-%s-x86_64.flatpak' % koan_version.parse(text).text
+      self.assertRegex(name, r'^[A-Za-z0-9._-]+\.flatpak$')
+
   def test_check_in_a_repository(self):
     with tempfile.TemporaryDirectory() as tmp:
       repo = pathlib.Path(tmp)
@@ -282,6 +289,82 @@ class ReleaseInfoTest(unittest.TestCase):
       Args.tag = 'v0.0.2'
       with self.assertRaises(release_info.ReleaseError):
         release_info._check(Args)
+
+
+WORKFLOW = ROOT / '.github' / 'workflows' / 'release.yml'
+
+
+def _job(text, name):
+  """The text of `name:` under jobs:, up to the next job."""
+  lines = text[text.index('\n  %s:\n' % name) + 1:].split('\n')
+  out = [lines[0]]
+  for line in lines[1:]:
+    if line.startswith('  ') and not line.startswith('   ') and \
+        line.strip() and not line.lstrip().startswith('#'):
+      break
+    out.append(line)
+  return '\n'.join(out)
+
+
+def _step(job, name):
+  start = job.index('- name: %s\n' % name)
+  end = job.find('\n      - ', start)
+  return job[start:] if end < 0 else job[start:end]
+
+
+class ReleaseWorkflowTest(unittest.TestCase):
+  """release.yml publishes the Flatpak and signs it into the manifest."""
+
+  @classmethod
+  def setUpClass(cls):
+    cls.text = WORKFLOW.read_text()
+
+  def test_both_builds_are_releases_and_bases(self):
+    for job, chain in (('build', 'macos-chain.yml'),
+                       ('build-linux', 'linux-chain.yml')):
+      text = _job(self.text, job)
+      self.assertIn('uses: ./.github/workflows/%s' % chain, text)
+      self.assertIn('release: true', text, job)
+      self.assertIn('keep_base: true', text, job)
+    self.assertNotIn('secrets', _job(self.text, 'build-linux'))
+    self.assertNotIn('environment', _job(self.text, 'build-linux'))
+
+  def test_publish_needs_both_builds(self):
+    self.assertIn('needs: [prepare, build, build-linux]',
+                  _job(self.text, 'publish'))
+
+  def test_the_manifest_signs_both_platforms(self):
+    publish = _job(self.text, 'publish')
+    step = _step(publish, 'Make the update manifest')
+    self.assertIn('"mac-arm64 $DMG" "linux-x86_64 $FLATPAK"', step)
+    self.assertEqual(step.count('"mac-arm64 $DMG" "linux-x86_64 $FLATPAK"'),
+                     2)
+    for command in ('update_manifest.py make', 'update_manifest.py verify',
+                    'update_manifest.py check-release'):
+      self.assertIn(command, step)
+    self.assertIn('--platform mac-arm64 --platform linux-x86_64', step)
+    self.assertIn(
+        '--url "https://github.com/$GH_REPO/releases/download/$TAG/$file"',
+        step)
+    # The Flatpak is there and checked before it is signed.
+    self.assertLess(publish.index('- name: Check the Flatpak\n'),
+                    publish.index('- name: Make the update manifest\n'))
+    self.assertLess(publish.index('- name: Check the signer\n'),
+                    publish.index('- name: Download the Flatpak\n'))
+
+  def test_the_update_key_is_only_in_the_manifest_step(self):
+    self.assertEqual(self.text.count('secrets.KOAN_UPDATE_SIGNING_KEY'), 1)
+    step = _step(_job(self.text, 'publish'), 'Make the update manifest')
+    self.assertIn(
+        'KOAN_UPDATE_SIGNING_KEY: ${{ secrets.KOAN_UPDATE_SIGNING_KEY }}',
+        step)
+    self.assertNotIn('GH_TOKEN', step)
+
+  def test_the_release_has_the_flatpak_and_the_manifest(self):
+    step = _step(_job(self.text, 'publish'), 'Publish')
+    for asset in ('"dist/$DMG"', '"dist/$DMG.sha256"', '"dist/$FLATPAK"',
+                  '"dist/$FLATPAK.sha256"', 'dist/koan-update.json'):
+      self.assertIn(asset, step)
 
 
 if __name__ == '__main__':
