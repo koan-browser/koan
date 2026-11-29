@@ -471,13 +471,15 @@ const HISTORY = 'KoanLibraryHistorySection', DOWNLOADS_SECTION = 'KoanLibraryDow
 const fmt = s => s ? `list ${s.listH} px in ${s.scrollH} px, ${s.rows} rows, thumb at ${s.thumbY}`
     : 'no list';
 // The list overflows its scroll view and the wheel moves it.
-async function checkScrolls(what, section = HISTORY) {
+// A new sort, search or source (`fresh`) shows its list from the top.
+async function checkScrolls(what, section = HISTORY, { fresh = false } = {}) {
   const s = await waitFor(async () => {
     const t = await listState(section);
     return t?.shown && t.rows > 20 ? t : null;
   }, 8000) ?? await listState(section);
   check(`${what}: the list is taller than its scroll view`,
         Boolean(s) && s.listH > s.scrollH + 200, fmt(s));
+  if (fresh) check(`${what}: the new list starts at its top`, s?.thumbY === 0, fmt(s));
   if (!s) return null;
   await wheel(s, 4);
   const after = await listState(section);
@@ -538,7 +540,7 @@ await waitFor(async () => (await listState(HISTORY))?.rows >= 100, 10000);
     const picked = await pill(sort);
     await pill('Done');
     check(`The filter panel offers ${sort}`, picked);
-    await checkScrolls(`History, ${sort}`);
+    await checkScrolls(`History, ${sort}`, HISTORY, { fresh: true });
   }
   // Back to By Date, then a search that matches every seeded page.
   await openFilters();
@@ -547,7 +549,7 @@ await waitFor(async () => (await listState(HISTORY))?.rows >= 100, 10000);
   const field = shown(await views(), 'Textfield', v => v.path.includes(HISTORY))[0];
   if (field) await typeInto(field, 'Long');
   await sleep(1500);
-  await checkScrolls('History, searching "Long"');
+  await checkScrolls('History, searching "Long"', HISTORY, { fresh: true });
 }
 await key(KEY_L, ALT | SHIFT, 'L');  // Closes it.
 
@@ -569,11 +571,22 @@ server.close();
 await sleep(1500);
 await key(KEY_L, ALT | SHIFT, 'L');
 {
+  // Without the search from before ("Long" matches no closed tab).
+  const field = shown(await views(), 'Textfield', v => v.path.includes(HISTORY))[0];
+  for (let i = 0; field && i < 4; i++) {
+    const ui = await connect(`ws://127.0.0.1:${UI_PORT}/0`);
+    await ui.send('DOM.enable');
+    await ui.send('DOM.getDocument', { depth: -1 });
+    await ui.send('DOM.dispatchKeyEvent', { nodeId: field.nodeId,
+        event: { type: 'keyPressed', keyCode: 8, code: 0, flags: 0, key: 0, isChar: false } });
+    ui.close();
+  }
+  await sleep(1500);
   await openFilters();
   const picked = await pill('Closed tabs');
   await pill('Done');
   check('The filter panel offers Closed tabs', picked);
-  await checkScrolls('History, closed tabs');
+  await checkScrolls('History, closed tabs', HISTORY, { fresh: true });
 }
 await key(KEY_L, ALT | SHIFT, 'L');
 

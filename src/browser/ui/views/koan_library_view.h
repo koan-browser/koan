@@ -302,6 +302,7 @@ class KoanLibrarySearchSection : public KoanLibrarySection,
  private:
   void ToggleFilter(const FilterGroup& group, const std::string& option);
   void OnSearchTimer();
+  void ScrollToTop();
   void OnScrolled();
 
   raw_ptr<views::View> search_header_ = nullptr;

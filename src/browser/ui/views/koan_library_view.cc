@@ -47,6 +47,7 @@
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/views/accessibility/view_accessibility.h"
@@ -802,6 +803,7 @@ void KoanLibrarySearchSection::ToggleFilter(const FilterGroup& group,
     }
   }
   SetFilterActive(group.id, option, !was_active);
+  ScrollToTop();
   OnFiltersChanged();
   // Rebuilding destroys the chip that was just pressed; do it once the
   // click is over.
@@ -840,8 +842,15 @@ void KoanLibrarySearchSection::OnSearchTimer() {
   base::TrimWhitespace(search_field_->GetText(), base::TRIM_ALL, &query);
   if (query != query_) {
     query_ = std::move(query);
+    ScrollToTop();
     OnSearchChanged();
   }
+}
+
+void KoanLibrarySearchSection::ScrollToTop() {
+  // A new search, sort or filter is a new list: it starts at its top, not
+  // where the old one was scrolled to.
+  scroll_->ScrollToOffset(gfx::PointF());
 }
 
 void KoanLibrarySearchSection::ClearList() {
