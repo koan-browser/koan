@@ -342,11 +342,12 @@ std::vector<user_data_importer::SearchEngineInfo> ReadSearchEngines(
   std::vector<user_data_importer::SearchEngineInfo> engines;
   base::ScopedTempDir temp_dir;
   sql::Database db(kDatabaseTag);
-  // A user's own: no prepopulate_id, and not safe_for_autoreplace (the ones
-  // the browser made from sites' search forms are).
+  // A user's own: no prepopulate_id, not safe_for_autoreplace (the ones the
+  // browser made from sites' search forms are), not a policy's.
   static constexpr char kQuery[] =
       "SELECT short_name, keyword, url FROM keywords "
-      "WHERE prepopulate_id = 0 AND safe_for_autoreplace = 0";
+      "WHERE prepopulate_id = 0 AND safe_for_autoreplace = 0 "
+      "AND created_by_policy = 0";
   if (!OpenCopy(web_data_file, temp_dir, db) || !db.IsSQLValid(kQuery)) {
     return engines;
   }

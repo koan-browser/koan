@@ -217,7 +217,8 @@ base::ListValue KoanWelcomeHandler::ImportSourceRows() {
                        .Set("icon", bundle_id.empty()
                                         ? std::string()
                                         : importer::AppIconDataUrl(bundle_id))
-                       // Zen's and Arc's Spaces and pinned tabs (#363).
+                       // Zen's and Arc's Spaces and pinned tabs (#363), or a
+                       // Chromium browser's profiles as Spaces (#607).
                        .Set("spaces", (source.services_supported &
                                        importer::kSpacesImportItem) != 0));
     import_sources_.push_back(source);

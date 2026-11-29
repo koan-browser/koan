@@ -18,6 +18,7 @@
 #include "base/files/file.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
+#include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/path_service.h"
 #include "base/strings/string_number_conversions.h"
@@ -612,6 +613,11 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
     std::u16string_view name;
     base::Time last_used;
     std::vector<SourceProfile> sources;
+    // A Chromium-based browser's: its data folder and table row, unless its
+    // profiles are in several (Linux: native and Flatpak), where no one
+    // folder holds them all for "All profiles".
+    raw_ptr<const KnownBrowser> browser = nullptr;
+    base::FilePath data_dir;
   };
   std::vector<Found> found;
   for (const KnownBrowser& browser : kBrowsers) {
@@ -671,26 +677,9 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
           entry.last_used,
           LastModified(data_dir.DirName().AppendASCII(kArcSidebarFile)));
     }
-    if (browser.engine == Engine::kChromium && entry.sources.size() > 1) {
-      // Every profile in one run, first (Zen's "All profiles"; Arc's since
-      // #481, every Chromium-based browser's since #631): all their
-      // bookmarks (a folder each), history and passwords (one key), which
-      // Koan's profiles share anyway; Arc's Spaces each in its profile, and
-      // the others' profiles as a Space each, in its profile (#607).
-      SourceProfile all = entry.sources[0];
-      all.profile = kAllProfilesName;
-      all.source_path = data_dir;
-      if (!browser.arc_sidebar) {
-        // Another browser's profiles as Koan's, a Space each (#607); their
-        // logins don't come along.
-        all.services_supported |= kSpacesImportItem | kSpaceProfilesNote;
-      }
-      entry.sources.insert(entry.sources.begin(), std::move(all));
-      if (browser.arc_sidebar) {
-        for (SourceProfile& source : entry.sources) {
-          source.services_supported |= kSpaceProfilesNote;
-        }
-      }
+    if (browser.engine == Engine::kChromium) {
+      entry.browser = &browser;
+      entry.data_dir = data_dir;
     }
     // A browser found in several folders (Linux: native and Flatpak) is
     // listed once, its profiles together.
@@ -702,8 +691,30 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
     }
     it->last_used = std::max(it->last_used, entry.last_used);
     std::ranges::move(entry.sources, std::back_inserter(it->sources));
+    it->browser = nullptr;
   }
   for (Found& entry : found) {
+    if (entry.browser && entry.sources.size() > 1) {
+      // Every profile in one run, first (Zen's "All profiles"; Arc's since
+      // #481, every Chromium-based browser's since #631): all their
+      // bookmarks (a folder each), history and passwords (one key), which
+      // Koan's profiles share anyway; Arc's Spaces each in its profile, and
+      // the others' profiles as a Space each, in its profile (#607).
+      SourceProfile all = entry.sources[0];
+      all.profile = kAllProfilesName;
+      all.source_path = entry.data_dir;
+      if (!entry.browser->arc_sidebar) {
+        // Another browser's profiles as Koan's, a Space each (#607); their
+        // logins don't come along.
+        all.services_supported |= kSpacesImportItem | kSpaceProfilesNote;
+      }
+      entry.sources.insert(entry.sources.begin(), std::move(all));
+      if (entry.browser->arc_sidebar) {
+        for (SourceProfile& source : entry.sources) {
+          source.services_supported |= kSpaceProfilesNote;
+        }
+      }
+    }
     if (entry.sources.size() == 1) {
       // One profile: no name to tell it from others.
       entry.sources[0].profile.clear();

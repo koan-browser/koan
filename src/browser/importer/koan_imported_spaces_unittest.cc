@@ -301,10 +301,6 @@ TEST(KoanImportedSpacesTest, ArcSpacesOfProfiles) {
       ParseArcSpaces(kArcSidebar, base::span<const ArcProfile>()).empty());
 }
 
-// Arc's link rules (StorableLinkRouting.json, as its public readers
-// describe it) as routes to the imported Spaces: "contains" and "is" (both
-// id forms), never Little Arc, the most recent Space, several conditions,
-// another condition, a Space not imported or a rule twice.
 // Another Chromium browser's profiles (Helium's...; #607): a Space each,
 // named after it (its folder without a name), in the Koan profile of that
 // name, the main profile's too; a name twice is one Space.
@@ -331,6 +327,10 @@ TEST(KoanImportedSpacesTest, ChromiumProfileSpaces) {
   EXPECT_TRUE(ChromiumProfileSpaces(base::span<const ArcProfile>()).empty());
 }
 
+// Arc's link rules (StorableLinkRouting.json, as its public readers
+// describe it) as routes to the imported Spaces: "contains" and "is" (both
+// id forms), never Little Arc, the most recent Space, several conditions,
+// another condition, a Space not imported or a rule twice.
 TEST(KoanImportedSpacesTest, ArcLinkRules) {
   const ArcProfile main_profile[] = {{.dir = "Default"}};
   ImportedSpaces plan = ParseArcSpaces(kArcSidebar, main_profile);

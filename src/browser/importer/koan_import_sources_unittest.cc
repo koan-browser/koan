@@ -280,6 +280,28 @@ TEST(KoanImportSourcesTest, DetectLinux) {
   }
 }
 
+// A Chromium browser with profiles both natively and in its Flatpak: no
+// "All profiles", which reads one folder (#631).
+TEST(KoanImportSourcesTest, NoAllProfilesAcrossFolders) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath home = temp.GetPath();
+  const base::FilePath chrome = home.AppendASCII(".config/google-chrome");
+  Write(chrome.AppendASCII("Local State"),
+        R"({"profile": {"info_cache": {"Default": {"name": "A"},
+                                       "Profile 1": {"name": "B"}}}})");
+  Write(chrome.AppendASCII("Default/History"), "");
+  Write(chrome.AppendASCII("Profile 1/History"), "");
+  Write(home.AppendASCII(
+            ".var/app/com.google.Chrome/config/google-chrome/Default/History"),
+        "");
+  const std::vector<SourceProfile> sources =
+      DetectSourceProfiles(home, "en-US");
+  EXPECT_EQ((std::vector<std::u16string>{u"Google Chrome/A", u"Google Chrome/B",
+                                         u"Google Chrome"}),
+            Names(sources));
+}
+
 // Every Linux browser has a native folder and a Flatpak one, and every
 // Chromium-based one its keyring names.
 TEST(KoanImportSourcesTest, LinuxFolders) {
@@ -462,7 +484,7 @@ TEST(KoanImportSourcesTest, ChromiumAllProfiles) {
   EXPECT_TRUE(IsAllProfilesPath(sources[0].source_path));
   EXPECT_FALSE(IsAllProfilesPath(sources[1].source_path));
   EXPECT_FALSE(IsAllProfilesPath(sources[3].source_path));
-  EXPECT_FALSE(IsAllProfilesPath(helium));
+  EXPECT_FALSE(IsAllProfilesPath(helium.AppendASCII("Default")));
   // One browser, one key: the profiles' and "All profiles"' are the same.
   EXPECT_EQ(FindBrowser(root, sources[0].source_path),
             FindBrowser(root, sources[1].source_path));

@@ -355,7 +355,7 @@ TEST(KoanChromiumProfileReaderTest, WebData) {
         "CREATE TABLE keywords (id INTEGER PRIMARY KEY, short_name VARCHAR "
         "NOT NULL, keyword VARCHAR NOT NULL, favicon_url VARCHAR NOT NULL, "
         "url VARCHAR NOT NULL, safe_for_autoreplace INTEGER, prepopulate_id "
-        "INTEGER DEFAULT 0)"));
+        "INTEGER DEFAULT 0, created_by_policy INTEGER DEFAULT 0)"));
     ASSERT_TRUE(db.Execute(
         "INSERT INTO keywords (short_name, keyword, favicon_url, url, "
         "safe_for_autoreplace, prepopulate_id) VALUES "
@@ -364,6 +364,11 @@ TEST(KoanChromiumProfileReaderTest, WebData) {
         "('Site', 'site.example', '', 'https://site.example/s?{searchTerms}', "
         "1, 0), "
         "('Bad', 'js', '', 'javascript:alert(1)', 0, 0)"));
+    ASSERT_TRUE(db.Execute(
+        "INSERT INTO keywords (short_name, keyword, favicon_url, url, "
+        "safe_for_autoreplace, prepopulate_id, created_by_policy) VALUES "
+        "('Policy', 'p', '', 'https://policy.example/?q={searchTerms}', 0, 0, "
+        "1)"));
     ASSERT_TRUE(db.Execute(
         "CREATE TABLE autofill (name VARCHAR, value VARCHAR, value_lower "
         "VARCHAR, date_created INTEGER DEFAULT 0, date_last_used INTEGER "
