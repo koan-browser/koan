@@ -1167,7 +1167,8 @@ Koan is set up to stay light (details in `PERFORMANCE.md`):
 
 - **Tabs restore on demand**: after a restart, or when you reopen a closed
   window, only the tab you see loads; the others load when you open them,
-  as in Zen.
+  as in Zen. Until then their rows show the page's title (and icon) from
+  before the restart, also after a crash.
 - **Memory Saver is on**: a tab hidden for 4 hours (for example in a Space
   you haven't used) is unloaded and reloads when you open it. Pinned tabs,
   tabs playing audio and sites you exempt are kept. Change it, or add

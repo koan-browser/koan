@@ -54,6 +54,7 @@
 #include "koan/browser/ui/views/koan_media_controller.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
+#include "koan/browser/ui/views/koan_session_titles.h"
 #include "koan/browser/ui/views/koan_shortcuts.h"
 #include "koan/browser/ui/views/koan_sidebar_metrics.h"
 #include "koan/browser/ui/views/koan_sidebar_tabs_controller.h"
@@ -169,6 +170,8 @@ KoanBrowserViewController::KoanBrowserViewController(BrowserView* browser_view)
       glance_(std::make_unique<KoanGlanceController>(browser_view)),
       library_(std::make_unique<KoanLibraryController>(browser_view)),
       tab_activation_(std::make_unique<KoanTabActivationTracker>(
+          browser_view->browser()->GetTabStripModel())),
+      session_titles_(std::make_unique<KoanSessionTitles>(
           browser_view->browser()->GetTabStripModel())),
       tab_auto_closer_(std::make_unique<KoanTabAutoCloser>(browser_view)),
       space_extensions_(

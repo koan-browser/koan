@@ -502,6 +502,8 @@ source_set("impl") {
     "koan_scroll_capture.h",
     "koan_scroll_direction.h",
     "koan_session_data.cc",
+    "koan_session_titles.cc",
+    "koan_session_titles.h",
     "koan_shortcuts.cc",
     "koan_shortcuts.h",
     "koan_sidebar_animation.cc",
