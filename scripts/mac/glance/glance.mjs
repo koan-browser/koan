@@ -16,7 +16,7 @@
 // CDP keys don't take the menu bar's key equivalents, and step 3 needs real
 // keys. Menu steps are then skipped.
 //
-// Steps run: 1-10, 13, 16, 17, 20, 21, 18 (default: all of these; 18
+// Steps run: 1-10, 13, 16, 17, 20, 21, 22, 18 (default: all of these; 18
 // minimises the window, so it goes last). Steps 11, 12 (discards), 14 (context menu), 15
 // and 19 are manual: see scripts/mac/steps/glance.md.
 import { execSync } from 'node:child_process';
@@ -633,6 +633,43 @@ const steps = {
       await sleep(2500);
     }
   },
+  // #629: on a Glance just opened, ⌘L, Esc, Esc. The bar edits the Glance
+  // page's address in the sidebar pill (not floating over the tab), the first
+  // Esc closes it and gives the Glance page the focus back, and the second
+  // closes the card. The bar doesn't come back once the card is gone.
+  async 22() {
+    const parent = await parentTab();
+    await glance('child');
+    await check('22 Glance opens', await cardOpen());
+    await key(K.L, 'c');
+    const vs = await views();
+    const editing = vs.filter(v => v.cls === 'OmniboxViewViews' && v.shown)
+        .map(v => v.props.Text ?? '');
+    await check("22 ⌘L edits the Glance page's address",
+                editing.some(t => t.includes(GLANCE_HOST)), JSON.stringify(editing));
+    await check('22 ...in the sidebar pill, not floating over the tab',
+                !vs.some(v => v.cls === 'KoanUrlBarBackdrop' && v.shown));
+    await key(K.ESC);
+    const g = await glancePage();
+    const focus = `glance hasFocus ${g && await evalIn(g, 'document.hasFocus()')}, ` +
+                  `parent hasFocus ${await evalIn(parent, 'document.hasFocus()')}`;
+    await check('22 Esc closes the URL bar, the card stays',
+                (await cardOpen()) && !(await shown('KoanUrlBarBackdrop')), focus);
+    await check('22 ...and the Glance page has the focus again',
+                !!g && (await evalIn(g, 'document.hasFocus()')) === true, focus);
+    await key(K.ESC);
+    await check('22 a second Esc closes the card',
+                !!(await waitFor(async () => !(await cardOpen()), 3000)));
+    await sleep(800);
+    const after = (await views()).filter(v => v.cls === 'OmniboxViewViews' && v.shown)
+        .map(v => v.props.Text ?? '');
+    await check('22 the URL bar stays closed after the card',
+                !(await shown('KoanUrlBarBackdrop')) &&
+                    !after.some(t => t.includes(GLANCE_HOST)) &&
+                    (await evalIn(parent, 'document.hasFocus()')) === true,
+                JSON.stringify(after));
+    await closeCard();
+  },
   // ⌘M (Window > Minimize) in a Glance minimises the window, as in Zen.
   // Last: the window is restored over CDP, and no key is sent after it.
   async 18() {
@@ -672,7 +709,7 @@ async function openBackgroundTab(url) {
 const wanted = process.argv.slice(2).length
     ? process.argv.slice(2)
     : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '13', '16', '17', '20', '21',
-       '18'];
+       '22', '18'];
 if (!PID) console.log('NOTE  no PID: keys go through CDP (not conclusive on macOS), menu steps skipped');
 for (const s of wanted) {
   try {

@@ -160,6 +160,33 @@ const bar = await barOpen();
 await hostKey(VKEY.Escape);
 check('Esc then closes the URL bar and keeps Glance',
       bar && !(await barOpen()) && (await glanceOpen()));
+// ...and gives the Glance page the focus back: a key reaches it, and a
+// second Esc closes the card (#629: it stayed open, Esc went nowhere).
+{
+  const g = await glancePage();
+  if (g) await evalIn(g, 'keys.length = 0');
+  await hostKey(VKEY.A);
+  const after = g ? JSON.parse(await evalIn(g, 'JSON.stringify(keys)')) : [];
+  check('After Ctrl+L, Esc a key goes to the Glance page again', after.length > 0,
+        JSON.stringify(after));
+  check('...which has the focus', g && (await evalIn(g, 'document.hasFocus()')) === true);
+}
+await hostKey(VKEY.Escape);
+check('A second Esc closes Glance (#629)', !(await glanceOpen()));
+check('...and the URL bar stays closed', !(await barOpen()));
+await closeLeftover();
+
+// The same, Esc at once after Ctrl+L: no key in between.
+check('Alt+click opens Glance a fourth time', await openGlance());
+await hostKey(VKEY.L, EF_CONTROL_DOWN);
+check('Ctrl+L opens the URL bar again', await barOpen());
+check('...in the sidebar pill, not floating over the tab',
+      shownViews(await views(), 'KoanUrlBarBackdrop').length === 0);
+await hostKey(VKEY.Escape);
+check('Esc closes the URL bar again, the card stays',
+      !(await barOpen()) && (await glanceOpen()));
+await hostKey(VKEY.Escape);
+check('The next Esc closes Glance (#629)', !(await glanceOpen()));
 await closeLeftover();
 
 server.close();
