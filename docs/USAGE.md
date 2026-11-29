@@ -1323,13 +1323,13 @@ similar). See "VMP signing" below for where that stands.
 3. `~/.var/app/dev.koan.Koan/config/koan/WidevineCdm/` has a version folder
    and `latest-component-updated-widevine-cdm`.
 4. Quit Koan completely and start it again.
-5. <https://bitmovin.com/demos/drm>: the Widevine stream plays. The player's
-   error `DRM_MEDIA_KEY_INITIALIZATION_FAILED` (other players:
-   `DRM_NO_KEY_SYSTEM`, "Unable to instantiate a key system") means the CDM
-   didn't load: Koan wasn't restarted after the download, or the sandbox
-   can't read the folder. `ZYPAK_DEBUG=1 flatpak run dev.koan.Koan` prints
-   the folders zypak lets the sandbox read: the profile's `WidevineCdm`
-   folder must be one of them.
+5. <https://bitmovin.com/demos/drm>: the Widevine stream plays. If the
+   player shows "The MediaKey object could not be created/initialized
+   (`DRM_MEDIA_KEY_INITIALIZATION_FAILED`)", Koan found the CDM but the
+   sandbox can't load it; Koan's output (start it with `flatpak run
+   dev.koan.Koan` in a terminal) then says `CDM at
+   <profile>/WidevineCdm/<version>/... could not be loaded`. Until the
+   restart after the download, the page finds no Widevine at all.
 6. Spotify Web (<https://open.spotify.com>, signed in) plays a song.
 7. The same with another profile folder: steps 1 to 5 with
    `flatpak run dev.koan.Koan --user-data-dir=<folder>`, where `<folder>` is
