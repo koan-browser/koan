@@ -336,13 +336,19 @@ base::DictValue KoanSettingsHandler::Settings() const {
     }
     rows.Append(std::move(entry));
   }
-  return base::DictValue()
-      .Set("panes", std::move(panes))
-      .Set("groups", std::move(groups))
-      .Set("rows", std::move(rows))
-      .Set("prefs", std::move(values))
-      .Set("shortcutsPane", settings::kShortcutsPane)
-      .Set("shortcuts", Shortcuts());
+  base::DictValue result = base::DictValue()
+                               .Set("panes", std::move(panes))
+                               .Set("groups", std::move(groups))
+                               .Set("rows", std::move(rows))
+                               .Set("prefs", std::move(values))
+                               .Set("shortcutsPane", settings::kShortcutsPane)
+                               .Set("shortcuts", Shortcuts());
+  // Agent control can't run here (Koan's Flatpak): the pane says so in
+  // place of its rows, which are hidden.
+  if (const char* note = settings::AgentControlOffNote()) {
+    result.Set("agentControlOff", note);
+  }
+  return result;
 }
 
 base::DictValue KoanSettingsHandler::Shortcuts() const {

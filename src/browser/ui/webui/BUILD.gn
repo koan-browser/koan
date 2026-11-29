@@ -90,6 +90,7 @@ source_set("webui") {
     ]
     deps += [
       "//koan/browser/agent:browser",
+      "//koan/browser/agent:platform",
       "//koan/browser/agent:setup",
       "//koan/browser/containers",
     ]
@@ -112,6 +113,7 @@ source_set("settings_rows") {
     "//components/prefs",
     "//koan/browser:features",
     "//koan/browser:prefs",
+    "//koan/browser/agent:platform",
     "//koan/browser/containers:access_prefs",
     "//ui/base:features",
   ]

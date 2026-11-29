@@ -24,6 +24,7 @@
 #include "base/time/default_clock.h"
 #include "base/time/default_tick_clock.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/lifetime/termination_notification.h"
 #include "chrome/common/chrome_paths.h"
@@ -40,6 +41,7 @@
 #include "koan/browser/agent/koan_agent_limits.h"
 #include "koan/browser/agent/koan_agent_page_surfaces.h"
 #include "koan/browser/agent/koan_agent_peer.h"
+#include "koan/browser/agent/koan_agent_platform.h"
 #include "koan/browser/agent/koan_agent_socket.h"
 #include "koan/browser/koan_prefs.h"
 
@@ -69,6 +71,16 @@ void WriteDiscoveryFile(base::FilePath file, base::FilePath socket_path) {
   info.Set("pid", static_cast<int>(base::GetCurrentProcId()));
   info.Set("version", version_info::GetVersionNumber());
   info.Set("agentVersion", kAgentInterfaceVersion);
+#if BUILDFLAG(IS_LINUX)
+  // The pid is this process's in its own PID namespace: in a Flatpak that is
+  // the sandbox's, and a `koan` on the host must not look it up in its own
+  // (koan_cli_protocol.h, PidIsComparable()).
+  base::FilePath pid_namespace;
+  if (base::ReadSymbolicLink(base::FilePath("/proc/self/ns/pid"),
+                             &pid_namespace)) {
+    info.Set("pidNamespace", pid_namespace.value());
+  }
+#endif
   const std::optional<std::string> json = base::WriteJson(info);
   // The socket's directory is made 0700 by the gateway before it listens; the
   // fallback socket path (a long --user-data-dir) is elsewhere, so make sure.
@@ -107,7 +119,7 @@ class AgentControlService::GatewayHost final : public ApprovalPresenter,
               base::WeakPtr<AgentControlService> service)
       : ui_(std::move(ui)),
         service_(std::move(service)),
-        resolver_(CreatePlatformPeerResolver()),
+        resolver_(CreatePlatformPeerResolver(PeerHello::kExpected)),
         store_(std::make_unique<InMemoryClientStore>()) {}
 
   ~GatewayHost() override { Stop(); }
@@ -299,12 +311,16 @@ void AgentControlService::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
 }
 
+bool AgentControlService::IsOn() const {
+  // Enterprise policy RemoteDebuggingAllowed=false keeps it off (T15), and
+  // so does Koan's Flatpak for now (AgentControlUnavailableReason()).
+  return local_state_->GetBoolean(prefs::kAgentControlEnabled) &&
+         local_state_->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed) &&
+         !AgentControlUnavailableReason();
+}
+
 void AgentControlService::Update() {
-  // Enterprise policy RemoteDebuggingAllowed=false keeps it off (T15).
-  const bool on =
-      local_state_->GetBoolean(prefs::kAgentControlEnabled) &&
-      local_state_->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed);
-  if (!on) {
+  if (!IsOn()) {
     host_.AsyncCall(&GatewayHost::Stop);
     // Nothing is kept awake for an agent once Agent ready is off (T-ready-2).
     if (forwarder_) {
@@ -324,9 +340,7 @@ void AgentControlService::Update() {
 void AgentControlService::StopAllAgents() {
   base::FilePath user_data_dir;
   base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir);
-  const bool on =
-      local_state_->GetBoolean(prefs::kAgentControlEnabled) &&
-      local_state_->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed);
+  const bool on = IsOn();
   if (forwarder_) {
     forwarder_->Reset(/*end_tasks=*/true);
   }

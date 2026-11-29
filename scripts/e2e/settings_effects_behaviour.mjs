@@ -265,17 +265,28 @@ if (!userDataDir || !rowOf('koan.agent_control.enabled')) {
           userDataDir ? 'no Agent ready row' : 'no --user-data-dir in KOAN_CHROME_ARGS');
 } else {
   const discovery = path.join(userDataDir, 'AgentControl', 'agent.json');
+  // On the Mac and on Linux (#489: the Linux peer resolver) alike.
   const listening = await waitFor(() => fs.existsSync(discovery), 8000);
-  if (!listening && !IS_MAC) {
-    skipped('Agent ready starts and stops the gateway',
-            'the gateway did not start here (agent control is macOS\'s: agent_cli.mjs)');
-  } else {
-    check('Agent ready on: the agent gateway listens (AgentControl/agent.json)', listening);
-    await setRow('koan.agent_control.enabled', false);
-    check('Agent ready off: it stops (the file goes)',
-          await waitFor(() => !fs.existsSync(discovery), 8000));
-  }
+  check('Agent ready on: the agent gateway listens (AgentControl/agent.json)', listening);
+  await setRow('koan.agent_control.enabled', false);
+  check('Agent ready off: it stops (the file goes)',
+        await waitFor(() => !fs.existsSync(discovery), 8000));
   await setRow('koan.agent_control.enabled', agentReadyBefore ?? false);
+}
+// Set up agents names the machine Koan runs on: "this Mac" only on the Mac
+// (#489; the rows themselves are koan_settings_rows_unittest's).
+if (rowOf('koan.agent_control.enabled')) {
+  await showPaneOf('koan.agent_control.enabled');
+  const setupText = await waitFor(() => evalIn(settings,
+      `koanSettingsRoot.getElementById('group-agent-setup')?.textContent ?? ''`), 4000);
+  check('Settings: "Set up agents" is shown in the Agent Control pane', !!setupText,
+        J(setupText?.slice(0, 80)));
+  check(IS_MAC ? '...on this Mac' : '...on this computer, and the pane names no Mac',
+        IS_MAC ? /Set up agents on this Mac/.test(setupText) :
+            /Set up agents on this computer/.test(setupText) &&
+            !/\bMac\b|Low Power Mode/.test(await evalIn(settings,
+                `koanSettingsRoot.getElementById('pane')?.textContent ?? ''`)),
+        J(setupText?.slice(0, 120)));
 }
 skipped('Strict, What agents can use and Limits: their effect',
         'needs an agent: scripts/e2e/agent_cli.mjs drives them with the koan CLI');
