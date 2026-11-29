@@ -15,7 +15,14 @@
 //                   passwordRequests() counts the password requests it got.
 //   testbox-banner  testbox's key; its ProxyCommand prints the old proof
 //                   lines for Koan's port and listens there itself, once
-//   testbox-tarpit  a server that sends its version and then nothing
+//   testbox-tarpit  a server that sends its version and then stalls in key
+//                   exchange (ssh_proxy.py tarpit)
+//   testbox-notice  a ProxyCommand that shows a notice through ssh's askpass
+//                   helper ("Confirm user presence", as for a security key)
+//                   on the first connection, and then acts as the tarpit
+//   testbox-stall   testbox's key; it signs in, and then its LocalCommand
+//                   (Koan's ready line) hangs, when Koan runs with
+//                   SHELL=lib/ssh_stall_shell.sh (stallShell)
 //
 // Linux only; needs unprivileged user and network namespaces (unshare -rn),
 // /usr/bin/sshd, ssh-keygen, ip and python3: sshBoxWhyNot() says what's
@@ -102,6 +109,10 @@ Host testbox-banner
   ProxyCommand ${proxy(`forge ${dir} box.sock ${at('fake-socks.log')}`)}
 Host testbox-tarpit
   ProxyCommand ${proxy('tarpit')}
+Host testbox-notice
+  ProxyCommand ${proxy(`notice ${dir}`)}
+Host testbox-stall
+  HostKeyAlias testbox
 Host testbox-new
   StrictHostKeyChecking accept-new
 Host *
@@ -114,6 +125,7 @@ Host *
   ProxyCommand ${proxy(`relay ${dir} box.sock`)}
 `);
   fs.rmSync(at('forged-once'), { force: true });
+  fs.rmSync(at('notice-once'), { force: true });
   for (const log of ['sshd-0.log', 'sshd-1.log', 'fake-socks.log']) write(at(log), '');
 
   const inner = ['/usr/bin/python3', path.join(LIB, 'ssh_box.py'), '--dir', dir,
@@ -170,6 +182,10 @@ Host *
     forged: () => fs.existsSync(at('forged-once')),
   };
 }
+
+// The SHELL Koan must run with for testbox-stall: ssh runs LocalCommand
+// through $SHELL -c.
+export const stallShell = path.join(LIB, 'ssh_stall_shell.sh');
 
 // The pids of the tunnels' ssh processes that use `config` (ssh -F config).
 export function tunnelSshPids(config) {

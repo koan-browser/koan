@@ -8,8 +8,9 @@
 // The profiles and Spaces come from prefs/space_ssh.json: Start (direct), and
 // one Space per test host: Box (testbox), New (accept-new in the config),
 // Pass (a key passphrase), Pw (password only), Banner (a ProxyCommand that
-// forges ssh's old proof lines and squats Koan's port) and Tarpit (a server
-// that never finishes key exchange).
+// forges ssh's old proof lines and squats Koan's port), Tarpit (a server
+// that never finishes key exchange), Notice (a "touch your key" notice, then
+// the tarpit) and Stall (signs in, then never prints Koan's ready line).
 //
 // Checks:
 // - fail closed: before the host key is trusted, after it is refused, and
@@ -22,15 +23,20 @@
 //   by itself;
 // - review 3: "StrictHostKeyChecking accept-new" still shows the Trust dialog;
 //   forged proof lines never connect (the squatter gets no connection, and
-//   ssh's own tunnel connects next); a server that stalls turns red after
-//   30 s; a cancelled password sends no password (the sshd log);
+//   ssh's own tunnel connects next); a cancelled password sends no password
+//   (the sshd log);
+// - review 4: a stall before ssh signs in (Tarpit) ends after 30 s and is
+//   retried; a notice doesn't stop that clock (Notice); a stall after it
+//   (Stall) turns red after 30 s and isn't retried;
 // - a key passphrase: Cancel, then Sign In;
 // - the last tab: 30 s after it closes the ssh is gone and the dot is grey;
 // - quit leaves no ssh.
 // Skipped (exit 77) where an unprivileged user and network namespace or
 // sshd isn't available. Linux only (run.sh).
 //
-// SSH_E2E_ONLY=review3 runs only the review-3 checks (the video's).
+// SSH_E2E_ONLY=review3 or review4 runs only those checks (the videos').
+// The Stall check needs Koan to run with SHELL=lib/ssh_stall_shell.sh (ssh
+// runs LocalCommand through $SHELL); otherwise it is skipped.
 //
 // noexec (finding 4), only when Koan's TMPDIR is on a noexec mount (e.g. a
 // FUSE mount with -o noexec): the password dialog still appears, the helper
@@ -46,9 +52,11 @@ import net from 'node:net';
 import { CDP_PORT, browserCall, check, connect, evalIn, finish, pages, sleep, viewMouse,
          viewTree, waitFor, typeInto, openMenus, pickMenu } from './lib/koan.mjs';
 import { fatalInLog, skip, skipped, spaceButtons } from './lib/mac.mjs';
-import { PASSPHRASE, sshBoxWhyNot, startBox, tunnelSshPids } from './lib/sshd.mjs';
+import { PASSPHRASE, sshBoxWhyNot, startBox, stallShell, tunnelSshPids } from './lib/sshd.mjs';
 
 const ONLY_REVIEW3 = process.env.SSH_E2E_ONLY === 'review3';
+const ONLY_REVIEW4 = process.env.SSH_E2E_ONLY === 'review4';
+const FULL = !ONLY_REVIEW3 && !ONLY_REVIEW4;
 // Captions for a recorded run (the PR test recorder's PRTEST_STEPS).
 const step = text => {
   console.log(`STEP  ${text}`);
@@ -92,14 +100,21 @@ const buttons = async () => await waitFor(async () => {
   const found = spaceButtons(await viewTree());
   return found.length > 1 ? found : null;
 }, 10000) ?? [];
+// Shows the Space `name` (a click on its button; a second one if the first
+// didn't take).
 async function show(name) {
-  const button = (await buttons()).find(b => b.name === name);
-  if (!button) return false;
-  if (!button.active) {
+  for (let i = 0; i < 2; i++) {
+    const button = (await buttons()).find(b => b.name === name);
+    if (!button) return false;
+    if (button.active) return true;
     await viewMouse(button.view, 'mousePressed', 6, 6);
     await viewMouse(button.view, 'mouseReleased', 6, 6);
+    if (await waitFor(async () => (await buttons()).find(b => b.name === name)?.active, 5000)) {
+      return true;
+    }
   }
-  return !!await waitFor(async () => (await buttons()).find(b => b.name === name)?.active, 5000);
+  console.log(`show(${name}) failed: ${JSON.stringify((await buttons()).map(b => [b.name, b.active]))}`);
+  return false;
 }
 async function openIn(name, url = URL) {
   if (!await show(name)) return null;
@@ -154,9 +169,10 @@ const alive = async () => !!(await browserCall('Browser.getVersion').catch(() =>
 const boxTabs = [];
 
 const names = (await buttons()).map(b => b.name).join();
-check('The stored Spaces are recreated', names === 'Start,Box,New,Pass,Pw,Banner,Tarpit', names);
+check('The stored Spaces are recreated',
+      names === 'Start,Box,New,Pass,Pw,Banner,Tarpit,Notice,Stall', names);
 
-if (!ONLY_REVIEW3) {
+if (FULL) {
   // ---- Direct, then the Trust dialog.
   step('Start (no profile) is direct: localhost there is this machine');
   const start = await openIn('Start');
@@ -248,99 +264,171 @@ if (!ONLY_REVIEW3) {
         !!await waitFor(async () => await shows(passPage) === 'box', 10000), await shows(passPage));
 }
 
-// Banner and Pw use testbox's key (HostKeyAlias): trusted above, or here.
-if (ONLY_REVIEW3) box.trust('testbox');
+// Banner, Pw and Stall use testbox's key (HostKeyAlias): trusted above, or
+// here.
+if (!FULL) box.trust('testbox');
 
-// ---- Review 3, finding 1: accept-new in the config still asks.
-step('New: the config says StrictHostKeyChecking accept-new, and Koan still asks');
-const newPage = await openIn('New');
-const trustNew = await waitFor(() => dialogButton('Trust and Connect'), 15000);
-check('accept-new: the Trust dialog appears for testbox-new',
-      !!trustNew && await dialogTitled('Trust testbox-new?'), await dotText());
-check('...and testbox-new isn\'t in known_hosts yet', !/^testbox-new /m.test(box.knownHosts()),
-      box.knownHosts());
-await look(2500);
-if (trustNew) await click(trustNew);
-check('After Trust and Connect, New connects', !!await waitDot(/— Connected$/, 15000), await dotText());
-check('...and testbox-new is in known_hosts', /^testbox-new /m.test(box.knownHosts()),
-      box.knownHosts());
-check('...the page is the box\'s', !!await waitFor(async () => await shows(newPage) === 'box', 10000),
-      await shows(newPage));
+// Seconds since `start`.
+const since = start => Math.round((Date.now() - start) / 1000);
+const sshCount = host => sshFor(host).length;
 
-// ---- Finding 2: forged proof lines and a squatter on Koan's port.
-step('Banner: a ProxyCommand forges ssh\'s proof lines and squats Koan\'s port');
-const bannerPage = await openIn('Banner');
-check('The forged lines were printed and the port squatted', !!await waitFor(() => box.forged(), 15000));
-check('Banner connects through ssh\'s own tunnel (the next port)',
-      !!await waitDot(/— Connected$/, 30000), await dotText());
-check('The squatter got no connection', box.fakeSocksLog().trim() === '',
-      box.fakeSocksLog().trim() || 'none');
-check('...and the page is the box\'s',
-      !!await waitFor(async () => await shows(bannerPage) === 'box', 10000), await shows(bannerPage));
-await look();
+if (!ONLY_REVIEW3) {
+  // ---- Review 4, finding 1: a notice doesn't stop the watchdog.
+  step('Notice: ssh shows a "touch your key" notice, and then the server says nothing');
+  const noticeStart = Date.now();
+  await openIn('Notice');
+  const notice = await waitFor(async () => await dialogTitled('Connecting to testbox-notice') &&
+                                           /Waiting for you to sign in$/.test(await dotText()), 15000);
+  check('The notice shows, and the dot waits (yellow)', !!notice, await dotText());
+  await look(2500);
+  step('About 30 s after the notice: the attempt ends and is retried (before review 4: stuck on the notice)');
+  const noticeRetry = await waitDot(
+      /Reconnecting: The host or the network didn't answer within 30 seconds/, 45000);
+  check('The watchdog ends the attempt after the notice (28-45 s)',
+        !!noticeRetry && since(noticeStart) >= 28 && since(noticeStart) <= 45,
+        `${await dotText()} after ${since(noticeStart)} s`);
+  check('...and closes the notice', !await dialogTitled('Connecting to testbox-notice'));
+  // The notice comes once (ssh_proxy.py): the next attempt is the plain tarpit.
+  check('The next attempt starts by itself (yellow again, one ssh)',
+        !!await waitDot(/— Connecting…$/, 10000) && sshCount('testbox-notice') === 1,
+        `${await dotText()}, ssh ${JSON.stringify(sshFor('testbox-notice'))}`);
+  await look(2500);
+  // A notice still open (before the fix) would keep the other Spaces out of
+  // reach. The Spaces' tabs stay open; their tunnels keep retrying.
+  const hide = await dialogButton('Hide');
+  if (hide) await click(hide);
 
-// ---- Finding 3: a server that never finishes key exchange.
-step('Tarpit: the server sends its version and then nothing');
-const tarpitStart = Date.now();
-await openIn('Tarpit');
-await sleep(15000);
-check('After 15 s, still connecting (yellow)', /— Connecting…$/.test(await dotText()), await dotText());
-step('About 30 s in: red, "Koan couldn\'t confirm the tunnel"');
-const red = await waitDot(/Can’t connect: Koan couldn't confirm the tunnel/, 30000);
-const seconds = Math.round((Date.now() - tarpitStart) / 1000);
-check('The dot turns red after the timeout (28-45 s)', !!red && seconds >= 28 && seconds <= 45,
-      `${await dotText()} after ${seconds} s`);
-check('...and its ssh is gone', sshFor('testbox-tarpit').length === 0,
-      JSON.stringify(sshFor('testbox-tarpit')));
-await look(2500);
+  // ---- Review 3 finding 3, review 4 finding 2: a server that never
+  // finishes key exchange. The attempt ends after 30 s and, since ssh hadn't
+  // signed in, is retried.
+  step('Tarpit: the server sends its version and then nothing');
+  const tarpitStart = Date.now();
+  await openIn('Tarpit');
+  await sleep(15000);
+  check('After 15 s, still connecting (yellow)', /— Connecting…$/.test(await dotText()), await dotText());
+  const firstSsh = sshFor('testbox-tarpit');
+  step('About 30 s in: the attempt ends and is retried (before review 4: red for good)');
+  const retrying = await waitDot(
+      /Reconnecting: The host or the network didn't answer within 30 seconds/, 30000);
+  check('The attempt ends after the timeout (28-45 s): retried, not red',
+        !!retrying && since(tarpitStart) >= 28 && since(tarpitStart) <= 45,
+        `${await dotText()} after ${since(tarpitStart)} s`);
+  check('...and its ssh is gone', firstSsh.length === 1 &&
+        !firstSsh.some(pid => sshFor('testbox-tarpit').includes(pid)),
+        `${JSON.stringify(firstSsh)} → ${JSON.stringify(sshFor('testbox-tarpit'))}`);
+  check('The dot turns yellow again: the next attempt runs by itself',
+        !!await waitDot(/— Connecting…$/, 10000) && sshCount('testbox-tarpit') === 1,
+        `${await dotText()}, ssh ${JSON.stringify(sshFor('testbox-tarpit'))}`);
+  await look(2500);
 
-// ---- Cancelling a password sends none (review 2, and finding 4's check).
-step('Pw: a password-only host; Cancel sends no password');
-await openIn('Pw');
-const trustPw = await waitFor(() => dialogButton('Trust and Connect'), 15000);
-if (trustPw) await click(trustPw);
-const pwSignIn = await waitFor(() => dialogButton('Sign In'), 15000);
-check('The password dialog appears (Sign in to testbox-pw)',
-      !!pwSignIn && await dialogTitled('Sign in to testbox-pw'));
-await look();
-if (pwSignIn) await click(await dialogButton('Cancel'));
-check('Cancel: "Sign-in cancelled"', !!await waitDot(/Can’t connect: Sign-in cancelled/, 10000),
-      await dotText());
-await sleep(1000);
-check('The sshd got no password request', box.passwordRequests() === 0,
-      `${box.passwordRequests()} request(s)`);
-
-// ---- Finding 4: a noexec temporary folder.
-const noexec = dir => /(^|,)noexec(,|$)/.test(
-    spawnSync('findmnt', ['-no', 'OPTIONS', '-T', dir], { encoding: 'utf8' }).stdout.trim());
-const fallback = `${process.env.KOAN_PROFILE}/Default/KoanSsh`;
-if (!noexec(os.tmpdir())) {
-  skipped('noexec checks', `TMPDIR (${os.tmpdir()}) isn't mounted noexec`);
-} else {
-  check('TMPDIR is noexec, and the password dialog still came: the helper ran from the profile',
-        !!pwSignIn && fs.existsSync(fallback), fallback);
-  if (!process.env.SSH_E2E_NOEXEC_MOUNT) {
-    skipped('noexec profile folder', 'SSH_E2E_NOEXEC_MOUNT is not set');
+  // ---- Review 4, finding 2: a stall after ssh signed in isn't retried.
+  if (process.env.SHELL !== stallShell) {
+    skipped('Stall (signed in, never ready)', `Koan's SHELL isn't ${stallShell}`);
   } else {
-    step('The profile folder is noexec too: Koan doesn\'t start ssh');
-    const mount = spawnSync(process.env.SSH_E2E_NOEXEC_MOUNT, [fallback], { encoding: 'utf8' });
-    process.on('exit', () => spawnSync('fusermount3', ['-u', fallback]));
-    check('The profile\'s helper folder is now noexec', mount.status === 0 && noexec(fallback),
-          mount.stderr);
-    await show('Pw');
-    await reconnect();
-    check('The dot says Koan can\'t ask for passwords here',
-          !!await waitDot(/Can’t connect: Koan can't ask for passwords here/, 10000), await dotText());
-    check('...no password dialog', !await dialogButton('Sign In'));
-    check('...no ssh for testbox-pw', sshFor('testbox-pw').length === 0,
-          JSON.stringify(sshFor('testbox-pw')));
-    await look(2500);
-    check('...and the sshd still got no password request', box.passwordRequests() === 0,
-          `${box.passwordRequests()} request(s)`);
+    step('Stall: ssh signs in, then never says the tunnel is ready');
+    const signIns = () => (box.keyLog().match(/Accepted publickey/g) ?? []).length;
+    const signInsBefore = signIns();
+    const stallStart = Date.now();
+    const stallPage = await openIn('Stall');
+    check('The box accepts the sign-in',
+          !!await waitFor(() => signIns() > signInsBefore, 15000), `${signIns()} sign-ins`);
+    await sleep(10000);
+    check('10 s in, still connecting (yellow)', /— Connecting…$/.test(await dotText()),
+          await dotText());
+    check('...and the page fails, never this machine\'s',
+          (await shows(stallPage)).startsWith('error page'), await shows(stallPage));
+    step('About 30 s in: red, "ssh signed in but didn\'t open it", and no retry');
+    const red = await waitDot(/Can’t connect: Koan couldn't confirm the tunnel: ssh signed in/, 35000);
+    check('The dot turns red after the timeout (28-45 s)',
+          !!red && since(stallStart) >= 28 && since(stallStart) <= 45,
+          `${await dotText()} after ${since(stallStart)} s`);
+    check('...and its ssh is gone', sshCount('testbox-stall') === 0,
+          JSON.stringify(sshFor('testbox-stall')));
+    await look(10000);
+    check('10 s later: still red, no new attempt',
+          /Can’t connect: Koan couldn't confirm/.test(await dotText()) &&
+          sshCount('testbox-stall') === 0,
+          `${await dotText()}, ssh ${JSON.stringify(sshFor('testbox-stall'))}`);
   }
 }
 
-if (!ONLY_REVIEW3) {
+if (!ONLY_REVIEW4) {
+  // ---- Review 3, finding 1: accept-new in the config still asks.
+  step('New: the config says StrictHostKeyChecking accept-new, and Koan still asks');
+  const newPage = await openIn('New');
+  const trustNew = await waitFor(() => dialogButton('Trust and Connect'), 15000);
+  check('accept-new: the Trust dialog appears for testbox-new',
+        !!trustNew && await dialogTitled('Trust testbox-new?'), await dotText());
+  check('...and testbox-new isn\'t in known_hosts yet', !/^testbox-new /m.test(box.knownHosts()),
+        box.knownHosts());
+  await look(2500);
+  if (trustNew) await click(trustNew);
+  check('After Trust and Connect, New connects', !!await waitDot(/— Connected$/, 15000), await dotText());
+  check('...and testbox-new is in known_hosts', /^testbox-new /m.test(box.knownHosts()),
+        box.knownHosts());
+  check('...the page is the box\'s', !!await waitFor(async () => await shows(newPage) === 'box', 10000),
+        await shows(newPage));
+
+  // ---- Finding 2: forged proof lines and a squatter on Koan's port.
+  step('Banner: a ProxyCommand forges ssh\'s proof lines and squats Koan\'s port');
+  const bannerPage = await openIn('Banner');
+  check('The forged lines were printed and the port squatted', !!await waitFor(() => box.forged(), 15000));
+  check('Banner connects through ssh\'s own tunnel (the next port)',
+        !!await waitDot(/— Connected$/, 30000), await dotText());
+  check('The squatter got no connection', box.fakeSocksLog().trim() === '',
+        box.fakeSocksLog().trim() || 'none');
+  check('...and the page is the box\'s',
+        !!await waitFor(async () => await shows(bannerPage) === 'box', 10000), await shows(bannerPage));
+  await look();
+
+  // ---- Cancelling a password sends none (review 2, and finding 4's check).
+  step('Pw: a password-only host; Cancel sends no password');
+  await openIn('Pw');
+  const trustPw = await waitFor(() => dialogButton('Trust and Connect'), 15000);
+  if (trustPw) await click(trustPw);
+  const pwSignIn = await waitFor(() => dialogButton('Sign In'), 15000);
+  check('The password dialog appears (Sign in to testbox-pw)',
+        !!pwSignIn && await dialogTitled('Sign in to testbox-pw'));
+  await look();
+  if (pwSignIn) await click(await dialogButton('Cancel'));
+  check('Cancel: "Sign-in cancelled"', !!await waitDot(/Can’t connect: Sign-in cancelled/, 10000),
+        await dotText());
+  await sleep(1000);
+  check('The sshd got no password request', box.passwordRequests() === 0,
+        `${box.passwordRequests()} request(s)`);
+
+  // ---- Finding 4: a noexec temporary folder.
+  const noexec = dir => /(^|,)noexec(,|$)/.test(
+      spawnSync('findmnt', ['-no', 'OPTIONS', '-T', dir], { encoding: 'utf8' }).stdout.trim());
+  const fallback = `${process.env.KOAN_PROFILE}/Default/KoanSsh`;
+  if (!noexec(os.tmpdir())) {
+    skipped('noexec checks', `TMPDIR (${os.tmpdir()}) isn't mounted noexec`);
+  } else {
+    check('TMPDIR is noexec, and the password dialog still came: the helper ran from the profile',
+          !!pwSignIn && fs.existsSync(fallback), fallback);
+    if (!process.env.SSH_E2E_NOEXEC_MOUNT) {
+      skipped('noexec profile folder', 'SSH_E2E_NOEXEC_MOUNT is not set');
+    } else {
+      step('The profile folder is noexec too: Koan doesn\'t start ssh');
+      const mount = spawnSync(process.env.SSH_E2E_NOEXEC_MOUNT, [fallback], { encoding: 'utf8' });
+      process.on('exit', () => spawnSync('fusermount3', ['-u', fallback]));
+      check('The profile\'s helper folder is now noexec', mount.status === 0 && noexec(fallback),
+            mount.stderr);
+      await show('Pw');
+      await reconnect();
+      check('The dot says Koan can\'t ask for passwords here',
+            !!await waitDot(/Can’t connect: Koan can't ask for passwords here/, 10000), await dotText());
+      check('...no password dialog', !await dialogButton('Sign In'));
+      check('...no ssh for testbox-pw', sshFor('testbox-pw').length === 0,
+            JSON.stringify(sshFor('testbox-pw')));
+      await look(2500);
+      check('...and the sshd still got no password request', box.passwordRequests() === 0,
+            `${box.passwordRequests()} request(s)`);
+    }
+  }
+}
+
+if (FULL) {
   // ---- The last tab, then quit.
   step('Close Box\'s tabs: 30 s later its ssh is gone and the dot is grey');
   await show('Box');
