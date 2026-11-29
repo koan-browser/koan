@@ -107,8 +107,14 @@ class KoanSidebarTabsController : public TabStripModelObserver,
   // a middle-click or double-click on the empty space below the tabs opens a
   // new tab (the URL bar with replace-newtab), and a press there moves the
   // window (zen.view.draggable-sidebar): on macOS at once, on Linux once it
-  // is dragged (OnEmptySpaceDragged()). Marks what it takes as handled.
+  // is dragged (OnEmptySpaceDragged()). Marks what it takes as handled. A
+  // click on the edge gives it the keyboard focus, so Left and Right resize
+  // the sidebar (OnSidebarReleased()).
   void OnSidebarPressed(ui::MouseEvent* event);
+  // The left button let go: after a click on the sidebar's edge (no drag),
+  // the edge takes the focus, which upstream gives it only with the
+  // keyboard (ACCESSIBLE_ONLY: Full Keyboard Access on macOS).
+  void OnSidebarReleased(ui::MouseEvent* event);
 #if BUILDFLAG(IS_LINUX)
   // A drag from the empty space: past Koan's window drag threshold, the
   // window manager moves the window, as from the title bar.
@@ -134,6 +140,9 @@ class KoanSidebarTabsController : public TabStripModelObserver,
   // Each one after the first is a haptic tick, as Zen's drop target changes
   // are (ZenDragAndDrop: the first is skipped, "too annoying").
   int drag_moves_ = 0;
+  // Where (in the widget) the left button went down on the sidebar's edge,
+  // while it is down: released there, the edge takes the keyboard focus.
+  std::optional<gfx::Point> resize_area_press_;
 #if BUILDFLAG(IS_LINUX)
   // Where (in the widget) the left button went down on the empty space, while
   // it is down and the window hasn't started moving.

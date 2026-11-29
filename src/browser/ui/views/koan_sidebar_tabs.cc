@@ -101,6 +101,7 @@
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/scrollbar/scroll_bar.h"
 #include "ui/views/controls/separator.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/layout_types.h"
 #include "ui/views/layout/proposed_layout.h"
@@ -1366,6 +1367,9 @@ void KoanSidebarTabsController::OnMouseEvent(ui::MouseEvent* event) {
     OnSidebarPressed(event);
     return;
   }
+  if (event->type() == ui::EventType::kMouseReleased) {
+    OnSidebarReleased(event);
+  }
 #if BUILDFLAG(IS_LINUX)
   if (empty_space_press_) {
     if (event->type() == ui::EventType::kMouseDragged) {
@@ -1400,6 +1404,7 @@ void KoanSidebarTabsController::OnMouseEvent(ui::MouseEvent* event) {
 void KoanSidebarTabsController::OnSidebarPressed(ui::MouseEvent* event) {
   // (A tab drag starts with a press.)
   drag_moves_ = 0;
+  resize_area_press_.reset();
 #if BUILDFLAG(IS_LINUX)
   empty_space_press_.reset();
 #endif
@@ -1420,6 +1425,8 @@ void KoanSidebarTabsController::OnSidebarPressed(ui::MouseEvent* event) {
       region->OnResize(IsSidebarOnRight(browser_view_) ? -widen : widen,
                        /*done_resizing=*/true);
       event->SetHandled();
+    } else if (event->IsOnlyLeftMouseButton()) {
+      resize_area_press_ = event->root_location();
     }
     return;
   }
@@ -1462,6 +1469,23 @@ void KoanSidebarTabsController::OnSidebarPressed(ui::MouseEvent* event) {
     empty_space_press_ = event->root_location();
   }
 #endif
+}
+
+void KoanSidebarTabsController::OnSidebarReleased(ui::MouseEvent* event) {
+  const std::optional<gfx::Point> press = std::exchange(resize_area_press_, {});
+  auto* target = static_cast<views::View*>(event->target());
+  if (!press || !region_ || !target ||
+      !views::IsViewClass<views::ResizeArea>(target) ||
+      target->parent() != region_.get() ||
+      views::View::ExceededDragThreshold(event->root_location() - *press)) {
+    return;
+  }
+  // Upstream's VerticalTabStripRegionView::OnKeyPressed() resizes while the
+  // edge has the focus. (FocusManager doesn't ask whether the view takes the
+  // focus from a click; RequestFocus() would turn ACCESSIBLE_ONLY down.)
+  if (views::FocusManager* focus_manager = target->GetFocusManager()) {
+    focus_manager->SetFocusedView(target);
+  }
 }
 
 #if BUILDFLAG(IS_LINUX)
