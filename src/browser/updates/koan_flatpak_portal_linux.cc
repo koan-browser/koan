@@ -116,9 +116,11 @@ class FlatpakPortalLinux : public FlatpakPortal {
                        std::move(done)));
   }
 
-  void SpawnInLatestVersion(const std::vector<std::string>& argv,
-                            base::ScopedFD fd,
-                            DoneCallback done) override {
+  void SpawnInLatestVersion(
+      const std::vector<std::string>& argv,
+      const std::vector<std::pair<std::string, std::string>>& environment,
+      base::ScopedFD fd,
+      DoneCallback done) override {
     dbus::MethodCall call(kInterface, "Spawn");
     dbus::MessageWriter writer(&call);
     // No working directory: the portal's default.
@@ -138,10 +140,15 @@ class FlatpakPortalLinux : public FlatpakPortal {
     fd_entry.AppendFileDescriptor(fd.get());
     fds.CloseContainer(&fd_entry);
     writer.CloseContainer(&fds);
-    // No environment of Koan's: the portal's, as for a launch from the
-    // desktop (cobalt sets its own).
     dbus::MessageWriter envs(nullptr);
     writer.OpenArray("{ss}", &envs);
+    for (const auto& [name, value] : environment) {
+      dbus::MessageWriter entry(nullptr);
+      envs.OpenDictEntry(&entry);
+      entry.AppendString(name);
+      entry.AppendString(value);
+      envs.CloseContainer(&entry);
+    }
     writer.CloseContainer(&envs);
     writer.AppendUint32(kSpawnLatestVersion);
     AppendEmptyVardict(writer);

@@ -10,8 +10,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "base/functional/function_ref.h"
 #include "base/time/time.h"
 
 // What Koan decides when its Flatpak updates itself (#638): through Flatpak's
@@ -126,6 +128,19 @@ inline constexpr char kFlatpakLauncher[] = "/app/bin/koan";
 // crashed), it does nothing.
 std::vector<std::string> RelauncherArgv(
     const std::vector<std::string>& relaunch_args);
+
+// What Koan's sandbox sets that the relauncher needs too (Spawn's envs):
+// Flatpak's own values in every sandbox (the launcher is found on PATH, in
+// /app/bin; XDG_DATA_DIRS and XDG_CONFIG_DIRS hold the app's and the
+// runtime's folders; the sandbox's XDG_RUNTIME_DIR, where the BaseApp's
+// flextop-init keeps its lock). Flatpak 1.18's portal starts the relauncher
+// with the host's values instead.
+inline constexpr const char* kRelauncherEnvironment[] = {
+    "PATH", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "XDG_RUNTIME_DIR", "SHELL"};
+
+// kRelauncherEnvironment's variables that `get` has, with their values.
+std::vector<std::pair<std::string, std::string>> RelauncherEnvironment(
+    base::FunctionRef<std::optional<std::string>(std::string_view)> get);
 
 }  // namespace koan::updates
 

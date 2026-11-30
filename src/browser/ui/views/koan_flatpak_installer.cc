@@ -11,6 +11,7 @@
 #include <tuple>
 #include <utility>
 
+#include "base/environment.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
@@ -326,8 +327,14 @@ void FlatpakInstaller::PrepareRestart(base::OnceCallback<void(bool)> callback) {
   }
   base::ScopedFD read_end(fds[0]);
   base::ScopedFD write_end(fds[1]);
+  const std::unique_ptr<base::Environment> environment =
+      base::Environment::Create();
   portal_->SpawnInLatestVersion(
-      RelauncherArgv(RelaunchArgs()), std::move(read_end),
+      RelauncherArgv(RelaunchArgs()),
+      RelauncherEnvironment([&](std::string_view name) {
+        return environment->GetVar(std::string(name));
+      }),
+      std::move(read_end),
       base::BindOnce(&FlatpakInstaller::OnRelauncherStarted,
                      weak_factory_.GetWeakPtr(), std::move(callback),
                      std::move(write_end)));

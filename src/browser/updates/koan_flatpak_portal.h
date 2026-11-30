@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/files/scoped_file.h"
@@ -42,11 +43,13 @@ class FlatpakPortal {
   virtual void Update(DoneCallback done) = 0;
 
   // Spawn with kSpawnLatestVersion: runs `argv` in a new instance of the
-  // newest installed version of Koan, with `fd` as kRelaunchFd. `done` gets
-  // whether it started.
-  virtual void SpawnInLatestVersion(const std::vector<std::string>& argv,
-                                    base::ScopedFD fd,
-                                    DoneCallback done) = 0;
+  // newest installed version of Koan, with `environment` set and `fd` as
+  // kRelaunchFd. `done` gets whether it started.
+  virtual void SpawnInLatestVersion(
+      const std::vector<std::string>& argv,
+      const std::vector<std::pair<std::string, std::string>>& environment,
+      base::ScopedFD fd,
+      DoneCallback done) = 0;
 };
 
 // In a Flatpak sandbox on Linux; null elsewhere (a build run outside one, the

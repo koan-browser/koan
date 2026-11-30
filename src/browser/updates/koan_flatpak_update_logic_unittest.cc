@@ -126,6 +126,23 @@ TEST(KoanFlatpakUpdateLogicTest, RelauncherArgv) {
   EXPECT_EQ(argv[6], "--user-data-dir=/home/ada/Koan Test");
 }
 
+TEST(KoanFlatpakUpdateLogicTest, RelauncherEnvironment) {
+  const auto environment = RelauncherEnvironment(
+      [](std::string_view name) -> std::optional<std::string> {
+        if (name == "PATH") {
+          return "/app/bin:/usr/bin";
+        }
+        if (name == "XDG_DATA_DIRS") {
+          return "/app/share:/usr/share";
+        }
+        return std::nullopt;
+      });
+  ASSERT_EQ(environment.size(), 2u);
+  EXPECT_EQ(environment[0], std::make_pair(std::string("PATH"),
+                                           std::string("/app/bin:/usr/bin")));
+  EXPECT_EQ(environment[1].first, "XDG_DATA_DIRS");
+}
+
 #if BUILDFLAG(IS_POSIX)
 // The relauncher's script, run by this machine's /bin/sh with a stand-in for
 // the launcher that writes its arguments to a file.
