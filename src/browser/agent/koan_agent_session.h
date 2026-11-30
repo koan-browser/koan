@@ -64,6 +64,15 @@
 // changed program or chain is only ever shown to a peer that has proved it
 // holds the key, and nothing is written to the pin before the user has said
 // yes.
+//
+// An unverified peer (PeerIdentity::unverified(): a program on the host,
+// connecting to Koan in its Linux Flatpak) has no program to pin. Its pairing
+// stores the key and no pin, and every connection that proves a key is asked
+// about once per process (ApprovalKind::kNewProcess): the user's yes is kept
+// in ProcessApprovals for that client and that process, for as long as the
+// process runs (its pidfd), so the same process reconnecting is not asked
+// again, and another process, even a copy of the same program, is. The
+// process that paired is approved by the pairing itself.
 namespace koan::agent {
 
 enum class CloseReason {
@@ -88,6 +97,10 @@ enum class ApprovalKind {
   // The paired program is the same but the agent that started it is not among
   // its ancestors any more. Asked once per client and chain while Koan runs.
   kChainChanged,
+  // A paired client from an unverified peer (Koan's Flatpak, a program on the
+  // host) whose process the user has not allowed yet. Asked once per process,
+  // for as long as it runs.
+  kNewProcess,
 };
 
 struct ApprovalRequest {
@@ -97,7 +110,8 @@ struct ApprovalRequest {
   ApprovalKind kind = ApprovalKind::kNewClient;
   // As the OS reports it: what the dialog's headline shows.
   PeerIdentity peer;
-  // What the client calls itself ("calls itself ..."), only for a new client.
+  // What the client calls itself ("calls itself ..."): the label it asks to
+  // pair with, or, for kNewProcess, the one it paired with.
   std::string claimed_label;
   ClientCapabilities requested;
   // For a change: the client and what it was paired as. An empty
@@ -106,10 +120,11 @@ struct ApprovalRequest {
   PinnedIdentity previous;
 };
 
-// Why a paired client is asked about again (kPeerChanged or kChainChanged),
-// as the client is told while the dialog is open and when it is refused or
-// times out (Koan.approvalPending, Koan.pairingTimeout): which program, by
-// its file name, is not the one that paired. Empty for a new client.
+// Why a paired client is asked about again (kPeerChanged, kChainChanged or
+// kNewProcess), as the client is told while the dialog is open and when it is
+// refused or times out (Koan.approvalPending, Koan.pairingTimeout): which
+// program, by its file name, is not the one that paired, or that Koan can't
+// check which program a process runs. Empty for a new client.
 std::string ReapprovalReason(ApprovalKind kind,
                              const PinnedIdentity& previous,
                              const PeerIdentity& peer);
@@ -131,6 +146,58 @@ struct AgentMessage {
   // Who sent it, and what the user allows that client now.
   std::string client_id;
   ClientCapabilities capabilities;
+};
+
+// The processes of unverified peers (PeerIdentity::unverified_process) the
+// user has allowed, each as one client, for as long as the process runs. The
+// gateway keeps one, on its sequence; it goes with the gateway (when Agent
+// ready goes off, or every pairing is forgotten).
+//
+// An entry holds the process's liveness check (the gateway's: the resolver's
+// Unchanged() on the pidfd it keeps open), and is forgotten as soon as that
+// says the process has exited. While it lives its pid can't be given to
+// another process, so the key (procfs device, pid, start) names it alone.
+class ProcessApprovals {
+ public:
+  // More processes than this, and the oldest approval goes: each one took a
+  // yes from the user, and they are limited to a few a minute.
+  static constexpr size_t kMaxProcesses = 64;
+
+  // Whether the approved process still runs. Never null in an entry.
+  using Liveness = base::RepeatingCallback<bool()>;
+
+  ProcessApprovals();
+  ProcessApprovals(const ProcessApprovals&) = delete;
+  ProcessApprovals& operator=(const ProcessApprovals&) = delete;
+  ~ProcessApprovals();
+
+  // The user allowed `process` as `client_id`. Ignored for an empty process
+  // or a null `alive`.
+  void Add(std::string_view client_id,
+           std::string_view process,
+           Liveness alive);
+  // Whether `process` was allowed as `client_id` and still runs.
+  bool Has(std::string_view client_id, std::string_view process);
+  // Drops the approvals of processes that have exited.
+  void ForgetExited();
+  // Drops every approval of a client (revoked).
+  void ForgetClient(std::string_view client_id);
+
+  size_t size() const { return entries_.size(); }
+
+ private:
+  struct Entry {
+    Entry();
+    Entry(Entry&&);
+    Entry& operator=(Entry&&);
+    ~Entry();
+
+    std::string client_id;
+    std::string process;
+    Liveness alive;
+  };
+
+  std::vector<Entry> entries_;
 };
 
 struct ApprovalDecision {
@@ -162,6 +229,11 @@ class SessionDelegate {
   // An authenticated client's message for the tabs. Returns false if nothing
   // takes it (the session then answers Koan.unavailable).
   virtual bool Forward(AgentMessage message);
+  // Whether the peer's process still runs, asked later and from outside the
+  // session (ProcessApprovals): it must not depend on the connection, which
+  // ends long before the process may. The default says no, so an approval
+  // given through a delegate without one is never found again.
+  virtual ProcessApprovals::Liveness PeerLiveness();
 };
 
 struct SessionEnvironment {
@@ -179,6 +251,9 @@ struct SessionEnvironment {
   std::optional<uint32_t> browser_uid;
   // "clientId|chain digest" of chains the user accepted since Koan started.
   raw_ptr<std::set<std::string>> accepted_chains;
+  // The processes of unverified peers the user allowed. May be null: every
+  // connection of an unverified peer is then asked about.
+  raw_ptr<ProcessApprovals> process_approvals;
   raw_ptr<const base::TickClock> tick_clock;
   raw_ptr<const base::Clock> clock;
   // Fills the span with random bytes: nonces and client ids. base::RandBytes in
@@ -256,6 +331,10 @@ class Session {
   void BeginProof(int id, const std::string& client_id);
   void FinishProof(int id, const base::DictValue& params);
   void CompleteAuthentication(int id, const ClientRecord& record);
+  // FinishProof() for an unverified peer, once the key has verified.
+  void FinishUnverifiedProof(int id, bool probe, const ClientRecord& record);
+  // The user allowed this peer's process as `client_id` (unverified peers).
+  void RememberProcess(const std::string& client_id);
   // Whether the peer is a known process of the browser's own user; closes if
   // not.
   bool CheckPeer();

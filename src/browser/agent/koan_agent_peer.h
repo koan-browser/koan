@@ -60,6 +60,16 @@
 // and in which the pidfd's process has a pid. What is read through it is the
 // kernel's: the executable, the uid, the parents. Nothing the client says about
 // itself is used.
+//
+// **Unless the kernel hides the executable** (UnverifiedPeers). Koan's Flatpak
+// runs in a user namespace of its own, and the kernel won't let a process
+// there read a host program's `exe` (EACCES: no CAP_SYS_PTRACE over the
+// parent namespace). Where the gateway allows it (only in the Flatpak), such
+// a peer is resolved as *unverified* (PeerIdentity::unverified_process): the
+// pidfd, the uid and the start time are still the kernel's, and the procfs
+// still has to pass every check above, but the program's name and command line
+// are its own words. The session then asks the user about that process,
+// whatever it paired as, and the approval lasts as long as the process does.
 namespace koan::agent {
 
 using PeerToken = std::vector<uint8_t>;
@@ -104,11 +114,23 @@ enum class PeerHello {
   kExpected,
 };
 
+// Whether a peer whose executable the kernel hides from the browser is served,
+// as unverified (Linux; see above). Only the gateway of Koan in its Flatpak
+// allows it, and only for a peer outside the browser's PID namespace (a
+// program on the host). A peer inside the sandbox, a peer in another sandbox,
+// and every other failure stay refused, and the CLI's own resolvers never
+// allow it.
+enum class UnverifiedPeers {
+  kRefuse,
+  kAllowFromTheHost,
+};
+
 // The resolver for this platform, or null where there is none (macOS and
-// Linux have one, and the gateway does not start without one). `hello` is
-// ignored on macOS.
+// Linux have one, and the gateway does not start without one). `hello` and
+// `unverified` are ignored on macOS.
 std::unique_ptr<PeerResolver> CreatePlatformPeerResolver(
-    PeerHello hello = PeerHello::kNone);
+    PeerHello hello = PeerHello::kNone,
+    UnverifiedPeers unverified = UnverifiedPeers::kRefuse);
 
 // The first byte a client of the gateway sends on Linux, with a descriptor of
 // its /proc. A frame starts with a 4-byte big-endian length of at most
@@ -151,6 +173,15 @@ std::string FileIdentity(ino_t inode,
                          int64_t ctime_seconds,
                          int64_t ctime_nanoseconds,
                          int64_t size);
+
+// What an unverified peer calls itself, for the dialog: its name from
+// /proc/<pid>/comm (one line; "unnamed" if it has none), and its command line
+// from /proc/<pid>/cmdline (NUL-separated arguments, joined by spaces; at most
+// kMaxClaimedCommandLine characters, "…" if cut). Printable ASCII only: any
+// other byte becomes "?", so neither can hide or reorder text in the dialog.
+inline constexpr size_t kMaxClaimedCommandLine = 240;
+std::string ClaimedName(std::string_view comm);
+std::string ClaimedCommandLine(std::string_view cmdline);
 #endif
 
 }  // namespace koan::agent

@@ -195,7 +195,8 @@ class Gateway {
   // connections are not closed.
   void SetLimits(const RateLimiter::Limits& limits);
 
-  // The store removed this client: its live connections close at once.
+  // The store removed this client: its live connections close at once, and
+  // the processes allowed as it are forgotten.
   void OnClientRevoked(std::string_view client_id);
 
   // Sends one JSON message (an answer or an event) to an authenticated
@@ -209,6 +210,9 @@ class Gateway {
   void CheckTimeouts();
 
   size_t connection_count() const { return connections_.size(); }
+  ProcessApprovals& process_approvals_for_testing() {
+    return process_approvals_;
+  }
   // What every connection has queued and not yet written, in bytes.
   size_t queued_bytes_for_testing() const { return queued_bytes_total_; }
   RateLimiter& limiter_for_testing() { return limiter_; }
@@ -241,6 +245,10 @@ class Gateway {
 
   RateLimiter limiter_;
   std::set<std::string> accepted_chains_;
+  // Koan's Flatpak: the host processes the user allowed (unverified peers).
+  // Each holds that process's pidfd open through its liveness check, until
+  // the process exits or this gateway goes.
+  ProcessApprovals process_approvals_;
   ConnectionAdmission admission_;
 
   State state_ = State::kStopped;

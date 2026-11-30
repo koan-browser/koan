@@ -31,9 +31,13 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 
 #include <array>
+#include <map>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "base/containers/span.h"
@@ -41,10 +45,12 @@
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
 #include "base/path_service.h"
+#include "base/posix/eintr_wrapper.h"
 #include "base/posix/unix_domain_socket.h"
 #include "base/process/launch.h"
 #include "base/process/process.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
 #endif
 
 namespace koan::agent {
@@ -635,6 +641,232 @@ time.sleep(30)
   ASSERT_TRUE(token);
   EXPECT_FALSE(resolver->Resolve(*token));
   stop();
+}
+
+// What an unverified peer says about itself is shown in the dialog: kept to
+// one line of printable ASCII, and cut.
+TEST(KoanAgentPeerTest, AClaimedNameAndCommandLineArePlainText) {
+  EXPECT_EQ(ClaimedName("koan\n"), "koan");
+  EXPECT_EQ(ClaimedName(""), "unnamed");
+  EXPECT_EQ(ClaimedName("\n"), "unnamed");
+  EXPECT_EQ(ClaimedName("k\x1b[2Joan\xe2\x80\xae"), "k?[2Joan???");
+  EXPECT_EQ(ClaimedCommandLine(std::string_view("/bin/koan\0__hold\0", 17)),
+            "/bin/koan __hold");
+  EXPECT_EQ(ClaimedCommandLine(std::string_view("a\0\0\0", 4)), "a");
+  EXPECT_EQ(ClaimedCommandLine("one\ttwo\nthree"), "one?two?three");
+  EXPECT_EQ(ClaimedCommandLine(""), "");
+  const std::string long_line(kMaxClaimedCommandLine + 10, 'x');
+  EXPECT_EQ(ClaimedCommandLine(long_line),
+            std::string(kMaxClaimedCommandLine, 'x') + "…");
+  EXPECT_EQ(ClaimedCommandLine(std::string(kMaxClaimedCommandLine, 'y')),
+            std::string(kMaxClaimedCommandLine, 'y'));
+}
+
+namespace {
+
+// Writes all of `text` to `fd` (a pipe), from a forked child.
+void WriteAll(int fd, const std::string& text) {
+  base::span<const char> rest(text);
+  while (!rest.empty()) {
+    const ssize_t wrote = HANDLE_EINTR(write(fd, rest.data(), rest.size()));
+    if (wrote <= 0) {
+      return;
+    }
+    rest = rest.subspan(static_cast<size_t>(wrote));
+  }
+}
+
+// A line from `fd`, waiting up to 10 s for it; "" if none came.
+std::string ReadLine(int fd) {
+  std::string line;
+  char c = 0;
+  while (true) {
+    pollfd wait = {fd, POLLIN, 0};
+    if (poll(&wait, 1, 10000) != 1 || read(fd, &c, 1) != 1 || c == '\n') {
+      return line;
+    }
+    line += c;
+  }
+}
+
+// Koan in its Flatpak, from a child of this test (called in a grandchild that
+// is pid 1 of a PID namespace in a user namespace of its own, so that the
+// host's /proc shows it and it can't read a host program's `exe`): resolves
+// the two connections waiting on `listener` and says what it found on
+// `out`, then waits for `go` and says whether the first peer is still there.
+void ResolveAsTheFlatpak(int listener, int out, int go) {
+  const std::unique_ptr<PeerResolver> flatpak = CreatePlatformPeerResolver(
+      PeerHello::kExpected, UnverifiedPeers::kAllowFromTheHost);
+  base::ScopedFD first(HANDLE_EINTR(accept(listener, nullptr, nullptr)));
+  const std::optional<PeerToken> token = flatpak->TokenForSocket(first.get());
+  const std::optional<ResolvedPeer> peer =
+      token ? flatpak->Resolve(*token) : std::nullopt;
+  if (!peer) {
+    WriteAll(out, "refused\n");
+  } else {
+    WriteAll(out, "unverified=" + peer->identity.unverified_process +
+                      "\tname=" + peer->identity.process.path +
+                      "\tidentity=" + peer->identity.process.signing_identity +
+                      "\tuid=" + base::NumberToString(peer->identity.uid) +
+                      "\tancestors=" +
+                      base::NumberToString(peer->identity.ancestors.size()) +
+                      "\tunchanged=" + (flatpak->Unchanged(*peer) ? "1" : "0") +
+                      "\tcmd=" + peer->identity.claimed_command_line + "\n");
+  }
+  // The same program, refused where unverified peers are not served (Koan
+  // outside the Flatpak; the CLI's own resolvers).
+  const std::unique_ptr<PeerResolver> strict =
+      CreatePlatformPeerResolver(PeerHello::kExpected);
+  base::ScopedFD second(HANDLE_EINTR(accept(listener, nullptr, nullptr)));
+  const std::optional<PeerToken> second_token =
+      strict->TokenForSocket(second.get());
+  WriteAll(out, second_token && strict->Resolve(*second_token)
+                    ? "strict=resolved\n"
+                    : "strict=refused\n");
+  char byte = 0;
+  if (HANDLE_EINTR(read(go, &byte, 1)) == 1 && peer) {
+    WriteAll(out, flatpak->Unchanged(*peer) ? "gone=0\n" : "gone=1\n");
+  }
+}
+
+}  // namespace
+
+// Koan's Flatpak runs in a user namespace of its own, and the kernel won't let
+// a process there read a host program's `exe` (#628). Its gateway serves such
+// a program as unverified: the pidfd, the uid and the start are the kernel's,
+// the name and command line the program's own, no ancestors; and it is gone
+// once its pidfd fires. Where that isn't allowed it stays refused.
+TEST(KoanAgentPeerTest, AHostProgramSeenFromTheFlatpakIsUnverified) {
+  if (!KernelHasPeerPidfd()) {
+    GTEST_SKIP() << "no SO_PEERPIDFD (Linux 6.5+)";
+  }
+  if (!base::PathExists(base::FilePath("/usr/bin/python3"))) {
+    GTEST_SKIP() << "no python3";
+  }
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDirUnderPath(base::FilePath("/tmp")));
+  const base::FilePath path = dir.GetPath().Append("s");
+  sockaddr_un address = {};
+  address.sun_family = AF_UNIX;
+  ASSERT_LT(path.value().size(), sizeof(address.sun_path));
+  base::span(address.sun_path).copy_prefix_from(base::span(path.value()));
+  base::ScopedFD listener(socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
+  ASSERT_EQ(bind(listener.get(), reinterpret_cast<sockaddr*>(&address),
+                 sizeof(address)),
+            0);
+  ASSERT_EQ(listen(listener.get(), 4), 0);
+
+  // The program on the host: two connections, each with the hello, as
+  // `koan` sends it (SendPeerHello()).
+  constexpr char kClient[] = R"(
+import os, socket, sys, time
+proc = os.open("/proc", os.O_PATH | os.O_DIRECTORY)
+for _ in range(2):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(sys.argv[1])
+    socket.send_fds(s, [b"K"], [proc])
+    s.detach()
+os.write(1, b"sent\n")
+time.sleep(30)
+)";
+  int said[2];
+  ASSERT_EQ(pipe(said), 0);
+  base::ScopedFD said_read(said[0]);
+  base::ScopedFD said_write(said[1]);
+  base::LaunchOptions options;
+  options.fds_to_remap.emplace_back(said_write.get(), STDOUT_FILENO);
+  base::Process client = base::LaunchProcess(
+      std::vector<std::string>{"/usr/bin/python3", "-c", kClient, path.value()},
+      options);
+  ASSERT_TRUE(client.IsValid());
+  said_write.reset();
+  ASSERT_EQ(ReadLine(said_read.get()), "sent");
+
+  int out[2];
+  int go[2];
+  ASSERT_EQ(pipe(out), 0);
+  ASSERT_EQ(pipe(go), 0);
+  base::ScopedFD out_read(out[0]);
+  base::ScopedFD out_write(out[1]);
+  base::ScopedFD go_read(go[0]);
+  base::ScopedFD go_write(go[1]);
+  const uid_t uid = geteuid();
+  const gid_t gid = getegid();
+  const pid_t browser = fork();
+  ASSERT_GE(browser, 0);
+  if (browser == 0) {
+    // CLONE_NEWUSER | CLONE_NEWPID; the next child is pid 1 of the new PID
+    // namespace, and sees only the host's /proc (the mounts are the same).
+    if (syscall(__NR_unshare, 0x10000000 | 0x20000000) != 0) {
+      WriteAll(out_write.get(), "skip unshare\n");
+      _exit(0);
+    }
+    const std::pair<const char*, std::string> maps[] = {
+        {"/proc/self/setgroups", "deny"},
+        {"/proc/self/uid_map",
+         base::NumberToString(uid) + " " + base::NumberToString(uid) + " 1"},
+        {"/proc/self/gid_map",
+         base::NumberToString(gid) + " " + base::NumberToString(gid) + " 1"},
+    };
+    for (const auto& [file, text] : maps) {
+      const int fd = open(file, O_WRONLY | O_CLOEXEC);
+      if (fd < 0 || write(fd, text.data(), text.size()) !=
+                        static_cast<ssize_t>(text.size())) {
+        WriteAll(out_write.get(), "skip map\n");
+        _exit(0);
+      }
+      close(fd);
+    }
+    const pid_t inside = fork();
+    if (inside == 0) {
+      ResolveAsTheFlatpak(listener.get(), out_write.get(), go_read.get());
+      _exit(0);
+    }
+    if (inside > 0) {
+      waitpid(inside, nullptr, 0);
+    }
+    _exit(0);
+  }
+  out_write.reset();
+  go_read.reset();
+  const auto stop = [&] {
+    go_write.reset();
+    client.Terminate(0, /*wait=*/true);
+    waitpid(browser, nullptr, 0);
+  };
+  const std::string first = ReadLine(out_read.get());
+  if (first.starts_with("skip")) {
+    stop();
+    GTEST_SKIP() << "no unprivileged user and PID namespace here: " << first;
+  }
+  std::map<std::string, std::string> found;
+  for (const std::string& field : base::SplitString(
+           first, "\t", base::KEEP_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    const size_t equals = field.find('=');
+    if (equals != std::string::npos) {
+      found[field.substr(0, equals)] = field.substr(equals + 1);
+    }
+  }
+  ASSERT_TRUE(found.contains("unverified")) << first;
+  // "<procfs device>:<the client's host pid>:<start>".
+  EXPECT_NE(
+      found["unverified"].find(":" + base::NumberToString(client.Pid()) + ":"),
+      std::string::npos)
+      << first;
+  EXPECT_EQ(found["name"], "python3");
+  EXPECT_EQ(found["identity"], kUnverifiedIdentity);
+  EXPECT_EQ(found["uid"], base::NumberToString(uid));
+  EXPECT_EQ(found["ancestors"], "0");
+  EXPECT_EQ(found["unchanged"], "1");
+  EXPECT_TRUE(found["cmd"].starts_with("/usr/bin/python3 -c ")) << first;
+  EXPECT_EQ(ReadLine(out_read.get()), "strict=refused");
+
+  // Once the program has exited, it is not the peer any more.
+  ASSERT_TRUE(client.Terminate(0, /*wait=*/true));
+  ASSERT_EQ(write(go_write.get(), "g", 1), 1);
+  EXPECT_EQ(ReadLine(out_read.get()), "gone=1");
+  go_write.reset();
+  waitpid(browser, nullptr, 0);
 }
 
 TEST(KoanAgentPeerTest, WhatIsNotAPeerFailsClosed) {

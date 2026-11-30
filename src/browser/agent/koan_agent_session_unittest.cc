@@ -43,6 +43,18 @@ PeerIdentity Peer() {
   return peer;
 }
 
+// A program on the host seen from Koan's Flatpak (koan_agent_peer.h): the
+// kernel names its process, `process` (procfs device, pid, start), and its
+// user; its name and command line are its own words.
+PeerIdentity UnverifiedPeer(std::string process = "23:4242:1000") {
+  PeerIdentity peer;
+  peer.uid = 501;
+  peer.process = Process("koan", kUnverifiedIdentity);
+  peer.unverified_process = std::move(process);
+  peer.claimed_command_line = "/home/u/.local/bin/koan __hold";
+  return peer;
+}
+
 // Deterministic "random" bytes: a counter, so nonces and ids differ.
 class Counter {
  public:
@@ -81,6 +93,11 @@ class FakeDelegate final : public SessionDelegate {
     forwarded.push_back(std::move(message));
     return true;
   }
+  ProcessApprovals::Liveness PeerLiveness() override {
+    return base::BindRepeating(
+        [](const std::shared_ptr<bool>& alive) { return *alive; },
+        process_alive);
+  }
 
   const base::DictValue& Last() const { return replies.back(); }
   // The Koan error code of the last reply, or "".
@@ -101,6 +118,9 @@ class FakeDelegate final : public SessionDelegate {
   // Whether Forward() takes messages, and what it took.
   bool forwards = false;
   std::vector<AgentMessage> forwarded;
+  // Whether the peer's process still runs, as the approvals made through
+  // this delegate see it (the gateway's pidfd).
+  std::shared_ptr<bool> process_alive = std::make_shared<bool>(true);
 
  private:
   FrameDecoder decoder_{kMaxPayload};
@@ -161,6 +181,7 @@ class KoanAgentSessionTest : public testing::Test {
     env.store = &store_;
     env.limiter = &limiter_;
     env.accepted_chains = &chains_;
+    env.process_approvals = &process_approvals_;
     env.tick_clock = &ticks_;
     env.clock = &wall_;
     env.random_bytes =
@@ -267,6 +288,7 @@ class KoanAgentSessionTest : public testing::Test {
   InMemoryClientStore store_;
   RateLimiter limiter_;
   std::set<std::string> chains_;
+  ProcessApprovals process_approvals_;
   Counter counter_;
   std::vector<std::unique_ptr<FakeDelegate>> delegates_;
 };
@@ -1720,6 +1742,241 @@ TEST_F(KoanAgentSessionTest, ALabelIsNeverAnIdentifier) {
   EXPECT_TRUE(IsValidClientId(id_a));
   EXPECT_TRUE(IsValidClientId(id_b));
   EXPECT_EQ(store_.Find(id_a)->label, "../../etc/passwd");
+}
+
+// --- Koan's Flatpak: unverified peers, approved per process (#628) ----------
+
+TEST_F(KoanAgentSessionTest, AnUnverifiedPairingIsMarkedAndPinsNothing) {
+  Client client;
+  auto session = NewSession(UnverifiedPeer());
+  Send(*session, PairFrame(client, "Claude Code", R"(["observe"])"));
+  ASSERT_EQ(delegate().approvals.size(), 1u);
+  const ApprovalRequest& request = delegate().approvals[0];
+  EXPECT_EQ(request.kind, ApprovalKind::kNewClient);
+  // The dialog is told the peer is unverified, and what it says it is.
+  EXPECT_TRUE(request.peer.unverified());
+  EXPECT_EQ(request.peer.process.path, "koan");
+  EXPECT_EQ(request.peer.claimed_command_line,
+            "/home/u/.local/bin/koan __hold");
+  EXPECT_EQ(request.claimed_label, "Claude Code");
+  session->OnApprovalDecision(request.id, Yes());
+  const std::string id = *delegate().LastResult().FindString("clientId");
+  // No pin by executable identity: there is none to take.
+  EXPECT_EQ(store_.Find(id)->pinned, PinnedIdentity());
+  // The process that paired is allowed by the pairing itself.
+  EXPECT_TRUE(process_approvals_.Has(id, UnverifiedPeer().unverified_process));
+}
+
+TEST_F(KoanAgentSessionTest, TheSameLiveProcessReconnectsWithoutAsking) {
+  Client client;
+  auto pairing = NewSession(UnverifiedPeer("23:100:5"));
+  Send(*pairing, PairFrame(client));
+  pairing->OnApprovalDecision(delegate().approvals[0].id, Yes());
+  const std::string id = *delegate().LastResult().FindString("clientId");
+
+  // The holder, a new process: asked once.
+  ticks_.Advance(base::Minutes(1));
+  auto first = NewSession(UnverifiedPeer("23:200:7"));
+  ASSERT_TRUE(SendProof(*first, client, id));
+  ASSERT_EQ(delegate().approvals.size(), 1u);
+  EXPECT_EQ(delegate().approvals[0].kind, ApprovalKind::kNewProcess);
+  first->OnApprovalDecision(delegate().approvals[0].id, Yes());
+  EXPECT_EQ(first->state(), Session::State::kAuthenticated);
+
+  // The same holder connects again (and again): no prompt.
+  for (int i = 0; i < 3; ++i) {
+    auto again = NewSession(UnverifiedPeer("23:200:7"));
+    EXPECT_TRUE(Authenticate(*again, client, id)) << i;
+    EXPECT_TRUE(delegate().approvals.empty()) << i;
+  }
+  // And a probe from it says nothing will be asked.
+  auto probe = NewSession(UnverifiedPeer("23:200:7"));
+  ASSERT_TRUE(SendProbe(*probe, client, id));
+  EXPECT_FALSE(*delegate().LastResult().FindBool("approvalNeeded"));
+}
+
+TEST_F(KoanAgentSessionTest, ANewProcessAsksAgainMarkedUnverified) {
+  Client client;
+  auto pairing = NewSession(UnverifiedPeer("23:100:5"));
+  Send(*pairing, PairFrame(client));
+  pairing->OnApprovalDecision(delegate().approvals[0].id, Yes());
+  const std::string id = *delegate().LastResult().FindString("clientId");
+
+  // A probe from another process: paired, but it will be asked about.
+  ticks_.Advance(base::Minutes(1));
+  auto probe = NewSession(UnverifiedPeer("23:300:9"));
+  ASSERT_TRUE(SendProbe(*probe, client, id));
+  EXPECT_TRUE(*delegate().LastResult().FindBool("paired"));
+  EXPECT_TRUE(*delegate().LastResult().FindBool("approvalNeeded"));
+  EXPECT_NE(delegate().LastResult().FindString("reason")->find("Flatpak"),
+            std::string::npos);
+  EXPECT_TRUE(delegate().approvals.empty());  // a probe asks nothing
+
+  // A copy of the same program, same name and command line, in another
+  // process: it holds the key, and it is asked about all the same.
+  auto copy = NewSession(UnverifiedPeer("23:300:9"));
+  ASSERT_TRUE(SendProof(*copy, client, id));
+  ASSERT_EQ(delegate().approvals.size(), 1u);
+  const ApprovalRequest& request = delegate().approvals[0];
+  EXPECT_EQ(request.kind, ApprovalKind::kNewProcess);
+  EXPECT_TRUE(request.peer.unverified());
+  EXPECT_EQ(request.client_id, id);
+  EXPECT_EQ(request.claimed_label, "Claude Code");  // the pairing's
+  EXPECT_EQ(copy->state(), Session::State::kAwaitingApproval);
+  // The client is told why it waits.
+  EXPECT_EQ(*delegate().Last().FindString("method"), "Koan.approvalPending");
+  EXPECT_EQ(*delegate().Last().FindDict("params")->FindString("reason"),
+            "newProcess");
+  // Refused: nothing is remembered for it.
+  copy->OnApprovalDecision(request.id, ApprovalDecision());
+  EXPECT_EQ(delegate().LastError(), "Koan.pairingDenied");
+  EXPECT_EQ(delegate().closed, CloseReason::kPairingDenied);
+  EXPECT_FALSE(process_approvals_.Has(id, "23:300:9"));
+}
+
+TEST_F(KoanAgentSessionTest, AnExitedProcessLosesItsApproval) {
+  Client client;
+  auto pairing = NewSession(UnverifiedPeer("23:100:5"));
+  Send(*pairing, PairFrame(client));
+  pairing->OnApprovalDecision(delegate().approvals[0].id, Yes());
+  const std::string id = *delegate().LastResult().FindString("clientId");
+  ticks_.Advance(base::Minutes(1));
+  auto holder = NewSession(UnverifiedPeer("23:200:7"));
+  ASSERT_TRUE(SendProof(*holder, client, id));
+  holder->OnApprovalDecision(delegate().approvals[0].id, Yes());
+  ASSERT_EQ(holder->state(), Session::State::kAuthenticated);
+  std::shared_ptr<bool> holder_alive = delegate().process_alive;
+  ASSERT_TRUE(process_approvals_.Has(id, "23:200:7"));
+
+  // Its pidfd says it has exited: the approval is gone, and a process that
+  // comes to have the same key is asked about.
+  *holder_alive = false;
+  EXPECT_FALSE(process_approvals_.Has(id, "23:200:7"));
+  EXPECT_EQ(process_approvals_.size(), 1u);  // only the pairing's process
+  ticks_.Advance(base::Minutes(1));
+  auto later = NewSession(UnverifiedPeer("23:200:7"));
+  ASSERT_TRUE(SendProof(*later, client, id));
+  ASSERT_EQ(delegate().approvals.size(), 1u);
+  EXPECT_EQ(delegate().approvals[0].kind, ApprovalKind::kNewProcess);
+}
+
+TEST_F(KoanAgentSessionTest, AnUnverifiedPeerOfAnotherUserIsRefused) {
+  Client client;
+  PeerIdentity stranger = UnverifiedPeer();
+  stranger.uid = 502;
+  auto session = NewSession(stranger);
+  Send(*session, PairFrame(client));
+  EXPECT_EQ(delegate().closed, CloseReason::kUnknownPeer);
+  EXPECT_TRUE(delegate().approvals.empty());
+  EXPECT_EQ(process_approvals_.size(), 0u);
+}
+
+TEST_F(KoanAgentSessionTest, AnApprovalIsForOneClientAndOneProcess) {
+  Client a, b;
+  const auto pair = [&](const Client& client, const std::string& process) {
+    ticks_.Advance(base::Minutes(1));
+    auto session = NewSession(UnverifiedPeer(process));
+    Send(*session, PairFrame(client));
+    session->OnApprovalDecision(delegate().approvals[0].id, Yes());
+    return *delegate().LastResult().FindString("clientId");
+  };
+  const std::string id_a = pair(a, "23:100:5");
+  const std::string id_b = pair(b, "23:110:6");
+  ASSERT_NE(id_a, id_b);
+  // The process that paired A proves B's key: asked, as B.
+  ticks_.Advance(base::Minutes(1));
+  auto session = NewSession(UnverifiedPeer("23:100:5"));
+  ASSERT_TRUE(SendProof(*session, b, id_b));
+  ASSERT_EQ(delegate().approvals.size(), 1u);
+  EXPECT_EQ(delegate().approvals[0].client_id, id_b);
+}
+
+TEST_F(KoanAgentSessionTest, AnApprovalOnlyHoldsWhileTheProcessIsThere) {
+  Client client;
+  auto pairing = NewSession(UnverifiedPeer("23:100:5"));
+  Send(*pairing, PairFrame(client));
+  pairing->OnApprovalDecision(delegate().approvals[0].id, Yes());
+  const std::string id = *delegate().LastResult().FindString("clientId");
+  ticks_.Advance(base::Minutes(1));
+  auto holder = NewSession(UnverifiedPeer("23:200:7"));
+  ASSERT_TRUE(SendProof(*holder, client, id));
+  // The process went (or exec'd away) while the user was deciding.
+  delegate().peer_unchanged = false;
+  holder->OnApprovalDecision(delegate().approvals[0].id, Yes());
+  EXPECT_EQ(delegate().LastError(), "Koan.peerChanged");
+  EXPECT_EQ(delegate().closed, CloseReason::kUnknownPeer);
+  EXPECT_FALSE(process_approvals_.Has(id, "23:200:7"));
+}
+
+TEST_F(KoanAgentSessionTest, AVerifiedPeerIsNotLetInByAnUnverifiedPairing) {
+  // A pairing made in the Flatpak has no pin; a verified program using its
+  // key is a changed program, and asked about.
+  Client client;
+  auto pairing = NewSession(UnverifiedPeer());
+  Send(*pairing, PairFrame(client));
+  pairing->OnApprovalDecision(delegate().approvals[0].id, Yes());
+  const std::string id = *delegate().LastResult().FindString("clientId");
+  ticks_.Advance(base::Minutes(1));
+  auto verified = NewSession(Peer());
+  ASSERT_TRUE(SendProof(*verified, client, id));
+  ASSERT_EQ(delegate().approvals.size(), 1u);
+  EXPECT_EQ(delegate().approvals[0].kind, ApprovalKind::kPeerChanged);
+}
+
+TEST_F(KoanAgentSessionTest, AVerifiedPeerIsPinnedAsBefore) {
+  // Outside the Flatpak nothing changes: the pin, and no process approval.
+  Client client;
+  const std::string id = Pair(client);
+  EXPECT_EQ(store_.Find(id)->pinned, PinPeer(Peer()));
+  EXPECT_EQ(process_approvals_.size(), 0u);
+  auto session = NewSession();
+  EXPECT_TRUE(Authenticate(*session, client, id));
+  EXPECT_TRUE(delegate().approvals.empty());
+}
+
+TEST(KoanAgentProcessApprovalsTest, KeepsLiveProcessesPerClient) {
+  ProcessApprovals approvals;
+  auto alive = std::make_shared<bool>(true);
+  const auto liveness = [](std::shared_ptr<bool> flag) {
+    return base::BindRepeating(
+        [](const std::shared_ptr<bool>& f) { return *f; }, std::move(flag));
+  };
+  approvals.Add("a", "1:10:1", liveness(alive));
+  EXPECT_TRUE(approvals.Has("a", "1:10:1"));
+  EXPECT_FALSE(approvals.Has("b", "1:10:1"));
+  EXPECT_FALSE(approvals.Has("a", "1:11:1"));
+  // Nothing is kept for no process, or without a way to tell it lives.
+  approvals.Add("a", "", liveness(alive));
+  approvals.Add("a", "1:12:1", ProcessApprovals::Liveness());
+  EXPECT_FALSE(approvals.Has("a", ""));
+  EXPECT_FALSE(approvals.Has("a", "1:12:1"));
+  EXPECT_EQ(approvals.size(), 1u);
+  // Adding it again keeps one entry.
+  approvals.Add("a", "1:10:1", liveness(alive));
+  EXPECT_EQ(approvals.size(), 1u);
+  // A revoked client's go.
+  approvals.Add("b", "1:20:1", liveness(alive));
+  approvals.ForgetClient("a");
+  EXPECT_FALSE(approvals.Has("a", "1:10:1"));
+  EXPECT_TRUE(approvals.Has("b", "1:20:1"));
+  // An exited process's go.
+  *alive = false;
+  approvals.ForgetExited();
+  EXPECT_EQ(approvals.size(), 0u);
+}
+
+TEST(KoanAgentProcessApprovalsTest, IsBounded) {
+  ProcessApprovals approvals;
+  const ProcessApprovals::Liveness alive =
+      base::BindRepeating([] { return true; });
+  for (size_t i = 0; i <= ProcessApprovals::kMaxProcesses; ++i) {
+    approvals.Add("a", "1:" + base::NumberToString(i) + ":1", alive);
+  }
+  EXPECT_EQ(approvals.size(), ProcessApprovals::kMaxProcesses);
+  EXPECT_FALSE(approvals.Has("a", "1:0:1"));  // the oldest went
+  EXPECT_TRUE(approvals.Has(
+      "a",
+      "1:" + base::NumberToString(ProcessApprovals::kMaxProcesses) + ":1"));
 }
 
 }  // namespace koan::agent

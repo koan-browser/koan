@@ -407,7 +407,8 @@ class MacPeerResolver final : public PeerResolver {
 
 }  // namespace
 
-std::unique_ptr<PeerResolver> CreatePlatformPeerResolver(PeerHello) {
+std::unique_ptr<PeerResolver> CreatePlatformPeerResolver(PeerHello,
+                                                         UnverifiedPeers) {
   return std::make_unique<MacPeerResolver>();
 }
 
@@ -567,6 +568,23 @@ std::string ReadLinkBelow(dev_t device, int dir, const std::string& name) {
 // names it (a path in the program's own mount namespace), or "".
 std::string ExecutablePath(dev_t device, int dir) {
   return ReadLinkBelow(device, dir, "exe");
+}
+
+// Whether the kernel refuses to say which executable the process whose /proc
+// directory is `dir` runs: reading `exe` fails with EACCES. The link itself
+// is there (opened as ReadLinkBelow() opens it); its target is hidden by
+// ptrace_may_access(), as from a user namespace below the process's own (Koan
+// in its Flatpak, a program on the host). Any other failure is not this.
+bool ExecutableHidden(dev_t device, int dir) {
+  base::ScopedFD link = OpenBelow(device, dir, "exe", O_PATH | O_NOFOLLOW);
+  struct stat info;
+  if (!link.is_valid() || fstat(link.get(), &info) != 0 ||
+      !S_ISLNK(info.st_mode)) {
+    return false;
+  }
+  std::array<char, PATH_MAX> path;
+  return readlinkat(link.get(), "", path.data(), path.size()) < 0 &&
+         errno == EACCES;
 }
 
 // The process's start, so that a pid that was reused is told apart.
@@ -735,7 +753,8 @@ class LinuxPeerDescriptors final : public PeerDescriptors {
 
 class LinuxPeerResolver final : public PeerResolver {
  public:
-  explicit LinuxPeerResolver(PeerHello hello) : hello_(hello) {}
+  LinuxPeerResolver(PeerHello hello, UnverifiedPeers unverified)
+      : hello_(hello), unverified_(unverified) {}
 
   std::optional<PeerToken> TokenForSocket(int fd) const override {
     ucred credentials;
@@ -818,7 +837,8 @@ class LinuxPeerResolver final : public PeerResolver {
       return refuse("no /proc");
     }
     std::optional<ProcFs> proc;
-    if (hello_proc.is_valid()) {
+    const bool from_hello = hello_proc.is_valid();
+    if (from_hello) {
       proc = AsProcFs(std::move(hello_proc));
       if (!proc) {
         return refuse("what the hello sent is not a /proc");
@@ -863,6 +883,15 @@ class LinuxPeerResolver final : public PeerResolver {
     std::optional<ProcessInfo> process =
         Executable(*own, proc->device, dir.get(), *pid, stat->start_time);
     if (!process) {
+      // Koan in its Flatpak and a program on the host: the kernel names the
+      // process (the pidfd, and its pid in a /proc in which Koan is visible
+      // too) but hides its executable. Served as unverified where the gateway
+      // allows it; anything else that went wrong is refused.
+      if (unverified_ == UnverifiedPeers::kAllowFromTheHost && from_hello &&
+          pending->pid == 0 && ExecutableHidden(proc->device, dir.get())) {
+        return Unverified(std::move(*pending), *proc, *pid, std::move(dir),
+                          stat->start_time, timer);
+      }
       return refuse("the executable could not be looked at");
     }
     const std::string path = process->path;
@@ -890,6 +919,11 @@ class LinuxPeerResolver final : public PeerResolver {
     // Only this resolver makes these.
     const auto* held =
         static_cast<const LinuxPeerDescriptors*>(peer.descriptors.get());
+    // An unverified peer's executable can't be looked at, before or after an
+    // exec: it is the same process as long as its pidfd has not fired.
+    if (peer.identity.unverified()) {
+      return held && !HasExited(held->pidfd());
+    }
     // The same process (its pidfd has not fired), still running the same
     // executable (an exec of another program changes the link).
     return held && !peer.identity.process.path.empty() &&
@@ -908,6 +942,49 @@ class LinuxPeerResolver final : public PeerResolver {
     // For the hello (PeerHello::kExpected only).
     base::ScopedFD socket;
   };
+
+  // A program on the host, seen from Koan's Flatpak (Resolve()): the process
+  // the pidfd names, with what it calls itself, marked unverified. `dir` is
+  // its /proc directory in `proc`, opened while the pidfd was alive.
+  std::optional<ResolvedPeer> Unverified(
+      Pending pending,
+      const ProcFs& proc,
+      int pid,
+      base::ScopedFD dir,
+      uint64_t start_time,
+      const base::ElapsedTimer& timer) const {
+    const std::optional<std::string> comm =
+        ReadAt(proc.device, dir.get(), "comm");
+    const std::optional<std::string> cmdline =
+        ReadAt(proc.device, dir.get(), "cmdline");
+    // Read after the directory: if the process has gone meanwhile, nothing
+    // read above is known to be its.
+    if (HasExited(pending.pidfd.get())) {
+      VLOG(1) << "agent peer: the program has exited";
+      return std::nullopt;
+    }
+    ResolvedPeer peer;
+    peer.identity.uid = pending.uid;
+    peer.identity.process.path = ClaimedName(comm.value_or(std::string()));
+    peer.identity.process.signing_identity = kUnverifiedIdentity;
+    peer.identity.unverified_process = base::StrCat(
+        {base::NumberToString(proc.device), ":", base::NumberToString(pid), ":",
+         base::NumberToString(start_time)});
+    peer.identity.claimed_command_line =
+        ClaimedCommandLine(cmdline.value_or(std::string()));
+    const std::array<uint64_t, 2> handle = {static_cast<uint64_t>(pid),
+                                            start_time};
+    const auto handle_bytes = base::as_byte_span(handle);
+    peer.handle.assign(handle_bytes.begin(), handle_bytes.end());
+    peer.descriptors = std::make_shared<LinuxPeerDescriptors>(
+        std::move(pending.pidfd), std::move(dir), proc.device);
+    LOG(WARNING) << "agent peer: Koan's sandbox can't look at the program "
+                    "that connected; serving it as unverified, so the user is "
+                    "asked about this process ("
+                 << peer.identity.process.path << ", pid " << pid << ") in "
+                 << timer.Elapsed().InMilliseconds() << " ms";
+    return peer;
+  }
 
   std::optional<Pending> Take(const PeerToken& token) const {
     uint64_t id = 0;
@@ -958,6 +1035,7 @@ class LinuxPeerResolver final : public PeerResolver {
   }
 
   const PeerHello hello_;
+  const UnverifiedPeers unverified_;
   mutable base::Lock lock_;
   mutable std::map<uint64_t, Pending> pending_ GUARDED_BY(lock_);
   mutable uint64_t next_id_ GUARDED_BY(lock_) = 0;
@@ -1002,6 +1080,33 @@ std::optional<ProcStat> ParseProcStat(std::string_view stat) {
   return result;
 }
 
+std::string ClaimedName(std::string_view comm) {
+  if (const size_t end = comm.find('\n'); end != std::string_view::npos) {
+    comm = comm.substr(0, end);
+  }
+  std::string name;
+  for (char c : comm.substr(0, 64)) {
+    name += (c >= 0x20 && c < 0x7f) ? c : '?';
+  }
+  return name.empty() ? std::string("unnamed") : name;
+}
+
+std::string ClaimedCommandLine(std::string_view cmdline) {
+  // The arguments end in NULs; a program that rewrote its command line may
+  // have left more of them, or none.
+  while (!cmdline.empty() && cmdline.back() == '\0') {
+    cmdline.remove_suffix(1);
+  }
+  std::string text;
+  for (char c : cmdline) {
+    if (text.size() == kMaxClaimedCommandLine) {
+      return text + "…";
+    }
+    text += c == '\0' ? ' ' : (c >= 0x20 && c < 0x7f) ? c : '?';
+  }
+  return text;
+}
+
 std::string FileIdentity(ino_t inode,
                          int64_t ctime_seconds,
                          int64_t ctime_nanoseconds,
@@ -1012,8 +1117,10 @@ std::string FileIdentity(ino_t inode,
                        base::NumberToString(size)});
 }
 
-std::unique_ptr<PeerResolver> CreatePlatformPeerResolver(PeerHello hello) {
-  return std::make_unique<LinuxPeerResolver>(hello);
+std::unique_ptr<PeerResolver> CreatePlatformPeerResolver(
+    PeerHello hello,
+    UnverifiedPeers unverified) {
+  return std::make_unique<LinuxPeerResolver>(hello, unverified);
 }
 
 bool SendPeerHello(int fd) {
@@ -1029,7 +1136,8 @@ bool SendPeerHello(int fd) {
 
 #else
 
-std::unique_ptr<PeerResolver> CreatePlatformPeerResolver(PeerHello) {
+std::unique_ptr<PeerResolver> CreatePlatformPeerResolver(PeerHello,
+                                                         UnverifiedPeers) {
   return nullptr;
 }
 

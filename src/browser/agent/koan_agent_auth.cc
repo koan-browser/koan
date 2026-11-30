@@ -109,6 +109,10 @@ IdentityChange CompareIdentity(const PinnedIdentity& pinned,
 }
 
 std::string PeerKey(const PeerIdentity& peer) {
+  if (peer.unverified()) {
+    return base::NumberToString(peer.uid) +
+           ":process:" + peer.unverified_process;
+  }
   return base::NumberToString(peer.uid) + ":" + peer.process.path + ":" +
          peer.process.signing_identity;
 }
