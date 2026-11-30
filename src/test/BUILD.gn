@@ -5,6 +5,7 @@
 import("//build/config/features.gni")
 import("//build/config/ui.gni")
 import("//testing/test.gni")
+import("//tools/grit/repack.gni")
 
 # Koan's unit tests: pure logic that links without the browser (//base and the
 # small Koan source sets, no //chrome/browser), for areas without a test
@@ -42,10 +43,11 @@ test("koan_unittests") {
     "//koan/common/koan_cookie_store_keyring_unittest.cc",
     "//koan/common/koan_glance_trigger_unittest.cc",
     "//koan/version/koan_version_unittest.cc",
+    "koan_unittests_main.cc",
   ]
   deps = [
+    ":koan_unittests_pak",
     "//base",
-    "//base/test:run_all_unittests",
     "//base/test:test_support",
     "//chrome/common:constants",
     "//components/crx_file",
@@ -89,10 +91,14 @@ test("koan_unittests") {
     "//testing/gmock",
     "//testing/gtest",
     "//third_party/leveldatabase",
+    "//ui/base",
     "//ui/color:color_provider_key",
     "//url",
   ]
-  data = [ "//koan/browser/updates/koan_update_public_key.txt" ]
+  data = [
+    "$root_out_dir/koan_unittests_resources.pak",
+    "//koan/browser/updates/koan_update_public_key.txt",
+  ]
   if (is_posix) {
     sources += [
       "//koan/browser/remote/koan_ssh_askpass_server_unittest.cc",
@@ -106,7 +112,6 @@ test("koan_unittests") {
     sources += [ "//koan/browser/ui/fonts/koan_fonts_linux_unittest.cc" ]
     deps += [
       "//koan/browser/ui/fonts",
-      "//ui/base",
       "//ui/gfx",
     ]
   }
@@ -118,6 +123,16 @@ test("koan_unittests") {
       "//koan/common:branding",
     ]
   }
+}
+
+# The resources koan_unittests' main (koan_unittests_main.cc) loads into the
+# shared ui::ResourceBundle: the en-US strings of //components, which upstream
+# code under test looks up (#672).
+repack("koan_unittests_pak") {
+  testonly = true
+  sources = [ "$root_gen_dir/components/strings/components_strings_en-US.pak" ]
+  output = "$root_out_dir/koan_unittests_resources.pak"
+  deps = [ "//components/strings" ]
 }
 
 # Koan's browser tests (InProcessBrowserTest): Spaces, pinned tabs and what
