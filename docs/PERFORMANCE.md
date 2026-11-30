@@ -152,6 +152,42 @@ wake up when nothing changes, and do its animations run on the compositor.
   320 paints for one peek in and out. Making it a transform would mean
   replacing upstream's animation; left as is.
 
+## Many tabs in one Space (#674)
+
+Koan's sidebar must not do more work per tab event as the tabs grow. With
+1000 to 5000 tabs in one Space, Create Space, Clear, tab switches, session
+restore and quit used to freeze the browser for seconds to minutes, because
+Koan's code looked at every tab, often by index (`GetTabAtIndex(i)` walks a
+Space's tabs, so such a loop is quadratic), on every tab change:
+
+- **The Space's layout** (`SpaceGroupRows`, run for each tab view on each
+  layout) looked up the Clear and New Tab rows among the group's children
+  for every child, and parsed the New Tab page's URL for every child
+  (`IsEmptyTab()`). The rows are now found once per layout, and the URL is
+  parsed once.
+- **The Clear row** was recomputed on every tab change, title changes
+  included, with three index lookups per tab. It is now one pass over the
+  tabs, once per task, and only when a tab's empty, pinned or audible state
+  changed (a busy page's title changes cost nothing).
+- **A tab becoming or leaving the empty tab** invalidated the layout of
+  every view in the sidebar, and each invalidation laid out the whole tab
+  strip again: Create Space took 269 s at 1000 tabs on Linux. Only that
+  tab's view is invalidated now.
+- **Bulk changes** (Clear, Delete Space, Unload Space, closing many tabs or
+  a window, quitting, restoring a session) closed or added tabs one at a
+  time, and upstream's tab strip lays itself out again after each one. They
+  now run as a batch (`koan_tab_strip_batch.h`): the strip lays out once at
+  the end. A batch of 16 tabs or more doesn't animate the closing tabs;
+  smaller ones still do.
+- **The Spaces' bookkeeping** after each change
+  (`KoanWorkspaceController::Update()`: the loose-tab scan, the stored
+  pinned tabs, the empty tab per Space, the Spaces' order) and the SSH
+  tunnels' tab count walk the tabs once instead of by index.
+
+`scripts/e2e/many_tabs.mjs` (`KOAN_MANY_TABS`, 1000 by default) opens the
+tabs and fails when any of these is slow again. The numbers, before and
+after, are in the pull request for #674.
+
 ## Measurements (dev build)
 
 `scripts/perf/profile_ui.mjs` (run with `scripts/e2e/run.sh
