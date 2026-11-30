@@ -30,6 +30,7 @@
 #include "chrome/browser/ui/startup/startup_browser_creator.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/unload_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/test/base/in_process_browser_test.h"
@@ -144,6 +145,25 @@ void OpenBlankAndCloseOpener(BrowserWindowInterface* window,
   ASSERT_EQ(1, model->count());
   ASSERT_EQ(*blank, model->GetActiveTab());
 }
+
+// Counts the times the window's active tab changes, even for a moment.
+class ActiveTabChanges : public TabStripModelObserver {
+ public:
+  explicit ActiveTabChanges(TabStripModel* model) { model->AddObserver(this); }
+  int count() const { return count_; }
+
+  void OnTabStripModelChanged(
+      TabStripModel* tab_strip_model,
+      const TabStripModelChange& change,
+      const TabStripSelectionChange& selection) override {
+    if (selection.active_tab_changed()) {
+      ++count_;
+    }
+  }
+
+ private:
+  int count_ = 0;
+};
 
 }  // namespace
 
@@ -1066,6 +1086,118 @@ IN_PROC_BROWSER_TEST_F(KoanSpacesBrowserTest,
   ASSERT_EQ(1u, TabsOfSpace(model, *agent_space).size());
   EXPECT_EQ(user_tab,
             model->GetWebContentsAt(TabsOfSpace(model, *agent_space).front()));
+}
+
+// An agent's task opens its first tab in a new Space of its own, in the
+// background: the active tab and the Space shown stay as they were, with an
+// Essential active too (#691). Making the Space's group leaves upstream's
+// focus mode, after which Koan used to show the last Space on its own tab.
+IN_PROC_BROWSER_TEST_F(KoanSpacesBrowserTest,
+                       AgentTaskSpaceKeepsActiveTabAndShownSpace) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  KoanWorkspaceController* spaces = GetSpaces(browser());
+  KoanPinnedTabController* pinned = GetPinnedTabs(browser());
+  ASSERT_TRUE(spaces && pinned);
+  TabStripModel* model = browser()->GetTabStripModel();
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL(kPage)));
+  ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
+      browser(), GURL(kPage), WindowOpenDisposition::kNewForegroundTab,
+      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
+  tabs::TabInterface* essential = model->GetActiveTab();
+  pinned->AddToEssentials(essential);
+  ASSERT_TRUE(essential->IsPinned());
+  // A second Space, shown on a page of its own.
+  spaces->CreateSpace(u"Work", u"", {});
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  const tab_groups::TabGroupId work = *spaces->GetActiveSpace();
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL(kPage)));
+  tabs::TabInterface* work_tab = model->GetActiveTab();
+  ASSERT_EQ(work, work_tab->GetGroup());
+
+  for (tabs::TabInterface* active : {essential, work_tab}) {
+    model->ActivateTabAt(model->GetIndexOfTab(active));
+    base::RunLoop().RunUntilIdle();
+    ASSERT_EQ(active, model->GetActiveTab());
+    ASSERT_EQ(work, spaces->GetActiveSpace());
+
+    const auto container = StartAgentTask(browser()->GetProfile(),
+                                          containers::AgentMode::kThrowaway);
+    ASSERT_TRUE(container);
+    // The task's first tab, which makes its Space. The active tab is never
+    // left, not even for a moment.
+    ActiveTabChanges changes(model);
+    ASSERT_TRUE(containers::OpenAgentTab(browser()->GetProfile(), container->id,
+                                         GURL(url::kAboutBlankURL)));
+    EXPECT_EQ(0, changes.count());
+    EXPECT_EQ(active, model->GetActiveTab());
+    EXPECT_EQ(work, spaces->GetActiveSpace());
+    ASSERT_TRUE(WaitForSpaceCount(browser(), 3));
+    base::RunLoop().RunUntilIdle();
+    EXPECT_EQ(active, model->GetActiveTab());
+    EXPECT_EQ(work, spaces->GetActiveSpace());
+
+    // Its next tab, into that Space.
+    ASSERT_TRUE(containers::OpenAgentTab(browser()->GetProfile(), container->id,
+                                         GURL(url::kAboutBlankURL)));
+    base::RunLoop().RunUntilIdle();
+    EXPECT_EQ(0, changes.count());
+    EXPECT_EQ(active, model->GetActiveTab());
+    EXPECT_EQ(work, spaces->GetActiveSpace());
+
+    containers::EndAgentContainer(browser()->GetProfile(), container->id);
+    ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+    base::RunLoop().RunUntilIdle();
+    EXPECT_EQ(active, model->GetActiveTab());
+    EXPECT_EQ(work, spaces->GetActiveSpace());
+  }
+}
+
+// The same for a Space an import or window sync makes in the background
+// (CreateBackgroundSpace()): the window shows the same Space and tab as soon
+// as it returns, an Essential included.
+IN_PROC_BROWSER_TEST_F(KoanSpacesBrowserTest,
+                       BackgroundSpaceKeepsActiveEssentialAndShownSpace) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  KoanWorkspaceController* spaces = GetSpaces(browser());
+  KoanPinnedTabController* pinned = GetPinnedTabs(browser());
+  ASSERT_TRUE(spaces && pinned);
+  TabStripModel* model = browser()->GetTabStripModel();
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL(kPage)));
+  ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
+      browser(), GURL(kPage), WindowOpenDisposition::kNewForegroundTab,
+      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
+  tabs::TabInterface* essential = model->GetActiveTab();
+  pinned->AddToEssentials(essential);
+  ASSERT_TRUE(essential->IsPinned());
+  spaces->CreateSpace(u"Work", u"", {});
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  const tab_groups::TabGroupId work = *spaces->GetActiveSpace();
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL(kPage)));
+  model->ActivateTabAt(model->GetIndexOfTab(essential));
+  base::RunLoop().RunUntilIdle();
+  ASSERT_EQ(essential, model->GetActiveTab());
+  ASSERT_EQ(work, spaces->GetActiveSpace());
+
+  // A background tab at the end, as the import's and window sync's empty
+  // tab.
+  const int index = model->InsertWebContentsAt(
+      model->count(),
+      content::WebContents::Create(
+          content::WebContents::CreateParams(browser()->GetProfile())),
+      AddTabTypes::ADD_NONE);
+  ActiveTabChanges changes(model);
+  const tab_groups::TabGroupId imported =
+      spaces->CreateBackgroundSpace(index, {.name = u"Imported"});
+  EXPECT_EQ(0, changes.count());
+  EXPECT_EQ(essential, model->GetActiveTab());
+  EXPECT_EQ(work, spaces->GetActiveSpace());
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 3));
+  base::RunLoop().RunUntilIdle();
+  EXPECT_EQ(0, changes.count());
+  EXPECT_EQ(essential, model->GetActiveTab());
+  EXPECT_EQ(work, spaces->GetActiveSpace());
+  ASSERT_TRUE(spaces->GetSpace(imported));
+  EXPECT_EQ(u"Imported", spaces->GetSpace(imported)->name);
 }
 
 IN_PROC_BROWSER_TEST_F(KoanSpacesBrowserTest,

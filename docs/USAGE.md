@@ -2528,6 +2528,8 @@ task open past its answer only when the page can't be opened again as it is (a
 half-filled form, a sign-in or a payment waiting for you), and says which.
 An agent-created Space disappears when its last tab closes. User tabs you
 opened in that Space stay open when the agent ends its task.
+The agent's Space and tabs open in the background: the tab you're on (an
+Essential too) and the Space you're in stay as they are.
 `koan open --saved <name>` uses a saved container you allowed that agent;
 otherwise it is refused, never opened in a throwaway one instead.
 
