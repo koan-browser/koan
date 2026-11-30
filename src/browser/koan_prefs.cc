@@ -104,6 +104,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterDictionaryPref(kAgentSavedContainers);
   registry->RegisterListPref(kUserContainers);
   registry->RegisterListPref(kDeletedContainersHistory);
+  registry->RegisterBooleanPref(kUBlockOriginInstalled, false);
   registry->RegisterBooleanPref(kAgentControlStrict, false);
   containers::RegisterAgentAccessPrefs(registry);
 }

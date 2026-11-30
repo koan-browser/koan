@@ -1,14 +1,14 @@
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
-index aa70420..ede941c 100644
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -643,6 +643,10 @@ source_set("extensions") {
+@@ -643,6 +643,11 @@
      "//extensions/common",
      "//extensions/strings",
      "//google_apis/common:request_util",
 +    "//koan/browser:prefs",
 +    "//koan/browser/containers:extension_events",
 +    "//koan/browser/containers:partition",
++    "//koan/browser/ublock",
 +    "//koan/browser/ui/views",
      "//net",
      "//net:extras",

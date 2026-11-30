@@ -131,7 +131,25 @@ License 1.1 (`src/browser/ui/fonts/geist/OFL.txt`). The Linux build also ships t
 TrueType files as they are, with `OFL.txt`, in `koan_fonts/` next to the
 browser (`/app/koan/koan_fonts` in the Flatpak).
 
-## Icons: Lucide (ISC)
+## uBlock Origin (GPL-3.0)
+
+Koan ships uBlock Origin 1.77.4 (https://github.com/gorhill/uBlock),
+Copyright Raymond Hill and contributors, under the GNU General Public License
+version 3 (`src/third_party/ublock/LICENSE.txt`). It is a separate program,
+not part of Koan's code: the release's Chromium zip, as it is
+(`uBlock0_1.77.4.chromium.zip`, downloaded from that release at build time
+and checked against the SHA-256 pinned in `src/third_party/ublock/ublock.gni`),
+is shipped with its
+licence in `koan_ublock/` next to the browser (`/app/koan/koan_ublock` in the
+Flatpak, `Koan.app/Contents/Resources/koan_ublock` on macOS), and Koan
+installs it into each profile as an ordinary extension. Nothing of it is
+linked or compiled into Koan. Its source is the zip itself and the release's
+tag, `1.77.4`, at https://github.com/gorhill/uBlock/tree/1.77.4. The zip also
+contains third-party libraries, fonts and filter lists under their own
+licences, listed inside it (`lib/*/LICENSE`, `css/fonts/`,
+`img/fontawesome/`, `assets/thirdparties/`).
+
+
 
 `third_party/icons/lucide/*.svg` are icons from [Lucide](https://lucide.dev)
 (`lucide-static` 1.67.0), ISC licensed, Copyright (c) Lucide Icons and

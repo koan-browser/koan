@@ -25,7 +25,7 @@
      extra_substitutions = [
        "CHROMIUM_BUNDLE_ID=$chrome_mac_bundle_id",
        "CHROMIUM_SHORT_NAME=$chrome_product_short_name",
-@@ -573,6 +579,10 @@
+@@ -573,6 +579,14 @@
        ":chrome_versioned_bundle_data",
      ]
  
@@ -33,10 +33,14 @@
 +    # app (koan/cli/BUILD.gn).
 +    bundle_deps += [ "//koan/cli:koan_bundle_data" ]
 +
++    # Koan: uBlock Origin's release zip and licence in
++    # Contents/Resources/koan_ublock (koan/third_party/ublock/BUILD.gn).
++    bundle_deps += [ "//koan/third_party/ublock:ublock_bundle_data" ]
++
      if (enable_updater) {
        bundle_deps += [ ":chromium_updater_privileged_helper" ]
      }
-@@ -1669,6 +1679,9 @@
+@@ -1669,6 +1683,9 @@
      "//components/variations/service",
      "//components/webui/about",
      "//content/public/child",

@@ -1,0 +1,12 @@
+# Copyright 2026 The Koan Authors
+# Use of this source code is governed by the MIT license that can be
+# found in the LICENSE file.
+
+# The uBlock Origin release Koan ships (README.md): gorhill/uBlock's Chromium
+# zip of this release, which fetch_ublock.py downloads before gn gen and the
+# build checks against this SHA-256 (the zip isn't in the repository). To
+# update, change the three values (README.md, "Updating").
+ublock_version = "1.77.4"
+ublock_zip = "uBlock0_1.77.4.chromium.zip"
+ublock_zip_sha256 =
+    "fe5c6ed9c6edfaf0dce1cff875b2629f647be40b8ac571c1a5f8fece8d22e5c4"
