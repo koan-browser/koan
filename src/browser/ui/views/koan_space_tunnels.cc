@@ -23,6 +23,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/timer/timer.h"
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
@@ -392,8 +393,17 @@ class KoanSpaceTunnels::Entry : public remote::SshTunnel::Observer,
             .AddParagraph(ui::DialogModelLabel(
                 u"ssh asks for this to connect the Space's profile. Koan "
                 u"passes it to ssh and doesn't keep it."))
-            .AddParagraph(ui::DialogModelLabel(text))
-            .AddPasswordField(kSshSecretFieldId, u"", u"Answer", u"")
+            .AddParagraph(ui::DialogModelLabel(text));
+#if BUILDFLAG(IS_MAC)
+        // The tunnel runs ssh with UseKeychain=yes (BuildSshTunnelArgv()),
+        // so Apple's ssh saves a passphrase that works in the login Keychain.
+        if (remote::IsSshKeyPassphrasePrompt(prompt)) {
+          builder.AddParagraph(ui::DialogModelLabel(
+              u"macOS saves the passphrase in your login Keychain once it "
+              u"works, so you shouldn’t be asked again."));
+        }
+#endif
+        builder.AddPasswordField(kSshSecretFieldId, u"", u"Answer", u"")
             .AddOkButton(
                 base::BindOnce(answer, weak_factory_.GetWeakPtr(), id, true),
                 ui::DialogModel::Button::Params().SetLabel(u"Sign In"))

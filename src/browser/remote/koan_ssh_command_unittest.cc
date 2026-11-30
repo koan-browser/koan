@@ -13,6 +13,8 @@
 #include "base/strings/cstring_view.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "build/build_config.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -133,19 +135,65 @@ TEST(KoanSshCommandTest, BuildsTheTunnelCommand) {
   const std::vector<std::string> argv =
       BuildSshTunnelArgv(base::FilePath("/usr/bin/ssh"),
                          Destination("me", "box", 2222), 41234, kToken);
-  EXPECT_THAT(
-      argv,
-      ElementsAre("/usr/bin/ssh", "-N", "-n", "-T", "-D", "127.0.0.1:41234",
-                  "-o", "ExitOnForwardFailure=no", "-o",
-                  "ClearAllForwardings=no", "-o", "ServerAliveInterval=10",
-                  "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=15",
-                  "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o",
-                  "ForkAfterAuthentication=no", "-o", "RemoteCommand=none",
-                  "-o", "RequestTTY=no", "-o", "PermitLocalCommand=yes", "-o",
-                  "LocalCommand=/bin/sh -c 'echo koan-ssh-ready "
-                  "0123456789abcdef0123456789abcdef >&2'",
-                  "-o", "LogLevel=DEBUG1", "-p", "2222", "-l", "me", "--",
-                  "box"));
+  std::vector<std::string> expected = {
+      "/usr/bin/ssh",
+      "-N",
+      "-n",
+      "-T",
+      "-D",
+      "127.0.0.1:41234",
+      "-o",
+      "ExitOnForwardFailure=no",
+      "-o",
+      "ClearAllForwardings=no",
+      "-o",
+      "ServerAliveInterval=10",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "ConnectTimeout=15",
+      "-o",
+      "ControlMaster=no",
+      "-o",
+      "ControlPath=none",
+      "-o",
+      "ForkAfterAuthentication=no",
+      "-o",
+      "RemoteCommand=none",
+      "-o",
+      "RequestTTY=no",
+      "-o",
+      "PermitLocalCommand=yes",
+      "-o",
+      "LocalCommand=/bin/sh -c 'echo koan-ssh-ready "
+      "0123456789abcdef0123456789abcdef >&2'",
+      "-o",
+      "LogLevel=DEBUG1"};
+#if BUILDFLAG(IS_MAC)
+  expected.insert(expected.end(), {"-o", "UseKeychain=yes"});
+#endif
+  expected.insert(expected.end(), {"-p", "2222", "-l", "me", "--", "box"});
+  EXPECT_EQ(argv, expected);
+}
+
+TEST(KoanSshCommandTest, UsesTheKeychainOnlyOnTheMac) {
+  const std::vector<std::string> argv =
+      BuildSshTunnelArgv(base::FilePath("/usr/bin/ssh"),
+                         Destination("", "box", std::nullopt), 41234, kToken);
+  const bool has_keychain = std::ranges::any_of(argv, [](const std::string& a) {
+    return base::ToLowerASCII(a).find("usekeychain") != std::string::npos;
+  });
+#if BUILDFLAG(IS_MAC)
+  EXPECT_TRUE(has_keychain);
+  // An option, before the destination.
+  const auto it = std::ranges::find(argv, "UseKeychain=yes");
+  ASSERT_NE(it, argv.end());
+  EXPECT_EQ(*(it - 1), "-o");
+  EXPECT_LT(it, std::ranges::find(argv, "--"));
+#else
+  // Upstream OpenSSH refuses the option and wouldn't start.
+  EXPECT_FALSE(has_keychain);
+#endif
 }
 
 TEST(KoanSshCommandTest, ReadyTokensAreFreshHex) {

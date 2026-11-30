@@ -63,6 +63,20 @@ TEST(KoanSshAskpassTest, TellsPromptKindsApart) {
   EXPECT_EQ(prompt.text, "Confirm user presence for key ED25519-SK SHA256:abc");
 }
 
+TEST(KoanSshAskpassTest, TellsKeyPassphrasesFromOtherSecrets) {
+  EXPECT_TRUE(IsSshKeyPassphrasePrompt(ParseAskpassRequest(
+      "\nEnter passphrase for key '/Users/me/.ssh/id_ed25519': ")));
+  EXPECT_FALSE(
+      IsSshKeyPassphrasePrompt(ParseAskpassRequest("\nme@box's password: ")));
+  EXPECT_FALSE(IsSshKeyPassphrasePrompt(
+      ParseAskpassRequest("\n(me@box) Verification code: ")));
+  // A server's keyboard-interactive prompt can't pass for one.
+  EXPECT_FALSE(IsSshKeyPassphrasePrompt(ParseAskpassRequest(
+      "\n(me@box) Enter passphrase for key '/Users/me/.ssh/id_ed25519': ")));
+  EXPECT_FALSE(IsSshKeyPassphrasePrompt(ParseAskpassRequest(
+      "none\nEnter passphrase for key '/Users/me/.ssh/id_ed25519': ")));
+}
+
 TEST(KoanSshAskpassTest, PromptTextIsSanitized) {
   const SshPrompt prompt = ParseAskpassRequest(
       "\n(me@box) Code\x1b[2J\xE2\x80\xAE: \x07\nline two\t\xFF");

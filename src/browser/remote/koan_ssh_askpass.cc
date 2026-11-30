@@ -28,6 +28,8 @@ void Wipe(std::string& value) {
 // (sshconnect2.c input_userauth_info_req()).
 constexpr std::string_view kUnknownHostPrefix = "The authenticity of host '";
 constexpr std::string_view kFingerprintMarker = " key fingerprint is";
+// sshconnect2.c load_identity_file().
+constexpr std::string_view kKeyPassphrasePrefix = "Enter passphrase for key '";
 
 // "ED25519 key fingerprint is SHA256:<base64>." (OpenSSH 9) or "... is:
 // SHA256:<base64>" (OpenSSH 10): the token after the marker, without a final
@@ -152,6 +154,11 @@ SshPrompt ParseAskpassRequest(std::string_view request) {
     result.kind = SshPromptKind::kSecret;
   }
   return result;
+}
+
+bool IsSshKeyPassphrasePrompt(const SshPrompt& prompt) {
+  return prompt.kind == SshPromptKind::kSecret &&
+         prompt.text.starts_with(kKeyPassphrasePrefix);
 }
 
 bool IsValidSshSecret(std::string_view secret) {

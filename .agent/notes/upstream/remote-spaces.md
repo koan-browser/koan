@@ -55,6 +55,23 @@ No upstream patch.
   cleared by `CLEAR_ON_NONE` (`readconf.c fill_default_options`). `ForkAfterAuthentication`,
   `SessionType` and `StdinNull` are OpenSSH 8.7+. An unknown option is fatal, with
   `command-line: line 0: Bad configuration option: …`, which Koan reports as `kSshTooOld`.
+- **The Keychain is Apple-only and off by default (#686).** Apple's ssh reads a key's
+  passphrase from the login Keychain, and saves one the user gives once the key loads with it,
+  only with `UseKeychain yes` (`man ssh_config` on macOS; default `no`). Users often write it in
+  one `Host` block, so a tunnel to another name for the same machine asked on every connect.
+  Koan passes `-o UseKeychain=yes` on macOS only (`BUILDFLAG(IS_MAC)` in `BuildSshTunnelArgv()`):
+  upstream OpenSSH fails with `command-line: line 0: Bad configuration option: usekeychain`.
+  `ssh -G` on macOS doesn't print `usekeychain`, so Koan can't read the user's value the way it
+  reads `stricthostkeychecking`; the `-o` wins over a config's `UseKeychain no`, on purpose (rare,
+  and the result is the passphrase in the user's own login Keychain, as for Terminal's ssh).
+  `AddKeysToAgent` is left to the user's config: the Keychain alone fixes the prompt, and forcing
+  it would load keys into launchd's agent for users who chose not to. A `ProxyJump` hop's ssh
+  doesn't get the `-o` (ssh.c passes it only `-v`, `-F` and the like), so a passphrase for the
+  jump host's key comes from the Keychain only if the config says so. The askpass dialog says, on
+  the Mac and for `Enter passphrase for key '…'` prompts only (`IsSshKeyPassphrasePrompt()`), that
+  macOS saves the passphrase. Whether Apple's ssh also saves a passphrase that came through
+  `SSH_ASKPASS` (rather than the terminal) isn't checked against Apple's source; the Mac test in
+  #686 confirms it.
 - **The destination can't become an option after `--`.** `ssh.c` sets `opt_terminated` when
   `av[optind-1]` is `--` and then won't `goto again` to re-parse options after the host (without
   `--`, `ssh host -oProxyCommand=…` *is* parsed). ssh's own `valid_hostname()` refuses a leading
@@ -310,7 +327,7 @@ attempt and the next one connected through ssh.
     -o ForkAfterAuthentication=no -o RemoteCommand=none -o RequestTTY=no \
     -o PermitLocalCommand=yes \
     -o "LocalCommand=/bin/sh -c 'echo koan-ssh-ready <token> >&2'" \
-    -o LogLevel=DEBUG1 [-p port] [-l user] -- <host>
+    -o LogLevel=DEBUG1 [-o UseKeychain=yes (macOS only)] [-p port] [-l user] -- <host>
   [-F <--koan-ssh-config>] [-o StrictHostKeyChecking=ask] right after ssh's path
 env: inherited (SSH_AUTH_SOCK, HOME) + SSH_ASKPASS=<dir>/askpass
      SSH_ASKPASS_REQUIRE=force, SSH_ASKPASS_PROMPT unset
