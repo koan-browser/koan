@@ -1,7 +1,7 @@
 diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
-@@ -121,6 +121,10 @@
+@@ -121,6 +121,11 @@
  #include "content/public/browser/render_widget_host_view.h"
  #include "content/public/browser/web_contents.h"
  #include "content/public/common/url_constants.h"
@@ -9,10 +9,11 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
 +#include "koan/browser/ui/views/koan_pinned.h"
 +#include "koan/browser/ui/views/koan_spaces.h"
 +#include "koan/browser/ui/views/koan_tab_menu.h"
++#include "koan/browser/ui/views/koan_tab_strip_batch.h"
  #include "media/base/media_switches.h"
  #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
  #include "third_party/perfetto/include/perfetto/tracing/traced_value.h"
-@@ -1758,6 +1762,9 @@ void TabStripModel::AddTab(std::unique_ptr<tabs::TabModel> tab,
+@@ -1758,6 +1763,9 @@ void TabStripModel::AddTab(std::unique_ptr<tabs::TabModel> tab,
      // values that are too large.
      if (index < 0 || index > count()) {
        index = count();
@@ -22,7 +23,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
      }
    }
  
-@@ -2252,6 +2259,10 @@ void TabStripModel::EnterFocusMode(const tab_groups::TabGroupId& group) {
+@@ -2252,6 +2260,10 @@ void TabStripModel::EnterFocusMode(const tab_groups::TabGroupId& group) {
          (new_selection_model.active_tab() &&
           new_selection_model.active_tab()->GetGroup() != group)) {
        tabs::TabInterface* first_in_group = tab_group->GetFirstTab();
@@ -33,7 +34,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
        if (first_in_group->IsSplit()) {
          for (tabs::TabInterface* split_tab :
               GetSplitData(first_in_group->GetSplit().value())->ListTabs()) {
-@@ -2298,7 +2309,9 @@ void TabStripModel::ExitFocusMode(
+@@ -2298,7 +2310,9 @@ void TabStripModel::ExitFocusMode(
    NotifyTabGroupFocusChanged(old_focused_group);
  
    const bool is_ephemeral = IsEphemeralTabGroup(old_focused_group.value());
@@ -44,7 +45,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
      if (ToastController* const toast_controller =
              ToastController::From(delegate_->GetBrowserWindowInterface())) {
        ToastParams params(ToastId::kTabGroupFocusExited);
-@@ -2350,6 +2363,12 @@ void TabStripModel::RotateFocusedGroup(bool forward) {
+@@ -2350,6 +2364,12 @@ void TabStripModel::RotateFocusedGroup(bool forward) {
    }
  
    auto it = std::ranges::find(groups_in_order, *current_focused_group);
@@ -57,7 +58,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
    if (it == groups_in_order.end()) {
      ExitFocusMode();
      return;
-@@ -2696,6 +2715,11 @@ bool TabStripModel::IsContextMenuCommandEnabled(
+@@ -2696,6 +2716,11 @@ bool TabStripModel::IsContextMenuCommandEnabled(
    }
    tabs::TabHandle context_tab = GetTabAtIndex(context_index)->GetHandle();
  
@@ -69,7 +70,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
    switch (command_id) {
      case CommandNewTabToRight:
      case CommandCloseTab:
-@@ -2861,6 +2885,11 @@ void TabStripModel::ExecuteContextMenuCommand(int context_index,
+@@ -2861,6 +2886,11 @@ void TabStripModel::ExecuteContextMenuCommand(int context_index,
      return;
    }
    tabs::TabHandle context_tab = GetTabAtIndex(context_index)->GetHandle();
@@ -81,7 +82,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
    switch (command_id) {
      case CommandNewTabToRight: {
        base::UmaHistogramCounts1000(
-@@ -3922,7 +3951,8 @@ std::vector<tabs::TabHandle> TabStripModel::GetTabsClosedByCommand(
+@@ -3922,7 +3952,8 @@ std::vector<tabs::TabHandle> TabStripModel::GetTabsClosedByCommand(
        continue;
      }
  
@@ -91,7 +92,17 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
        continue;
      }
  
-@@ -4427,6 +4457,11 @@ void TabStripModel::SelectRelativeTab(TabRelativeDirection direction,
+@@ -4083,6 +4114,9 @@ tabs::TabInterface* TabStripModel::GetTabForWebContents(
+ 
+ void TabStripModel::CloseTabs(base::span<content::WebContents* const> items,
+                               uint32_t close_types) {
++  // Koan: the tab strip lays out once, after the last tab
++  // (koan_tab_strip_batch.h).
++  const koan::ScopedTabStripBatch koan_batch(items.size());
+   std::vector<content::WebContents*> filtered_items;
+   for (content::WebContents* contents : items) {
+     tabs::TabInterface* tab = GetTabForWebContents(contents);
+@@ -4427,6 +4461,11 @@ void TabStripModel::SelectRelativeTab(TabRelativeDirection direction,
        return true;
      }
  
@@ -103,7 +114,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
      // Do not select the tab if it is not part of the focused state.
      return focused_group.has_value() &&
             !tabs::TabStripModelSelectionState::IsTabValidInFocusedGroup(
-@@ -5970,21 +6005,33 @@ std::optional<int> TabStripModel::DetermineNewSelectedIndex(
+@@ -5970,21 +6009,33 @@ std::optional<int> TabStripModel::DetermineNewSelectedIndex(
      };
  
      // First preference is a tab the block opened.
@@ -140,7 +151,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
        tabs::TabInterface* opener = GetTabModelAtIndex(i)->opener();
        int opener_index = opener ? GetIndexOfTab(opener) : kNoTab;
        if (opener_index != kNoTab &&
-@@ -5994,6 +6041,19 @@ std::optional<int> TabStripModel::DetermineNewSelectedIndex(
+@@ -5994,6 +6045,19 @@ std::optional<int> TabStripModel::DetermineNewSelectedIndex(
        }
      }
  
