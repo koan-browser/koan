@@ -64,17 +64,17 @@ TEST(KoanSshAskpassTest, TellsPromptKindsApart) {
 }
 
 TEST(KoanSshAskpassTest, TellsKeyPassphrasesFromOtherSecrets) {
-  EXPECT_TRUE(IsSshKeyPassphrasePrompt(ParseAskpassRequest(
-      "\nEnter passphrase for key '/Users/me/.ssh/id_ed25519': ")));
+  EXPECT_TRUE(IsSshKeyPassphrasePrompt(
+      ParseAskpassRequest("\nEnter passphrase for key '/Users/me/key': ")));
   EXPECT_FALSE(
       IsSshKeyPassphrasePrompt(ParseAskpassRequest("\nme@box's password: ")));
   EXPECT_FALSE(IsSshKeyPassphrasePrompt(
       ParseAskpassRequest("\n(me@box) Verification code: ")));
   // A server's keyboard-interactive prompt can't pass for one.
   EXPECT_FALSE(IsSshKeyPassphrasePrompt(ParseAskpassRequest(
-      "\n(me@box) Enter passphrase for key '/Users/me/.ssh/id_ed25519': ")));
-  EXPECT_FALSE(IsSshKeyPassphrasePrompt(ParseAskpassRequest(
-      "none\nEnter passphrase for key '/Users/me/.ssh/id_ed25519': ")));
+      "\n(me@box) Enter passphrase for key '/Users/me/key': ")));
+  EXPECT_FALSE(IsSshKeyPassphrasePrompt(
+      ParseAskpassRequest("none\nEnter passphrase for key '/Users/me/key': ")));
 }
 
 TEST(KoanSshAskpassTest, PromptTextIsSanitized) {
