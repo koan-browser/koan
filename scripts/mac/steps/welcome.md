@@ -6,8 +6,9 @@ For the Mac loop and the hands-on tester. A DCHECK build; a fresh `--user-data-d
 `Unhandled chrome.send`). The page is a DevTools target (`/json/list`, URL `chrome://koan-welcome/`): read it with CDP
 `Runtime.evaluate`.
 
-**Import safety:** never import anything. On the import step keep **"Start fresh"** (the first choice), except in
-W-IMP, which picks a browser only to see the dialog open and then presses **Cancel** in it.
+**Import safety:** never import anything from the Mac's own browsers. The import step picks a Chromium-based browser it
+finds for you, and its **Import from …** button imports at once (#648): pick **"Start fresh"** (the first choice) before
+Next, and never press Import except in W-1C, which uses fixture profiles under `--koan-import-test-root`.
 
 What it should look like: shadcn's look (Koan's shadcn tokens, Geist, Lucide icons) whatever the browser's style, in
 light and dark; not Zen's colours, no glass. Audit: `.agent/notes/upstream/welcome.md` (W1-W26).
@@ -41,10 +42,12 @@ light and dark; not Zen's colours, no glass. Audit: `.agent/notes/upstream/welco
 | # | Do | Expect |
 |---|---|---|
 | W-11 | Without clicking anything first, Esc; then on each step, Esc, and **Skip setup** on each | The setup closes at once, the keyboard is on the page, nothing of a later step applies (what earlier Nexts applied stays). |
-| W-12 | Import: pick Safari (or any listed browser), Next, Back, pick "Start fresh", Next … Start browsing. Again with Back then the import step's **Skip** | **No** import dialog opens either time (W17). |
+| W-12 | Import: pick "Start fresh", Next … Start browsing. Again with Back then the import step's **Skip** | **No** import dialog opens either time (W17). |
 | W-12b | Import, on a Mac with no Safari or Firefox data (or a fresh macOS user) | Only "Start fresh" and "Import from another browser…"; no browser it can't import is listed (W16). |
-| W-12c | Import: pick a browser, Next … on the last step press **Skip setup** or Esc | Same as Start browsing: the import dialog opens (then Cancel). |
-| W-IMP | Import: pick Safari (if listed), Next … Start browsing | After the setup closes, Chromium's import dialog opens in front. **Press Cancel.** Nothing is imported. |
+| W-12c | Import: pick "Import from another browser…" (W-12b's Mac), Next … on the last step press **Skip setup** or Esc | Same as Start browsing: the import dialog opens (then Cancel). |
+| W-IMP | Import: pick Safari (if listed); **don't press its button** | The button reads **Import from Safari**; "Choose what to bring" lists its items, all ticked. Pick "Start fresh" again: the button reads Next. |
+| W-1C | One click (#648), with `--koan-import-test-root=<fixtures>` (`scripts/e2e/setup/import_sources.mjs` writes them) and a fresh profile: the import step | A Chromium-based fixture browser is picked; **Import from Google Chrome** imports with no other click; each item turns into a check, then "Everything from Google Chrome is here". Then "Make Koan your default browser" (unless it is): **Not now**. No keychain prompt (the fixture key file). |
+| W-1Cq | As W-1C, with the fixture's `Google/Chrome/SingletonLock` link made and its `Default/History` held locked (`python3 -c 'import fcntl,time;f=open("<History>","rb+");fcntl.lockf(f,fcntl.LOCK_EX);time.sleep(20)'`) | "Quit Google Chrome to continue", a spinner, Cancel; when the lock goes (the script ends) the import starts by itself. |
 | W-CR | Crash the page's renderer: CDP `Page.crash` on the `chrome://koan-welcome/` target (or `kill -9` the "Koan Helper (Renderer)" that appears at launch). On the welcome step, on the shortcuts step, and within the first second (the data still loading) | The setup ends at once: no sad page stays over the window, no CHECK or crash in the log (W25). Relaunch: no setup. |
 | W-13 | ⌘W during the setup; then (fresh profiles) ⌘T then ⌘W, ⇧⌘W, ⌘Q | ⌘W with one tab closes the window and the setup with it; Dock click opens a normal window without the setup. After ⌘T, ⌘W closes that tab and the setup stays over the window. No crash, no CHECK (W27). |
 | W-13b | Launch, then switch to another app (⌘Tab) before the setup appears; in the setup's renderer `Page.crash` (W-CR) while the other app is in front | The setup ends; Koan does not come to the front (W29). |

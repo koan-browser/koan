@@ -6,18 +6,23 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
+#include "base/json/values_util.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/test/scoped_command_line.h"
 #include "base/time/time.h"
 #include "build/build_config.h"
+#include "koan/browser/importer/koan_import_items.h"
 #include "koan/browser/koan_switches.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -681,6 +686,93 @@ TEST(KoanImportSourcesTest, AddSourceProfilesWithoutUpstreamCopies) {
             profiles[0].importer_name);
   EXPECT_EQ(upstream.source_path, profiles[0].source_path);
   EXPECT_EQ(other.source_path, profiles[1].source_path);
+}
+
+// The source an import remembers (koan.import.source, #648; #655 imports
+// from it again): found in a later detection, wherever it is listed, by its
+// importer and folder; gone with its folder.
+TEST(KoanImportSourcesTest, SavedImportSource) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath root = temp.GetPath();
+  base::test::ScopedCommandLine command_line;
+  command_line.GetProcessCommandLine()->AppendSwitchPath(
+      switches::kImportTestRoot, root);
+#if BUILDFLAG(IS_MAC)
+  const base::FilePath helium = root.AppendASCII("net.imput.helium");
+  const base::FilePath chrome = root.AppendASCII("Google/Chrome");
+#else
+  const base::FilePath helium = root.AppendASCII(".config/net.imput.helium");
+  const base::FilePath chrome = root.AppendASCII(".config/google-chrome");
+#endif
+  Write(helium.AppendASCII("Default/Bookmarks"), "{}");
+  Write(chrome.AppendASCII("Default/Bookmarks"), "{}");
+  const std::vector<SourceProfile> sources =
+      DetectSourceProfiles(root, "en-US");
+  ASSERT_EQ(2u, sources.size());
+  const size_t index = sources[0].importer_name == u"Helium" ? 0 : 1;
+  const base::DictValue saved = SavedImportSource(sources[index]);
+  EXPECT_EQ("chromium", *saved.FindString("engine"));
+  EXPECT_EQ(std::optional<bool>(false), saved.FindBool("all_profiles"));
+  EXPECT_EQ("Helium", *saved.FindString("name"));
+  EXPECT_EQ(helium.AppendASCII("Default"),
+            base::ValueToFilePath(saved.Find("path")));
+
+  // Found again, at its place in a later list.
+  std::vector<SourceProfile> again = sources;
+  std::ranges::reverse(again);
+  EXPECT_EQ(std::optional<size_t>(1 - index),
+            FindSavedImportSource(saved, again));
+  // Gone with its folder (or never saved).
+  ASSERT_TRUE(base::DeletePathRecursively(helium));
+  EXPECT_EQ(std::nullopt,
+            FindSavedImportSource(saved, DetectSourceProfiles(root, "en-US")));
+  EXPECT_EQ(std::nullopt, FindSavedImportSource(base::DictValue(), sources));
+}
+
+// The one-click import (#648) asks for every item a source offers, and
+// names each of them: a part of #642 that makes a source offer a new item
+// gives it a label too.
+TEST(KoanImportSourcesTest, OneClickItems) {
+  SourceProfile source;
+  source.services_supported = kChromiumData | kSpacesImportItem |
+                              kSpaceProfilesNote | user_data_importer::COOKIES;
+  const uint16_t items = OneClickItemsOf(source);
+  EXPECT_EQ(kChromiumData | kSpacesImportItem | user_data_importer::COOKIES,
+            items);
+  uint16_t listed = 0;
+  std::vector<std::u16string> labels;
+  for (const OneClickItem& item : ListItems(items)) {
+    listed = static_cast<uint16_t>(listed | item.bit);
+    labels.emplace_back(item.label);
+  }
+  EXPECT_EQ(items, listed);
+  EXPECT_EQ((std::vector<std::u16string>{
+                u"Bookmarks", u"History", u"Saved passwords",
+                u"Sign-ins and site data", u"Spaces and pinned tabs",
+                u"Settings and site permissions", u"Search engines",
+                u"Form entries"}),
+            labels);
+  // Every item a detected browser offers is named.
+  for (const KnownBrowser& browser : KnownBrowsers()) {
+    SCOPED_TRACE(base::UTF16ToUTF8(browser.name));
+    base::ScopedTempDir temp;
+    ASSERT_TRUE(temp.CreateUniqueTempDir());
+    Write(temp.GetPath()
+              .AppendASCII(browser.data_dir)
+              .AppendASCII(browser.engine == Engine::kChromium
+                               ? "Default/Bookmarks"
+                               : "profiles.ini"),
+          "{}");
+    for (const SourceProfile& found :
+         DetectSourceProfiles(temp.GetPath(), "en-US")) {
+      uint16_t named = 0;
+      for (const OneClickItem& item : ListItems(OneClickItemsOf(found))) {
+        named = static_cast<uint16_t>(named | item.bit);
+      }
+      EXPECT_EQ(OneClickItemsOf(found), named);
+    }
+  }
 }
 
 }  // namespace koan::importer

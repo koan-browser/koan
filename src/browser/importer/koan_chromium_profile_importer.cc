@@ -972,6 +972,12 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
                           Profile* profile,
                           ProfileWriter* writer,
                           base::WeakPtr<ExternalProcessImporterHost> host) {
+  // Every import from a browser, from the welcome or Settings, remembers it
+  // (#648, #655).
+  if (!BundleIdOf(source).empty()) {
+    profile->GetPrefs()->SetDict(prefs::kImportSource,
+                                 SavedImportSource(source));
+  }
   if (IsChromiumProfileSource(source)) {
     if (items & kSettingsImportItem) {
       PrepareSettingsImport(profile);

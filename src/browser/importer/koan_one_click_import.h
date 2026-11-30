@@ -1,0 +1,114 @@
+// Copyright 2026 The Koan Authors
+// Use of this source code is governed by the MIT license that can be
+// found in the LICENSE file.
+
+#ifndef KOAN_BROWSER_IMPORTER_KOAN_ONE_CLICK_IMPORT_H_
+#define KOAN_BROWSER_IMPORTER_KOAN_ONE_CLICK_IMPORT_H_
+
+#include <stdint.h>
+
+#include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/timer/timer.h"
+#include "chrome/browser/importer/importer_progress_observer.h"
+#include "components/user_data_importer/common/importer_data_types.h"
+#include "koan/browser/importer/koan_import_items.h"
+#include "ui/gfx/native_ui_types.h"
+
+class ExternalProcessImporterHost;
+class Profile;
+
+// The one-click import (#648, part of #642): the user picks a browser and
+// presses "Import from Helium"; everything the browser offers comes along,
+// with nothing to tick. The welcome's import step drives it
+// (koan_welcome_handler.h); #655's "Replace with Helium's data" can run the
+// same.
+namespace koan::importer {
+
+// Whether `source`'s browser is open (blocking: file IO, or a look at the
+// running apps). Chromium-based browsers only: on Linux, and with
+// --koan-import-test-root, its "User Data" folder in use
+// (koan_source_in_use.h); on macOS, an app with its bundle id running
+// (NSRunningApplication). Upstream's Firefox importer has its own lock
+// dialog for a Firefox-based browser.
+bool IsSourceRunning(const user_data_importer::SourceProfile& source);
+
+// Whether `profile` needs Koan to restart to finish the import just made.
+// The hook for #661, which stages the site storage of an open profile and
+// applies it at the next start: the welcome then restarts Koan by itself
+// once its last step is done. False until #661 stages anything.
+bool NeedsRestartToFinishImport(Profile* profile);
+
+// One import from `source` into `profile`: waits while the browser is open
+// ("Quit Helium to continue": Koan never quits or signals it), then runs
+// Chromium's import (ExternalProcessImporterHost; Koan's own for a
+// Chromium-format source, koan_chromium_profile_importer.h), reporting each
+// step through `on_changed`. Deleting it stops the wait; an import already
+// running finishes on its own.
+class OneClickImport : public ::importer::ImporterProgressObserver {
+ public:
+  enum class State {
+    // Looking whether the browser is open.
+    kChecking,
+    // The browser is open: looked at again every kPollInterval.
+    kWaitingForQuit,
+    kImporting,
+    kDone,
+  };
+  enum class ItemState { kPending, kActive, kDone };
+
+  // How often a browser that is open is looked at again.
+  static constexpr base::TimeDelta kPollInterval = base::Seconds(1);
+
+  OneClickImport(Profile* profile,
+                 user_data_importer::SourceProfile source,
+                 uint16_t items,
+                 gfx::NativeWindow parent_window,
+                 base::RepeatingClosure on_changed);
+  OneClickImport(const OneClickImport&) = delete;
+  OneClickImport& operator=(const OneClickImport&) = delete;
+  ~OneClickImport() override;
+
+  void Start();
+
+  State state() const { return state_; }
+  const user_data_importer::SourceProfile& source() const { return source_; }
+  uint16_t items() const { return items_; }
+  ItemState item_state(uint16_t bit) const;
+  // Done, and at least one item came along (as Chromium's import dialog
+  // counts it).
+  bool succeeded() const { return state_ == State::kDone && ended_ != 0; }
+
+ private:
+  void CheckSource();
+  void OnSourceChecked(bool running);
+  void StartImport();
+  void SetState(State state);
+
+  // ::importer::ImporterProgressObserver:
+  void ImportStarted() override;
+  void ImportItemStarted(user_data_importer::ImportItem item) override;
+  void ImportItemEnded(user_data_importer::ImportItem item) override;
+  void ImportEnded() override;
+
+  const raw_ptr<Profile> profile_;
+  const user_data_importer::SourceProfile source_;
+  const uint16_t items_;
+  const gfx::NativeWindow parent_window_;
+  const base::RepeatingClosure on_changed_;
+  State state_ = State::kChecking;
+  // Upstream's items, as the import reports them; Koan's own are done when
+  // the import ends.
+  uint16_t started_ = 0;
+  uint16_t ended_ = 0;
+  // While importing; it deletes itself once the import ends.
+  raw_ptr<ExternalProcessImporterHost> host_ = nullptr;
+  base::OneShotTimer poll_timer_;
+
+  base::WeakPtrFactory<OneClickImport> weak_factory_{this};
+};
+
+}  // namespace koan::importer
+
+#endif  // KOAN_BROWSER_IMPORTER_KOAN_ONE_CLICK_IMPORT_H_

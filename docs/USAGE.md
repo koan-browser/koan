@@ -1530,18 +1530,46 @@ space around the card drags the window.
 
   Your choice is saved as your own keys in Settings > Keyboard Shortcuts,
   where you can change any of them later.
-- **Import**: the browsers Koan finds on your Mac (or on Linux: [On
-  Linux](#on-linux)), each with its app's icon
-  (Zen, Arc, Google Chrome and the others in [Importing from another
+- **Import** (one click, #648): the browsers Koan finds on your Mac (or on
+  Linux: [On Linux](#on-linux)), each with its app's icon (Zen, Arc, Google
+  Chrome and the others in [Importing from another
   browser](#importing-from-another-browser), the one you used last first;
   then Safari, Firefox and a bookmarks file), or, if it finds none, "Import
-  from another browser…". Pick one, then Next, and Chromium's import dialog
-  opens on that browser once the setup is over, where you choose what to
-  bring. "Start fresh" (the first choice) or the step's Skip imports
-  nothing, even if you picked a browser before. The setup never waits for the
-  list: if finding the browsers (or loading the search engines, which waits
-  for your keyring) takes more than a few seconds, the step offers "Import
-  from another browser…" and the list replaces it once it is ready.
+  from another browser…". If it finds a Chromium-based browser (Helium,
+  Chrome, Brave, Arc...), it picks the one you used last for you, its "All
+  profiles" when it has several, and the button reads **Import from
+  Helium**. Press it and everything that browser has comes along: nothing
+  to tick. **Choose what to bring** lists the items, all ticked, if you want
+  less.
+  - **The browser still open**: the step says "Quit Helium to continue" and
+    waits. Koan never quits it or sends it anything. Once it has quit, the
+    import starts by itself, with no other click (Cancel goes back to the
+    list). Koan sees that a Chromium-based browser is open from its
+    profile's `SingletonLock` and the lock on its History database on Linux
+    (a crash's leftover lock doesn't count), and from its running app on
+    the Mac.
+  - **One keychain prompt** (macOS): the step says first that macOS will ask
+    once for the browser's key; passwords, sign-ins and cards share that one
+    answer. On Linux the key comes from your keyring without a prompt
+    (KWallet may ask once).
+  - **Progress, then a summary**: each item turns into a check as it comes
+    along, then "Everything from Helium is here", with what can't come
+    along (sites that tie a sign-in to that browser on this device, and its
+    passkeys, may ask you to sign in again).
+  - **Then**: "Make Koan your default browser" (left out when it already
+    is): **Make Koan the default** shows the system's own confirmation on
+    the Mac; **Not now** moves on. When the import brought the browser's
+    settings, the search engine step is left out: its default search
+    engine came along.
+  - Safari and Firefox import the same way. A bookmarks file, or "Import
+    from another browser…", opens Chromium's import dialog once the setup is
+    over. "Start fresh" (the first choice) or the step's Skip imports
+    nothing.
+  - Koan remembers the browser you imported from (also from Settings).
+  The setup never waits for the list: if finding the browsers (or loading
+  the search engines, which waits for your keyring) takes more than a few
+  seconds, the step offers "Import from another browser…" and the list
+  replaces it once it is ready.
 - **Colours** (the Zen look only, as Zen's welcome; the shadcn look has no
   Space themes): "Your space, your colors." Zen's theme picker opens on the
   card; what you pick there is your first Space's theme, shown on the
@@ -1602,7 +1630,8 @@ profile's name. A Chromium-based one (Arc, Dia, Chrome, Brave, Edge,
 Vivaldi, Chromium, Helium) with two profiles or more is listed first as
 **All profiles**, picked by default: one import brings every profile's
 bookmarks, history, saved passwords, search engines and form entries.
-Pick what to bring in the dialog, then Import.
+In the welcome, one click brings everything (above); in Settings, pick
+what to bring in the dialog, then Import.
 
 - **Profiles as Koan profiles** (Helium, Chrome and the other Chromium
   browsers but Arc, below; with All profiles and **Spaces and pinned

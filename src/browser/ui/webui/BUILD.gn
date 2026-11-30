@@ -36,6 +36,7 @@ source_set("webui") {
     "//chrome/browser:browser_process",
     "//chrome/browser:shell_integration",
     "//chrome/browser/importer",
+    "//chrome/browser/lifetime",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/regional_capabilities",
     "//chrome/browser/search_engines",
@@ -193,8 +194,10 @@ action("welcome_resources") {
     "resources/welcome_icons/engine-startpage.svg",
     "resources/welcome_icons/engine-yahoo.svg",
     "resources/welcome_icons/engine-yandex.svg",
+    "resources/welcome_icons/globe.svg",
     "resources/welcome_icons/hard-drive-download.svg",
     "resources/welcome_icons/keyboard.svg",
+    "resources/welcome_icons/loader-circle.svg",
     "resources/welcome_icons/palette.svg",
     "resources/welcome_icons/search.svg",
     "resources/welcome_icons/sparkles.svg",
@@ -253,11 +256,16 @@ action("welcome_resources") {
     "kKoanWelcomeIconEngineYandex=" +
         rebase_path("resources/welcome_icons/engine-yandex.svg",
                     root_build_dir),
+    "kKoanWelcomeIconGlobe=" +
+        rebase_path("resources/welcome_icons/globe.svg", root_build_dir),
     "kKoanWelcomeIconHardDriveDownload=" +
         rebase_path("resources/welcome_icons/hard-drive-download.svg",
                     root_build_dir),
     "kKoanWelcomeIconKeyboard=" +
         rebase_path("resources/welcome_icons/keyboard.svg", root_build_dir),
+    "kKoanWelcomeIconLoaderCircle=" +
+        rebase_path("resources/welcome_icons/loader-circle.svg",
+                    root_build_dir),
     "kKoanWelcomeIconPalette=" +
         rebase_path("resources/welcome_icons/palette.svg", root_build_dir),
     "kKoanWelcomeIconSearch=" +

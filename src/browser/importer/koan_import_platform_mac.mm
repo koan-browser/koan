@@ -27,6 +27,19 @@ std::optional<std::string> ReadKeychainSecret(std::string_view service,
   return std::string(base::as_string_view(*secret));
 }
 
+bool IsAppRunning(std::string_view bundle_id) {
+  // Running apps only: never a message to the app.
+  NSArray<NSRunningApplication*>* apps = [NSRunningApplication
+      runningApplicationsWithBundleIdentifier:base::SysUTF8ToNSString(
+                                                  bundle_id)];
+  for (NSRunningApplication* app in apps) {
+    if (!app.terminated) {
+      return true;
+    }
+  }
+  return false;
+}
+
 std::string AppIconDataUrl(std::string_view bundle_id) {
   constexpr NSInteger kSize = 64;
   @autoreleasepool {

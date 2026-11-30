@@ -1,1 +1,5 @@
 --force-first-run
+# Other browsers are looked for in an empty folder of the run's, never the
+# user's: the import step then picks none (it picks a Chromium-based browser
+# it finds, and its Import would bring the user's data in, #648).
+--koan-import-test-root={profile}/import-root

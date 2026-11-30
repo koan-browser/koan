@@ -44,7 +44,7 @@ const HUNTER2 = LINUX ? '76313158186cf88abd515a1cd36afe2d4d93ca'
 // The browsers' folders under the test root (koan_import_sources.cc's
 // table for the platform) and their Safe Storage items.
 const ZEN_DIR = LINUX ? '.zen' : 'zen';
-const CHROME_DIR = LINUX ? path.join('.config', 'google-chrome') : path.join('Google', 'Chrome');
+export const CHROME_DIR = LINUX ? path.join('.config', 'google-chrome') : path.join('Google', 'Chrome');
 const HELIUM_DIR = LINUX ? path.join('.config', 'net.imput.helium') : 'net.imput.helium';
 // Helium on Linux keeps Chromium's keyring names.
 const HELIUM_SAFE_STORAGE = LINUX ? 'Chromium Safe Storage' : 'Helium Storage Key';

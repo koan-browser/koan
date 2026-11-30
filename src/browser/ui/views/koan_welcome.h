@@ -141,7 +141,8 @@ class KoanWelcome : public content::WebContentsObserver,
   void MaybeShow();
   void Show();
   // "Start browsing": closes the screen, then opens the import dialog if the
-  // import step picked a browser.
+  // import step asked for it (a bookmarks file, or no browser found; a
+  // browser is imported on the step itself, #648).
   void Finish();
   // Skip setup, Esc, the page's renderer gone or the page never loading:
   // closes the screen, applying nothing more.
@@ -166,7 +167,7 @@ class KoanWelcome : public content::WebContentsObserver,
   // Where Esc is registered while the screen shows.
   raw_ptr<views::FocusManager> focus_manager_ = nullptr;
   bool pending_ = false;
-  // The import step picked a browser: its import opens after the screen.
+  // The import step asked for Chromium's import dialog after the screen.
   bool import_ = false;
   // Finish() ran: it applies once.
   bool finishing_ = false;

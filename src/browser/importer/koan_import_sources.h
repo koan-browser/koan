@@ -5,12 +5,14 @@
 #ifndef KOAN_BROWSER_IMPORTER_KOAN_IMPORT_SOURCES_H_
 #define KOAN_BROWSER_IMPORTER_KOAN_IMPORT_SOURCES_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
+#include "base/values.h"
 #include "build/build_config.h"
 #include "components/user_data_importer/common/importer_data_types.h"
 #include "components/user_data_importer/common/importer_type.h"
@@ -201,6 +203,21 @@ void SetPreferredSource(const user_data_importer::SourceProfile& source);
 // Moves the preferred source, if `profiles` has it, to the front.
 void MovePreferredSourceFirst(
     std::vector<user_data_importer::SourceProfile>& profiles);
+
+// The source of an import, as the koan.import.source pref keeps it (#648;
+// #655's "Replace with Helium's data"): "engine" ("chromium", "gecko" or
+// "other"), "importer_type", "path" (its source_path: a profile's folder,
+// or the "User Data" folder of an "All profiles" source), "all_profiles",
+// "name" (the browser's) and "profile" (the profile's, or
+// kAllProfilesName). Written by every import from a browser
+// (MaybeStartKoanImport()), from the welcome or Settings.
+base::DictValue SavedImportSource(
+    const user_data_importer::SourceProfile& source);
+// The index in `sources` (a detection's) of the source `saved` names, by
+// its importer and path; nullopt if it is gone (its folder deleted).
+std::optional<size_t> FindSavedImportSource(
+    const base::DictValue& saved,
+    base::span<const user_data_importer::SourceProfile> sources);
 
 #if BUILDFLAG(IS_LINUX)
 // Linux (koan_import_icons_linux.cc): the folders apps' icons are under

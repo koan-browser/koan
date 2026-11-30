@@ -12,12 +12,15 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/importer/importer_list.h"
+#include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/regional_capabilities/regional_capabilities_service_factory.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
@@ -32,6 +35,7 @@
 #include "content/public/browser/web_ui.h"
 #include "koan/browser/importer/koan_import_platform.h"
 #include "koan/browser/importer/koan_import_sources.h"
+#include "koan/browser/importer/koan_one_click_import.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_welcome_shortcuts.h"
 #include "koan/browser/ui/webui/koan_welcome_host.h"
@@ -106,6 +110,43 @@ const KoanWelcomeHost* GetHost(content::WebUI* web_ui) {
   return KoanWelcomeHost::FromWebContents(web_ui->GetWebContents());
 }
 
+// The items of an import, for the page: [{bit, label}], with each one's
+// progress when `import` runs.
+base::ListValue ItemRows(uint16_t items,
+                         const importer::OneClickImport* import = nullptr) {
+  base::ListValue rows;
+  for (const importer::OneClickItem& item : importer::ListItems(items)) {
+    base::DictValue row =
+        base::DictValue().Set("bit", item.bit).Set("label", item.label);
+    if (import) {
+      switch (import->item_state(item.bit)) {
+        case importer::OneClickImport::ItemState::kPending:
+          row.Set("state", "pending");
+          break;
+        case importer::OneClickImport::ItemState::kActive:
+          row.Set("state", "active");
+          break;
+        case importer::OneClickImport::ItemState::kDone:
+          row.Set("state", "done");
+          break;
+      }
+    }
+    rows.Append(std::move(row));
+  }
+  return rows;
+}
+
+// Whether the page says, before the import, that macOS asks once for the
+// browser's key (only macOS asks; Linux's keyring doesn't).
+bool ShowsKeychainNote(const user_data_importer::SourceProfile& source,
+                       uint16_t items) {
+#if BUILDFLAG(IS_MAC)
+  return importer::NeedsSafeStorageKey(source, items);
+#else
+  return false;
+#endif
+}
+
 }  // namespace
 
 KoanWelcomeHandler::KoanWelcomeHandler(Profile* profile) : profile_(profile) {}
@@ -119,6 +160,9 @@ void KoanWelcomeHandler::OnJavascriptDisallowed() {
   engines_loaded_ = {};
   data_timeout_.Stop();
   callback_id_.reset();
+  // A wait for the browser to quit ends; an import already running finishes
+  // on its own.
+  one_click_.reset();
 }
 
 void KoanWelcomeHandler::RegisterMessages() {
@@ -129,6 +173,10 @@ void KoanWelcomeHandler::RegisterMessages() {
   add("getWelcomeData", &KoanWelcomeHandler::HandleGetWelcomeData);
   add("setShortcuts", &KoanWelcomeHandler::HandleSetShortcuts);
   add("import", &KoanWelcomeHandler::HandleImport);
+  add("startImport", &KoanWelcomeHandler::HandleStartImport);
+  add("cancelImport", &KoanWelcomeHandler::HandleCancelImport);
+  add("getDefaultBrowser", &KoanWelcomeHandler::HandleGetDefaultBrowser);
+  add("setDefaultBrowser", &KoanWelcomeHandler::HandleSetDefaultBrowser);
   add("setSearchEngine", &KoanWelcomeHandler::HandleSetSearchEngine);
   add("finish", &KoanWelcomeHandler::HandleFinish);
   add("skip", &KoanWelcomeHandler::HandleSkip);
@@ -220,16 +268,24 @@ base::ListValue KoanWelcomeHandler::ImportSourceRows() {
     // with the browser's app icon when it is installed (Zen's welcome shows
     // each browser's logo).
     const std::string_view bundle_id = importer::BundleIdOf(source);
-    sources.Append(base::DictValue()
-                       .Set("name", source.importer_name)
-                       .Set("profile", source.profile)
-                       .Set("icon", bundle_id.empty()
-                                        ? std::string()
-                                        : importer::AppIconDataUrl(bundle_id))
-                       // Zen's and Arc's Spaces and pinned tabs (#363), or a
-                       // Chromium browser's profiles as Spaces (#607).
-                       .Set("spaces", (source.services_supported &
-                                       importer::kSpacesImportItem) != 0));
+    const uint16_t items = importer::OneClickItemsOf(source);
+    sources.Append(
+        base::DictValue()
+            .Set("name", source.importer_name)
+            .Set("profile", source.profile)
+            .Set("icon", bundle_id.empty()
+                             ? std::string()
+                             : importer::AppIconDataUrl(bundle_id))
+            // What its one-click import brings (#648): every item it has,
+            // each of which the user may untick.
+            .Set("items", ItemRows(items))
+            // The welcome picks a Chromium-based browser for the user.
+            .Set("chromium", importer::IsChromiumProfileSource(source))
+            // A bookmarks file needs its file picked: Chromium's import
+            // dialog, after the setup.
+            .Set("dialog", source.importer_type ==
+                               user_data_importer::TYPE_BOOKMARKS_FILE)
+            .Set("keychainNote", ShowsKeychainNote(source, items)));
     import_sources_.push_back(source);
   }
   importer_list_.reset();
@@ -367,30 +423,158 @@ void KoanWelcomeHandler::HandleSetShortcuts(const base::ListValue& args) {
 }
 
 void KoanWelcomeHandler::HandleImport(const base::ListValue& args) {
-  // [whether a browser is picked, its index in the list, whether to bring
-  // its Spaces and pinned tabs]: Chromium's import dialog after the screen,
-  // where the user picks what to bring along, opens on that browser (as
-  // Zen's welcome opens its wizard on one browser), with its Spaces
-  // checkbox as the step's.
+  // [whether Chromium's import dialog opens after the screen, the browser's
+  // index in the list]: a bookmarks file (the dialog picks it), or no
+  // browser found ("Import from another browser…"); `false` ("Start fresh",
+  // the step skipped) opens nothing. A browser is imported right on the
+  // step instead (startImport).
   if (args.empty() || !args[0].is_bool()) {
     return;
   }
   if (args.size() > 1 && args[1].is_int() && args[1].GetInt() >= 0 &&
       static_cast<size_t>(args[1].GetInt()) < import_sources_.size() &&
       GetHost(web_ui())) {
-    const user_data_importer::SourceProfile& source =
-        import_sources_[static_cast<size_t>(args[1].GetInt())];
-    importer::SetPreferredSource(source);
-    if (args.size() > 2 && args[2].is_bool() &&
-        (source.services_supported & importer::kSpacesImportItem)) {
-      profile_->GetPrefs()->SetBoolean(prefs::kImportDialogSpaces,
-                                       args[2].GetBool());
-    }
+    importer::SetPreferredSource(
+        import_sources_[static_cast<size_t>(args[1].GetInt())]);
   }
   if (const KoanWelcomeHost* host = GetHost(web_ui());
       host && host->callbacks().import) {
     host->callbacks().import.Run(args[0].GetBool());
   }
+}
+
+void KoanWelcomeHandler::HandleStartImport(const base::ListValue& args) {
+  // [the browser's index in the list, the items to bring]: everything the
+  // browser has unless the user unticked some.
+  const KoanWelcomeHost* host = GetHost(web_ui());
+  if (!host || args.size() < 2 || !args[0].is_int() || !args[1].is_int() ||
+      args[0].GetInt() < 0 ||
+      static_cast<size_t>(args[0].GetInt()) >= import_sources_.size()) {
+    return;
+  }
+  // (Never a second import while one runs: the page offers none.)
+  if (one_click_ &&
+      one_click_->state() == importer::OneClickImport::State::kImporting) {
+    return;
+  }
+  const user_data_importer::SourceProfile& source =
+      import_sources_[static_cast<size_t>(args[0].GetInt())];
+  const uint16_t items = static_cast<uint16_t>(
+      args[1].GetInt() & importer::OneClickItemsOf(source));
+  if (!items) {
+    return;
+  }
+  // Settings > Import opens on it from now on.
+  importer::SetPreferredSource(source);
+  // The import runs here: nothing opens after the screen.
+  if (host->callbacks().import) {
+    host->callbacks().import.Run(false);
+  }
+  // (The import tells this handler, which owns it.)
+  one_click_ = std::make_unique<importer::OneClickImport>(
+      profile_, source, items,
+      web_ui()->GetWebContents()->GetTopLevelNativeWindow(),
+      base::BindRepeating(&KoanWelcomeHandler::OnImportChanged,
+                          base::Unretained(this)));
+  one_click_->Start();
+  OnImportChanged();
+}
+
+void KoanWelcomeHandler::HandleCancelImport(const base::ListValue& args) {
+  // Back while the browser is open: no import. One already running goes on.
+  if (one_click_ &&
+      one_click_->state() != importer::OneClickImport::State::kImporting &&
+      one_click_->state() != importer::OneClickImport::State::kDone) {
+    one_click_.reset();
+  }
+}
+
+void KoanWelcomeHandler::OnImportChanged() {
+  if (IsJavascriptAllowed()) {
+    FireWebUIListener("import-changed", ImportState());
+  }
+}
+
+base::DictValue KoanWelcomeHandler::ImportState() const {
+  const importer::OneClickImport& import = *one_click_;
+  std::string_view state;
+  switch (import.state()) {
+    case importer::OneClickImport::State::kChecking:
+      state = "checking";
+      break;
+    case importer::OneClickImport::State::kWaitingForQuit:
+      state = "waiting";
+      break;
+    case importer::OneClickImport::State::kImporting:
+      state = "importing";
+      break;
+    case importer::OneClickImport::State::kDone:
+      state = "done";
+      break;
+  }
+  const bool succeeded = import.succeeded();
+  // What can't come along, whatever Koan does (#642).
+  base::ListValue notes;
+  if (succeeded && (import.items() & user_data_importer::COOKIES)) {
+    notes.Append(
+        u"Sites that tie a sign-in to " + import.source().importer_name +
+        u" on this device, and passkeys kept in " +
+        import.source().importer_name + u", may ask you to sign in again.");
+  }
+  return base::DictValue()
+      .Set("state", state)
+      .Set("browser", import.source().importer_name)
+      .Set("items", ItemRows(import.items(), &import))
+      .Set("keychainNote", ShowsKeychainNote(import.source(), import.items()))
+      .Set("succeeded", succeeded)
+      // Its settings brought its default search engine (#647): the search
+      // step has nothing to ask.
+      .Set("searchImported",
+           succeeded && (import.items() & importer::kSettingsImportItem))
+      // #661: Koan restarts once, at "Start browsing", to finish.
+      .Set("restart",
+           succeeded && importer::NeedsRestartToFinishImport(profile_))
+      .Set("notes", std::move(notes));
+}
+
+void KoanWelcomeHandler::HandleGetDefaultBrowser(const base::ListValue& args) {
+  // [callback]: "default", "other" (Koan can be made the default) or
+  // "unavailable".
+  if (args.empty()) {
+    return;
+  }
+  AllowJavascript();
+  base::MakeRefCounted<shell_integration::DefaultBrowserWorker>()
+      ->StartCheckIsDefault(
+          base::BindOnce(&KoanWelcomeHandler::ResolveDefaultBrowser,
+                         weak_factory_.GetWeakPtr(), args[0].Clone()));
+}
+
+void KoanWelcomeHandler::HandleSetDefaultBrowser(const base::ListValue& args) {
+  // [callback]: the system's own confirmation (macOS asks), then the state.
+  if (args.empty() || !GetHost(web_ui())) {
+    return;
+  }
+  AllowJavascript();
+  base::MakeRefCounted<shell_integration::DefaultBrowserWorker>()
+      ->StartSetAsDefault(
+          base::BindOnce(&KoanWelcomeHandler::ResolveDefaultBrowser,
+                         weak_factory_.GetWeakPtr(), args[0].Clone()));
+}
+
+void KoanWelcomeHandler::ResolveDefaultBrowser(
+    base::Value callback_id,
+    shell_integration::DefaultWebClientState state) {
+  std::string_view result = "unavailable";
+  if (state == shell_integration::IS_DEFAULT) {
+    result = "default";
+  } else if ((state == shell_integration::NOT_DEFAULT ||
+              state == shell_integration::OTHER_MODE_IS_DEFAULT) &&
+             shell_integration::GetDefaultBrowserSetPermission() !=
+                 shell_integration::SET_DEFAULT_NOT_ALLOWED) {
+    result = "other";
+  }
+  ResolveJavascriptCallback(callback_id, base::Value(result));
 }
 
 void KoanWelcomeHandler::HandleSetSearchEngine(const base::ListValue& args) {
@@ -423,9 +607,19 @@ void KoanWelcomeHandler::HandleSetSearchEngine(const base::ListValue& args) {
 }
 
 void KoanWelcomeHandler::HandleFinish(const base::ListValue& args) {
-  if (const KoanWelcomeHost* host = GetHost(web_ui());
-      host && host->callbacks().finish) {
-    host->callbacks().finish.Run();
+  const KoanWelcomeHost* host = GetHost(web_ui());
+  if (!host || !host->callbacks().finish) {
+    return;
+  }
+  // #661: what the import staged is applied at the next start, so Koan
+  // restarts by itself, once, as the screen closes ("Start browsing").
+  const bool restart = one_click_ && one_click_->succeeded() &&
+                       importer::NeedsRestartToFinishImport(profile_);
+  host->callbacks().finish.Run();
+  if (restart) {
+    // After the screen has closed (the finish callback's own task).
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&chrome::AttemptRestart));
   }
 }
 

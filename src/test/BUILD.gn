@@ -103,6 +103,8 @@ test("koan_unittests") {
   ]
   if (is_posix) {
     sources += [
+      # Whether a browser has its folder open (#648).
+      "//koan/browser/importer/koan_source_in_use_unittest.cc",
       "//koan/browser/remote/koan_ssh_askpass_server_unittest.cc",
       "//koan/browser/remote/koan_ssh_tunnel_platform_posix_unittest.cc",
     ]

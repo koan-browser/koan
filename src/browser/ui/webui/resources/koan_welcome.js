@@ -3,10 +3,11 @@
 // found in the LICENSE file.
 
 // chrome://koan-welcome: Koan's optional first-run setup (onboarding v2,
-// #181) in shadcn's look. Welcome, shortcuts, import, colours (the Zen look
-// only), search engine, done; every step can be skipped, and nothing changes
-// until its Next. The page
-// builds its DOM without innerHTML (WebUI pages enforce Trusted Types).
+// #181) in shadcn's look. Welcome, shortcuts, import (one click, #648), the
+// default browser (after an import), colours (the Zen look only), search
+// engine, done; every step can be skipped, and nothing changes until its
+// Next (or the import step's Import). The page builds its DOM without
+// innerHTML (WebUI pages enforce Trusted Types).
 
 import {addWebUiListener, sendWithPromise} from 'chrome://resources/js/cr.js';
 
@@ -31,17 +32,27 @@ function icon(name) {
   return el('span', {className: 'icon', 'data-icon': name, 'aria-hidden': true});
 }
 
+// `busy`: disabled, with a spinner (the import step while it works).
 function button(label, {primary = false, outline = false, iconBefore, iconAfter,
-                        onClick}) {
+                        busy = false, disabled = false, onClick}) {
   const element = el(
       'button', {
         type: 'button',
         className:
             `button ${primary ? 'primary' : outline ? 'outline' : 'ghost'}`,
+        disabled: busy || disabled,
       },
-      iconBefore ? icon(iconBefore) : null, el('span', {}, label),
-      iconAfter ? icon(iconAfter) : null);
-  element.addEventListener('click', onClick);
+      busy ? spinner() : iconBefore ? icon(iconBefore) : null,
+      el('span', {}, label), iconAfter && !busy ? icon(iconAfter) : null);
+  if (onClick) {
+    element.addEventListener('click', onClick);
+  }
+  return element;
+}
+
+function spinner() {
+  const element = icon('loader-circle');
+  element.classList.add('spin');
   return element;
 }
 
@@ -88,11 +99,33 @@ function engineTile(engine) {
 const gChoices = {
   shortcuts: {},  // row id -> 'zen' | 'chrome'
   importSource: 'none',
-  // Zen's and Arc's Spaces and pinned tabs, where the picked browser has
-  // them (the import dialog's checkbox starts as this).
-  importSpaces: true,
+  // The user picked a browser (or "Start fresh") themselves: the welcome no
+  // longer picks one for them.
+  importPicked: false,
+  // Browser (its value in the list) -> the items to bring, as bits; every
+  // item it has until the user unticks some.
+  importItems: {},
+  // "Choose what to bring" is open.
+  importItemsOpen: false,
   engine: null,
 };
+
+// The one-click import (#648; koan_welcome_handler.h): its state as the
+// browser side sends it ("import-changed"), from the import step's Import
+// on; null before. {state: 'checking' | 'waiting' | 'importing' | 'done',
+// browser, items: [{bit, label, state}], keychainNote, succeeded,
+// searchImported, restart, notes}.
+let gImport = null;
+
+// A Chromium-based browser found is picked for the user (the most recently
+// used, its "All profiles" when it has several), until they pick themselves.
+function preselectImportSource(data) {
+  if (gChoices.importPicked || gImport) {
+    return;
+  }
+  const index = data.importSources.findIndex(source => source.chromium);
+  gChoices.importSource = index >= 0 ? String(index) : 'none';
+}
 
 function shortcutsStep(data) {
   const preset = () => {
@@ -180,14 +213,69 @@ function shortcutsStep(data) {
 }
 
 function importStep(data) {
+  const picked = () =>
+      data.importSources[Number.parseInt(gChoices.importSource, 10)] ?? null;
+  // The picked browser's items to bring.
+  const pickedItems = () => {
+    const source = picked();
+    if (!source) {
+      return 0;
+    }
+    return gChoices.importItems[gChoices.importSource] ??
+        source.items.reduce((all, item) => all | item.bit, 0);
+  };
+  // A browser imported right here (not a bookmarks file, which Chromium's
+  // dialog picks after the setup).
+  const oneClick = () => !!picked() && !picked().dialog;
+  const name = () => gImport?.browser ?? picked()?.name ?? '';
+  const keychainNote = () => el(
+      'p', {className: 'step-note'},
+      `macOS will ask once for ${name()}'s key, so your passwords and ` +
+          'sign-ins come with you.');
+  const startImport = () => {
+    chrome.send('startImport', [
+      Number.parseInt(gChoices.importSource, 10),
+      pickedItems(),
+    ]);
+  };
   return {
     id: 'import',
     icon: 'hard-drive-download',
-    title: 'Bring your stuff along',
-    description:
-        'Import bookmarks, history and passwords from another browser. ' +
-        'You choose what to bring in the next window.',
-    render(body) {
+    get title() {
+      switch (gImport?.state) {
+        case 'waiting':
+          return `Quit ${name()} to continue`;
+        case 'checking':
+        case 'importing':
+          return `Bringing everything from ${name()}`;
+        case 'done':
+          return gImport.succeeded ? `Everything from ${name()} is here` :
+                                     'The import didn\'t finish';
+      }
+      return 'Bring your stuff along';
+    },
+    get description() {
+      switch (gImport?.state) {
+        case 'waiting':
+          return `${name()} is still open. Quit it, and the import starts ` +
+              'by itself. Koan won\'t close it for you.';
+        case 'checking':
+        case 'importing':
+          return `This takes a moment. Nothing changes in ${name()}.`;
+        case 'done':
+          return gImport.succeeded ?
+              'Here is what came along.' :
+              `Nothing came along from ${name()}. Try again, or skip this ` +
+                  'step.';
+      }
+      return 'Pick the browser you use now, and bring everything it has in ' +
+          'one click.';
+    },
+    render(body, card, welcome) {
+      if (gImport) {
+        renderImport(body);
+        return;
+      }
       const list = el('div', {
         className: 'choice-list',
         role: 'radiogroup',
@@ -227,47 +315,196 @@ function importStep(data) {
                    icon('hard-drive-download')),
         }));
       }
-      // Zen's import option: "Spaces and pinned tabs", for a browser that
-      // has them (Zen, Arc).
-      const spacesInput = el('input', {type: 'checkbox', name: 'import-spaces'});
-      spacesInput.checked = gChoices.importSpaces;
-      spacesInput.addEventListener('change', () => {
-        gChoices.importSpaces = spacesInput.checked;
-      });
-      const spaces = el(
-          'label', {className: 'check-option'}, spacesInput,
-          el('span', {className: 'checkbox', 'aria-hidden': true},
-             icon('check')),
-          el('span', {className: 'choice-text'},
-             el('span', {className: 'choice-title'}, 'Spaces and pinned tabs'),
-             el('span', {className: 'choice-detail'},
-                'Your Spaces, their pinned tabs and folders, and your ' +
-                    'Essentials.')));
-      const showSpaces = () => {
-        const index = Number.parseInt(gChoices.importSource, 10);
-        spaces.hidden = !data.importSources[index]?.spaces;
-      };
-      showSpaces();
       list.addEventListener('change', event => {
         gChoices.importSource = event.target.value;
-        showSpaces();
+        gChoices.importPicked = true;
+        welcome.refresh('import');
       });
-      body.append(list, spaces);
+      body.append(list);
+      const source = picked();
+      if (!oneClick() || !source.items.length) {
+        return;
+      }
+      // Everything is ticked; the checkboxes stay here for less.
+      const items = el('details', {className: 'import-items'},
+                       el('summary', {}, 'Choose what to bring'));
+      items.open = gChoices.importItemsOpen;
+      items.addEventListener('toggle', () => {
+        gChoices.importItemsOpen = items.open;
+      });
+      const grid = el('div', {className: 'import-item-grid'});
+      for (const item of source.items) {
+        const input = el('input', {
+          type: 'checkbox',
+          name: 'import-item',
+          value: String(item.bit),
+        });
+        input.checked = !!(pickedItems() & item.bit);
+        input.addEventListener('change', () => {
+          gChoices.importItems[gChoices.importSource] = input.checked ?
+              pickedItems() | item.bit :
+              pickedItems() & ~item.bit;
+          welcome.refresh('import');
+        });
+        grid.append(el(
+            'label', {className: 'check-option'}, input,
+            el('span', {className: 'checkbox', 'aria-hidden': true},
+               icon('check')),
+            el('span', {className: 'choice-title'}, item.label)));
+      }
+      items.append(grid);
+      body.append(items);
+      if (source.keychainNote) {
+        body.append(keychainNote());
+      }
+    },
+    foot(welcome) {
+      const back = button(
+          'Back', {iconBefore: 'arrow-left', onClick: () => welcome.back()});
+      const spacer = el('span', {className: 'spacer'});
+      const skip = button('Skip', {onClick: () => welcome.skipStep()});
+      const next = label => button(label, {
+        primary: true,
+        iconAfter: 'arrow-right',
+        onClick: () => welcome.next(),
+      });
+      switch (gImport?.state) {
+        case 'checking':
+        case 'waiting':
+          // No import while the browser is open: back to the list.
+          return [
+            button('Cancel', {
+              onClick: () => {
+                chrome.send('cancelImport');
+                gImport = null;
+                welcome.refresh('import');
+              },
+            }),
+            spacer,
+            button(`Import from ${name()}`, {primary: true, busy: true}),
+          ];
+        case 'importing':
+          return [spacer, button('Importing…', {primary: true, busy: true})];
+        case 'done':
+          if (gImport.succeeded) {
+            return [back, spacer, next('Next')];
+          }
+          return [
+            back,
+            spacer,
+            skip,
+            button('Try again', {
+              primary: true,
+              onClick: () => {
+                gImport = null;
+                startImport();
+              },
+            }),
+          ];
+      }
+      if (!oneClick()) {
+        return [back, spacer, skip, next('Next')];
+      }
+      return [
+        back,
+        spacer,
+        skip,
+        button(`Import from ${picked().name}`, {
+          primary: true,
+          iconAfter: 'arrow-right',
+          disabled: !pickedItems(),
+          onClick: startImport,
+        }),
+      ];
     },
     // Skip: nothing to import, whatever an earlier Next said.
     onSkip() {
-      gChoices.importSource = 'none';
+      if (!gImport) {
+        gChoices.importSource = 'none';
+      }
       chrome.send('import', [false]);
     },
-    // Every Next says what is picked: a browser, then Back and "Start fresh",
-    // imports nothing. The dialog then opens on the picked browser.
+    // Next with nothing imported here: "Start fresh", or Chromium's import
+    // dialog after the setup (a bookmarks file, or no browser found).
     commit() {
+      if (gImport) {
+        return;
+      }
       const index = Number.parseInt(gChoices.importSource, 10);
       chrome.send('import', [
         gChoices.importSource !== 'none',
         Number.isInteger(index) ? index : -1,
-        gChoices.importSpaces,
       ]);
+    },
+  };
+
+  // The import itself: the wait for the browser to quit, each item's
+  // progress, then what came along.
+  function renderImport(body) {
+    if (gImport.state === 'waiting') {
+      body.append(el(
+          'div', {className: 'import-wait', role: 'status'},
+          picked() ? browserTile(picked()) : initialTile(name()),
+          el('span', {className: 'choice-text'},
+             el('span', {className: 'choice-title'},
+                `Waiting for ${name()} to quit…`),
+             el('span', {className: 'choice-detail'},
+                'Quit it from its menu, or close all its windows.')),
+          spinner()));
+    }
+    if (gImport.state === 'done' && !gImport.succeeded) {
+      return;
+    }
+    const progress = el('ul', {className: 'import-progress'});
+    for (const item of gImport.items) {
+      progress.append(el(
+          'li', {'data-state': item.state},
+          item.state === 'done'   ? icon('check') :
+              item.state === 'active' ? spinner() :
+                                        el('span', {className: 'dot', 'aria-hidden': true}),
+          el('span', {}, item.label)));
+    }
+    body.append(progress);
+    if (gImport.keychainNote && gImport.state !== 'done') {
+      body.append(keychainNote());
+    }
+    for (const note of gImport.notes ?? []) {
+      body.append(el('p', {className: 'step-note'}, note));
+    }
+  }
+}
+
+// After an import: Koan as the default browser, with the system's own
+// confirmation (macOS asks). Left out when Koan already is, or can't be.
+function defaultBrowserStep(data) {
+  let setting = false;
+  return {
+    id: 'default-browser',
+    icon: 'globe',
+    title: 'Make Koan your default browser',
+    description: data.isMac ?
+        'Links you open in other apps open in Koan. macOS asks you to ' +
+            'confirm.' :
+        'Links you open in other apps open in Koan.',
+    skip: () => !gImport?.succeeded || data.defaultBrowser !== 'other',
+    foot(welcome) {
+      return [
+        button('Back', {iconBefore: 'arrow-left', onClick: () => welcome.back()}),
+        el('span', {className: 'spacer'}),
+        button('Not now', {onClick: () => welcome.skipStep()}),
+        button('Make Koan the default', {
+          primary: true,
+          onClick: async () => {
+            if (setting) {
+              return;
+            }
+            setting = true;
+            data.defaultBrowser = await sendWithPromise('setDefaultBrowser');
+            setting = false;
+            welcome.next();
+          },
+        }),
+      ];
     },
   };
 }
@@ -335,8 +572,9 @@ function searchStep(data) {
             'You can change it later in Settings.' :
         'It answers what you type in the address bar. You can change it ' +
             'later in Settings.',
-    // Skipped when a policy sets the engine (no engines then).
-    skip: () => !data.engines.length,
+    // Skipped when a policy sets the engine (no engines then), or when the
+    // import brought the browser's own (its settings, #647).
+    skip: () => !data.engines.length || !!gImport?.searchImported,
     render(body) {
       const list = el('div', {
         className: 'choice-list',
@@ -380,13 +618,20 @@ function getSteps(data) {
     },
     shortcutsStep(data),
     importStep(data),
+    defaultBrowserStep(data),
     ...(data.themePicker ? [colorsStep(data)] : []),
     searchStep(data),
     {
       id: 'done',
       icon: 'circle-check-big',
       title: 'You\'re all set',
-      description: 'Enjoy browsing.',
+      // #661: Koan restarts once as the setup closes, to finish the import.
+      get description() {
+        return gImport?.restart ?
+            `Koan restarts once to finish bringing your sign-ins from ${
+                gImport.browser}.` :
+            'Enjoy browsing.';
+      },
     },
   ];
 }
@@ -448,10 +693,11 @@ class Welcome {
   }
 
   // Data that came after the page did (the browsers found, the engines
-  // loaded): the step dots, and the step if it is the one showing.
+  // loaded, the import's progress): the step dots, and the step if it is the
+  // one showing (in place, without the entry animation).
   refresh(stepId) {
     if (this.#step.id === stepId) {
-      this.#render();
+      this.#render(/*animate=*/ false);
       return;
     }
     for (const [i, item] of
@@ -460,7 +706,7 @@ class Welcome {
     }
   }
 
-  #render() {
+  #render(animate = true) {
     const step = this.#step;
     const last = this.#index === this.#steps.length - 1;
     for (const [i, item] of
@@ -473,19 +719,23 @@ class Welcome {
 
     const card = document.getElementById('welcome-card');
     card.setAttribute('step', step.id);
-    card.removeAttribute('entering');
-    // (Restarts the entry animation.)
-    void card.offsetWidth;
-    card.setAttribute('entering', '');
+    if (animate) {
+      card.removeAttribute('entering');
+      // (Restarts the entry animation.)
+      void card.offsetWidth;
+      card.setAttribute('entering', '');
+    }
 
     const head = el('div', {className: 'step-head'},
                     el('div', {className: 'step-badge'}, icon(step.icon)),
                     el('h1', {id: 'welcome-title'}, step.title),
                     el('p', {}, step.description));
     const body = el('div', {className: 'step-body'});
-    step.render?.(body, card);
+    step.render?.(body, card, this);
     const foot = el('div', {className: 'step-foot'});
-    if (step.id === 'welcome') {
+    if (step.foot) {
+      foot.append(...step.foot(this));
+    } else if (step.id === 'welcome') {
       foot.append(
           button('Get started', {
             primary: true,
@@ -633,11 +883,25 @@ async function start() {
     gChoices.shortcuts[row.id] = row.chosen;
   }
   gChoices.engine = data.defaultEngine;
+  preselectImportSource(data);
   gWelcome = new Welcome(getSteps(data));
   // The page is answered within a few seconds with what is ready; the rest
   // comes when it is (koan_welcome_handler.h).
   addWebUiListener('import-sources-changed', sources => {
     data.importSources = sources;
+    preselectImportSource(data);
+    gWelcome.refresh('import');
+  });
+  addWebUiListener('import-changed', state => {
+    const wasDone = gImport?.state === 'done';
+    gImport = state;
+    if (state.state === 'done' && state.succeeded && !wasDone) {
+      // Whether to offer making Koan the default browser next.
+      sendWithPromise('getDefaultBrowser').then(result => {
+        data.defaultBrowser = result;
+        gWelcome.refresh('default-browser');
+      });
+    }
     gWelcome.refresh('import');
   });
   addWebUiListener('engines-changed', engines => {
