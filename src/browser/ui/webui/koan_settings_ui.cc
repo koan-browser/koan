@@ -277,6 +277,8 @@ void ExtendSettingsUI(content::WebUI& web_ui,
   source.AddString("koanImportSettings", "Settings and site permissions");
   // Another Chromium browser's last session (#646).
   source.AddString("koanImportOpenTabs", "Open tabs");
+  // Its extensions checkbox, for a Chromium-based browser (#645).
+  source.AddString("koanImportExtensions", "Extensions and their settings");
   // Its last step after an import whose Spaces have their own profiles
   // (Arc's, #481).
   source.AddString("koanImportSpaceProfiles",
@@ -322,6 +324,8 @@ void AddImportDialogItems(uint16_t services_supported,
                                        importer::kOpenTabsImportItem) != 0);
   browser_profile.Set("koanCookies",
                       (services_supported & user_data_importer::COOKIES) != 0);
+  browser_profile.Set("koanExtensions", (services_supported &
+                                         importer::kExtensionsImportItem) != 0);
 }
 
 uint16_t GetImportDialogItems(const base::DictValue& types) {
@@ -337,6 +341,9 @@ uint16_t GetImportDialogItems(const base::DictValue& types) {
   }
   if (types.FindBool(prefs::kImportDialogCookies).value_or(false)) {
     items |= user_data_importer::COOKIES;
+  }
+  if (types.FindBool(prefs::kImportDialogExtensions).value_or(false)) {
+    items |= importer::kExtensionsImportItem;
   }
   return items;
 }

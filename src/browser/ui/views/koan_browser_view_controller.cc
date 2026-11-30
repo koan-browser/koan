@@ -50,6 +50,7 @@
 #include "koan/browser/ui/views/koan_download_animation.h"
 #include "koan/browser/ui/views/koan_folder_controller.h"
 #include "koan/browser/ui/views/koan_glance_controller.h"
+#include "koan/browser/ui/views/koan_import_summary.h"
 #include "koan/browser/ui/views/koan_library.h"
 #include "koan/browser/ui/views/koan_loading_indicator.h"
 #include "koan/browser/ui/views/koan_media_controller.h"
@@ -232,6 +233,8 @@ void KoanBrowserViewController::CreateFor(BrowserView* browser_view) {
   // Once From() finds the controller: the policy's rows ask it which of
   // them this window has (Spaces).
   InstallCommandPolicy(browser_view);
+  // An earlier import's extensions still to install (#645).
+  ResumePendingExtensionImport(browser_view->GetProfile());
 }
 
 // static
