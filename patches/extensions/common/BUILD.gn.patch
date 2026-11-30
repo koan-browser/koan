@@ -1,0 +1,11 @@
+diff --git a/extensions/common/BUILD.gn b/extensions/common/BUILD.gn
+--- a/extensions/common/BUILD.gn
++++ b/extensions/common/BUILD.gn
+@@ -614,6 +614,7 @@
+     "//extensions:extensions_resources",
+     "//extensions/common/api",
+     "//extensions/strings",
++    "//koan/browser:features",
+     "//net",
+     "//services/device/public/cpp/usb",
+     "//services/device/public/mojom:usb",
