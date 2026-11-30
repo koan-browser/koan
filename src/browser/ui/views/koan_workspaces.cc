@@ -2075,12 +2075,12 @@ void KoanWorkspaceController::EnsureOneSpaceShown() {
   // Loose tabs (dragged in from another window, unpinned, from an older
   // Koan) join the active Space, or a new one.
   std::vector<int> loose;
-  int index = 0;
+  int tab_index = 0;
   for (const tabs::TabInterface* tab : *model) {
     if (!tab->IsPinned() && !tab->GetGroup()) {
-      loose.push_back(index);
+      loose.push_back(tab_index);
     }
-    ++index;
+    ++tab_index;
   }
   std::vector<SpaceInfo> spaces = GetSpaces();
   if (spaces.empty() && loose.empty()) {

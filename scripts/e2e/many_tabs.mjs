@@ -212,6 +212,51 @@ check('Clear closes the Space\'s unpinned tabs', left <= 4, `${left} tabs left`)
 check('Clear is quick', results.clearMs < LIMITS.clear,
       `${results.clearMs} ms (limit ${LIMITS.clear})`);
 
+// The sidebar after the batch: the closed tabs' views are gone and the Space
+// shows one row, its selected tab (the empty tabs have none).
+await sleep(1500);
+{
+  const ui2 = await connect(`ws://127.0.0.1:${UI_PORT}/0`);
+  await ui2.send('DOM.enable');
+  await ui2.send('CSS.enable');
+  const doc = (await ui2.send('DOM.getDocument', { depth: -1 }, undefined, 120000)).result?.root;
+  const tabViews = [];
+  const walk = n => {
+    const a = n.attributes ?? [];
+    if (n.nodeName === 'View' && a[a.indexOf('class') + 1] === 'TabView') tabViews.push(n.nodeId);
+    for (const c of n.children ?? []) walk(c);
+  };
+  if (doc) walk(doc);
+  // Shown with a height, ancestors included: read each tab view's chain.
+  const props = async nodeId => {
+    const r = await ui2.send('CSS.getMatchedStylesForNode', { nodeId });
+    const p = {};
+    for (const rule of r.result?.matchedCSSRules ?? []) {
+      for (const prop of rule.rule.style.cssProperties) p[prop.name] = prop.value;
+    }
+    return p;
+  };
+  const parents = new Map();
+  const index = (n, parent) => {
+    parents.set(n.nodeId, parent);
+    for (const c of n.children ?? []) index(c, n.nodeId);
+  };
+  if (doc) index(doc, null);
+  let rows = 0;
+  for (const id of tabViews) {
+    const own = await props(id);
+    let shown = own.Visible !== 'false' && Number(own.Height) > 1;
+    for (let p = parents.get(id); shown && p; p = parents.get(p)) {
+      if ((await props(p)).Visible === 'false') shown = false;
+    }
+    if (shown) rows++;
+  }
+  ui2.close();
+  check('After Clear the closed tabs\' views are gone', tabViews.length <= 4,
+        `${tabViews.length} tab views`);
+  check('...and the Space shows one tab row', rows === 1, `${rows} rows`);
+}
+
 console.log(`RESULTS ${JSON.stringify(results)}`);
 if (process.env.KOAN_PERF_REPORT) {
   fs.writeFileSync(process.env.KOAN_PERF_REPORT, JSON.stringify(results, null, 2));
