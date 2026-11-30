@@ -53,9 +53,15 @@ inline constexpr uint16_t kSpaceProfilesNote = 1 << 8;
 // cards and a few settings (koan_chromium_settings_reader.h). As
 // kSpacesImportItem, past upstream's ImportItem bits and never sent to the
 // utility process: only Chromium-format sources, which Koan imports itself,
-// offer it. (Bits 9 and 10 are reserved for the extensions and open tabs of
-// #642.)
+// offer it. (Bit 9 is reserved for the extensions of #642.)
 inline constexpr uint16_t kSettingsImportItem = 1 << 11;
+
+// Koan's "Open tabs" item (#646): the windows and tabs a Chromium-based
+// browser (not Arc, whose Spaces bring its tabs) had open when it last quit,
+// as its profile's Space's tabs (koan_imported_tabs.h). Like
+// kSpacesImportItem, never an ImportItem and never sent to the utility
+// process. Bit 1 << 9 is the extensions' (#642).
+inline constexpr uint16_t kOpenTabsImportItem = 1 << 10;
 
 // The profile name of a Chromium-based browser's "every profile in one run"
 // source (Arc's #481, the others' #631; Zen's "All profiles"), whose

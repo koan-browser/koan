@@ -171,6 +171,8 @@ class SpaceImport {
         leftovers.clear();
       }
       AddItems(space.items, *id, container, 0, std::string(), 0);
+      AddOpenTabs(space.tabs, *id, container);
+      SelectTab(*id);
       ++count;
     }
     if (const std::optional<tab_groups::TabGroupId> active =
@@ -181,6 +183,25 @@ class SpaceImport {
     }
     AddRoutes(plan, names);
     return count;
+  }
+
+  // `space`'s open tabs (WriteOpenTabs()) in the Space of its name (and
+  // profile), else in a new one.
+  void RunOpenTabs(const ImportedSpace& space) {
+    const std::optional<std::string> container = ContainerFor(space.profile);
+    for (const KoanWorkspaceController::SpaceInfo& info :
+         window_->spaces->GetSpaces()) {
+      if (info.name == space.name &&
+          (!container || info.container == *container)) {
+        AddItems(space.items, info.id, info.container, 0, std::string(), 0);
+        AddOpenTabs(space.tabs, info.id, info.container);
+        SelectTab(info.id);
+        return;
+      }
+    }
+    ImportedSpaces plan;
+    plan.spaces.push_back(space);
+    Run(plan);
   }
 
  private:
@@ -296,10 +317,12 @@ class SpaceImport {
         }
         const TabGroup* group = model()->group_model()->GetTabGroup(space);
         // An Essential that didn't fit keeps its own profile.
-        AddTab(item,
-               static_cast<int>(group->ListTabs().start()) + added_[space]++,
-               space, ContainerFor(item.profile).value_or(container),
-               std::move(data));
+        Remember(item, space,
+                 AddTab(item,
+                        static_cast<int>(group->ListTabs().start()) +
+                            added_[space]++,
+                        space, ContainerFor(item.profile).value_or(container),
+                        std::move(data)));
         continue;
       }
       // Without folders, or deeper than Koan's, a folder's tabs go where it
@@ -317,15 +340,61 @@ class SpaceImport {
     }
   }
 
+  // Adds `tabs` (another browser's open tabs, #646) to `space` (in
+  // `container`), unpinned, after its pinned tabs.
+  void AddOpenTabs(const std::vector<ImportedItem>& tabs,
+                   const tab_groups::TabGroupId& space,
+                   const std::string& container) {
+    for (const ImportedItem& item : tabs) {
+      const TabGroup* group = model()->group_model()->GetTabGroup(space);
+      std::map<std::string, std::string> data;
+      if (!container.empty()) {
+        data[containers::kContainerSessionKey] = container;
+      }
+      Remember(item, space,
+               AddRestoredTab(item,
+                              static_cast<int>(group->ListTabs().start()) +
+                                  added_[space]++,
+                              space, /*pin=*/false, data));
+    }
+  }
+
+  // Remembers `tab` as the one `space` shows if `item` was its window's
+  // selected tab (#646).
+  void Remember(const ImportedItem& item,
+                const tab_groups::TabGroupId& space,
+                tabs::TabInterface* tab) {
+    if (item.selected && tab) {
+      selected_[space] = tab->GetHandle();
+    }
+  }
+
+  // Shows the tab `space`'s source window had selected (#646): selected
+  // now if `space` is the window's active Space, else when the user
+  // switches to it.
+  void SelectTab(const tab_groups::TabGroupId& space) {
+    const auto it = selected_.find(space);
+    tabs::TabInterface* tab =
+        it == selected_.end() ? nullptr : it->second.Get();
+    if (!tab) {
+      return;
+    }
+    if (window_->spaces->GetActiveSpace() == space) {
+      model()->ActivateTabAt(model()->GetIndexOfTab(tab));
+    } else {
+      window_->spaces->SetLastActiveTab(space, tab);
+    }
+  }
+
   // An unloaded tab at `index`, in `space` (pinned to it) or else an
   // Essential, at its pinned URL with its title and label; in `container`
   // (Serialize()d, empty for none) once it loads, as a restored tab
   // (containers::SiteInstanceForRestoredTab()).
-  void AddTab(const ImportedItem& item,
-              int index,
-              const std::optional<tab_groups::TabGroupId>& space,
-              const std::string& container,
-              std::map<std::string, std::string> data) {
+  tabs::TabInterface* AddTab(const ImportedItem& item,
+                             int index,
+                             const std::optional<tab_groups::TabGroupId>& space,
+                             const std::string& container,
+                             std::map<std::string, std::string> data) {
     if (!container.empty()) {
       data[containers::kContainerSessionKey] = container;
     }
@@ -334,18 +403,38 @@ class SpaceImport {
     state.pinned_in_space = space.has_value();
     state.custom_title = item.label;
     data[kPinnedTabSessionKey] = state.Serialize();
-    sessions::SerializedNavigationEntry navigation;
-    navigation.set_index(0);
-    navigation.set_virtual_url(item.url);
-    navigation.set_title(item.title);
-    navigation.set_timestamp(base::Time::Now());
-    chrome::AddRestoredTab(
-        window_->browser, base::span_from_ref(navigation), index,
-        /*selected_navigation=*/0, /*extension_app_id=*/std::string(), space,
-        /*select=*/false, /*pin=*/!space, base::TimeTicks(), base::Time(),
+    return AddRestoredTab(item, index, space, /*pin=*/!space, data);
+  }
+
+  // An unloaded tab at `index` with `item`'s back/forward history (another
+  // browser's open tab, #646), else its URL and title alone.
+  tabs::TabInterface* AddRestoredTab(
+      const ImportedItem& item,
+      int index,
+      const std::optional<tab_groups::TabGroupId>& space,
+      bool pin,
+      const std::map<std::string, std::string>& data) {
+    std::vector<sessions::SerializedNavigationEntry> navigations =
+        item.navigations;
+    int selected_navigation = item.current_navigation;
+    if (navigations.empty()) {
+      sessions::SerializedNavigationEntry& navigation =
+          navigations.emplace_back();
+      navigation.set_index(0);
+      navigation.set_virtual_url(item.url);
+      navigation.set_title(item.title);
+      navigation.set_timestamp(base::Time::Now());
+      selected_navigation = 0;
+    }
+    content::WebContents* contents = chrome::AddRestoredTab(
+        window_->browser, navigations, index, selected_navigation,
+        /*extension_app_id=*/std::string(), space,
+        /*select=*/false, pin, base::TimeTicks(), base::Time(),
         /*storage_namespace=*/nullptr, sessions::SerializedUserAgentOverride(),
         data, /*from_session_restore=*/true,
         /*is_active_browser=*/std::nullopt);
+    return contents ? tabs::TabInterface::MaybeGetFromContents(contents)
+                    : nullptr;
   }
 
   // The source's link rules as Space routes (prefs::kSpaceRoutes) to the
@@ -389,6 +478,8 @@ class SpaceImport {
   const raw_ref<const Window> window_;
   // The tabs added to each Space so far, after which the next one goes.
   std::map<tab_groups::TabGroupId, int> added_;
+  // The tab each Space shows (#646).
+  std::map<tab_groups::TabGroupId, tabs::TabHandle> selected_;
   // The containers of the imported profiles so far, by name.
   std::map<std::u16string, std::string> containers_;
 };
@@ -405,6 +496,16 @@ size_t ImportSpaces(Profile* profile, const ImportedSpaces& plan) {
     return 0;
   }
   return SpaceImport(*window).Run(plan);
+}
+
+bool WriteOpenTabs(Profile* target, const ImportedSpace& space) {
+  const std::optional<Window> window = FindWindow(target);
+  if (!window) {
+    LOG(WARNING) << "Koan import: no window with Spaces for the open tabs";
+    return false;
+  }
+  SpaceImport(*window).RunOpenTabs(space);
+  return true;
 }
 
 }  // namespace koan

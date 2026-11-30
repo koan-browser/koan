@@ -12,6 +12,7 @@
 
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
 #include "url/gurl.h"
 
 // The "Spaces and pinned tabs" import (#363): another browser's Spaces, their
@@ -45,6 +46,14 @@ struct ImportedItem {
   // An Essential's profile, as ImportedSpace::profile (a Space's tabs take
   // their Space's).
   std::optional<std::u16string> profile;
+  // A tab's back/forward history, from another browser's last session
+  // (#646; koan_imported_tabs.h), at `current_navigation`; empty for `url`
+  // alone.
+  std::vector<sessions::SerializedNavigationEntry> navigations;
+  int current_navigation = 0;
+  // The tab the source's window had selected (#646): the one its Space
+  // shows.
+  bool selected = false;
 };
 
 struct ImportedSpace {
@@ -64,6 +73,9 @@ struct ImportedSpace {
   std::string theme;
   // Its pinned tabs and folders, in order.
   std::vector<ImportedItem> items;
+  // Its open tabs, in order, after its pinned tabs (#646: another Chromium
+  // browser's last session; koan_imported_tabs.h).
+  std::vector<ImportedItem> tabs;
   // The profile (Koan's user container, by name) its tabs open in: empty
   // for none (Arc's default profile, Koan's Default); unset where the source
   // says nothing (Zen), so the Space keeps what it has.
