@@ -4,7 +4,8 @@
 #
 #   - koan_unittests, all of them;
 #   - koan_browsertests, only the ones in KOAN_CI_BROWSER_TESTS (a gtest
-#     filter; by default the importer's, koan_import_browsertest.cc), off
+#     filter; by default the importer's, koan_import_browsertest.cc, and the
+#     background-Space guards of #691 in koan_spaces_browsertest.cc), off
 #     screen with headless Ozone as scripts/test_browser.sh runs them.
 #
 #   scripts/ci/linux_run_tests.sh <log dir>
@@ -22,8 +23,9 @@ OUT="${KOAN_CI_OUT:-$ROOT/chromium/src/out/Release}"
 # Every fixture of koan_import_browsertest.cc (Koan*ImportBrowserTest: the
 # importer's, Arc's, Helium's profiles, open tabs, cookies and site data,
 # extensions; KoanStagedSiteStorageBrowserTest: the storage swapped in at
-# restart, #661, whose PRE_ steps the launcher runs with it).
-BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-Koan*ImportBrowserTest.*:KoanStagedSiteStorageBrowserTest.*}"
+# restart, #661, whose PRE_ steps the launcher runs with it), and the
+# background-Space guards of #691 (koan_spaces_browsertest.cc).
+BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-Koan*ImportBrowserTest.*:KoanStagedSiteStorageBrowserTest.*:KoanSpacesBrowserTest.AgentTaskSpaceKeepsActiveTabAndShownSpace:KoanSpacesBrowserTest.BackgroundSpaceKeepsActiveEssentialAndShownSpace}"
 mkdir -p "$LOGS"
 cd "$ROOT/chromium/src" || exit 1
 
