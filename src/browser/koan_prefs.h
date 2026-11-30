@@ -430,6 +430,8 @@ inline constexpr char kWelcomeScreenSeen[] = "koan.welcome_screen.seen";
 // welcome's import step. Named in the hook patch to
 // import_data_dialog.html.ts: keep the name there.
 inline constexpr char kImportDialogSpaces[] = "koan.import_dialog.spaces";
+// Its "Settings and site permissions" checkbox (#647), the same way.
+inline constexpr char kImportDialogSettings[] = "koan.import_dialog.settings";
 
 // How many crashes in a row were restored silently (koan_crash_restore.h):
 // 0 after a clean launch; and when the last silent restore was a while ago.

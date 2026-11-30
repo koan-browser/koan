@@ -14,7 +14,7 @@ index 89321068222f0387855a126a3fd8ea2deca1a4bf..dcdd92196d515ed5c46004b34b89ee20
          </div>
  
          <div ?hidden="${this.hasImportStatus_(ImportDataStatus.SUCCEEDED)}">
-@@ -70,6 +75,12 @@ export function getHtml(this: SettingsImportDataDialogElement) {
+@@ -70,6 +75,18 @@ export function getHtml(this: SettingsImportDataDialogElement) {
                  pref-key="import_dialog_autofill_form_data"
                  label="$i18n{importAutofillFormData}" no-set-pref>
              </settings-checkbox>
@@ -23,6 +23,12 @@ index 89321068222f0387855a126a3fd8ea2deca1a4bf..dcdd92196d515ed5c46004b34b89ee20
 +                ?hidden="${!this.selected_.koanSpaces}"
 +                pref-key="koan.import_dialog.spaces"
 +                label="$i18n{koanImportSpaces}" no-set-pref>
++            </settings-checkbox>
++            <!-- Koan: settings and site permissions (koan_settings_ui.h). -->
++            <settings-checkbox id="koanImportDialogSettings"
++                ?hidden="${!this.selected_.koanSettings}"
++                pref-key="koan.import_dialog.settings"
++                label="$i18n{koanImportSettings}" no-set-pref>
 +            </settings-checkbox>
            </div>
          </div>

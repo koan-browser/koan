@@ -60,8 +60,8 @@ bool IsImportableUrl(const GURL& url) {
           url.SchemeIsFile());
 }
 
-// Reads `file` from a copy in `temp_dir` (with its journal or WAL): the
-// browser may be running and hold it locked.
+}  // namespace
+
 bool OpenCopy(const base::FilePath& file,
               base::ScopedTempDir& temp_dir,
               sql::Database& db) {
@@ -80,6 +80,8 @@ bool OpenCopy(const base::FilePath& file,
   }
   return db.Open(copy);
 }
+
+namespace {
 
 // Chromium's Bookmarks JSON: a node and, for a folder, its children.
 void AddBookmarkNode(const base::DictValue& node,

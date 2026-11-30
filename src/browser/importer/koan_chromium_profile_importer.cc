@@ -27,6 +27,8 @@
 #include "chrome/common/importer/importer_autofill_form_data_entry.h"
 #include "chrome/common/importer/importer_bridge.h"
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
+#include "koan/browser/importer/koan_chromium_settings_reader.h"
+#include "koan/browser/importer/koan_chromium_settings_writer.h"
 #include "koan/browser/importer/koan_import_platform.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
@@ -45,6 +47,8 @@ struct ProfileData {
   // Web Data's (#607).
   std::vector<user_data_importer::SearchEngineInfo> search_engines;
   std::vector<FormEntry> form_entries;
+  // Asked for (kSettingsImportItem, #647).
+  std::optional<BrowserSettings> settings;
   // Asked for (kSpacesImportItem) and found (Arc), or a Space per profile
   // (another browser's "All profiles").
   std::optional<ImportedSpaces> spaces;
@@ -136,6 +140,17 @@ ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
   if (!all_profiles && profiles.empty()) {
     profiles.push_back({.path = source_path});
   }
+  // The browser's Safe Storage keys, asked for once per import, when there
+  // is something to decrypt (passwords, cards).
+  std::optional<std::vector<PasswordKey>> safe_storage_keys;
+  const auto keys = [&]() -> base::span<const PasswordKey> {
+    if (!safe_storage_keys) {
+      safe_storage_keys = browser && !browser->keychain_service.empty()
+                              ? PasswordKeysOf(*browser)
+                              : std::vector<PasswordKey>();
+    }
+    return *safe_storage_keys;
+  };
   // Several profiles' bookmarks go in a folder each.
   const auto folder_of = [&](const ProfileDir& profile) {
     return profiles.size() < 2    ? std::u16string()
@@ -232,13 +247,23 @@ ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
       std::ranges::any_of(login_files, [](const base::FilePath& file) {
         return base::PathExists(file);
       })) {
-    const std::vector<PasswordKey> keys = PasswordKeysOf(*browser);
-    if (!keys.empty()) {
+    if (const base::span<const PasswordKey> login_keys = keys();
+        !login_keys.empty()) {
       for (const base::FilePath& file : login_files) {
-        std::ranges::move(ReadLogins(file, keys),
+        std::ranges::move(ReadLogins(file, login_keys),
                           std::back_inserter(data.passwords));
       }
     }
+  }
+  // Settings and site permissions (#647): the single settings of the first
+  // profile that has them (the last used first), every profile's site
+  // exceptions, zoom levels, addresses and cards.
+  if (items & kSettingsImportItem) {
+    BrowserSettings settings;
+    for (const ProfileDir& profile : profiles) {
+      MergeBrowserSettings(ReadBrowserSettings(profile.path, keys), settings);
+    }
+    data.settings = std::move(settings);
   }
   return data;
 }
@@ -262,6 +287,27 @@ void WriteSpaces(const scoped_refptr<ImporterBridge>& bridge,
   }
   if (as_item && host) {
     bridge->NotifyItemEnded(user_data_importer::FAVORITES);
+  }
+}
+
+// On the UI thread: writes the settings into `profile`, as a step of the
+// import `bridge` reports; asked for without any of upstream's items, as
+// the search engines' item (the import dialog counts an import that ended no
+// item as failed).
+void WriteSettings(const scoped_refptr<ImporterBridge>& bridge,
+                   const base::WeakPtr<ExternalProcessImporterHost>& host,
+                   const base::WeakPtr<Profile>& profile,
+                   uint16_t items,
+                   const BrowserSettings& settings) {
+  const bool as_item = !(items & user_data_importer::ALL);
+  if (as_item) {
+    bridge->NotifyItemStarted(user_data_importer::SEARCH_ENGINES);
+  }
+  if (profile) {
+    WriteBrowserSettings(profile.get(), settings);
+  }
+  if (as_item && host) {
+    bridge->NotifyItemEnded(user_data_importer::SEARCH_ENGINES);
   }
 }
 
@@ -330,6 +376,10 @@ void WriteProfile(scoped_refptr<ImporterBridge> bridge,
     }
     bridge->SetAutofillFormData(entries);
   });
+  // After the search engines, so that an imported one can be the default.
+  if (host && (items & kSettingsImportItem) && data.settings) {
+    WriteSettings(bridge, host, profile, items, *data.settings);
+  }
   if (host && (items & kSpacesImportItem) && data.spaces) {
     WriteSpaces(bridge, host, profile, items, *data.spaces);
   }
@@ -374,6 +424,9 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
                           ProfileWriter* writer,
                           base::WeakPtr<ExternalProcessImporterHost> host) {
   if (IsChromiumProfileSource(source)) {
+    if (items & kSettingsImportItem) {
+      PrepareSettingsImport(profile);
+    }
     scoped_refptr<ImporterBridge> bridge =
         base::MakeRefCounted<InProcessImporterBridge>(writer, host);
     bridge->NotifyStarted();

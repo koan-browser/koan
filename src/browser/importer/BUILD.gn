@@ -44,11 +44,15 @@ source_set("sources") {
   }
 }
 
-# Reading a Chromium-format profile (pure, unit-tested).
+# Reading a Chromium-format profile (pure, unit-tested): its data and, for
+# "Settings and site permissions" (#647), its Preferences and Web Data
+# settings.
 source_set("reader") {
   sources = [
     "koan_chromium_profile_reader.cc",
     "koan_chromium_profile_reader.h",
+    "koan_chromium_settings_reader.cc",
+    "koan_chromium_settings_reader.h",
   ]
   public_deps = [
     "//base",
@@ -56,6 +60,7 @@ source_set("reader") {
   ]
   deps = [
     ":spaces",
+    "//chrome/common:constants",
     "//crypto",
     "//sql",
     "//third_party/boringssl",
@@ -72,6 +77,8 @@ source_set("importer") {
   sources = [
     "koan_chromium_profile_importer.cc",
     "koan_chromium_profile_importer.h",
+    "koan_chromium_settings_writer.cc",
+    "koan_chromium_settings_writer.h",
     "koan_import_platform.h",
   ]
   public_deps = [
@@ -82,11 +89,27 @@ source_set("importer") {
   deps = [
     ":reader",
     ":spaces",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/autofill",
+    "//chrome/browser/content_settings:content_settings_factory",
     "//chrome/browser/importer",
+    "//chrome/browser/prefs:util",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/search_engines",
+    "//chrome/browser/ui/zoom",
+    "//chrome/common:constants",
     "//chrome/common/importer",
+    "//components/autofill/core/browser",
+    "//components/content_settings/core/browser",
+    "//components/content_settings/core/common",
+    "//components/language/core/browser",
+    "//components/prefs",
+    "//components/search_engines",
+    "//components/translate/core/browser:translate_pref_names",
+    "//content/public/browser",
     "//koan/browser:features",
     "//koan/browser/ui/views",
+    "//url",
   ]
   if (is_mac) {
     sources += [ "koan_import_platform_mac.mm" ]

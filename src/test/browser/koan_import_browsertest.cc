@@ -12,6 +12,7 @@
 // profiles only, under --koan-import-test-root: never the user's own.
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <set>
 #include <string>
@@ -24,6 +25,7 @@
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/callback.h"
+#include "base/json/json_writer.h"
 #include "base/path_service.h"
 #include "base/run_loop.h"
 #include "base/strings/cstring_view.h"
@@ -33,31 +35,52 @@
 #include "base/threading/thread_restrictions.h"
 #include "base/time/time.h"
 #include "build/build_config.h"
+#include "chrome/browser/autofill/personal_data_manager_factory.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
+#include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/importer/external_process_importer_host.h"
 #include "chrome/browser/importer/importer_list.h"
 #include "chrome/browser/importer/importer_progress_observer.h"
 #include "chrome/browser/importer/profile_writer.h"
 #include "chrome/browser/password_manager/factories/profile_password_store_factory.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/zoom/chrome_zoom_level_prefs.h"
 #include "chrome/test/base/in_process_browser_test.h"
+#include "chrome/test/base/search_test_utils.h"
 #include "chrome/test/base/ui_test_utils.h"
+#include "components/autofill/core/browser/data_manager/addresses/address_data_manager.h"
+#include "components/autofill/core/browser/data_manager/payments/payments_data_manager.h"
+#include "components/autofill/core/browser/data_manager/personal_data_manager.h"
+#include "components/autofill/core/browser/data_model/addresses/autofill_profile.h"
+#include "components/autofill/core/browser/data_model/payments/credit_card.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/test/bookmark_test_helpers.h"
+#include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/content_settings/core/common/content_settings.h"
+#include "components/content_settings/core/common/content_settings_types.h"
 #include "components/keyed_service/core/service_access_type.h"
 #include "components/password_manager/core/browser/password_store/password_store_interface.h"
 #include "components/password_manager/core/browser/password_store/password_store_results_observer.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
+#include "components/search_engines/template_url.h"
+#include "components/search_engines/template_url_data.h"
+#include "components/search_engines/template_url_data_util.h"
+#include "components/search_engines/template_url_service.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/user_data_importer/common/importer_data_types.h"
+#include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
+#include "crypto/aes_cbc.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
+#include "koan/browser/importer/koan_chromium_profile_reader.h"
+#include "koan/browser/importer/koan_chromium_settings_reader.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switches.h"
@@ -348,6 +371,76 @@ class KoanImportBrowserTest : public InProcessBrowserTest {
           "peanuts\n");
   }
 
+  // Chrome's settings (#647): in Preferences a custom default search engine,
+  // a camera exception, a zoom level and the browser's own site engagement;
+  // in Web Data an address and a card (a test number, encrypted with the
+  // Safe Storage secret of WriteChrome()).
+  void WriteChromeSettings() {
+    const base::FilePath profile =
+        root_.GetPath().AppendASCII(kChromeDir).AppendASCII("Default");
+    Write(profile.AppendASCII("Preferences"), R"({
+      "default_search_provider_data": {"template_url_data": {
+        "short_name": "Kagi", "keyword": "kagi",
+        "url": "https://kagi.example/search?q={searchTerms}",
+        "prepopulate_id": 0}},
+      "profile": {"content_settings": {"exceptions": {
+        "media_stream_camera": {"https://meet.example:443,*": {
+          "setting": 1}},
+        "site_engagement": {"https://meet.example:443,*": {
+          "setting": {"rawScore": 3.0}}}}}},
+      "partition": {"per_host_zoom_levels": {"x": {
+        "docs.example": {"zoom_level": 2.0}}}}})");
+    sql::Database db(sql::Database::Tag("Test"));
+    ASSERT_TRUE(db.Open(profile.AppendASCII("Web Data")));
+    Exec(db,
+         "CREATE TABLE addresses (guid VARCHAR PRIMARY KEY, record_type "
+         "INTEGER, use_count INTEGER NOT NULL DEFAULT 0, use_date INTEGER "
+         "NOT NULL DEFAULT 0, date_modified INTEGER NOT NULL DEFAULT 0, "
+         "language_code VARCHAR, label VARCHAR)");
+    Exec(db,
+         "CREATE TABLE address_type_tokens (guid VARCHAR, type INTEGER, "
+         "value VARCHAR, verification_status INTEGER DEFAULT 0, "
+         "observations BLOB, PRIMARY KEY (guid, type))");
+    Exec(db,
+         "INSERT INTO addresses (guid, record_type, language_code) VALUES "
+         "('6f2b3d1c-0a4e-4c7b-9d3e-2a1b0c9d8e7f', 0, 'en')");
+    // NAME_FULL, ADDRESS_HOME_CITY, ADDRESS_HOME_COUNTRY.
+    Exec(db,
+         "INSERT INTO address_type_tokens (guid, type, value, "
+         "verification_status) VALUES "
+         "('6f2b3d1c-0a4e-4c7b-9d3e-2a1b0c9d8e7f', 7, 'Ana Example', 4), "
+         "('6f2b3d1c-0a4e-4c7b-9d3e-2a1b0c9d8e7f', 33, 'Berlin', 4), "
+         "('6f2b3d1c-0a4e-4c7b-9d3e-2a1b0c9d8e7f', 36, 'DE', 4)");
+    Exec(db,
+         "CREATE TABLE credit_cards (guid VARCHAR PRIMARY KEY, name_on_card "
+         "VARCHAR, expiration_month INTEGER, expiration_year INTEGER, "
+         "card_number_encrypted BLOB, date_modified INTEGER NOT NULL DEFAULT "
+         "0, origin VARCHAR DEFAULT '', use_count INTEGER NOT NULL DEFAULT "
+         "0, use_date INTEGER NOT NULL DEFAULT 0, billing_address_id "
+         "VARCHAR, nickname VARCHAR)");
+#if BUILDFLAG(IS_MAC)
+    const std::vector<importer::PasswordKey> keys =
+        importer::MacPasswordKeys("peanuts");
+#else
+    const std::vector<importer::PasswordKey> keys =
+        importer::LinuxPasswordKeys("peanuts");
+#endif
+    const importer::PasswordKey& key = keys.back();
+    static constexpr std::array<uint8_t, 16> kIv = {
+        ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
+        ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
+    std::vector<uint8_t> number(key.prefix.begin(), key.prefix.end());
+    const std::vector<uint8_t> body = crypto::aes_cbc::Encrypt(
+        key.key, kIv, base::as_byte_span(std::string_view("4111111111111111")));
+    number.insert(number.end(), body.begin(), body.end());
+    sql::Statement card(db.GetUniqueStatement(
+        "INSERT INTO credit_cards (guid, name_on_card, expiration_month, "
+        "expiration_year, card_number_encrypted) VALUES "
+        "('c1', 'Ana Example', 12, 2031, ?)"));
+    card.BindBlob(0, number);
+    ASSERT_TRUE(card.Run());
+  }
+
 #if BUILDFLAG(IS_MAC)
   // Arc: a profile with a History; its Spaces, pinned tabs (one in a
   // folder) and Favorites in StorableSidebar.json.
@@ -578,6 +671,91 @@ IN_PROC_BROWSER_TEST_F(KoanImportBrowserTest, ImportsChrome) {
   ASSERT_EQ(1u, logins.size());
   EXPECT_EQ(kChromeLogin, logins[0].signon_realm);
   EXPECT_EQ(u"ana", logins[0].username_value);
+}
+
+// Chrome's settings (#647), alone: the default search engine, the camera
+// exception (not the site engagement), the zoom level, the address and the
+// card, reported as the search engines' item.
+IN_PROC_BROWSER_TEST_F(KoanImportBrowserTest, ImportsChromeSettings) {
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    WriteChromeSettings();
+  }
+  Profile* profile = browser()->GetProfile();
+  TemplateURLService* search =
+      TemplateURLServiceFactory::GetForProfile(profile);
+  search_test_utils::WaitForTemplateURLServiceToLoad(search);
+  const SourceProfile chrome = Find(u"Google Chrome");
+  ASSERT_TRUE(chrome.services_supported & importer::kSettingsImportItem);
+  EXPECT_EQ(
+      std::vector<user_data_importer::ImportItem>{
+          user_data_importer::SEARCH_ENGINES},
+      Import(chrome, importer::kSettingsImportItem));
+
+  const TemplateURL* engine = search->GetDefaultSearchProvider();
+  ASSERT_TRUE(engine);
+  EXPECT_EQ(u"kagi", engine->keyword());
+  EXPECT_EQ("https://kagi.example/search?q={searchTerms}", engine->url());
+
+  HostContentSettingsMap* settings =
+      HostContentSettingsMapFactory::GetForProfile(profile);
+  const GURL meet("https://meet.example/");
+  EXPECT_EQ(CONTENT_SETTING_ALLOW,
+            settings->GetContentSetting(
+                meet, meet, ContentSettingsType::MEDIASTREAM_CAMERA));
+  EXPECT_EQ(CONTENT_SETTING_ASK,
+            settings->GetContentSetting(meet, meet,
+                                        ContentSettingsType::MEDIASTREAM_MIC));
+
+  EXPECT_EQ(2.0, content::HostZoomMap::GetDefaultForBrowserContext(profile)
+                     ->GetZoomLevelForHostAndScheme("https", "docs.example"));
+
+  autofill::PersonalDataManager* data =
+      autofill::PersonalDataManagerFactory::GetForBrowserContext(profile);
+  ASSERT_TRUE(data);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return !data->address_data_manager().GetProfiles().empty() &&
+           !data->payments_data_manager().GetLocalCreditCards().empty();
+  }));
+  const autofill::AutofillProfile* address =
+      data->address_data_manager().GetProfiles()[0];
+  EXPECT_EQ(u"Ana Example", address->GetRawInfo(autofill::NAME_FULL));
+  EXPECT_EQ(u"Berlin", address->GetRawInfo(autofill::ADDRESS_HOME_CITY));
+  // The card, as Settings shows it (masked).
+  const autofill::CreditCard* card =
+      data->payments_data_manager().GetLocalCreditCards()[0];
+  EXPECT_EQ(u"1111", card->LastFourDigits());
+  EXPECT_EQ(u"Ana Example", card->GetRawInfo(autofill::CREDIT_CARD_NAME_FULL));
+  EXPECT_EQ(2031, card->expiration_year());
+
+  // Imported again: nothing twice.
+  Import(chrome, importer::kSettingsImportItem);
+  EXPECT_EQ(1u, data->address_data_manager().GetProfiles().size());
+  EXPECT_EQ(1u, data->payments_data_manager().GetLocalCreditCards().size());
+}
+
+// The Preferences names the reader assumes are upstream's: the default
+// partition's zoom key, and the default search engine's dictionary as
+// DefaultSearchManager writes it.
+IN_PROC_BROWSER_TEST_F(KoanImportBrowserTest, SettingsReaderMatchesUpstream) {
+  EXPECT_EQ("x",
+            ChromeZoomLevelPrefs::GetPartitionKeyForTesting(base::FilePath()));
+  TemplateURLData data;
+  data.SetShortName(u"Kagi");
+  data.SetKeyword(u"kagi");
+  data.SetURL("https://kagi.example/search?q={searchTerms}");
+  data.prepopulate_id = 0;
+  const std::optional<std::string> json = base::WriteJson(base::DictValue().Set(
+      "default_search_provider_data",
+      base::DictValue().Set("template_url_data",
+                            TemplateURLDataToDictionary(data))));
+  ASSERT_TRUE(json);
+  const importer::PreferencesSettings settings =
+      importer::ParsePreferences(*json);
+  ASSERT_TRUE(settings.default_search);
+  EXPECT_EQ(u"Kagi", settings.default_search->short_name);
+  EXPECT_EQ(u"kagi", settings.default_search->keyword);
+  EXPECT_EQ(data.url(), settings.default_search->url);
 }
 
 #if BUILDFLAG(IS_MAC)
