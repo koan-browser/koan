@@ -48,6 +48,9 @@ inline constexpr char kReleasesUrlPrefix[] =
 // update_manifest.py's SCHEMA and MESSAGE_PREFIX.
 inline constexpr int kManifestSchema = 1;
 inline constexpr char kSignedMessagePrefix[] = "koan-update-v1\n";
+// update_manifest.py's FLATPAK_MESSAGE_PREFIX.
+inline constexpr char kFlatpakSignedMessagePrefix[] =
+    "koan-update-flatpak-v1\n";
 
 // update_manifest.py's PLATFORMS.
 inline constexpr char kPlatformMacArm64[] = "mac-arm64";
@@ -93,6 +96,13 @@ std::string SignedMessage(std::string_view platform,
                           std::string_view sha256,
                           int64_t size);
 
+// The bytes an entry's Flatpak commit signs (update_manifest.py's
+// flatpak_message()): "koan-update-flatpak-v1\n" platform "\n" version "\n"
+// commit "\n".
+std::string FlatpakSignedMessage(std::string_view platform,
+                                 std::string_view version,
+                                 std::string_view commit);
+
 // Whether `url` is a file of one of Koan's releases
 // (https://github.com/koan-browser/koan/releases/download/<tag>/<file>, no
 // port, credentials, query or fragment), and a page under
@@ -122,6 +132,12 @@ struct UpdateInfo {
   // Not signed, informational: the release's Chromium version (may be
   // empty).
   std::string chromium;
+  // Signed with a signature of its own (FlatpakSignedMessage()), Linux only:
+  // the release's OSTree commit in Koan's Flatpak repository, 64 lowercase
+  // hex digits. Empty when the entry has none, or it doesn't verify: then
+  // Koan's Flatpak doesn't update itself to this release
+  // (koan_flatpak_installer.h), and the notice is #549's.
+  std::string flatpak_commit;
 };
 
 // Why a manifest was ignored.

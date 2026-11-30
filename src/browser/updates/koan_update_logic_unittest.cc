@@ -11,6 +11,8 @@
 #include "base/functional/callback.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/strings/strcat.h"
+#include "base/strings/string_util.h"
 #include "base/values.h"
 #include "build/build_config.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -71,6 +73,35 @@ constexpr char kBigSignature[] =
 // file (koan_update_source_unittest.cc checks that).
 constexpr char kReleasePublicKey[] =
     "9L/DeJJ6+uRRzg8UVhYmAO1G9E3OX977m+ZvJBtu3dY=";
+
+// A Flatpak entry with its OSTree commit, made with another throwaway key:
+//
+//   update_manifest.py make --platform linux-x86_64 --file Koan.flatpak \
+//     --url .../v0.0.4/Koan-0.0.4-x86_64.flatpak --version 0.0.4 \
+//     --chromium 158.0.8127.18 --notes-url .../tag/v0.0.4 \
+//     --key-file flatpak-test-key.pem --output koan-update.json \
+//     --flatpak-commit 3f5b...6e7f
+constexpr char kFlatpakTestPublicKey[] =
+    "PdiCc8bqsyTk1s6o/MkOzVHTFCpxNAJLh6TdKW2Vpjw=";
+constexpr char kFlatpakCommit[] =
+    "3f5b0c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f";
+constexpr char kFlatpakManifest[] = R"({
+  "chromium": "158.0.8127.18",
+  "notes_url": "https://github.com/koan-browser/koan/releases/tag/v0.0.4",
+  "platforms": {
+    "linux-x86_64": {
+      "flatpak_commit": "3f5b0c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f",
+      "flatpak_signature": "CsyqrvXb9033OLeWqaFxq5751zwFbClxTGu+IbuQL9TFVog+jQ1j0Gug/ahz5PfXKXKx7YydQcoHjX3W/RrtBw==",
+      "sha256": "f6afa7739a370d8a3b5fb439cbdf3cce35d2be66de6c6c7c2c7df1ffe8a31803",
+      "signature": "P1FSull5UUWUtUYL7PaLTiXM0KmK3ucq+yuwl1yior1gAmTn7IVLvE4JPsIPWd/MFJg5X5Exy+h4hVAeoaIeAg==",
+      "size": 17,
+      "url": "https://github.com/koan-browser/koan/releases/download/v0.0.4/Koan-0.0.4-x86_64.flatpak"
+    }
+  },
+  "schema": 1,
+  "version": "0.0.4"
+}
+)";
 
 PublicKey TestKey() {
   return ParsePublicKey(kTestPublicKey).value();
@@ -479,6 +510,73 @@ TEST(KoanUpdateLogicTest, FlatpakInstallCommand) {
       "https://github.com/koan-browser/koan/releases/download/v0.0.3/"
       "Koan%20$(x).flatpak");
   EXPECT_FALSE(FlatpakInstallCommand(odd, "/home/ada/Downloads"));
+}
+
+TEST(KoanUpdateLogicTest, SignsTheFlatpakCommitAsUpdateManifestPyDoes) {
+  // `update_manifest.py message --platform linux-x86_64 --version 0.0.4
+  // --flatpak-commit 3f5b...6e7f`, byte for byte.
+  EXPECT_EQ(FlatpakSignedMessage(kPlatformLinuxX8664, "0.0.4", kFlatpakCommit),
+            base::StrCat({"koan-update-flatpak-v1\nlinux-x86_64\n0.0.4\n",
+                          kFlatpakCommit, "\n"}));
+}
+
+TEST(KoanUpdateLogicTest, TakesTheFlatpakCommitOnlyIfItsSignatureVerifies) {
+  const PublicKey key = ParsePublicKey(kFlatpakTestPublicKey).value();
+  const auto parse = [&](std::string_view json) {
+    return ParseManifest(json, kPlatformLinuxX8664, key);
+  };
+  const auto edited = [](base::OnceCallback<void(base::DictValue&)> edit) {
+    base::Value value =
+        base::JSONReader::Read(kFlatpakManifest, base::JSON_PARSE_RFC).value();
+    std::move(edit).Run(
+        *value.GetDict().FindDict("platforms")->FindDict("linux-x86_64"));
+    return base::WriteJson(value).value();
+  };
+
+  ASSERT_TRUE(parse(kFlatpakManifest).has_value());
+  EXPECT_EQ(parse(kFlatpakManifest)->version, "0.0.4");
+  EXPECT_EQ(parse(kFlatpakManifest)->flatpak_commit, kFlatpakCommit);
+
+  // Without it, or with a commit or signature that doesn't verify, the
+  // release is still the signed file's, but has no commit to update to.
+  const std::vector<std::string> unusable = {
+      edited(base::BindOnce(
+          [](base::DictValue& entry) { entry.Remove("flatpak_commit"); })),
+      edited(base::BindOnce(
+          [](base::DictValue& entry) { entry.Remove("flatpak_signature"); })),
+      edited(base::BindOnce([](base::DictValue& entry) {
+        entry.Set("flatpak_commit", std::string(64, 'a'));
+      })),
+      edited(base::BindOnce([](base::DictValue& entry) {
+        entry.Set("flatpak_commit", base::ToUpperASCII(kFlatpakCommit));
+      })),
+      edited(base::BindOnce(
+          [](base::DictValue& entry) { entry.Set("flatpak_commit", 3); })),
+      edited(base::BindOnce([](base::DictValue& entry) {
+        // The file's signature in place of the commit's.
+        entry.Set("flatpak_signature", *entry.FindString("signature"));
+      })),
+      edited(base::BindOnce([](base::DictValue& entry) {
+        entry.Set("flatpak_signature", "not base64!");
+      })),
+  };
+  for (const std::string& json : unusable) {
+    const base::expected<UpdateInfo, ManifestError> update = parse(json);
+    ASSERT_TRUE(update.has_value()) << json;
+    EXPECT_EQ(update->version, "0.0.4");
+    EXPECT_TRUE(update->flatpak_commit.empty()) << json;
+  }
+
+  // Signed for another version: a commit can't be relabelled either.
+  std::string relabelled = kFlatpakManifest;
+  base::ReplaceFirstSubstringAfterOffset(
+      &relabelled, 0, "\"version\": \"0.0.4\"", "\"version\": \"0.0.5\"");
+  EXPECT_FALSE(parse(relabelled).has_value());
+
+  // Another key verifies neither.
+  EXPECT_EQ(
+      ParseManifest(kFlatpakManifest, kPlatformLinuxX8664, TestKey()).error(),
+      ManifestError::kBadSignature);
 }
 
 TEST(KoanUpdateLogicTest, KnowsThisPlatform) {
