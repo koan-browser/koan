@@ -1572,9 +1572,8 @@ A browser with several profiles is listed once per profile, under the
 profile's name. A Chromium-based one (Arc, Dia, Chrome, Brave, Edge,
 Vivaldi, Chromium, Helium) with two profiles or more is listed first as
 **All profiles**, picked by default: one import brings every profile's
-bookmarks (in a folder per profile, named after it), history, saved
-passwords, search engines and form entries, which every Koan profile
-shares anyway. Pick what to bring in the dialog, then Import.
+bookmarks, history, saved passwords, search engines and form entries.
+Pick what to bring in the dialog, then Import.
 
 - **Profiles as Koan profiles** (Helium, Chrome and the other Chromium
   browsers but Arc, below; with All profiles and **Spaces and pinned
@@ -1618,6 +1617,18 @@ shares anyway. Pick what to bring in the dialog, then Import.
   their newer format). Sign-ins bound to that browser's device key
   (Google's Device Bound Session Credentials) and passkeys kept in its own
   store may still ask you to sign in again.
+- **Each profile's history in its Koan profile** (#656; with All profiles,
+  and Arc's profiles): a profile's history is that Koan profile's, so its
+  Spaces' URL bar suggests it and the other profiles' don't (with Keep
+  history apart for each profile, on by default). This makes the Koan
+  profiles even without Spaces and pinned tabs. With the Spaces, each
+  profile's bookmarks go on the bookmarks bar as they were in that browser,
+  shown only in that profile's Spaces (bookmarks per Space; its other
+  folders in an "Imported from …" folder on the bar); without them, or with
+  bookmarks per Space off, in a folder per profile, named after it.
+  Passwords, search engines, form entries, settings and site permissions
+  are shared by every Koan profile, as in Firefox's containers: every
+  profile's come in, once each.
 - **Search engines**: only the ones you added in that browser (Settings >
   Search engines), not its built-in ones nor those it picked up from sites;
   one whose keyword or address Koan already has is skipped. **Form
@@ -1680,10 +1691,10 @@ If the bookmarks bar is empty the bookmarks go on it; otherwise into an
   and Favorite comes in the profile it had in Arc. Arc's main profile is
   Koan's Default. With several Arc profiles, Arc is listed first as **All
   profiles**: one import brings every profile's Spaces, each in its profile,
-  and all their bookmarks (a folder per profile), history and passwords,
-  which every Koan profile shares anyway. Each Arc profile is also listed on
-  its own. Each profile's cookies and site data go into its Koan profile, as
-  above.
+  and each profile's history, bookmarks, cookies and site data into it (as
+  above; Arc's main profile is Koan's Default); passwords are every Koan
+  profile's. Each Arc profile is also listed on its own, and its data goes
+  to its Koan profile too.
 - **Arc's link rules** (Air Traffic Control) become Koan's Space routes
   (Settings > Spaces > Space routing) when you import the Spaces: a rule
   "URL contains" or "URL is" a text, sending links to a Space you import,

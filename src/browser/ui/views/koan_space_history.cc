@@ -138,6 +138,50 @@ class SpaceHistoryIndex::ReadTask : public history::HistoryDBTask {
   std::vector<GURL> untagged_;
 };
 
+// Tags the visits an import added (#656) on the history database's sequence:
+// of each page, the visit with no tag at the time given, the one
+// HistoryBackend::AddPagesWithDetails() made. A page visited at that time in
+// two source profiles has a visit for each, so each tags one.
+class SpaceHistoryIndex::TagTask : public history::HistoryDBTask {
+ public:
+  TagTask(std::string app_id,
+          std::vector<std::pair<GURL, base::Time>> visits,
+          base::OnceClosure done)
+      : app_id_(std::move(app_id)),
+        visits_(std::move(visits)),
+        done_(std::move(done)) {}
+  ~TagTask() override = default;
+
+  // history::HistoryDBTask:
+  bool RunOnDBThread(history::HistoryBackend* backend,
+                     history::HistoryDatabase* db) override {
+    for (const auto& [url, time] : visits_) {
+      history::URLRow row;
+      history::VisitVector visits;
+      const history::URLID id = db->GetRowForURL(url, &row);
+      if (!id || !db->GetVisitsForURL(id, &visits)) {
+        continue;
+      }
+      for (history::VisitRow& visit : visits) {
+        if (visit.visit_time == time && !visit.app_id) {
+          // UpdateVisitRow() writes app_id too (a REBASE.md check).
+          visit.app_id = app_id_;
+          db->UpdateVisitRow(visit);
+          break;
+        }
+      }
+    }
+    return true;
+  }
+
+  void DoneRunOnMainThread() override { std::move(done_).Run(); }
+
+ private:
+  const std::string app_id_;
+  const std::vector<std::pair<GURL, base::Time>> visits_;
+  base::OnceClosure done_;
+};
+
 // static
 SpaceHistoryIndex* SpaceHistoryIndex::For(Profile* profile) {
   if (!profile) {
@@ -232,8 +276,24 @@ void SpaceHistoryIndex::HistoryServiceBeingDeleted(
     history::HistoryService* history_service) {
   reread_timer_.Stop();
   tracker_.TryCancelAll();
+  tag_tracker_.TryCancelAll();
   observation_.Reset();
   history_ = nullptr;
+}
+
+void SpaceHistoryIndex::TagImportedVisits(
+    std::string app_id,
+    std::vector<std::pair<GURL, base::Time>> visits) {
+  if (!history_ || app_id.empty() || visits.empty()) {
+    return;
+  }
+  history_->ScheduleDBTask(
+      FROM_HERE,
+      std::make_unique<TagTask>(
+          std::move(app_id), std::move(visits),
+          base::BindOnce(&SpaceHistoryIndex::Read, weak_factory_.GetWeakPtr(),
+                         std::optional<history::URLID>())),
+      &tag_tracker_);
 }
 
 void SpaceHistoryIndex::Read(std::optional<history::URLID> url_id) {
@@ -315,6 +375,15 @@ std::optional<std::string> OmniboxHistoryProfile(Profile* profile) {
   return browser && browser->GetProfile() == profile
              ? HistoryProfileOfWindow(browser)
              : std::string();
+}
+
+void TagImportedVisits(Profile* profile,
+                       const std::string& container,
+                       std::vector<std::pair<GURL, base::Time>> visits) {
+  if (SpaceHistoryIndex* index = SpaceHistoryIndex::For(profile)) {
+    index->TagImportedVisits(containers::HistoryAppIdForProfile(container),
+                             std::move(visits));
+  }
 }
 
 bool IsOutsideOmniboxProfile(Profile* profile, content::WebContents* contents) {

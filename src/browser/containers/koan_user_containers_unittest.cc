@@ -87,6 +87,18 @@ TEST(UserContainersTest, AddRefusesBadNames) {
   EXPECT_TRUE(AddUserContainer(list, std::u16string(64, u'x')));
 }
 
+// An import's lookup (#656): by the exact name, the first one listed.
+TEST(UserContainersTest, FindByName) {
+  base::ListValue list;
+  const std::optional<UserContainer> work = AddUserContainer(list, u"Work");
+  ASSERT_TRUE(work);
+  ASSERT_TRUE(AddUserContainer(list, u"Work"));
+  EXPECT_EQ(work->id, FindUserContainer(list, u"Work"));
+  EXPECT_FALSE(FindUserContainer(list, u"work"));
+  EXPECT_FALSE(FindUserContainer(list, u"Home"));
+  EXPECT_FALSE(FindUserContainer(base::ListValue(), u"Work"));
+}
+
 TEST(UserContainersTest, ProxyIsReadValidated) {
   base::ListValue list;
   list.Append(base::DictValue()

@@ -158,6 +158,17 @@ std::optional<UserContainer> AddUserContainer(base::ListValue& list,
   return container;
 }
 
+std::optional<ContainerId> FindUserContainer(const base::ListValue& list,
+                                             std::u16string_view name) {
+  const std::string utf8 = base::UTF16ToUTF8(name);
+  for (UserContainer& container : ParseUserContainers(list)) {
+    if (container.name == utf8) {
+      return std::move(container.id);
+    }
+  }
+  return std::nullopt;
+}
+
 base::span<const tab_groups::TabGroupColorId> UserContainerColors() {
   return kColors;
 }

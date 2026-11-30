@@ -443,21 +443,4 @@ TEST(KoanChromiumSiteDataTest, CopiesStorageFolders) {
   EXPECT_TRUE(base::PathExists(leveldb.AppendASCII("000003.log")));
 }
 
-// A profile's cookies go where its Space's tabs open: the same names as
-// ChromiumProfileSpaces() gives the Spaces' profiles.
-TEST(KoanChromiumSiteDataTest, KoanProfileNames) {
-  const std::vector<ArcProfile> profiles = {
-      {.dir = "Default", .name = u" Personal "},
-      {.dir = "Profile 1", .name = u""},
-      {.dir = "Profile 2", .name = u"Work"}};
-  const ImportedSpaces plan = ChromiumProfileSpaces(profiles);
-  ASSERT_EQ(profiles.size(), plan.spaces.size());
-  for (size_t i = 0; i < profiles.size(); ++i) {
-    EXPECT_EQ(plan.spaces[i].profile,
-              KoanProfileName(profiles[i].dir, profiles[i].name));
-  }
-  EXPECT_EQ(u"Personal", KoanProfileName("Default", u" Personal "));
-  EXPECT_EQ(u"Profile 1", KoanProfileName("Profile 1", u"  "));
-}
-
 }  // namespace koan::importer

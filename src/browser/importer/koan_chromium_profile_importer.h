@@ -21,12 +21,16 @@ namespace koan::importer {
 // utility process importer:
 // - A Chromium-format profile (Arc, Chrome...; koan_import_sources.h), which
 //   Chromium 158 has no importer for on macOS, is imported in the browser
-//   process: read on the thread pool (koan_chromium_profile_reader.h; the
-//   keychain for passwords), then handed to `writer` through an
-//   InProcessImporterBridge, with `host` told the import's progress as the
-//   utility process would, so the import dialog and the first-run import
-//   work unchanged. Its cookies and site storage (upstream's COOKIES item,
-//   which ProfileWriter can't write) are Koan's (koan_site_data_import.h).
+//   process: read on the thread pool profile by profile
+//   (koan_chromium_profile_reader.h; the keychain for passwords, asked once),
+//   then handed to `writer` through an InProcessImporterBridge, with `host`
+//   told the import's progress as the utility process would (one import,
+//   each item once over every profile), so the import dialog and the
+//   first-run import work unchanged. With several source profiles (or
+//   Arc's), each one's history (and Space, cookies...) goes to its Koan
+//   profile (koan_import_targets.h, #656); the shared items to the one
+//   profile. Its cookies and site storage (upstream's COOKIES item, which
+//   ProfileWriter can't write) are Koan's (koan_site_data_import.h).
 // - Koan's "Spaces and pinned tabs" (kSpacesImportItem in `items`: Arc's
 //   and Zen's Spaces, pinned tabs, folders and Essentials) are read on the
 //   thread pool and made in `profile`'s window (koan_space_import.h), as

@@ -96,6 +96,7 @@ source_set("reader") {
 
 # The hooks' side: Koan's sources in Chromium's ImporterList (importer_list.cc),
 # the Chromium-format import and the Spaces (external_process_importer_host.cc),
+# each source profile into its Koan profile (koan_import_targets.h),
 # and the keychain and app icons on macOS, the keyring on Linux. Linked through
 # //chrome/browser/importer:impl; the Spaces are made by
 # //koan/browser/ui/views:impl (koan_space_import.h).
@@ -106,6 +107,8 @@ source_set("importer") {
     "koan_chromium_settings_writer.cc",
     "koan_chromium_settings_writer.h",
     "koan_import_platform.h",
+    "koan_import_targets.cc",
+    "koan_import_targets.h",
     "koan_site_data_import.cc",
     "koan_site_data_import.h",
   ]
@@ -121,6 +124,7 @@ source_set("importer") {
     "//base/version_info",
     "//chrome/browser:browser_process",
     "//chrome/browser/autofill",
+    "//chrome/browser/bookmarks",
     "//chrome/browser/content_settings:content_settings_factory",
     "//chrome/browser/importer",
     "//chrome/browser/prefs:util",
@@ -130,6 +134,8 @@ source_set("importer") {
     "//chrome/common:constants",
     "//chrome/common/importer",
     "//components/autofill/core/browser",
+    "//components/bookmarks/browser",
+    "//components/bookmarks/common",
     "//components/content_settings/core/browser",
     "//components/content_settings/core/common",
     "//components/language/core/browser",
@@ -142,6 +148,7 @@ source_set("importer") {
     "//koan/browser/containers:partition",
     "//koan/browser/containers:user_containers",
     "//koan/browser/ui/views",
+    "//koan/browser/ui/views:bookmark_spaces_rule",
     "//mojo/public/cpp/bindings",
     "//net",
     "//services/network/public/mojom",

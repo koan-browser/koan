@@ -14,8 +14,9 @@
 //   link rules as Space routes and says on the last step to sign in again;
 // - Helium with two profiles (#607, #631) is listed first as "All
 //   profiles" too, whose import makes each profile a Koan profile with a
-//   Space of its name, brings every profile's bookmarks (a folder each) and
-//   passwords (one key), and says on the last step to sign in again;
+//   Space of its name, brings each profile's bookmarks on the bar in its own
+//   Space (#656), every profile's passwords (one key), and says on the last
+//   step to sign in again;
 // - "Spaces and pinned tabs" (#363) is offered for Zen and Arc only, in the
 //   welcome and in the dialog, and brings their Spaces, pinned tabs and
 //   folders (kept for the next start in koan.workspaces.list and
@@ -328,8 +329,9 @@ const bookmarksPage = await open('chrome://bookmarks/');
 const bookmarked = url => evalIn(bookmarksPage,
     `new Promise(r => chrome.bookmarks.search({url: ${JSON.stringify(url)}}, r)).then(found => found.length > 0)`);
 check('Chrome\'s bookmark is in the bookmarks', await waitFor(() => bookmarked(CHROME_BOOKMARK), 5000));
-// Helium's: each profile's in a folder named after it, the one in both
-// profiles once in each, never twice in one.
+// Helium's (#656): each profile's on the bar as it had them, in its own
+// Spaces (bookmarks per Space; not visible to this API), the one in both
+// profiles once for each, no folder per profile.
 const heliumMarks = await evalIn(bookmarksPage, `new Promise(r => chrome.bookmarks.getTree(r)).then(tree => {
   const out = [];
   const walk = (node, path) => {
@@ -339,11 +341,10 @@ const heliumMarks = await evalIn(bookmarksPage, `new Promise(r => chrome.bookmar
   walk(tree[0], []);
   return out.filter(b => b.url.includes('helium-'));
 })`) ?? [];
-const inFolder = (url, folder) => heliumMarks.filter(b => b.url === url && b.path.split('/').includes(folder)).length;
-check('Helium\'s bookmarks are in a folder per profile, none doubled',
-      inFolder(HELIUM_BOOKMARK, 'Helium Personal') === 1 && inFolder(HELIUM_BOOKMARK, 'Helium Work') === 0 &&
-      inFolder(HELIUM_SHARED, 'Helium Personal') === 1 && inFolder(HELIUM_SHARED, 'Helium Work') === 1 &&
-      heliumMarks.length === 3, JSON.stringify(heliumMarks));
+const onBar = url => heliumMarks.filter(b => b.url === url && b.path.split('/').length === 1).length;
+check('Helium\'s bookmarks are on the bar, each profile\'s once, no folder per profile',
+      onBar(HELIUM_BOOKMARK) === 1 && onBar(HELIUM_SHARED) === 2 && heliumMarks.length === 3 &&
+      !heliumMarks.some(b => /Helium (Personal|Work)/.test(b.path)), JSON.stringify(heliumMarks));
 if (zenOk) {
   check('Zen\'s bookmark is in the bookmarks', await waitFor(() => bookmarked(ZEN_BOOKMARK), 5000));
 }

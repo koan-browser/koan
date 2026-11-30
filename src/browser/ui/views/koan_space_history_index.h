@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
@@ -16,6 +17,7 @@
 #include "base/scoped_observation.h"
 #include "base/supports_user_data.h"
 #include "base/task/cancelable_task_tracker.h"
+#include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/browser/history_service_observer.h"
@@ -64,6 +66,11 @@ class SpaceHistoryIndex : public base::SupportsUserData::Data,
   // Whether the index has been read from the database (also for tests).
   bool loaded() const { return loaded_; }
 
+  // TagImportedVisits() (koan_space_history.h): tags the import's visits
+  // with `app_id`, then reads the whole index again.
+  void TagImportedVisits(std::string app_id,
+                         std::vector<std::pair<GURL, base::Time>> visits);
+
   // history::HistoryServiceObserver:
   void OnURLVisited(history::HistoryService* history_service,
                     const history::VisitedURLInfo& visited_url_info) override;
@@ -74,6 +81,7 @@ class SpaceHistoryIndex : public base::SupportsUserData::Data,
 
  private:
   class ReadTask;
+  class TagTask;
   using Pages = std::map<GURL, containers::PageProfiles>;
 
   // Reads every page with a tagged visit, or only the page `url_id`.
@@ -100,6 +108,8 @@ class SpaceHistoryIndex : public base::SupportsUserData::Data,
   // Deletions come in bursts (a range clear is many notifications).
   base::OneShotTimer reread_timer_;
   base::CancelableTaskTracker tracker_;
+  // The imports' tagging, which a whole read doesn't cancel.
+  base::CancelableTaskTracker tag_tracker_;
   base::WeakPtrFactory<SpaceHistoryIndex> weak_factory_{this};
 };
 

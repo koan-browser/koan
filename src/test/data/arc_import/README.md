@@ -22,4 +22,6 @@ What an import of "Arc — All profiles" with Spaces and bookmarks should
 make: profiles "Work" (new; Personal is Koan's Default), Spaces Home
 (Default), Projects and Clients (Work), Essentials "Personal favorite"
 (Default) and "Work favorite" (Work), two Space routes and the external
-default Home, and the bookmarks in folders "Personal" and "Work".
+default Home, and each profile's bookmark on the bar in its own Spaces
+(Personal's in Home, Work's in Projects and Clients; #656). Without the
+Spaces, the bookmarks come in folders "Personal" and "Work".

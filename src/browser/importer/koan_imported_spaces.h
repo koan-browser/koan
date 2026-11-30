@@ -5,7 +5,9 @@
 #ifndef KOAN_BROWSER_IMPORTER_KOAN_IMPORTED_SPACES_H_
 #define KOAN_BROWSER_IMPORTER_KOAN_IMPORTED_SPACES_H_
 
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -144,12 +146,44 @@ ImportedSpaces ParseArcSpaces(std::string_view json,
 ImportedSpaces ParseArcSpaces(std::string_view json,
                               base::span<const ArcProfile> profiles);
 
+// The main profile's folder of a Chromium "User Data" folder (Arc's too).
+inline constexpr char kMainProfileDir[] = "Default";
+
+// Whose source profile goes to Koan's Default.
+enum class MainProfile {
+  // Arc's main profile (#481): its Spaces are the user's own.
+  kToKoanDefault,
+  // Another Chromium browser's "All profiles" (#607): every profile,
+  // the main one too, keeps its cookies and logins apart in a Koan profile
+  // of its own, whose storage the import can fill before it first opens.
+  kOwnProfile,
+};
+
+// The one mapping from a source profile to its Koan profile (a user
+// container, by name; #481, #656), for its Space, cookies and site storage,
+// history, tabs and extensions: the profile's name (trimmed), its folder
+// without one; empty (Koan's Default) for the main one (kMainProfileDir)
+// with MainProfile::kToKoanDefault. The import makes the Koan profile or
+// reuses the user's of that name (koan_import_targets.h).
+std::u16string KoanProfileOf(const ArcProfile& profile, MainProfile main);
+
+// Extensions per Koan profile (#656 with #645): for the source profiles
+// whose Koan profiles are `koan_profiles` (KoanProfileOf(), in order) and
+// which have the extensions `installed` (ids, same order), the extensions
+// to turn off in each Koan profile (its "Extensions off" list, #473): those
+// an import brings from any profile but none of that Koan profile's has.
+// Koan's Default (empty) has no such list and is left out.
+std::map<std::u16string, std::set<std::string>> ExtensionsOffByProfile(
+    base::span<const std::u16string> koan_profiles,
+    base::span<const std::set<std::string>> installed);
+
 // The Spaces of another Chromium-based browser's "All profiles" import
 // (Helium's, Chrome's...; #607), which has no Spaces of its own: one per
 // profile of `profiles`, in order, named after it (its folder without a
-// name), each in the Koan profile of that name, which the import makes or
-// reuses, as Arc's (#481). Unlike Arc's, the main profile gets one too: its
-// cookies and logins are its own in that browser. No pinned tabs.
+// name), each in its Koan profile (KoanProfileOf(), MainProfile::kOwnProfile:
+// unlike Arc's, the main profile's cookies and logins are its own in that
+// browser), which the import makes or reuses, as Arc's (#481); a name twice
+// is one Space. No pinned tabs.
 ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles);
 
 // Adds to `plan` Arc's link rules (Air Traffic Control, `json` from
