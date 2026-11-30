@@ -818,7 +818,8 @@ void KoanUrlBarController::OnFocusChanged(views::View* focused_now) {
     if (came_back && is_open()) {
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
           FROM_HERE, base::BindOnce(&KoanUrlBarController::ReopenSuggestions,
-                                    weak_factory_.GetWeakPtr()));
+                                    weak_factory_.GetWeakPtr(),
+                                    /*came_back=*/true));
     }
     SetPlacement(DesiredPlacement());
     // An invisible focus (search::FocusOmnibox(OMNIBOX_FOCUS_INVISIBLE), from
@@ -841,7 +842,7 @@ void KoanUrlBarController::OnFocusChanged(views::View* focused_now) {
   }
 }
 
-void KoanUrlBarController::ReopenSuggestions() {
+void KoanUrlBarController::ReopenSuggestions(bool came_back) {
   LocationBarView* bar = location_bar();
   if (!is_open() || !bar || !bar->omnibox_view() ||
       !bar->omnibox_view()->HasFocus()) {
@@ -857,6 +858,13 @@ void KoanUrlBarController::ReopenSuggestions() {
   } else if (omnibox->edit_model()->user_input_in_progress()) {
     omnibox->edit_model()->StartAutocomplete(
         /*prevent_inline_autocomplete=*/true);
+  } else if (came_back && !omnibox->edit_model()->is_keyword_selected()) {
+    // Cmd+L (or a click on the pill) shows the page's whole address, selected,
+    // without starting a user edit. Upstream's OnBlur put the elided address
+    // back as the window left (its popup was open) and dropped the selection;
+    // Zen keeps both. Focus it as Cmd+L does: the whole address, selected,
+    // with its on-focus suggestions.
+    bar->omnibox_view()->SetFocus(/*is_user_initiated=*/true);
   } else {
     // Cmd+L selects the page's address without starting a user edit. A
     // regular autocomplete would not restore its on-focus popup; leaving
@@ -1242,7 +1250,8 @@ void KoanUrlBarController::RebuildPopupForCard() {
   omnibox->StopAutocomplete(/*clear_result=*/true);
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(&KoanUrlBarController::ReopenSuggestions,
-                                weak_factory_.GetWeakPtr()));
+                                weak_factory_.GetWeakPtr(),
+                                /*came_back=*/false));
 }
 
 bool KoanUrlBarController::OnOmniboxPopupFrameCreated() {
