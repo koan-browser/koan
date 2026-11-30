@@ -8,6 +8,7 @@
 
 #include "base/apple/foundation_util.h"
 #include "base/logging.h"
+#include "base/strings/sys_string_conversions.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.h"
 #include "koan/browser/ui/views/koan_lights_geometry.h"
@@ -22,12 +23,24 @@
 // the pointer is over it ends the hover at once and AppKit sends an exit, then
 // an enter once it shows again, as fast as the run loop turns. It stops
 // drawing instead.
+//
+// It follows the buttons by itself: AppKit lays them out again whenever it
+// lays the title bar out (Koan's row height, compact mode, the end of
+// fullscreen, the window's style mask), and not always with a Koan layout
+// after it, so the view watches their frames. Otherwise it keeps its dots
+// where the buttons were, and once AppKit shows the buttons again the dots
+// peek out from under them: a grey ghost of each light a few points off
+// (#609).
 @interface KoanMonoTrafficLightsView : NSView
 @property(nonatomic, copy) NSColor* dotColor;
 @property(nonatomic) BOOL pointerInside;
 // Lays the dots out over `buttons` (in the superview's coordinates) and shows
 // either them or the buttons.
 - (void)updateWithButtons:(NSArray<NSButton*>*)buttons;
+// Lays itself out again whenever one of the window's buttons moves.
+- (void)followButtons;
+// Stops that, before the view is removed.
+- (void)stopFollowingButtons;
 @end
 
 @implementation KoanMonoTrafficLightsView {
@@ -67,6 +80,27 @@
   [self updateWithButtons:nil];
 }
 
+- (void)followButtons {
+  for (NSButton* button in [self buttonsOfWindow]) {
+    button.postsFrameChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter
+        addObserver:self
+           selector:@selector(buttonMoved:)
+               name:NSViewFrameDidChangeNotification
+             object:button];
+  }
+}
+
+- (void)stopFollowingButtons {
+  [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+- (void)buttonMoved:(NSNotification*)notification {
+  if (self.window) {
+    [self updateWithButtons:nil];
+  }
+}
+
 - (NSArray<NSButton*>*)buttonsOfWindow {
   NSWindow* window = self.window;
   NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
@@ -91,6 +125,9 @@
   if (!NSEqualRects(self.frame, frame)) {
     self.frame = frame;
     [self setNeedsDisplay:YES];
+    // For the Mac check of the fullscreen cycle (lights_fullscreen.mjs).
+    VLOG(1) << "KoanMonoTrafficLights: at "
+            << base::SysNSStringToUTF8(NSStringFromRect(frame));
   }
   for (NSButton* button in buttons) {
     const NSRect b = button.frame;
@@ -168,7 +205,9 @@ void SetMonoTrafficLights(const BrowserView* browser_view,
   KoanMonoTrafficLightsView* dots = FindMonoLights(parent);
   if (!dot_color) {
     if (dots) {
+      [dots stopFollowingButtons];
       [dots removeFromSuperview];
+      VLOG(1) << "KoanMonoTrafficLights: removed";
       for (NSWindowButton type :
            {NSWindowCloseButton, NSWindowMiniaturizeButton,
             NSWindowZoomButton}) {
@@ -181,6 +220,7 @@ void SetMonoTrafficLights(const BrowserView* browser_view,
     dots = [[KoanMonoTrafficLightsView alloc] initWithFrame:NSZeroRect];
     dots.identifier = kMonoLightsIdentifier;
     [parent addSubview:dots positioned:NSWindowBelow relativeTo:close];
+    [dots followButtons];
   }
   NSColor* color = skia::SkColorToSRGBNSColor(*dot_color);
   if (![dots.dotColor isEqual:color]) {

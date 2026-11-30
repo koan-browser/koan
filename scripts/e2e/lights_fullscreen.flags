@@ -1,0 +1,2 @@
+# KoanMonoTrafficLightsView logs where it is and when it goes (VLOG 1).
+--vmodule=koan_traffic_lights_mac=1
