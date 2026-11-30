@@ -100,8 +100,14 @@ sign=(--gpg-sign="$primary")
 
 echo "==> The repository"
 if [[ -n ${KOAN_FLATPAK_PREVIOUS:-} ]]; then
-  tar -xf "$KOAN_FLATPAK_PREVIOUS" -C "$site" repo
-  [[ -f $repo/config ]] || { echo "no repo/ in $KOAN_FLATPAK_PREVIOUS" >&2; exit 1; }
+  # Only its repo/: the rest of the site is made again below.
+  mkdir "$work/previous"
+  tar -xf "$KOAN_FLATPAK_PREVIOUS" -C "$work/previous"
+  [[ -f $work/previous/repo/config ]] || {
+    echo "no repo/ in $KOAN_FLATPAK_PREVIOUS" >&2
+    exit 1
+  }
+  mv "$work/previous/repo" "$repo"
 else
   ostree init --repo="$repo" --mode=archive-z2
 fi
@@ -201,7 +207,8 @@ if (( size > 950 * 1048576 )); then
   echo "the site is over 950 MB; keep fewer releases (KOAN_FLATPAK_KEEP)" >&2
   exit 1
 fi
-tar -cf "$DEST/koan-flatpak-repo.tar" -C "$site" .
+tar -cf "$DEST/koan-flatpak-repo.tar" -C "$site" repo koan.flatpakrepo \
+  "$APP_ID.flatpakref" koan-flatpak-repo.asc index.html release.txt
 
 echo "commit=$commit"
 [[ -z ${GITHUB_OUTPUT:-} ]] || {
