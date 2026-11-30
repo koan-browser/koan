@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts b/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
-index 89321068222f0387855a126a3fd8ea2deca1a4bf..341e44cf63bbf0c29eead47a0f7025f3791e7120 100644
+index 89321068222f0387855a126a3fd8ea2deca1a4bf..95ff11bc613d4dca5da5520d8b83abbc68cb1295 100644
 --- a/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
 +++ b/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
-@@ -23,6 +23,11 @@ export function getHtml(this: SettingsImportDataDialogElement) {
+@@ -23,6 +23,16 @@ export function getHtml(this: SettingsImportDataDialogElement) {
                  pref-key="bookmark_bar.show_on_all_tabs">
              </settings-toggle-button>
            </div>
@@ -11,13 +11,24 @@ index 89321068222f0387855a126a3fd8ea2deca1a4bf..341e44cf63bbf0c29eead47a0f7025f3
 +              ?hidden="${!this.selected_.koanSpaceProfiles}">
 +            $i18n{koanImportSpaceProfiles}
 +          </div>
++          <!-- Koan: where the site data went (koan_settings_ui.h). -->
++          <div id="koanCookiesNote" class="description"
++              ?hidden="${!this.selected_.koanCookies}">
++            $i18n{koanImportCookiesNote}
++          </div>
          </div>
  
          <div ?hidden="${this.hasImportStatus_(ImportDataStatus.SUCCEEDED)}">
-@@ -70,6 +75,24 @@ export function getHtml(this: SettingsImportDataDialogElement) {
+@@ -70,6 +80,30 @@ export function getHtml(this: SettingsImportDataDialogElement) {
                  pref-key="import_dialog_autofill_form_data"
                  label="$i18n{importAutofillFormData}" no-set-pref>
              </settings-checkbox>
++            <!-- Koan: cookies and site data (koan_settings_ui.h). -->
++            <settings-checkbox id="koanImportDialogCookies"
++                ?hidden="${!this.selected_.koanCookies}"
++                pref-key="koan.import_dialog.cookies"
++                label="$i18n{koanImportCookies}" no-set-pref>
++            </settings-checkbox>
 +            <!-- Koan: Spaces and pinned tabs (koan_settings_ui.h). -->
 +            <settings-checkbox id="koanImportDialogSpaces"
 +                ?hidden="${!this.selected_.koanSpaces}"

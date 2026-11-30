@@ -184,7 +184,7 @@ std::vector<PasswordKey> LinuxPasswordKeys(
   return keys;
 }
 
-std::optional<std::u16string> DecryptPassword(
+std::optional<std::vector<uint8_t>> DecryptSafeStorage(
     base::span<const uint8_t> encrypted,
     base::span<const PasswordKey> keys) {
   const auto it = std::ranges::find_if(keys, [&](const PasswordKey& key) {
@@ -196,8 +196,15 @@ std::optional<std::u16string> DecryptPassword(
   static constexpr std::array<uint8_t, crypto::aes_cbc::kBlockSize> kIv = {
       ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
       ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
-  std::optional<std::vector<uint8_t>> plain = crypto::aes_cbc::Decrypt(
-      it->key, kIv, encrypted.subspan(it->prefix.size()));
+  return crypto::aes_cbc::Decrypt(it->key, kIv,
+                                  encrypted.subspan(it->prefix.size()));
+}
+
+std::optional<std::u16string> DecryptPassword(
+    base::span<const uint8_t> encrypted,
+    base::span<const PasswordKey> keys) {
+  const std::optional<std::vector<uint8_t>> plain =
+      DecryptSafeStorage(encrypted, keys);
   if (!plain || !base::IsStringUTF8(base::as_string_view(*plain))) {
     return std::nullopt;
   }
@@ -395,6 +402,12 @@ std::vector<FormEntry> ReadFormEntries(const base::FilePath& web_data_file) {
     entries.push_back(std::move(entry));
   }
   return entries;
+}
+
+bool OpenDatabaseCopy(const base::FilePath& file,
+                      base::ScopedTempDir& temp_dir,
+                      sql::Database& db) {
+  return OpenCopy(file, temp_dir, db);
 }
 
 }  // namespace koan::importer

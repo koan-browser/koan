@@ -31,10 +31,12 @@
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
 #include "koan/browser/importer/koan_chromium_settings_reader.h"
 #include "koan/browser/importer/koan_chromium_settings_writer.h"
+#include "koan/browser/importer/koan_chromium_site_data.h"
 #include "koan/browser/importer/koan_import_platform.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "koan/browser/importer/koan_imported_tabs.h"
+#include "koan/browser/importer/koan_site_data_import.h"
 #include "koan/browser/ui/views/koan_space_import.h"
 
 namespace koan::importer {
@@ -42,6 +44,9 @@ namespace koan::importer {
 namespace {
 
 using user_data_importer::ImportItem;
+
+// Arc's main profile, whose Spaces are Koan's own profile's.
+constexpr char kArcMainProfileDir[] = "Default";
 
 struct ProfileData {
   std::vector<user_data_importer::ImportedBookmarkEntry> bookmarks;
@@ -52,6 +57,8 @@ struct ProfileData {
   std::vector<FormEntry> form_entries;
   // Asked for (kSettingsImportItem, #647).
   std::optional<BrowserSettings> settings;
+  // Cookies and site storage, a source profile each (#644).
+  std::vector<SiteDataImport> site_data;
   // Asked for (kSpacesImportItem) and found (Arc), or a Space per profile
   // (another browser's "All profiles", for its Spaces or its open tabs).
   std::optional<ImportedSpaces> spaces;
@@ -89,16 +96,18 @@ std::vector<PasswordKey> PasswordKeysOf(const KnownBrowser& browser) {
   std::optional<std::string> secret = SafeStorageSecret(browser);
 #if BUILDFLAG(IS_MAC)
   if (!secret) {
-    LOG(WARNING) << "Koan import: no " << browser.keychain_service
-                 << " key (denied or missing); passwords not imported";
+    LOG(WARNING)
+        << "Koan import: no " << browser.keychain_service
+        << " key (denied or missing); passwords, cards and cookies not "
+           "imported";
     return {};
   }
   return MacPasswordKeys(*secret);
 #else
   if (!secret) {
     LOG(WARNING) << "Koan import: no " << browser.keychain_service
-                 << " in the keyring (denied or missing); only passwords "
-                    "saved without a keyring imported";
+                 << " in the keyring (denied or missing); only passwords, "
+                    "cards and cookies saved without a keyring imported";
   }
   return LinuxPasswordKeys(secret);
 #endif
@@ -190,7 +199,7 @@ ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
     profiles.push_back({.path = source_path});
   }
   // The browser's Safe Storage keys, asked for once per import, when there
-  // is something to decrypt (passwords, cards).
+  // is something to decrypt (passwords, cards, cookies).
   std::optional<std::vector<PasswordKey>> safe_storage_keys;
   const auto keys = [&]() -> base::span<const PasswordKey> {
     if (!safe_storage_keys) {
@@ -318,6 +327,26 @@ ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
     }
     data.settings = std::move(settings);
   }
+  // Cookies and site storage (#644), a profile at a time: each into the
+  // Koan profile its Space goes in ("All profiles", and Arc's profiles but
+  // its main one), else into Koan's own.
+  if (items & user_data_importer::COOKIES) {
+    const bool arc = browser && browser->arc_sidebar;
+    const bool has_cookies =
+        std::ranges::any_of(profiles, [](const ProfileDir& profile) {
+          return base::PathExists(CookiesFileOf(profile.path));
+        });
+    const base::span<const PasswordKey> cookie_keys =
+        has_cookies ? keys() : base::span<const PasswordKey>();
+    for (const ProfileDir& profile : profiles) {
+      const std::string dir = profile.path.BaseName().AsUTF8Unsafe();
+      SiteDataImport& import = data.site_data.emplace_back();
+      if ((all_profiles || arc) && !(arc && dir == kArcMainProfileDir)) {
+        import.koan_profile = KoanProfileName(dir, profile.name);
+      }
+      import.data = ReadSiteData(profile.path, cookie_keys);
+    }
+  }
   return data;
 }
 
@@ -372,9 +401,31 @@ void WriteSettings(const scoped_refptr<ImporterBridge>& bridge,
   }
 }
 
+// On the UI thread, the import's end: the Spaces of `spaces` and the open
+// tabs (#646) last, as Zen's import makes them, after the cookies and site
+// data (whose new Koan profiles are listed by then, so the Spaces and their
+// tabs find them by name); then the end.
+void EndProfileImport(scoped_refptr<ImporterBridge> bridge,
+                      base::WeakPtr<ExternalProcessImporterHost> host,
+                      base::WeakPtr<Profile> profile,
+                      uint16_t items,
+                      std::optional<ImportedSpaces> spaces,
+                      std::vector<ImportedSpace> open_tabs) {
+  const ImportedSpaces* plan =
+      (items & (kSpacesImportItem | kOpenTabsImportItem)) && spaces ? &*spaces
+                                                                    : nullptr;
+  if (host && (plan || !open_tabs.empty())) {
+    WriteSpaces(bridge, host, profile, items, plan, open_tabs);
+  }
+  if (host) {
+    bridge->NotifyEnded();
+  }
+}
+
 // On the UI thread: hands `data` to the writer through `bridge`, item by
-// item, as Chromium's utility process importers report theirs; the Spaces
-// last, as Zen's import makes them.
+// item, as Chromium's utility process importers report theirs; the cookies
+// and site data (written by Koan, which ProfileWriter can't), then the
+// Spaces last.
 void WriteProfile(scoped_refptr<ImporterBridge> bridge,
                   base::WeakPtr<ExternalProcessImporterHost> host,
                   scoped_refptr<ProfileWriter> writer,
@@ -441,16 +492,27 @@ void WriteProfile(scoped_refptr<ImporterBridge> bridge,
   if (host && (items & kSettingsImportItem) && data.settings) {
     WriteSettings(bridge, host, profile, items, *data.settings);
   }
-  const ImportedSpaces* plan =
-      (items & (kSpacesImportItem | kOpenTabsImportItem)) && data.spaces
-          ? &*data.spaces
-          : nullptr;
-  if (host && (plan || !data.open_tabs.empty())) {
-    WriteSpaces(bridge, host, profile, items, plan, data.open_tabs);
+  // Then the cookies and site data, then the Spaces and open tabs
+  // (EndProfileImport()).
+  base::OnceClosure end =
+      base::BindOnce(&EndProfileImport, bridge, host, profile, items,
+                     std::move(data.spaces), std::move(data.open_tabs));
+  if (!host || !profile || !(items & user_data_importer::COOKIES)) {
+    std::move(end).Run();
+    return;
   }
-  if (host) {
-    bridge->NotifyEnded();
-  }
+  bridge->NotifyItemStarted(user_data_importer::COOKIES);
+  ImportSiteData(profile.get(), std::move(data.site_data),
+                 base::BindOnce(
+                     [](scoped_refptr<ImporterBridge> bridge,
+                        base::WeakPtr<ExternalProcessImporterHost> host,
+                        base::OnceClosure end) {
+                       if (host) {
+                         bridge->NotifyItemEnded(user_data_importer::COOKIES);
+                       }
+                       std::move(end).Run();
+                     },
+                     bridge, host, std::move(end)));
 }
 
 // Zen's Spaces alone: the whole import, reported as WriteSpaces() does.

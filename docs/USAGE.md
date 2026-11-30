@@ -1563,8 +1563,8 @@ list the browsers whose data Koan finds in your Mac's
 |---|---|
 | Zen | bookmarks, history, form entries, and its Spaces and pinned tabs (below) |
 | Floorp, LibreWolf, Waterfox | bookmarks, history, form entries |
-| Arc | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions, and its Spaces and pinned tabs (below) |
-| Dia, Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium, Helium | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions, open tabs (below); with All profiles, each profile as a Koan profile with its Space (below) |
+| Arc | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions, cookies and site data (you stay signed in), and its Spaces and pinned tabs (below) |
+| Dia, Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium, Helium | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions, cookies and site data (you stay signed in), open tabs (below); with All profiles, each profile as a Koan profile with its Space (below) |
 | Safari, Firefox (Chromium's own) | bookmarks, history, and what Chromium brings from them |
 | A bookmarks HTML file | bookmarks |
 
@@ -1583,8 +1583,8 @@ shares anyway. Pick what to bring in the dialog, then Import.
   that name in it, so each keeps its own cookies and logins from then on.
   The first one takes your window's own Space while that has no pinned
   tabs. With **Open tabs** on, each Space gets its profile's open tabs
-  (below).
-  Sign in again once in each; the dialog says so when it's done.
+  (below). With **Cookies and site data**, each profile's sign-ins come
+  along into its Koan profile (below).
 - **Open tabs** (Helium, Chrome and the other Chromium browsers but Arc,
   whose Spaces bring its tabs; on in the dialog, where it shows when the
   browser has a last session): the windows and tabs the browser had open
@@ -1602,6 +1602,22 @@ shares anyway. Pick what to bring in the dialog, then Import.
   pages are left out, and so are popups and app windows. Quit the browser
   first: its session files are only complete once it has closed. A session
   the browser saved only encrypted can't be read.
+- **Cookies and site data (stay signed in)** (every Chromium-based browser;
+  on by default): the browser's cookies come along with everything they
+  had (expiry, Secure, HttpOnly, SameSite, partitioned cookies' top-level
+  site), so you stay signed in to the sites you were signed in to. They are
+  encrypted with the same key as the passwords (the same one keychain
+  prompt on the Mac). One profile's go into Koan's own profile; with All
+  profiles (and Arc's profiles), each profile's go into its Koan profile.
+  Expired ones are left out. The sites' own stored data (Local Storage,
+  IndexedDB, service workers and their caches, File System) comes along
+  only into a Koan profile the import makes, before anything opens it; a
+  profile you already had keeps its own and gets the cookies only, which
+  the dialog says when it's done. From a browser on a newer Chromium than
+  Koan's, IndexedDB and service workers stay behind (Koan might not read
+  their newer format). Sign-ins bound to that browser's device key
+  (Google's Device Bound Session Credentials) and passkeys kept in its own
+  store may still ask you to sign in again.
 - **Search engines**: only the ones you added in that browser (Settings >
   Search engines), not its built-in ones nor those it picked up from sites;
   one whose keyword or address Koan already has is skipped. **Form
@@ -1623,21 +1639,20 @@ shares anyway. Pick what to bring in the dialog, then Import.
   the settings of the last-used profile, and every profile's site
   exceptions, zoom levels, addresses and cards (once each). Not its sync
   and account settings, nor its look.
-- **What can't come along**: cookies and signed-in sessions (each browser
-  encrypts them with its own key and ties them to its own cookie store;
-  Koan doesn't import cookies from any browser), extensions (installed per
+- **What can't come along**: cookies from Firefox-based browsers and
+  Safari (only Chromium-based ones' come along), extensions (installed per
   browser with their own data; reinstall them from the Chrome Web Store,
   their settings stay behind).
 
 If the bookmarks bar is empty the bookmarks go on it; otherwise into an
 "Imported from …" folder on it.
 
-- **Passwords** from Arc, Chrome and the other Chromium browsers are
-  encrypted with that browser's key in your keychain ("Arc Safe Storage",
-  "Chrome Safe Storage", Helium's "Helium Storage Key"…), asked once even
-  for All profiles. When you import them, macOS asks whether Koan may
+- **Passwords and cookies** from Arc, Chrome and the other Chromium
+  browsers are encrypted with that browser's key in your keychain ("Arc
+  Safe Storage", "Chrome Safe Storage", Helium's "Helium Storage Key"…),
+  asked once even for All profiles (cards share it too). When you import them, macOS asks whether Koan may
   use that key: choose **Allow** (or Always Allow). If you deny it, the
-  rest is imported without the passwords.
+  rest is imported without the passwords and cookies.
 - **Zen's passwords** can't be imported directly: Chromium can't decrypt
   Firefox-based passwords on macOS. In Zen, open `about:logins`, then ⋯ >
   Export Passwords, and import the CSV file in Koan's Password Manager
@@ -1667,8 +1682,8 @@ If the bookmarks bar is empty the bookmarks go on it; otherwise into an
   profiles**: one import brings every profile's Spaces, each in its profile,
   and all their bookmarks (a folder per profile), history and passwords,
   which every Koan profile shares anyway. Each Arc profile is also listed on
-  its own. Cookies don't come along, so sign in again once in each profile;
-  the dialog says so when it's done.
+  its own. Each profile's cookies and site data go into its Koan profile, as
+  above.
 - **Arc's link rules** (Air Traffic Control) become Koan's Space routes
   (Settings > Spaces > Space routing) when you import the Spaces: a rule
   "URL contains" or "URL is" a text, sending links to a Space you import,
@@ -1679,7 +1694,7 @@ If the bookmarks bar is empty the bookmarks go on it; otherwise into an
 - Arc's import reads only its files (Arc doesn't need to run, or even
   start again). Arc runs only on macOS and Windows: on Linux, and on the
   Mac without Arc, there is nothing to list.
-- Not imported yet: cookies and open (unpinned) tabs.
+- Not imported yet: open (unpinned) tabs.
 
 ### On Linux
 
@@ -1692,8 +1707,8 @@ its own package keeps its data and where its Flatpak does
 | Zen | `~/.zen` or `~/.config/zen`; Flatpak `app.zen_browser.zen` | bookmarks, history, form entries, saved passwords, and its Spaces and pinned tabs |
 | Firefox | `~/.mozilla/firefox` or `~/.config/mozilla/firefox`, the Snap's; Flatpak `org.mozilla.firefox` | bookmarks, history, form entries, saved passwords |
 | Floorp, LibreWolf, Waterfox | `~/.floorp`, `~/.librewolf`, `~/.waterfox` (or under `~/.config`); their Flatpaks | bookmarks, history, form entries, saved passwords |
-| Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium | `~/.config/google-chrome`, `BraveSoftware/Brave-Browser`, `microsoft-edge`, `vivaldi`, `chromium`; their Flatpaks | bookmarks, history, saved passwords, search engines, form entries; All profiles as on the Mac |
-| Helium | `~/.config/net.imput.helium` (its AppImage and its packages; it has no Flatpak) | bookmarks, history, saved passwords (its key is Chromium's: "Chromium Safe Storage"), search engines, form entries; All profiles as on the Mac |
+| Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium | `~/.config/google-chrome`, `BraveSoftware/Brave-Browser`, `microsoft-edge`, `vivaldi`, `chromium`; their Flatpaks | bookmarks, history, saved passwords, search engines, form entries, cookies and site data; All profiles as on the Mac |
+| Helium | `~/.config/net.imput.helium` (its AppImage and its packages; it has no Flatpak) | bookmarks, history, saved passwords and cookies (its key is Chromium's: "Chromium Safe Storage"), search engines, form entries, site data; All profiles as on the Mac |
 | A bookmarks HTML file | | bookmarks |
 
 Arc and Dia don't exist on Linux. A browser installed both ways is listed
@@ -1703,17 +1718,18 @@ Flatpak installed, else its initial.
 - **In Koan's Flatpak** Koan may read those folders and nothing else of your
   home folder (read-only), plus the Flatpak apps' icons. It sees a browser
   installed after Koan started once Koan restarts.
-- **Passwords** from Chrome and the other Chromium browsers are encrypted
-  with that browser's key in your keyring ("Chrome Safe Storage" in GNOME
-  Keyring or KeePassXC, "Chrome Keys" in KWallet). Koan reads that one key
-  only when you import passwords. KWallet asks whether Koan may open the
-  wallet: choose **Allow**. Koan never unlocks a locked keyring; if the key
-  isn't there or you refuse, the passwords saved without a keyring (a
-  browser run with `--password-store=basic`) still come along and the
-  others stay behind, as on the Mac when you deny the keychain. Passwords a
-  Flatpak browser saved through the desktop's secret portal (its key is
-  bound to that app) can't be imported: export them as CSV from that
-  browser's password manager and import the file in Koan's.
+- **Passwords and cookies** from Chrome and the other Chromium browsers are
+  encrypted with that browser's key in your keyring ("Chrome Safe Storage"
+  in GNOME Keyring or KeePassXC, "Chrome Keys" in KWallet). Koan reads that
+  one key, once, only when you import passwords, cards or cookies. KWallet
+  asks whether Koan may open the wallet: choose **Allow**. Koan never unlocks a locked keyring; if the key
+  isn't there or you refuse, the passwords and cookies saved without a
+  keyring (a browser run with `--password-store=basic`) still come along
+  and the others stay behind, as on the Mac when you deny the keychain.
+  Passwords and cookies a Flatpak browser saved through the desktop's
+  secret portal (its key is bound to that app) can't be imported: export
+  the passwords as CSV from that browser's password manager and import the
+  file in Koan's, and sign in again.
 - **Zen's and Firefox's passwords** come along through Chromium's Firefox
   importer (NSS), as Chromium offers Firefox's on Linux, unless the profile
   has a Primary Password.

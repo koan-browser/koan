@@ -25,7 +25,8 @@ namespace koan::importer {
 //   keychain for passwords), then handed to `writer` through an
 //   InProcessImporterBridge, with `host` told the import's progress as the
 //   utility process would, so the import dialog and the first-run import
-//   work unchanged.
+//   work unchanged. Its cookies and site storage (upstream's COOKIES item,
+//   which ProfileWriter can't write) are Koan's (koan_site_data_import.h).
 // - Koan's "Spaces and pinned tabs" (kSpacesImportItem in `items`: Arc's
 //   and Zen's Spaces, pinned tabs, folders and Essentials) are read on the
 //   thread pool and made in `profile`'s window (koan_space_import.h), as

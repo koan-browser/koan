@@ -2,8 +2,8 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// Import from Zen, Arc and Chrome (#348; on Linux #493, without Arc), end
-// to end through Chromium's
+// Import from Zen, Arc, Chrome and Helium (#348; on Linux #493, without
+// Arc; cookies and site data #644), end to end through Chromium's
 // importer: Koan's sources in its ImporterList, then an import through
 // ExternalProcessImporterHost and ProfileWriter, as the import dialog runs
 // it. Zen goes through Chromium's Firefox importer (the utility process),
@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -22,6 +24,7 @@
 
 #include "base/base_paths.h"
 #include "base/command_line.h"
+#include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
@@ -34,10 +37,13 @@
 #include "base/strings/cstring_view.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_view_util.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/test/run_until.h"
+#include "base/test/test_future.h"
 #include "base/threading/thread_restrictions.h"
 #include "base/time/time.h"
+#include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/autofill/personal_data_manager_factory.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
@@ -91,9 +97,14 @@
 #include "components/user_data_importer/common/importer_data_types.h"
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/storage_partition.h"
+#include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
+#include "content/public/test/browser_test_utils.h"
+#include "content/public/test/url_loader_interceptor.h"
 #include "crypto/aes_cbc.h"
+#include "crypto/hash.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
@@ -108,6 +119,8 @@
 #include "koan/browser/ui/views/koan_space_routes.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
+#include "net/cookies/canonical_cookie.h"
+#include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "sql/database.h"
 #include "sql/statement.h"
 #include "testing/gmock/include/gmock/gmock.h"
@@ -1257,5 +1270,319 @@ IN_PROC_BROWSER_TEST_F(KoanArcProfilesImportBrowserTest,
 }
 
 #endif  // BUILDFLAG(IS_MAC)
+
+// Cookies and site data (#644): Helium with two profiles, "Personal"
+// (Default) and "Work" (Profile 1), each with a cookie database encrypted
+// with its test key (the hash-prefixed values of database version 24), and
+// both with the Local Storage and IndexedDB a real Helium wrote for
+// http://koan-import.test (src/test/data/chromium_site_data, README.md
+// there). Pages on that origin come from a URLLoaderInterceptor.
+class KoanSiteDataImportBrowserTest : public KoanImportBrowserTest {
+ protected:
+  static constexpr char kOrigin[] = "http://koan-import.test/";
+
+  void SetUpOnMainThread() override {
+    // Not the other browsers' fixtures: this Helium only.
+    InProcessBrowserTest::SetUpOnMainThread();
+    interceptor_.emplace(base::BindRepeating(
+        [](content::URLLoaderInterceptor::RequestParams* params) {
+          // http only: an HTTPS upgrade fails and falls back to it.
+          const GURL& url = params->url_request.url;
+          if (url.host() != "koan-import.test" || !url.SchemeIs("http")) {
+            return false;
+          }
+          content::URLLoaderInterceptor::WriteResponse(
+              "HTTP/1.1 200 OK\nContent-Type: text/html\n\n",
+              "<!doctype html><title>Koan import</title>",
+              params->client.get());
+          return true;
+        }));
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    WriteHelium();
+  }
+
+  void TearDownOnMainThread() override {
+    interceptor_.reset();
+    KoanImportBrowserTest::TearDownOnMainThread();
+  }
+
+  void WriteHelium() {
+#if BUILDFLAG(IS_MAC)
+    const base::FilePath helium =
+        root_.GetPath().AppendASCII("net.imput.helium");
+    const char* key_item = "Helium Storage Key";
+#else
+    const base::FilePath helium =
+        root_.GetPath().AppendASCII(".config/net.imput.helium");
+    const char* key_item = "Chromium Safe Storage";
+#endif
+    Write(root_.GetPath().AppendASCII("Keychain").AppendASCII(key_item),
+          "koan test secret\n");
+    Write(helium.AppendASCII("Local State"),
+          R"({"profile": {"last_used": "Default", "info_cache": {
+              "Default": {"name": "Personal"},
+              "Profile 1": {"name": "Work"}}}})");
+    // The same Chromium as Koan's: every storage folder comes along.
+    Write(helium.AppendASCII("Last Version"), "158.0.8127.88");
+    const base::FilePath personal = helium.AppendASCII("Default");
+    const base::FilePath work = helium.AppendASCII("Profile 1");
+    for (const base::FilePath& profile : {personal, work}) {
+      Write(profile.AppendASCII("Bookmarks"), R"({"roots": {}, "version": 1})");
+    }
+    WriteCookies(personal.AppendASCII("Network").AppendASCII("Cookies"),
+                 {{"koan-import.test", "sid", "fixture-sid", true},
+                  {"koan-import.test", "pref", "fixture-pref", false}});
+    WriteCookies(work.AppendASCII("Network").AppendASCII("Cookies"),
+                 {{".work.example", "wsid", "fixture-wsid", true}});
+    base::FilePath source_root;
+    ASSERT_TRUE(
+        base::PathService::Get(base::DIR_SRC_TEST_DATA_ROOT, &source_root));
+    // Both profiles' storage, so that the second Koan profile made is
+    // checked too (each is added to the user's list after its copy).
+    const base::FilePath storage =
+        source_root.AppendASCII("koan/test/data/chromium_site_data/Default");
+    for (const base::FilePath& profile : {personal, work}) {
+      for (const char* folder : {"Local Storage", "IndexedDB"}) {
+        ASSERT_TRUE(base::CopyDirectory(storage.AppendASCII(folder), profile,
+                                        /*recursive=*/true));
+      }
+    }
+  }
+
+  struct FixtureCookie {
+    const char* host;
+    const char* name;
+    const char* value;
+    bool httponly;
+  };
+
+  // A version 24 cookie database (sqlite_persistent_cookie_store.cc), each
+  // value encrypted as the browser does: SHA-256 of the host key, then the
+  // value, under the Safe Storage key ("v10" on macOS, the keyring's "v11"
+  // on Linux).
+  void WriteCookies(const base::FilePath& file,
+                    std::vector<FixtureCookie> cookies) {
+    ASSERT_TRUE(base::CreateDirectory(file.DirName()));
+    sql::Database db(sql::Database::Tag("Test"));
+    ASSERT_TRUE(db.Open(file));
+    Exec(db,
+         "CREATE TABLE meta(key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, "
+         "value LONGVARCHAR)");
+    Exec(db,
+         "INSERT INTO meta VALUES ('version', '24'), "
+         "('last_compatible_version', '24')");
+    Exec(db,
+         "CREATE TABLE cookies(creation_utc INTEGER NOT NULL, host_key TEXT "
+         "NOT NULL, top_frame_site_key TEXT NOT NULL, name TEXT NOT NULL, "
+         "value TEXT NOT NULL, encrypted_value BLOB NOT NULL, path TEXT NOT "
+         "NULL, expires_utc INTEGER NOT NULL, is_secure INTEGER NOT NULL, "
+         "is_httponly INTEGER NOT NULL, last_access_utc INTEGER NOT NULL, "
+         "has_expires INTEGER NOT NULL, is_persistent INTEGER NOT NULL, "
+         "priority INTEGER NOT NULL, samesite INTEGER NOT NULL, "
+         "source_scheme INTEGER NOT NULL, source_port INTEGER NOT NULL, "
+         "last_update_utc INTEGER NOT NULL, source_type INTEGER NOT NULL, "
+         "has_cross_site_ancestor INTEGER NOT NULL)");
+#if BUILDFLAG(IS_MAC)
+    const std::string_view prefix = "v10";
+    const importer::SafeStorageKey key =
+        importer::DeriveSafeStorageKey("koan test secret");
+#else
+    const std::string_view prefix = "v11";
+    const importer::SafeStorageKey key =
+        importer::DeriveLinuxSafeStorageKey("koan test secret");
+#endif
+    static constexpr std::array<uint8_t, 16> kIv = {
+        ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
+        ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
+    const base::Time now = base::Time::Now();
+    for (const FixtureCookie& cookie : cookies) {
+      const auto hash = crypto::hash::Sha256(cookie.host);
+      std::string plain(base::as_string_view(hash));
+      plain += cookie.value;
+      std::vector<uint8_t> encrypted(prefix.begin(), prefix.end());
+      std::ranges::copy(
+          crypto::aes_cbc::Encrypt(key, kIv, base::as_byte_span(plain)),
+          std::back_inserter(encrypted));
+      sql::Statement row(db.GetUniqueStatement(
+          "INSERT INTO cookies VALUES (?, ?, '', ?, '', ?, '/', ?, 0, ?, ?, "
+          "1, 1, 1, 1, 1, 80, ?, 1, 0)"));
+      row.BindTime(0, now - base::Days(1));
+      row.BindString(1, cookie.host);
+      row.BindString(2, cookie.name);
+      row.BindBlob(3, encrypted);
+      row.BindTime(4, now + base::Days(30));
+      row.BindBool(5, cookie.httponly);
+      row.BindTime(6, now - base::Hours(1));
+      row.BindTime(7, now - base::Days(1));
+      ASSERT_TRUE(row.Run());
+    }
+  }
+
+  SourceProfile FindHelium(std::u16string_view profile) {
+    for (const SourceProfile& source : Detect()) {
+      if (source.importer_name == u"Helium" && source.profile == profile) {
+        return source;
+      }
+    }
+    ADD_FAILURE() << "no such Helium profile";
+    return SourceProfile();
+  }
+
+  Profile* profile() { return browser()->GetProfile(); }
+
+  // The user container named `name`, or nullopt.
+  std::optional<containers::ContainerId> ContainerNamed(std::string_view name) {
+    for (const containers::UserContainer& container :
+         containers::ParseUserContainers(
+             profile()->GetPrefs()->GetList(prefs::kUserContainers))) {
+      if (container.name == name) {
+        return container.id;
+      }
+    }
+    return std::nullopt;
+  }
+
+  content::StoragePartition* PartitionOf(
+      const std::optional<containers::ContainerId>& container) {
+    return container
+               ? profile()->GetStoragePartition(
+                     containers::PartitionConfigFor(profile(), *container))
+               : profile()->GetDefaultStoragePartition();
+  }
+
+  // The names and values of the cookies in `container`'s partition (Koan's
+  // own for nullopt), by CookieManager::GetAllCookies().
+  std::map<std::string, std::string> Cookies(
+      const std::optional<containers::ContainerId>& container) {
+    base::test::TestFuture<const std::vector<net::CanonicalCookie>&> future;
+    PartitionOf(container)->GetCookieManagerForBrowserProcess()->GetAllCookies(
+        future.GetCallback());
+    std::map<std::string, std::string> cookies;
+    for (const net::CanonicalCookie& cookie : future.Get()) {
+      cookies[cookie.Name()] = cookie.Value();
+    }
+    return cookies;
+  }
+
+  // A page on the fixture's origin in `container`: what it reads.
+  std::unique_ptr<content::WebContents> OpenPage(
+      const containers::ContainerId& container) {
+    const GURL url(kOrigin);
+    content::WebContents::CreateParams params(
+        profile(), containers::CreateSiteInstance(profile(), container, url));
+    std::unique_ptr<content::WebContents> contents =
+        content::WebContents::Create(params);
+    EXPECT_TRUE(content::NavigateToURL(contents.get(), url));
+    return contents;
+  }
+
+  static constexpr char kReadIndexedDb[] = R"(
+      new Promise(resolve => {
+        const open = indexedDB.open('koan-import');
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('store')) {
+            resolve(null);
+            return;
+          }
+          const get = db.transaction('store').objectStore('store').get('key');
+          get.onsuccess = () => resolve(get.result ?? null);
+          get.onerror = () => resolve('error');
+        };
+        open.onerror = () => resolve('error');
+      }))";
+
+  std::optional<content::URLLoaderInterceptor> interceptor_;
+};
+
+// "All profiles": each profile becomes a Koan profile (made by the import)
+// with its cookies, and its Local Storage and IndexedDB come along into it:
+// a page on the fixture's origin reads them in both (the second one made
+// too), and gets its cookie.
+IN_PROC_BROWSER_TEST_F(KoanSiteDataImportBrowserTest,
+                       ImportsSiteDataIntoNewProfiles) {
+  const SourceProfile all = FindHelium(importer::kAllProfilesName);
+  ASSERT_TRUE(all.services_supported & user_data_importer::COOKIES);
+  const std::vector<user_data_importer::ImportItem> ended =
+      Import(all, user_data_importer::COOKIES | importer::kSpacesImportItem);
+  EXPECT_TRUE(std::ranges::contains(ended, user_data_importer::COOKIES));
+
+  const std::optional<containers::ContainerId> personal =
+      ContainerNamed("Personal");
+  const std::optional<containers::ContainerId> work = ContainerNamed("Work");
+  ASSERT_TRUE(personal);
+  ASSERT_TRUE(work);
+  EXPECT_EQ((std::map<std::string, std::string>{{"pref", "fixture-pref"},
+                                                {"sid", "fixture-sid"}}),
+            Cookies(personal));
+  EXPECT_EQ((std::map<std::string, std::string>{{"wsid", "fixture-wsid"}}),
+            Cookies(work));
+  EXPECT_TRUE(Cookies(std::nullopt).empty());
+
+  // content's layout of a container's partition, which the storage copy
+  // writes into (PartitionFolder(), koan_site_data_import.cc).
+  EXPECT_EQ(
+      profile()
+          ->GetPath()
+          .AppendASCII("Storage")
+          .AppendASCII("ext")
+          .AppendASCII(containers::PartitionConfigFor(profile(), *personal)
+                           .partition_domain())
+          .AppendASCII("def"),
+      PartitionOf(personal)->GetPath());
+
+  for (const containers::ContainerId& container : {*personal, *work}) {
+    const std::unique_ptr<content::WebContents> page = OpenPage(container);
+    EXPECT_EQ(
+        "fixture-local",
+        content::EvalJs(page.get(), "localStorage.getItem('koan-import')"));
+    EXPECT_EQ("fixture-idb", content::EvalJs(page.get(), kReadIndexedDb));
+  }
+  // The HttpOnly one is sent, but not shown to the page.
+  const std::unique_ptr<content::WebContents> page = OpenPage(*personal);
+  EXPECT_EQ("pref=fixture-pref",
+            content::EvalJs(page.get(), "document.cookie"));
+
+  // The Spaces' import found the same profiles.
+  EXPECT_EQ(2u, containers::ParseUserContainers(
+                    profile()->GetPrefs()->GetList(prefs::kUserContainers))
+                    .size());
+}
+
+// One profile: its cookies into Koan's own profile, no profile made, and
+// none of its site storage (Koan's profile is open and has its own).
+IN_PROC_BROWSER_TEST_F(KoanSiteDataImportBrowserTest, ImportsOneProfile) {
+  Import(FindHelium(u"Personal"), user_data_importer::COOKIES);
+  EXPECT_FALSE(ContainerNamed("Personal"));
+  EXPECT_EQ((std::map<std::string, std::string>{{"pref", "fixture-pref"},
+                                                {"sid", "fixture-sid"}}),
+            Cookies(std::nullopt));
+}
+
+// A Koan profile that exists already gets the cookies only: its own site
+// storage is left as it is.
+IN_PROC_BROWSER_TEST_F(KoanSiteDataImportBrowserTest,
+                       ExistingProfileGetsCookiesOnly) {
+  std::optional<containers::UserContainer> mine;
+  {
+    ScopedListPrefUpdate update(profile()->GetPrefs(), prefs::kUserContainers);
+    mine = containers::AddUserContainer(update.Get(), u"Personal");
+  }
+  ASSERT_TRUE(mine);
+  Import(FindHelium(importer::kAllProfilesName), user_data_importer::COOKIES);
+  EXPECT_EQ(mine->id, ContainerNamed("Personal"));
+  EXPECT_EQ("fixture-sid", Cookies(mine->id)["sid"]);
+  const std::unique_ptr<content::WebContents> page = OpenPage(mine->id);
+  EXPECT_EQ(base::Value(),
+            content::EvalJs(page.get(), "localStorage.getItem('koan-import')"));
+  EXPECT_EQ(base::Value(), content::EvalJs(page.get(), kReadIndexedDb));
+}
+
+// Without the item, nothing of it.
+IN_PROC_BROWSER_TEST_F(KoanSiteDataImportBrowserTest, OnlyWhenAsked) {
+  Import(FindHelium(importer::kAllProfilesName), user_data_importer::FAVORITES);
+  EXPECT_FALSE(ContainerNamed("Personal"));
+  EXPECT_TRUE(Cookies(std::nullopt).empty());
+}
 
 }  // namespace koan

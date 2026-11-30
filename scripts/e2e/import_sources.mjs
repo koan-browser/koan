@@ -216,6 +216,11 @@ check('The dialog offers Spaces for Zen and Arc, not for Chrome',
       profiles.find(p => p.name === 'Arc')?.koanSpaces === true &&
       !profiles.find(p => p.name === 'Google Chrome')?.koanSpaces,
       JSON.stringify(profiles.map(p => [p.name, p.koanSpaces])));
+check('The dialog offers cookies and site data for Chrome and Arc, not for Zen (#644)',
+      profiles.find(p => p.name === 'Google Chrome')?.koanCookies === true &&
+      profiles.find(p => p.name === 'Arc')?.koanCookies === true &&
+      !profiles.find(p => p.name === 'Zen')?.koanCookies,
+      JSON.stringify(profiles.map(p => [p.name, p.koanCookies])));
 const chromeEntry = profiles.find(p => p.name === 'Google Chrome');
 check('The dialog offers Chrome\'s history, bookmarks and passwords',
       chromeEntry?.history && chromeEntry?.favorites && chromeEntry?.passwords, JSON.stringify(chromeEntry));
@@ -248,7 +253,9 @@ check('Importing every Helium profile (Spaces, bookmarks, passwords) succeeds',
 if (await pickInDialog('Helium')) {
   await sleep(300);
   const heliumNote = await evalIn(dialog, `window.__deepQuery('#koanSpaceProfilesNote')?.hidden ?? true`);
-  check('...and its last step says to sign in again in each profile', heliumNote === false, String(heliumNote));
+  check('...and its last step says its profiles stay separate', heliumNote === false, String(heliumNote));
+  const cookiesNote = await evalIn(dialog, `window.__deepQuery('#koanCookiesNote')?.hidden ?? true`);
+  check('...and where its cookies and site data went (#644)', cookiesNote === false, String(cookiesNote));
 }
 // Arc the dialog's pick again, for its last step's note below.
 await pickInDialog('Arc');
@@ -259,14 +266,14 @@ check('Arc\'s first entry in the dialog is "All profiles"',
       JSON.stringify(profiles.filter(p => p.name === 'Arc')));
 check('Importing every Arc profile\'s Spaces and pinned tabs alone succeeds',
       await importFrom('Arc', { history: false, bookmarks: false, passwords: false, spaces: true }) === 'succeeded');
-// The last step says logins don't come along (hook in
+// The last step says the Spaces keep their profiles (hook in
 // import_data_dialog.html.ts), Arc being the dialog's pick.
 const note = await evalIn(dialog, `(() => {
   const note = window.__deepQuery('#koanSpaceProfilesNote');
   return note ? { hidden: note.hidden, text: note.textContent.trim() } : null;
 })()`);
-check('...and its last step says to sign in again in each profile',
-      note?.hidden === false && note.text.includes('Sign in again in each'), JSON.stringify(note));
+check('...and its last step says its Spaces keep their profiles',
+      note?.hidden === false && note.text.includes('separate profiles'), JSON.stringify(note));
 
 // --- What landed.
 // The Spaces, kept for a start that restores no session (their tabs never
