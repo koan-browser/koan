@@ -74,8 +74,9 @@ struct PreferencesSettings {
   // the session restore Koan keeps on by default (as Zen).
   std::optional<int> restore_on_startup;
   std::vector<std::string> startup_urls;
-  // Language tags only ("en-US,fr").
-  std::optional<std::string> accept_languages;
+  // The user's languages, in order (intl.selected_languages, else the
+  // accept-languages derived from them): language tags only ("en-US,fr").
+  std::optional<std::string> selected_languages;
   std::optional<bool> translate_enabled;
   std::vector<std::string> translate_blocked_languages;
 };

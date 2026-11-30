@@ -373,7 +373,8 @@ class KoanImportBrowserTest : public InProcessBrowserTest {
 
   // Chrome's settings (#647): in Preferences a custom default search engine,
   // a camera exception, a zoom level and the browser's own site engagement;
-  // in Web Data an address and a card (a test number, encrypted with the
+  // a third-party cookie block (primary "*"); in Web Data an address, an
+  // IBAN and a card (a test number, encrypted with the
   // Safe Storage secret of WriteChrome()).
   void WriteChromeSettings() {
     const base::FilePath profile =
@@ -386,6 +387,7 @@ class KoanImportBrowserTest : public InProcessBrowserTest {
       "profile": {"content_settings": {"exceptions": {
         "media_stream_camera": {"https://meet.example:443,*": {
           "setting": 1}},
+        "cookies": {"*,[*.]chat.example": {"setting": 2}},
         "site_engagement": {"https://meet.example:443,*": {
           "setting": {"rawScore": 3.0}}}}}},
       "partition": {"per_host_zoom_levels": {"x": {
@@ -429,16 +431,28 @@ class KoanImportBrowserTest : public InProcessBrowserTest {
     static constexpr std::array<uint8_t, 16> kIv = {
         ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
         ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
-    std::vector<uint8_t> number(key.prefix.begin(), key.prefix.end());
-    const std::vector<uint8_t> body = crypto::aes_cbc::Encrypt(
-        key.key, kIv, base::as_byte_span(std::string_view("4111111111111111")));
-    number.insert(number.end(), body.begin(), body.end());
+    const auto encrypt = [&](std::string_view text) {
+      std::vector<uint8_t> value(key.prefix.begin(), key.prefix.end());
+      const std::vector<uint8_t> body =
+          crypto::aes_cbc::Encrypt(key.key, kIv, base::as_byte_span(text));
+      value.insert(value.end(), body.begin(), body.end());
+      return value;
+    };
     sql::Statement card(db.GetUniqueStatement(
         "INSERT INTO credit_cards (guid, name_on_card, expiration_month, "
         "expiration_year, card_number_encrypted) VALUES "
         "('c1', 'Ana Example', 12, 2031, ?)"));
-    card.BindBlob(0, number);
+    card.BindBlob(0, encrypt("4111111111111111"));
     ASSERT_TRUE(card.Run());
+    Exec(db,
+         "CREATE TABLE local_ibans (guid VARCHAR PRIMARY KEY, use_count "
+         "INTEGER NOT NULL DEFAULT 0, use_date INTEGER NOT NULL DEFAULT 0, "
+         "value_encrypted VARCHAR, nickname VARCHAR)");
+    sql::Statement iban(db.GetUniqueStatement(
+        "INSERT INTO local_ibans (guid, value_encrypted, nickname) VALUES "
+        "('i1', ?, 'Rent')"));
+    iban.BindBlob(0, encrypt("DE91100000000123456789"));
+    ASSERT_TRUE(iban.Run());
   }
 
 #if BUILDFLAG(IS_MAC)
@@ -706,6 +720,11 @@ IN_PROC_BROWSER_TEST_F(KoanImportBrowserTest, ImportsChromeSettings) {
   EXPECT_EQ(CONTENT_SETTING_ASK,
             settings->GetContentSetting(meet, meet,
                                         ContentSettingsType::MEDIASTREAM_MIC));
+  // Cookies of any site, embedded in chat.example: blocked.
+  EXPECT_EQ(CONTENT_SETTING_BLOCK,
+            settings->GetContentSetting(GURL("https://cdn.example/"),
+                                        GURL("https://chat.example/"),
+                                        ContentSettingsType::COOKIES));
 
   EXPECT_EQ(2.0, content::HostZoomMap::GetDefaultForBrowserContext(profile)
                      ->GetZoomLevelForHostAndScheme("https", "docs.example"));
@@ -715,7 +734,8 @@ IN_PROC_BROWSER_TEST_F(KoanImportBrowserTest, ImportsChromeSettings) {
   ASSERT_TRUE(data);
   ASSERT_TRUE(base::test::RunUntil([&] {
     return !data->address_data_manager().GetProfiles().empty() &&
-           !data->payments_data_manager().GetLocalCreditCards().empty();
+           !data->payments_data_manager().GetLocalCreditCards().empty() &&
+           !data->payments_data_manager().GetLocalIbans().empty();
   }));
   const autofill::AutofillProfile* address =
       data->address_data_manager().GetProfiles()[0];
@@ -727,11 +747,14 @@ IN_PROC_BROWSER_TEST_F(KoanImportBrowserTest, ImportsChromeSettings) {
   EXPECT_EQ(u"1111", card->LastFourDigits());
   EXPECT_EQ(u"Ana Example", card->GetRawInfo(autofill::CREDIT_CARD_NAME_FULL));
   EXPECT_EQ(2031, card->expiration_year());
+  EXPECT_EQ(u"Rent",
+            data->payments_data_manager().GetLocalIbans()[0]->nickname());
 
   // Imported again: nothing twice.
   Import(chrome, importer::kSettingsImportItem);
   EXPECT_EQ(1u, data->address_data_manager().GetProfiles().size());
   EXPECT_EQ(1u, data->payments_data_manager().GetLocalCreditCards().size());
+  EXPECT_EQ(1u, data->payments_data_manager().GetLocalIbans().size());
 }
 
 // The Preferences names the reader assumes are upstream's: the default

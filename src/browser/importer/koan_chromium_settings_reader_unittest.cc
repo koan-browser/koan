@@ -71,7 +71,7 @@ constexpr char kPreferences[] = R"({
   "session": {"restore_on_startup": 4,
               "startup_urls": ["https://start.example/", "chrome://settings",
                                "javascript:void"]},
-  "intl": {"accept_languages": "en-US,fr, de"},
+  "intl": {"accept_languages": "de,en-US,fr", "selected_languages": "en-US,fr, de"},
   "translate": {"enabled": false},
   "translate_blocked_languages": ["fr", "<script>", "de"]
 })";
@@ -137,7 +137,8 @@ TEST(KoanChromiumSettingsReaderTest, Preferences) {
   EXPECT_EQ(4, settings.restore_on_startup);
   EXPECT_EQ(std::vector<std::string>{"https://start.example/"},
             settings.startup_urls);
-  EXPECT_EQ("en-US,fr,de", settings.accept_languages);
+  // The user's list, not the accept-languages derived from it.
+  EXPECT_EQ("en-US,fr,de", settings.selected_languages);
   EXPECT_EQ(false, settings.translate_enabled);
   EXPECT_EQ((std::vector<std::string>{"fr", "de"}),
             settings.translate_blocked_languages);
@@ -153,7 +154,7 @@ TEST(KoanChromiumSettingsReaderTest, PreferencesDefaultsAndBadValues) {
   EXPECT_FALSE(empty.download_directory);
   EXPECT_FALSE(empty.prompt_for_download);
   EXPECT_FALSE(empty.restore_on_startup);
-  EXPECT_FALSE(empty.accept_languages);
+  EXPECT_FALSE(empty.selected_languages);
   EXPECT_FALSE(empty.translate_enabled);
   EXPECT_FALSE(ParsePreferences("not json").default_search);
 
@@ -163,14 +164,18 @@ TEST(KoanChromiumSettingsReaderTest, PreferencesDefaultsAndBadValues) {
     "default_search_provider": {"guid": "row-guid"},
     "download": {"default_directory": "relative/folder"},
     "session": {"restore_on_startup": 5},
-    "intl": {"accept_languages": "en,<b>"}})");
+    "intl": {"selected_languages": "en,<b>"}})");
   // A script isn't an engine; the guid then names Web Data's row.
   EXPECT_FALSE(bad.default_search);
   EXPECT_EQ("row-guid", bad.default_search_guid);
   EXPECT_FALSE(bad.download_directory);
   // "New Tab page" would turn off Koan's session restore.
   EXPECT_FALSE(bad.restore_on_startup);
-  EXPECT_FALSE(bad.accept_languages);
+  EXPECT_FALSE(bad.selected_languages);
+  // Without the list, the accept-languages.
+  EXPECT_EQ("fr,en",
+            ParsePreferences(R"({"intl": {"accept_languages": "fr,en"}})")
+                .selected_languages);
 
   // "Continue where you left off"; "Open specific pages" needs a page.
   EXPECT_EQ(1, ParsePreferences(R"({"session": {"restore_on_startup": 1}})")
@@ -386,13 +391,13 @@ TEST(KoanChromiumSettingsReaderTest, BrowserSettings) {
 // per-site values and saved data, once each.
 TEST(KoanChromiumSettingsReaderTest, Merge) {
   BrowserSettings first;
-  first.preferences.accept_languages = "de";
+  first.preferences.selected_languages = "de";
   first.preferences.site_exceptions = {
       {.type = "popups", .primary_pattern = "a", .secondary_pattern = "*"}};
   first.preferences.zoom_levels = {{.host = "a.example", .level = 1}};
   first.payment_methods.cards = {{.number = kCardNumber16}};
   BrowserSettings second;
-  second.preferences.accept_languages = "fr";
+  second.preferences.selected_languages = "fr";
   second.preferences.prompt_for_download = true;
   second.preferences.site_exceptions = {
       {.type = "popups", .primary_pattern = "a", .secondary_pattern = "*"},
@@ -406,7 +411,7 @@ TEST(KoanChromiumSettingsReaderTest, Merge) {
   BrowserSettings merged;
   MergeBrowserSettings(std::move(first), merged);
   MergeBrowserSettings(std::move(second), merged);
-  EXPECT_EQ("de", merged.preferences.accept_languages);
+  EXPECT_EQ("de", merged.preferences.selected_languages);
   EXPECT_EQ(true, merged.preferences.prompt_for_download);
   ASSERT_EQ(2u, merged.preferences.site_exceptions.size());
   EXPECT_EQ("b", merged.preferences.site_exceptions[1].primary_pattern);

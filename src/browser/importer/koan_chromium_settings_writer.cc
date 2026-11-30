@@ -15,7 +15,6 @@
 #include "base/logging.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
-#include "base/uuid.h"
 #include "base/values.h"
 #include "chrome/browser/autofill/personal_data_manager_factory.h"
 #include "chrome/browser/browser_process.h"
@@ -65,6 +64,8 @@ static_assert(std::string_view(
               "default_search_provider_data.template_url_data");
 static_assert(std::string_view(::prefs::kDefaultSearchProviderGUID) ==
               "default_search_provider.guid");
+static_assert(std::string_view(::language::prefs::kSelectedLanguages) ==
+              "intl.selected_languages");
 static_assert(std::string_view(::language::prefs::kAcceptLanguages) ==
               "intl.accept_languages");
 static_assert(std::string_view(::translate::prefs::kOfferTranslateEnabled) ==
@@ -218,11 +219,14 @@ size_t SetSiteExceptions(Profile* profile,
           ContentSettingsPattern::FromString(exception.primary_pattern);
       const ContentSettingsPattern secondary =
           ContentSettingsPattern::FromString(exception.secondary_pattern);
-      // Not the type's default (both patterns "*"), not a pattern pair the
-      // type can't have (HostContentSettingsMap CHECKs it).
+      // Not the type's default (both patterns "*", which the pref provider
+      // refuses), not a pattern pair the type can't have
+      // (HostContentSettingsMap CHECKs it). A primary "*" with a site is
+      // fine: third-party cookies allowed or blocked on that site.
       if (!info->IsSettingValid(setting) || !primary.IsValid() ||
           !secondary.IsValid() ||
-          primary == ContentSettingsPattern::Wildcard() ||
+          (primary == ContentSettingsPattern::Wildcard() &&
+           secondary == ContentSettingsPattern::Wildcard()) ||
           (secondary != ContentSettingsPattern::Wildcard() &&
            !website_info->SupportsSecondaryPattern()) ||
           !existing.emplace(primary.ToString(), secondary.ToString()).second) {
@@ -287,10 +291,11 @@ void SetPrefs(PrefService& prefs, const PreferencesSettings& settings) {
       prefs.SetList(::prefs::kURLsToRestoreOnStartup, std::move(urls));
     }
   }
-  if (settings.accept_languages &&
-      CanSet(prefs, ::language::prefs::kAcceptLanguages)) {
-    prefs.SetString(::language::prefs::kAcceptLanguages,
-                    *settings.accept_languages);
+  // Chromium derives accept-languages from this list (LanguagePrefs).
+  if (settings.selected_languages &&
+      CanSet(prefs, ::language::prefs::kSelectedLanguages)) {
+    prefs.SetString(::language::prefs::kSelectedLanguages,
+                    *settings.selected_languages);
   }
   if (settings.translate_enabled &&
       CanSet(prefs, ::translate::prefs::kOfferTranslateEnabled)) {
@@ -392,8 +397,8 @@ size_t AddPaymentMethods(autofill::PaymentsDataManager& payments,
                             })) {
       continue;
     }
-    autofill::Iban iban(autofill::Iban::Guid(
-        base::Uuid::GenerateRandomV4().AsLowercaseString()));
+    // AddAsLocalIban() gives it its guid and record type.
+    autofill::Iban iban;
     iban.set_value(imported_iban.value);
     iban.set_nickname(imported_iban.nickname);
     if (!payments.AddAsLocalIban(std::move(iban)).empty()) {

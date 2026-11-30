@@ -274,13 +274,20 @@ PreferencesSettings ParsePreferences(std::string_view json) {
       ((startup == 4 || startup == 6) && !settings.startup_urls.empty())) {
     settings.restore_on_startup = startup;
   }
-  if (const std::string* languages =
-          prefs->FindStringByDottedPath("intl.accept_languages")) {
+  // The user's list (language::prefs::kSelectedLanguages); accept-languages
+  // is derived from it (and policy's), so only a fallback.
+  for (const char* pref :
+       {"intl.selected_languages", "intl.accept_languages"}) {
+    const std::string* languages = prefs->FindStringByDottedPath(pref);
+    if (!languages) {
+      continue;
+    }
     const std::vector<std::string_view> tags = base::SplitStringPiece(
         *languages, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
     if (!tags.empty() && std::ranges::all_of(tags, &IsLanguageTag)) {
-      settings.accept_languages = base::JoinString(tags, ",");
+      settings.selected_languages = base::JoinString(tags, ",");
     }
+    break;
   }
   settings.translate_enabled = prefs->FindBoolByDottedPath("translate.enabled");
   if (const base::ListValue* blocked =
@@ -436,7 +443,7 @@ void MergeBrowserSettings(BrowserSettings other, BrowserSettings& settings) {
     to.restore_on_startup = from.restore_on_startup;
     to.startup_urls = std::move(from.startup_urls);
   }
-  take(to.accept_languages, from.accept_languages);
+  take(to.selected_languages, from.selected_languages);
   if (!to.translate_enabled && from.translate_enabled) {
     to.translate_enabled = from.translate_enabled;
     to.translate_blocked_languages =
