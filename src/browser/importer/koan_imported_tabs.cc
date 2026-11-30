@@ -26,6 +26,7 @@
 #include "components/sessions/core/session_service_commands.h"
 #include "components/sessions/core/session_types.h"
 #include "components/tab_groups/tab_group_id.h"
+#include "koan/browser/importer/koan_chromium_profile_reader.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "url/gurl.h"
@@ -174,6 +175,42 @@ void AddOpenTabs(
   std::ranges::move(folders, std::back_inserter(space.items));
 }
 
+void FillMissingTitles(
+    const std::vector<user_data_importer::ImporterURLRow>& history,
+    ImportedSpace& space) {
+  std::map<GURL, std::u16string> titles;
+  for (const user_data_importer::ImporterURLRow& row : history) {
+    if (!row.title.empty()) {
+      titles.emplace(row.url, row.title);
+    }
+  }
+  if (titles.empty()) {
+    return;
+  }
+  const auto title_of = [&](const GURL& url) {
+    const auto it = titles.find(url);
+    return it == titles.end() ? std::u16string() : it->second;
+  };
+  const auto fill = [&](auto& self, std::vector<ImportedItem>& items) -> void {
+    for (ImportedItem& item : items) {
+      if (item.is_folder) {
+        self(self, item.children);
+        continue;
+      }
+      for (sessions::SerializedNavigationEntry& entry : item.navigations) {
+        if (entry.title().empty()) {
+          entry.set_title(title_of(entry.virtual_url()));
+        }
+      }
+      if (item.title.empty()) {
+        item.title = title_of(item.url);
+      }
+    }
+  };
+  fill(fill, space.items);
+  fill(fill, space.tabs);
+}
+
 std::optional<ImportedSpace> ReadOpenTabs(const base::FilePath& profile_dir) {
   base::ScopedTempDir copy;
   if (!copy.CreateUniqueTempDir() ||
@@ -212,6 +249,10 @@ std::optional<ImportedSpace> ReadOpenTabs(const base::FilePath& profile_dir) {
   }
   ImportedSpace space;
   AddOpenTabs(windows, active_window, space);
+  // Titles the session missed, from the same profile's history (its own
+  // copy: ReadHistory()).
+  FillMissingTitles(
+      ReadHistory(profile_dir.Append(FILE_PATH_LITERAL("History"))), space);
   return space;
 }
 

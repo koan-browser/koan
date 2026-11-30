@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/files/file_enumerator.h"
@@ -29,6 +30,7 @@
 #include "components/tab_groups/tab_group_color.h"
 #include "components/tab_groups/tab_group_id.h"
 #include "components/tab_groups/tab_group_visual_data.h"
+#include "components/user_data_importer/common/importer_url_row.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -253,6 +255,49 @@ TEST_F(KoanImportedTabsTest, Windows) {
   EXPECT_TRUE(space.items[1].title.empty());
   EXPECT_EQ(Urls(space.items[1].children),
             std::vector<std::string>{"https://fourth.example/"});
+}
+
+// Titles the session missed come from the history (#698), for tabs in
+// folders and open tabs, and their back entries; a title the session has
+// stays.
+TEST_F(KoanImportedTabsTest, FillsMissingTitlesFromHistory) {
+  ImportedSpace space;
+  ImportedItem pinned;
+  pinned.url = GURL("https://pinned.example/");
+  pinned.navigations.push_back(Navigation(0, "https://pinned.example/"));
+  pinned.navigations[0].set_title(u"");
+  ImportedItem folder;
+  folder.is_folder = true;
+  folder.children.push_back(pinned);
+  space.items.push_back(folder);
+  ImportedItem open;
+  open.url = GURL("https://open.example/");
+  open.title = u"Session title";
+  open.navigations.push_back(Navigation(0, "https://back.example/"));
+  open.navigations[0].set_title(u"");
+  open.navigations.push_back(Navigation(1, "https://open.example/"));
+  open.navigations[1].set_title(u"Session title");
+  open.current_navigation = 1;
+  space.tabs.push_back(open);
+
+  std::vector<user_data_importer::ImporterURLRow> history;
+  for (const auto& [url, title] :
+       std::vector<std::pair<const char*, const char16_t*>>{
+           {"https://pinned.example/", u"Pinned page"},
+           {"https://back.example/", u"Back page"},
+           {"https://open.example/", u"History title"}}) {
+    user_data_importer::ImporterURLRow row{GURL(url)};
+    row.title = title;
+    history.push_back(row);
+  }
+  FillMissingTitles(history, space);
+
+  const ImportedItem& filled = space.items[0].children[0];
+  EXPECT_EQ(u"Pinned page", filled.title);
+  EXPECT_EQ(u"Pinned page", filled.navigations[0].title());
+  EXPECT_EQ(u"Session title", space.tabs[0].title);
+  EXPECT_EQ(u"Back page", space.tabs[0].navigations[0].title());
+  EXPECT_EQ(u"Session title", space.tabs[0].navigations[1].title());
 }
 
 }  // namespace

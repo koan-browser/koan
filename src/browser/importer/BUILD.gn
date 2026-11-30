@@ -35,8 +35,10 @@ source_set("open_tabs") {
     ":spaces",
     "//base",
     "//components/sessions",
+    "//components/user_data_importer/common",
   ]
   deps = [
+    ":reader",
     ":sources",
     "//components/tab_groups",
     "//url",
