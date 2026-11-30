@@ -25,6 +25,7 @@
 #include "chrome/common/chrome_constants.h"
 #include "chrome/common/chrome_paths.h"
 #include "chrome/test/base/in_process_browser_test.h"
+#include "components/prefs/pref_service.h"
 #include "content/public/test/browser_test.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/views/koan_folder_controller.h"
@@ -244,6 +245,14 @@ IN_PROC_BROWSER_TEST_F(KoanFolderLimitsStartupBrowserTest, StartsNormally) {
   const window_sync::WindowSyncModel& model =
       KoanWindowSync::ForProfile(browser()->GetProfile())->model();
   EXPECT_LE(model.folders().size(), KoanFolderController::kMaxFolders);
+  // And saved that way: the file heals.
+  const base::ListValue* saved = browser()
+                                     ->GetProfile()
+                                     ->GetPrefs()
+                                     ->GetDict(prefs::kWindowSyncState)
+                                     .FindList("folders");
+  ASSERT_TRUE(saved);
+  EXPECT_EQ(model.folders().size(), saved->size());
 
   // The report's other crash path: a new synced window takes the state's
   // folders (KoanWindowSync::Flush() -> ApplyItems() -> ApplyFolders()).

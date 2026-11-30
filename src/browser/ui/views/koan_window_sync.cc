@@ -54,7 +54,17 @@ void OpenWindow(Profile* profile, bool blank) {
 }  // namespace
 
 KoanWindowSync::KoanWindowSync(Profile* profile) : profile_(profile) {
-  model_.FromValue(profile_->GetPrefs()->GetDict(prefs::kWindowSyncState));
+  const base::DictValue& saved =
+      profile_->GetPrefs()->GetDict(prefs::kWindowSyncState);
+  model_.FromValue(saved);
+  // Folders the model had to repair (a damaged or hand-edited state, #675)
+  // are saved repaired, so the file heals instead of being repaired at
+  // every start.
+  const base::ListValue* folders = saved.FindList("folders");
+  if (model_.seeded() && folders &&
+      *folders != *model_.ToValue().FindList("folders")) {
+    Store();
+  }
 }
 
 KoanWindowSync::~KoanWindowSync() = default;
