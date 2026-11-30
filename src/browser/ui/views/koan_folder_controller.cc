@@ -313,17 +313,67 @@ KoanFolder* KoanFolderController::GetMutableFolder(int id) {
 
 std::vector<KoanFolderController::Entry> KoanFolderController::GetFolders(
     const std::optional<tab_groups::TabGroupId>& space) const {
-  std::vector<Entry> entries;
-  const auto add = [&](const auto& self, int parent, int depth) -> void {
-    for (const KoanFolder& folder : folders_) {
-      if (folder.parent == parent && folder.space == space) {
-        entries.push_back({folder.id, depth});
-        self(self, folder.id, depth + 1);
+  // Iterative, in one pass over the folders (#675: this recursed once per
+  // level, and scanned every folder at each).
+  std::vector<folder_tree::Node> nodes;
+  for (const KoanFolder& folder : folders_) {
+    if (folder.space == space) {
+      nodes.push_back({.id = folder.id,
+                       .parent = folder.parent,
+                       .collapsed = folder.collapsed});
+    }
+  }
+  return folder_tree::Walk(nodes);
+}
+
+std::map<const tabs::TabInterface*, int> KoanFolderController::GetFolderOfTabs()
+    const {
+  std::map<const tabs::TabInterface*, int> folder_of;
+  for (const KoanFolder& folder : folders_) {
+    for (const tabs::TabHandle& handle : folder.tabs) {
+      if (const tabs::TabInterface* tab = handle.Get()) {
+        folder_of.emplace(tab, folder.id);
       }
     }
-  };
-  add(add, 0, 0);
-  return entries;
+  }
+  return folder_of;
+}
+
+int KoanFolderController::NestableParent(int parent) const {
+  while (parent && GetDepth(parent) + 1 >= kMaxDepth) {
+    parent = GetFolder(parent)->parent;
+  }
+  return parent;
+}
+
+void KoanFolderController::RepairFolders() {
+  // The Spaces as numbers (0: not known yet, while a session restores).
+  std::vector<tab_groups::TabGroupId> spaces;
+  std::vector<folder_tree::Node> nodes;
+  nodes.reserve(folders_.size());
+  for (const KoanFolder& folder : folders_) {
+    int space = 0;
+    if (folder.space) {
+      auto it = std::ranges::find(spaces, *folder.space);
+      if (it == spaces.end()) {
+        it = spaces.insert(spaces.end(), *folder.space);
+      }
+      space = static_cast<int>(it - spaces.begin()) + 1;
+    }
+    nodes.push_back({.id = folder.id, .parent = folder.parent, .space = space});
+  }
+  if (!folder_tree::Repair(nodes)) {
+    return;
+  }
+  // Folders over the limit go (they were only just loaded: no rows, and
+  // their tabs, if any come back, stay out of folders).
+  for (size_t i = nodes.size(); i < folders_.size(); ++i) {
+    restored_spaces_.erase(folders_[i].id);
+  }
+  folders_.erase(folders_.begin() + nodes.size(), folders_.end());
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    folders_[i].parent = nodes[i].parent;
+  }
 }
 
 std::vector<int> KoanFolderController::GetSubfolders(int id) const {
@@ -421,8 +471,10 @@ int KoanFolderController::CreateFolder(
     std::u16string name,
     bool rename) {
   // Nest at most kMaxDepth deep; deeper requests go next to the parent.
-  while (parent && GetDepth(parent) + 1 >= kMaxDepth) {
-    parent = GetFolder(parent)->parent;
+  parent = NestableParent(parent);
+  // And no more than kMaxFolders.
+  if (folders_.size() >= kMaxFolders) {
+    return 0;
   }
   if (parent) {
     space = GetFolder(parent)->space;
@@ -1818,6 +1870,10 @@ void KoanFolderController::RecreateStoredFolders() {
   // along; a parent is an earlier entry.
   std::vector<std::pair<std::string, const base::ListValue*>> tab_lists;
   for (const base::Value& value : prefs->GetList(prefs::kFolderList)) {
+    // No more than a window may have (the rest of a damaged list goes).
+    if (folders_.size() >= kMaxFolders) {
+      break;
+    }
     const base::DictValue* dict = value.GetIfDict();
     const std::string* token = dict ? dict->FindString("token") : nullptr;
     // Its Space: the one with its stored id, else the one at its place (a
@@ -1850,6 +1906,7 @@ void KoanFolderController::RecreateStoredFolders() {
     folders_.push_back(std::move(folder));
     had_folders_ = true;
   }
+  RepairFolders();
   // Their tabs, unloaded (restored tabs load when shown) and pinned to the
   // Space, with their pinned URL, label and icon.
   for (const auto& [token, tab_list] : tab_lists) {
@@ -2020,12 +2077,16 @@ int KoanFolderController::AddSyncedFolder(std::string token,
   if (token.empty() || FindFolderByToken(token)) {
     return FindFolderByToken(token);
   }
+  // (The window-sync state keeps to the same limits.)
+  if (folders_.size() >= kMaxFolders) {
+    return 0;
+  }
   KoanFolder folder;
   folder.id = next_id_++;
   folder.token = std::move(token);
   folder.name = CapName(std::move(name));
   folder.collapsed = collapsed;
-  folder.parent = GetFolder(parent) ? parent : 0;
+  folder.parent = GetFolder(parent) ? NestableParent(parent) : 0;
   folder.space = space;
   const int id = folder.id;
   folders_.push_back(std::move(folder));
@@ -2060,6 +2121,8 @@ void KoanFolderController::UpdateSyncedFolder(
   if (folder->space != space) {
     SetSpace(id, space);
   }
+  // Its subfolders may be too deep now.
+  RepairFolders();
   arrange_ = true;
   Changed();
 }
@@ -2151,6 +2214,10 @@ void KoanFolderController::Restore(const std::string& data) {
                                   weak_factory_.GetWeakPtr()));
   }
   for (const base::Value& value : *list) {
+    // No more than a window may have (the rest of a damaged list goes).
+    if (folders_.size() >= kMaxFolders) {
+      break;
+    }
     const base::DictValue* dict = value.GetIfDict();
     const std::string* token = dict ? dict->FindString("token") : nullptr;
     // Each folder once, even restored into a window that has it already.
@@ -2175,6 +2242,7 @@ void KoanFolderController::Restore(const std::string& data) {
     folders_.push_back(std::move(folder));
     had_folders_ = true;
   }
+  RepairFolders();
 }
 
 // SpaceGroupRows --------------------------------------------------------------
@@ -2199,11 +2267,12 @@ class SpaceGroupRows::FolderRows {
     }
     // A collapsed group hides its folders too.
     all_hidden_ = group->IsCollapsed();
-    for (const Entry& entry : entries_) {
-      for (tabs::TabInterface* tab : controller_->GetTabs(entry.id, false)) {
-        folder_of_[tab] = entry.id;
-      }
+    // Everything Place() and AddRows() look up, once per layout (not per
+    // child: #675).
+    for (size_t i = 0; i < entries_.size(); ++i) {
+      index_[entries_[i].id] = i;
     }
+    folder_of_ = controller_->GetFolderOfTabs();
     for (views::View* child : tab_group_view.children()) {
       if (auto* row = views::AsViewClass<KoanFolderRowView>(child);
           row && !row->removing()) {
@@ -2222,9 +2291,9 @@ class SpaceGroupRows::FolderRows {
     }
     const tabs::TabInterface* tab = GetFirstTab(child);
     const auto found = folder_of_.find(tab);
-    const int folder = found == folder_of_.end() ? 0 : found->second;
-    const auto it = std::ranges::find(entries_, folder, &Entry::id);
-    if (it == entries_.end()) {
+    const auto it =
+        found == folder_of_.end() ? index_.end() : index_.find(found->second);
+    if (it == index_.end()) {
       // The Space's other pinned tabs at its top come before its folders;
       // the rest (normal tabs, a pinned tab put below the folders) after
       // them.
@@ -2233,15 +2302,15 @@ class SpaceGroupRows::FolderRows {
       }
       return {};
     }
-    AddRows(static_cast<size_t>(it - entries_.begin()) + 1, x, size_bounds, y,
-            layout);
+    const Entry& entry = entries_[it->second];
+    AddRows(it->second + 1, x, size_bounds, y, layout);
     Slot slot;
-    int depth = it->depth;
+    int depth = entry.depth;
     // A collapsed folder still shows its active tab, at the level of the
     // outermost collapsed folder (Zen's has-active).
-    if (const int root = controller_->GetRootMostCollapsed(folder)) {
+    if (entry.root_collapsed) {
       slot.hidden = !ShowsActiveTab(child, controller_->tab_strip_model());
-      depth = controller_->GetDepth(root);
+      depth = entries_[index_.at(entry.root_collapsed)].depth;
     }
     slot.indent = IsNarrow(size_bounds) ? 0 : kFolderIndent * (depth + 1);
     return slot;
@@ -2278,10 +2347,10 @@ class SpaceGroupRows::FolderRows {
         controller_->ScheduleSync();
         continue;
       }
-      const KoanFolder* folder = controller_->GetFolder(entry.id);
-      const bool hidden =
-          all_hidden_ ||
-          (folder->parent && controller_->GetRootMostCollapsed(folder->parent));
+      // Hidden in a collapsed parent (its outermost collapsed folder isn't
+      // itself).
+      const bool hidden = all_hidden_ || (entry.root_collapsed &&
+                                          entry.root_collapsed != entry.id);
       const int left =
           x + (IsNarrow(size_bounds) ? 0 : kFolderIndent * entry.depth);
       const gfx::Size size = row->second->GetPreferredSize({});
@@ -2313,6 +2382,8 @@ class SpaceGroupRows::FolderRows {
   std::optional<tab_groups::TabGroupId> space_;
   bool all_hidden_ = false;
   std::vector<Entry> entries_;
+  // Each entry's place in entries_, by folder id.
+  std::map<int, size_t> index_;
   std::map<const tabs::TabInterface*, int> folder_of_;
   size_t next_ = 0;
   std::map<int, raw_ptr<KoanFolderRowView>> rows_;

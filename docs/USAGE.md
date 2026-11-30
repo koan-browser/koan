@@ -947,6 +947,15 @@ with their own sync). Collapsing or expanding a folder stays in its window,
 as in Zen: a new window, and the next restart, open it the way you last
 left it. A New Blank Window has no folders.
 
+A window holds at most 1000 folders; past that, **Create Folder** and
+**New Folder** do nothing. Folders read back from the session, the
+Preferences file or the synced windows' saved state are checked as they
+load, so a damaged or hand-edited file can't stop Koan from starting:
+only the first 1000 are kept, a folder whose parent is missing (or in
+another Space, or would make a loop) moves to the top of its Space, and a
+folder nested deeper than five levels moves up next to the fifth level,
+where Koan would have put it. Folders made in Koan are never changed.
+
 ## Space themes
 
 Every Space has its own gradient theme, as in Zen. Right-click the Space's

@@ -12,4 +12,5 @@ source_set("model") {
     "koan_window_sync_model.h",
   ]
   public_deps = [ "//base" ]
+  deps = [ "//koan/browser:folder_tree" ]
 }

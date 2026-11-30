@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "base/strings/utf_string_conversions.h"
+#include "koan/browser/koan_folder_tree.h"
 
 namespace koan::window_sync {
 
@@ -420,6 +421,28 @@ void WindowSyncModel::FromValue(const base::DictValue& value) {
   SetItems(std::move(item_records));
 }
 
+void WindowSyncModel::LimitFolders() {
+  // The folders by their place, plus one; each parent is an earlier one.
+  std::map<std::string, int> place;
+  std::vector<folder_tree::Node> nodes;
+  nodes.reserve(folders_.size());
+  for (const FolderRecord& folder : folders_) {
+    const int id = static_cast<int>(nodes.size()) + 1;
+    place.emplace(folder.id, id);
+    const auto parent = place.find(folder.parent_id);
+    nodes.push_back(
+        {.id = id, .parent = parent == place.end() ? 0 : parent->second});
+  }
+  if (!folder_tree::Repair(nodes)) {
+    return;
+  }
+  folders_.resize(nodes.size());
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    folders_[i].parent_id =
+        nodes[i].parent ? folders_[nodes[i].parent - 1].id : std::string();
+  }
+}
+
 void WindowSyncModel::DropOrphans() {
   std::set<std::string> space_ids;
   for (const SpaceRecord& space : spaces_) {
@@ -437,6 +460,9 @@ void WindowSyncModel::DropOrphans() {
     }
     return !keep;
   });
+  // And no more of them, nor nested deeper, than a window takes (a damaged
+  // or hand-edited state: #675).
+  LimitFolders();
   std::erase_if(items_, [&space_ids](const ItemRecord& item) {
     return item.kind == ItemRecord::Kind::kPinned &&
            !space_ids.contains(item.space_id);

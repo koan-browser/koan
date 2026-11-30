@@ -135,7 +135,8 @@ packs its base:
   importer's, `KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*:KoanExtensionsImportBrowserTest.*`;
   the last serves upstream's test CRXs from
   `chrome/test/data/extensions/api_test/webstore_inline_install`, which
-  `restore_test_sources.py` puts back after the pruning),
+  `restore_test_sources.py` puts back after the pruning; and the folder
+  limits' of #675, `KoanFolderLimits*`),
   headless Ozone with `scripts/test_browser.sh`'s flags plus `--no-sandbox`
   (Ubuntu 24.04's AppArmor denies the sandbox's user namespaces).
 

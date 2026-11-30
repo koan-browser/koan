@@ -155,6 +155,15 @@ source_set("fuzzy_score") {
   public_deps = [ "//base" ]
 }
 
+# The shape of Zen folders: repairing a damaged tree and walking it
+# (koan_folder_tree.h). Pure logic, no dependencies.
+source_set("folder_tree") {
+  sources = [
+    "koan_folder_tree.cc",
+    "koan_folder_tree.h",
+  ]
+}
+
 # The Library's pure logic: URL and site formatting, Space card drag maths.
 source_set("library_logic") {
   sources = [
