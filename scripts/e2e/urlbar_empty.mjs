@@ -4,14 +4,15 @@
 // (whose card is Chromium's suggestions frame while it has suggestions)
 // showed Chromium's thin, fully rounded input with its focus ring instead.
 //
-// For each look: Ctrl+T on a fresh profile (no suggestions), typing (the
+// For each look: Ctrl+T with nothing to suggest (a fresh profile, its
+// history cleared: the open page becomes a top site), typing (the
 // suggestions), deleting back to empty, and Ctrl+L. In every state the card
 // has the same bounds, the location bar shows no focus ring, and the input's
 // text stays where it is.
 //
 //   scripts/e2e/run.sh urlbar_empty
-import { ACCEL, check, finish, key, keyToView, keyToWidget, pages, setKoanPref, sleep, typeInto,
-         viewTree, waitFor } from './lib/koan.mjs';
+import { ACCEL, browserCall, check, evalIn, finish, key, keyToView, keyToWidget, pages, setKoanPref,
+         sleep, typeInto, viewTree, waitFor } from './lib/koan.mjs';
 
 const VK = { T: 84, L: 76, ESC: 27, BACKSPACE: 8 };
 const [page] = await pages();
@@ -33,11 +34,26 @@ async function card(popup) {
            text: find(vs, 'OmniboxViewViews'), popup: popupShown(vs), ring: ringShown(vs) };
 }
 
+// Clears the history (Settings > Delete browsing data, all time): a page
+// visited for a few seconds becomes a top site, which the empty bar lists.
+// (The handler must be initialized first: it calls back into the page.)
+async function clearHistory() {
+  const { result } = await browserCall('Target.createTarget',
+      { url: 'chrome://settings/clearBrowserData', background: true });
+  const settings = await waitFor(async () => (await pages()).find(p => p.id === result.targetId));
+  await waitFor(() => evalIn(settings, `import('chrome://resources/js/cr.js').then(m =>
+      m.sendWithPromise('initializeClearBrowsingData').then(() => m.sendWithPromise(
+          'clearBrowsingData', ['browser.clear_data.browsing_history'], 4))).then(() => true)`),
+      10000);
+  await browserCall('Target.closeTarget', { targetId: result.targetId });
+  await sleep(1000);
+}
+
 const same = (a, b) => !!a && !!b && a.ax === b.ax && a.ay === b.ay && a.w === b.w && a.h === b.h;
 
 for (const look of ['shadcn', 'zen']) {
   await setKoanPref('koan.look.style', look);
-  await sleep(500);
+  await clearHistory();
   await key(page, VK.T, ACCEL, 't');
   const empty = await card(false);
   check(`${look}: Ctrl+T on a fresh profile opens the card with no suggestions`,
