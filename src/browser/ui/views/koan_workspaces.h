@@ -243,7 +243,8 @@ class KoanWorkspaceController : public TabStripModelObserver,
                    const SpaceTheme& theme,
                    const std::string& container = std::string());
   // Makes the ungrouped tab at `index` a new Space with `data`, without
-  // showing it or changing the active tab (imports and window sync).
+  // showing it or changing the active tab, an Essential included, or the
+  // Space shown (imports, window sync and agents' tasks).
   tab_groups::TabGroupId CreateBackgroundSpace(int index,
                                                const SpaceData& data);
   // An agent's background Space: removed when its last tab leaves. Tabs the

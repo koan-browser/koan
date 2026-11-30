@@ -1006,8 +1006,31 @@ tab_groups::TabGroupId KoanWorkspaceController::CreateSpaceFromTabs(
 tab_groups::TabGroupId KoanWorkspaceController::CreateBackgroundSpace(
     int index,
     const SpaceData& data) {
+  TabStripModel* model = tab_strip_model();
+  // Making a group leaves focus mode (upstream's AddToNewGroup()), and the
+  // next update would show the last Space on its own tab: with an Essential
+  // active, a tab of that Space instead of the Essential (#691). The Space
+  // shown and the active tab stay as they were, now, so no update sees the
+  // window without a Space. (The callers' tab is a background one; were it
+  // the active tab, the update would show its new Space, as before.)
+  const std::optional<tab_groups::TabGroupId> shown =
+      model->active_index() != index ? model->GetFocusedGroup() : std::nullopt;
+  const tabs::TabInterface* active_tab = model->GetActiveTab();
+  const tabs::TabHandle active =
+      active_tab ? active_tab->GetHandle() : tabs::TabHandle();
   const tab_groups::TabGroupId space = NewSpaceGroup({index});
   WriteSpace(space, data);
+  if (shown && GetSpace(*shown)) {
+    // Upstream selects one of the Space's tabs when the active tab (an
+    // Essential) isn't in it: the Essential comes back, as in
+    // ShowActiveEssential().
+    SwitchTo(*shown);
+    tabs::TabInterface* tab = active.Get();
+    if (tab && tab->IsPinned() && model->GetActiveTab() != tab &&
+        model->GetIndexOfTab(tab) != TabStripModel::kNoTab) {
+      model->ActivateTabAt(model->GetIndexOfTab(tab));
+    }
+  }
   return space;
 }
 
