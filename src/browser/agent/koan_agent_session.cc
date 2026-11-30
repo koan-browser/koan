@@ -8,9 +8,12 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/base64.h"
+#include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/rand_util.h"
@@ -164,14 +167,72 @@ std::string ReapprovalReason(ApprovalKind kind,
              ProgramName(previous.agent) +
              "): the pairing pins the agent, so Koan asks the user again "
              "(once while Koan runs)";
+    case ApprovalKind::kNewProcess:
+      return "Koan runs in its Flatpak and can't check which program "
+             "connects, so it asks the user about each new koan process "
+             "(once, for as long as that process runs)";
   }
   return std::string();
+}
+
+ProcessApprovals::Entry::Entry() = default;
+ProcessApprovals::Entry::Entry(Entry&&) = default;
+ProcessApprovals::Entry& ProcessApprovals::Entry::operator=(Entry&&) = default;
+ProcessApprovals::Entry::~Entry() = default;
+
+ProcessApprovals::ProcessApprovals() = default;
+ProcessApprovals::~ProcessApprovals() = default;
+
+void ProcessApprovals::Add(std::string_view client_id,
+                           std::string_view process,
+                           Liveness alive) {
+  if (process.empty() || alive.is_null()) {
+    return;
+  }
+  ForgetExited();
+  std::erase_if(entries_, [&](const Entry& entry) {
+    return entry.client_id == client_id && entry.process == process;
+  });
+  if (entries_.size() >= kMaxProcesses) {
+    entries_.erase(entries_.begin());
+  }
+  Entry entry;
+  entry.client_id = std::string(client_id);
+  entry.process = std::string(process);
+  entry.alive = std::move(alive);
+  entries_.push_back(std::move(entry));
+}
+
+bool ProcessApprovals::Has(std::string_view client_id,
+                           std::string_view process) {
+  if (process.empty()) {
+    return false;
+  }
+  ForgetExited();
+  return std::ranges::any_of(entries_, [&](const Entry& entry) {
+    return entry.client_id == client_id && entry.process == process;
+  });
+}
+
+void ProcessApprovals::ForgetExited() {
+  std::erase_if(entries_,
+                [](const Entry& entry) { return !entry.alive.Run(); });
+}
+
+void ProcessApprovals::ForgetClient(std::string_view client_id) {
+  std::erase_if(entries_, [&](const Entry& entry) {
+    return entry.client_id == client_id;
+  });
 }
 
 SessionDelegate::~SessionDelegate() = default;
 
 bool SessionDelegate::Forward(AgentMessage message) {
   return false;
+}
+
+ProcessApprovals::Liveness SessionDelegate::PeerLiveness() {
+  return base::BindRepeating([] { return false; });
 }
 
 AgentMessage::AgentMessage() = default;
@@ -441,6 +502,13 @@ void Session::FinishProof(int id, const base::DictValue& params) {
     return;
   }
 
+  // An unverified peer has no program to compare with the pin: it is asked
+  // about by process instead.
+  if (peer_.unverified()) {
+    FinishUnverifiedProof(id, params.FindBool("probe").value_or(false),
+                          *record);
+    return;
+  }
   // Only now, with the key proved, is the user asked about a program or a
   // chain that is not the one that paired. Nothing is pinned until they say
   // yes.
@@ -494,6 +562,59 @@ void Session::FinishProof(int id, const base::DictValue& params) {
     return;
   }
   CompleteAuthentication(id, *record);
+}
+
+void Session::FinishUnverifiedProof(int id,
+                                    bool probe,
+                                    const ClientRecord& record) {
+  // The key is proved; the process is the kernel's (its pidfd). Whether the
+  // user has allowed this process, as this client, and it still runs.
+  const bool approved =
+      env_.process_approvals &&
+      env_.process_approvals->Has(record.id, peer_.unverified_process);
+  const std::string reason =
+      ReapprovalReason(ApprovalKind::kNewProcess, record.pinned, peer_);
+  if (probe) {
+    base::DictValue result;
+    result.Set("paired", true);
+    result.Set("approvalNeeded", !approved);
+    if (!approved) {
+      result.Set("reason", reason);
+    }
+    Reply(id, std::move(result));
+    return;
+  }
+  if (approved) {
+    CompleteAuthentication(id, record);
+    return;
+  }
+  ApprovalRequest request;
+  request.kind = ApprovalKind::kNewProcess;
+  request.peer = peer_;
+  request.claimed_label = record.label;
+  request.client_id = record.id;
+  request.previous = record.pinned;
+  Pending pending;
+  pending.kind = request.kind;
+  pending.message_id = id;
+  pending.record = record;
+  pending.reason = reason;
+  if (Ask(id, std::move(request), std::move(pending))) {
+    base::DictValue why;
+    why.Set("reason", "newProcess");
+    why.Set("message", reason);
+    base::DictValue event;
+    event.Set("method", "Koan.approvalPending");
+    event.Set("params", std::move(why));
+    Send(event);
+  }
+}
+
+void Session::RememberProcess(const std::string& client_id) {
+  if (env_.process_approvals) {
+    env_.process_approvals->Add(client_id, peer_.unverified_process,
+                                delegate_->PeerLiveness());
+  }
 }
 
 void Session::CompleteAuthentication(int id, const ClientRecord& record) {
@@ -649,9 +770,14 @@ void Session::OnApprovalDecision(uint64_t request_id,
     record.label = pending->label;
     record.public_key = std::move(pending->public_key);
     record.capabilities = Intersect(pending->requested, decision.granted);
-    record.pinned = PinPeer(peer_);
+    // An unverified peer has no program to pin: an empty pin, which no
+    // verified program matches either.
+    if (!peer_.unverified()) {
+      record.pinned = PinPeer(peer_);
+    }
     record.created = env_.clock->Now();
     record.last_used = record.created;
+    const std::string client_id = record.id;
     base::DictValue result;
     result.Set("clientId", record.id);
     result.Set("capabilities", ToList(CapabilityNames(record.capabilities)));
@@ -659,6 +785,10 @@ void Session::OnApprovalDecision(uint64_t request_id,
       ReplyError(pending->message_id, "Koan.storeFailed",
                  "the pairing could not be saved");
     } else {
+      // The user has just allowed this process.
+      if (peer_.unverified()) {
+        RememberProcess(client_id);
+      }
       Reply(pending->message_id, std::move(result));
     }
   } else {
@@ -678,6 +808,8 @@ void Session::OnApprovalDecision(uint64_t request_id,
         return;
       }
       record->pinned = PinPeer(peer_);
+    } else if (pending->kind == ApprovalKind::kNewProcess) {
+      RememberProcess(record->id);
     } else {
       env_.accepted_chains->insert(record->id + "|" + ChainDigest(peer_));
     }
@@ -705,6 +837,9 @@ void Session::CheckTimeouts() {
     ReplyError(pending_->message_id, "Koan.pairingTimeout",
                pending_->reason.empty()
                    ? std::string("the user did not answer in time")
+               : pending_->kind == ApprovalKind::kNewProcess
+                   ? "the user did not answer in time: " + pending_->reason +
+                         "; ask them to approve it in Koan"
                    : "the user did not answer in time: " + pending_->reason +
                          "; ask them to approve it in Koan, or run koan "
                          "from the agent that paired");

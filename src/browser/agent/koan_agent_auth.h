@@ -50,7 +50,29 @@ struct PeerIdentity {
   ProcessInfo process;
   // Its parents, nearest first.
   std::vector<ProcessInfo> ancestors;
+
+  // Set only for a peer the OS names as a process but not as a program: a
+  // program on the host connecting to Koan in its Linux Flatpak, which the
+  // kernel won't let the browser look at (agent-control.md section 4.6). The
+  // kernel vouches for the user and for the process (its pidfd), nothing
+  // else. This names that process while it runs ("<procfs device>:<pid>:
+  // <start>"); `process` is then only what the program says about itself (its
+  // name as `path`, kUnverifiedIdentity as `signing_identity`), and there are
+  // no ancestors. Such a peer is never pinned or compared with a pin: the
+  // user allows the process, once, for as long as it runs (Session,
+  // ProcessApprovals).
+  std::string unverified_process;
+  // The command line it says it was started with (/proc/<pid>/cmdline, which
+  // the program can rewrite), for the dialog. Unverified peers only.
+  std::string claimed_command_line;
+
+  bool unverified() const { return !unverified_process.empty(); }
 };
+
+// The signing_identity of a program that could not be looked at: an ancestor
+// (its path, if any, is the kernel's), or an unverified peer (its "path" is
+// its own name).
+inline constexpr char kUnverifiedIdentity[] = "unverified";
 
 // What a pairing records about the peer, and every later connection is compared
 // with: the connecting process and the agent that started it (the first
@@ -82,7 +104,10 @@ enum class IdentityChange {
 IdentityChange CompareIdentity(const PinnedIdentity& pinned,
                                const PeerIdentity& peer);
 
-// A key for rate limits: the same executable by the same user.
+// A key for rate limits: the same executable by the same user. An unverified
+// peer has no executable to key on, and a name it chose is not one: its key is
+// its process, as for a program on FUSE (every new process is a new peer; the
+// prompts are limited per user all the same).
 std::string PeerKey(const PeerIdentity& peer);
 
 // A key for limits an attacker must not be able to dodge by changing the path

@@ -227,6 +227,18 @@ class Gateway::Connection final : public SessionDelegate {
     return peer_ && gateway_->resolver_->Unchanged(*peer_);
   }
 
+  ProcessApprovals::Liveness PeerLiveness() override {
+    if (!peer_) {
+      return SessionDelegate::PeerLiveness();
+    }
+    // A copy of the peer: it keeps the pidfd open after this connection has
+    // gone, for as long as the approval is kept.
+    return base::BindRepeating(
+        [](const std::shared_ptr<const PeerResolver>& resolver,
+           const ResolvedPeer& peer) { return resolver->Unchanged(peer); },
+        gateway_->resolver_, *peer_);
+  }
+
   bool Forward(AgentMessage message) override {
     // The observer hears that the client is connected before its first
     // message: the indicator shows before anything reaches a tab.
@@ -680,6 +692,7 @@ void Gateway::Stop() {
 
 void Gateway::OnClientRevoked(std::string_view client_id) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  process_approvals_.ForgetClient(client_id);
   for (auto& [id, connection] : connections_) {
     connection->OnClientRevoked(client_id);
   }
@@ -698,6 +711,8 @@ void Gateway::CheckTimeouts() {
   for (auto& [id, connection] : connections_) {
     connection->CheckTimeouts();
   }
+  // Lets go of the pidfds of approved processes that have exited.
+  process_approvals_.ForgetExited();
 }
 
 void Gateway::DoAccept() {
@@ -804,6 +819,7 @@ SessionEnvironment Gateway::SessionEnv() {
   env.store = store_;
   env.limiter = &limiter_;
   env.accepted_chains = &accepted_chains_;
+  env.process_approvals = &process_approvals_;
   env.tick_clock = tick_clock_;
   env.clock = clock_;
   env.browser_uid = options_.uid;

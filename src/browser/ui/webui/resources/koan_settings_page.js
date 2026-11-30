@@ -611,8 +611,14 @@ function renderSandboxedAgentSetup(machine) {
             'command as ~/.local/bin/koan and adds a small “koan-browser” ' +
             'skill to each agent’s skills folder. Koan runs in a Flatpak ' +
             'sandbox and can’t write to your home folder, so run this ' +
-            'once in a terminal. The link follows Koan’s updates. Agents ' +
-            'still ask you before they connect.'),
+            'once in a terminal. The link follows Koan’s updates.'),
+      h('p', {class: 'description', id: 'agent-setup-unverified'},
+        'In the Flatpak, Koan can’t check which program connects to it. ' +
+            'So it asks you about each new koan process, once per agent ' +
+            'session, and the dialog shows the name and command line the ' +
+            'program gives itself, marked “unverified”. Allow it only if ' +
+            'you just started an agent. The approval ends when that ' +
+            'process does.'),
       agentSetup.cliExists ? null :
           h('p', {class: 'description'},
             'This build of Koan has no koan command.'),
@@ -1023,18 +1029,6 @@ function withProfiles(groups, query) {
 }
 
 function renderPane(pane, query) {
-  // Agent control can't run in Koan's Flatpak yet: its rows are hidden, and
-  // the pane says why instead (KoanSettingsHandler, "agentControlOff"), with
-  // no setup and no saved containers.
-  if (pane.id === 'agents' && settings.agentControlOff) {
-    if (query && !matches(query, pane.title, 'agent ready', 'agents',
-                          'flatpak')) {
-      return [];
-    }
-    return [h('h1', {}, pane.title),
-            h('p', {class: 'empty', id: 'agent-control-off'},
-              settings.agentControlOff)];
-  }
   // Chromium's menu lists every pane (settings_menu.html hook); one whose
   // rows are all hidden (agent control off by policy) says so.
   if (!query && !paneHasContent(pane)) {

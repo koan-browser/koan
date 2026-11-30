@@ -99,12 +99,6 @@ base::span<const Row> Rows();
 // Returns null if `pref` has no row.
 const Row* FindRow(std::string_view pref);
 
-// Why the Agent Control pane has no rows on this machine, to show in their
-// place, or nullptr. Only Koan's Flatpak for now
-// (agent::AgentControlUnavailableReason()); a policy that turns agent control
-// off has the page's own "Your organization" text.
-const char* AgentControlOffNote();
-
 }  // namespace koan::settings
 
 #endif  // KOAN_BROWSER_UI_WEBUI_KOAN_SETTINGS_ROWS_H_

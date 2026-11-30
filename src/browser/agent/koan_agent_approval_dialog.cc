@@ -81,6 +81,36 @@ std::u16string Describe(const ProcessInfo& process) {
                        Signer(process.signing_identity), u")"});
 }
 
+// A program on the host, seen from Koan's Flatpak (PeerIdentity::unverified()):
+// what it says about itself, and that Koan could not check it. Its name and
+// command line are the program's own words (koan_agent_peer.h keeps them to
+// printable ASCII), so they are quoted and marked, never shown as the
+// headline's verified program.
+void AddUnverifiedPeer(ui::DialogModel::Builder& builder,
+                       const ApprovalRequest& request) {
+  builder.AddParagraph(ui::DialogModelLabel(
+      base::StrCat({u"“", base::UTF8ToUTF16(request.peer.process.path),
+                    u"” (unverified)"})));
+  if (!request.peer.claimed_command_line.empty()) {
+    builder.AddParagraph(ui::DialogModelLabel(
+        base::StrCat({u"Command line (unverified): ",
+                      base::UTF8ToUTF16(request.peer.claimed_command_line)})));
+  }
+  if (!request.claimed_label.empty()) {
+    const std::u16string label = base::UTF8ToUTF16(request.claimed_label);
+    builder.AddParagraph(ui::DialogModelLabel(
+        request.kind == ApprovalKind::kNewClient
+            ? base::StrCat({u"It calls itself “", label, u"”."})
+            : base::StrCat({u"It holds the key of the agent paired as “", label,
+                            u"”."})));
+  }
+  builder.AddParagraph(ui::DialogModelLabel(
+      u"Unverified: Koan runs in a Flatpak and can’t check which program "
+      u"this is. The name and command line are what the program says about "
+      u"itself. Allow it only if you just started an agent. Koan asks again "
+      u"for each new koan process, and forgets this one when it exits."));
+}
+
 // One open dialog per request id, so the session's timeout can close it.
 struct OpenDialog {
   // Owned by the dialog, which outlives every button's callback.
@@ -252,22 +282,30 @@ void ShowApprovalDialog(const ApprovalRequest& request,
     case ApprovalKind::kChainChanged:
       title = u"A paired agent was started by a different program";
       break;
+    case ApprovalKind::kNewProcess:
+      title = u"A paired agent connects from a new process";
+      break;
   }
-  const ProcessInfo agent = AgentAncestor(request.peer);
   ui::DialogModel::Builder builder;
-  builder.SetTitle(title).AddParagraph(ui::DialogModelLabel(
-      base::StrCat({Describe(request.peer.process),
-                    agent.path.empty()
-                        ? std::u16string()
-                        : base::StrCat({u", started by ", Describe(agent)})})));
-  builder.AddParagraph(
-      ui::DialogModelLabel(base::UTF8ToUTF16(request.peer.process.path)));
-  if (!request.claimed_label.empty()) {
-    builder.AddParagraph(ui::DialogModelLabel(
-        base::StrCat({u"It calls itself “",
-                      base::UTF8ToUTF16(request.claimed_label), u"”."})));
+  builder.SetTitle(title);
+  if (request.peer.unverified()) {
+    AddUnverifiedPeer(builder, request);
+  } else {
+    const ProcessInfo agent = AgentAncestor(request.peer);
+    builder.AddParagraph(ui::DialogModelLabel(base::StrCat(
+        {Describe(request.peer.process),
+         agent.path.empty()
+             ? std::u16string()
+             : base::StrCat({u", started by ", Describe(agent)})})));
+    builder.AddParagraph(
+        ui::DialogModelLabel(base::UTF8ToUTF16(request.peer.process.path)));
+    if (!request.claimed_label.empty()) {
+      builder.AddParagraph(ui::DialogModelLabel(
+          base::StrCat({u"It calls itself “",
+                        base::UTF8ToUTF16(request.claimed_label), u"”."})));
+    }
   }
-  if (request.kind != ApprovalKind::kNewClient &&
+  if (request.kind != ApprovalKind::kNewClient && !request.peer.unverified() &&
       !request.previous.process.path.empty()) {
     builder.AddParagraph(ui::DialogModelLabel(
         base::StrCat({u"It was paired as ", Describe(request.previous.process),

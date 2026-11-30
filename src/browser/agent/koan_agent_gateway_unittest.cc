@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -79,7 +80,13 @@ class FakeResolver final : public PeerResolver {
     peer.handle = {9};
     return peer;
   }
-  bool Unchanged(const ResolvedPeer&) const override { return unchanged; }
+  bool Unchanged(const ResolvedPeer& peer) const override {
+    if (!unchanged) {
+      return false;
+    }
+    base::AutoLock lock(lock_);
+    return !exited_.contains(peer.identity.unverified_process);
+  }
 
   PeerIdentity identity() const {
     base::AutoLock lock(lock_);
@@ -90,6 +97,11 @@ class FakeResolver final : public PeerResolver {
     identity_ = std::move(value);
   }
   void Release() { gate_.Signal(); }
+  // The pidfd of an unverified peer's process fires.
+  void Exit(const std::string& process) {
+    base::AutoLock lock(lock_);
+    exited_.insert(process);
+  }
 
   std::atomic<bool> no_token{false};
   std::atomic<bool> fail_resolve{false};
@@ -99,6 +111,7 @@ class FakeResolver final : public PeerResolver {
  private:
   mutable base::Lock lock_;
   PeerIdentity identity_;
+  std::set<std::string> exited_;
   mutable base::WaitableEvent gate_{
       base::WaitableEvent::ResetPolicy::MANUAL,
       base::WaitableEvent::InitialState::NOT_SIGNALED};
@@ -672,6 +685,60 @@ TEST_F(KoanAgentGatewayTest, ThePeerIsLookedAtAgainBeforeAnApprovalIsApplied) {
   EXPECT_EQ(ErrorCode(client->Read()), "Koan.peerChanged");
   EXPECT_FALSE(client->Read());
   EXPECT_EQ(store_.size(), 0u);
+}
+
+// Koan's Flatpak (#628): a program on the host is unverified, and each of its
+// processes is asked about once, for as long as it runs.
+TEST_F(KoanAgentGatewayTest, InTheFlatpakEachProcessIsAskedAboutOnce) {
+  const auto be = [&](const std::string& process) {
+    PeerIdentity peer;
+    peer.uid = getuid();
+    peer.process = {"koan", kUnverifiedIdentity};
+    peer.unverified_process = process;
+    peer.claimed_command_line = "koan __hold";
+    resolver_->SetIdentity(peer);
+  };
+  Key key;
+  be("23:100:5");
+  const std::string id = Pair(key);
+  ASSERT_EQ(presenter_.requests.size(), 1u);
+  EXPECT_TRUE(presenter_.requests[0].peer.unverified());
+
+  // The holder: a new process, asked about.
+  be("23:200:7");
+  auto holder = Connect();
+  holder->Send(AuthenticateFrame(id));
+  auto nonce = holder->Read();
+  ASSERT_TRUE(nonce);
+  holder->Send(
+      ProofFrame(key, id, *nonce->FindDict("result")->FindString("nonce")));
+  ASSERT_TRUE(
+      base::test::RunUntil([&] { return presenter_.requests.size() == 2u; }));
+  EXPECT_EQ(presenter_.requests[1].kind, ApprovalKind::kNewProcess);
+  auto pending = holder->Read();  // Koan.approvalPending
+  ASSERT_TRUE(pending);
+  EXPECT_EQ(*pending->FindString("method"), "Koan.approvalPending");
+  presenter_.Answer(true);
+  auto reply = holder->Read();
+  ASSERT_TRUE(reply);
+  EXPECT_EQ(reply->FindDict("result")->FindBool("authenticated"), true);
+
+  // It connects again: not asked.
+  holder.reset();
+  auto again = Authenticated(key, id);
+  EXPECT_EQ(presenter_.requests.size(), 2u);
+  EXPECT_TRUE(gateway_->process_approvals_for_testing().Has(id, "23:200:7"));
+
+  // It exits: its approval goes with the next tick.
+  resolver_->Exit("23:200:7");
+  gateway_->CheckTimeouts();
+  EXPECT_EQ(gateway_->process_approvals_for_testing().size(), 1u);
+  EXPECT_FALSE(gateway_->process_approvals_for_testing().Has(id, "23:200:7"));
+
+  // A revoked client's approvals go too.
+  ASSERT_TRUE(store_.Remove(id));
+  gateway_->OnClientRevoked(id);
+  EXPECT_EQ(gateway_->process_approvals_for_testing().size(), 0u);
 }
 
 TEST_F(KoanAgentGatewayTest, ARevokedClientsConnectionsCloseAtOnce) {
