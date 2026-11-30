@@ -109,6 +109,35 @@ scripts, since replaced by the shared ones): new, changed and removed
 patches; a changed and a deleted repo file; untouched files keep their
 mtimes; branding change exits 3.
 
+## C++ tests (#558)
+
+`linux_build_slice.sh` builds `koan_unittests` and `koan_browsertests` in
+the same `autoninja` run as `chrome` (`scripts/build.sh chrome <more
+targets>`), so they share out/Release, the base's objects, the deadline and
+the resume check, and a nightly base carries their objects for the PR builds
+after it. The job that finishes the build runs `scripts/ci/linux_run_tests.sh`
+("Run the C++ tests") after uploading the Flatpak and before a trusted run
+packs its base:
+
+- all of `koan_unittests`;
+- `koan_browsertests` filtered to `KOAN_CI_BROWSER_TESTS` (default: the
+  importer's, `KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*`),
+  headless Ozone with `scripts/test_browser.sh`'s flags plus `--no-sandbox`
+  (Ubuntu 24.04's AppArmor denies the sandbox's user namespaces).
+
+`scripts/ci/test_results.py` turns each launcher's
+`--test-launcher-summary-output` JSON into a job-summary section: counts,
+failed tests by name with the end of their output, flaky and disabled ones.
+A failed, crashed or timed-out test, a non-zero exit or no test at all fails
+the job, so the run fails, nightly-linux isn't updated and the run is never a
+base. Logs and JSON: `tests/` in the `koan-linux-logs-N` artifact. A test
+that doesn't compile fails the build step like any other compile error.
+
+Cost: see PR #657 (measured on its runs). The browser tests are one binary
+that links most of Chromium again, so every incremental build that relinks
+`chrome` relinks it too. Adding more browser tests to the filter costs only
+their run time.
+
 ## Releases
 
 `release.yml`'s `build-linux` job calls `linux-chain.yml` with
