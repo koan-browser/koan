@@ -647,10 +647,13 @@ await key(VK.S, ACCEL | ALT, 's');
     for (const c of n.children ?? []) { const f = findPill(c); if (f) return f; }
     return null;
   })(doc);
-  const buttons = (pillNode?.children ?? []).filter(c =>
-      (c.attributes ?? []).includes('ImageButton'));
+  // The site's icon (a KoanSiteButton, first): not the last button, which is
+  // Extensions since #400, and whose bubble would stay open and keep the
+  // next steps' Cmd+L from the omnibox.
+  const siteButton = (pillNode?.children ?? []).find(c =>
+      (c.attributes ?? []).includes('KoanSiteButton'));
   for (const type of ['mousePressed', 'mouseReleased']) {
-    await ui.send('DOM.dispatchMouseEvent', { nodeId: buttons.at(-1)?.nodeId,
+    await ui.send('DOM.dispatchMouseEvent', { nodeId: siteButton?.nodeId,
         event: { type, x: 10, y: 10, button: 'left', wheelDirection: 'none' } });
   }
   ui.close();
@@ -716,7 +719,9 @@ if (BEHAVIOR !== 'normal') {
               surface.x === 0 && surface.y === 0 &&
               surface.w === card.w && surface.h === card.h &&
               (style !== 'zen' || card.h === INPUT_ROW + popup(restored).h),
-          `card ${card?.w}x${card?.h} at ${card?.x},${card?.y}, popup ${!!after}`);
+          `card ${card?.w}x${card?.h} at ${card?.x},${card?.y}, popup ${!!after}, ` +
+              `${JSON.stringify(before && omniboxText(before))} -> ` +
+              `${JSON.stringify(omniboxText(restored))}`);
     shot(`cmd-l-${style}-after-switch`);
     await closeBar();
   }
@@ -924,22 +929,44 @@ if (BEHAVIOR !== 'normal') {
     // tab there, not Alt+Enter's tab, which the first window shows.
     console.log('INFO  second window focused when typing: ' +
                 await evalIn(secondPage, 'document.hasFocus()'));
-    const typeInSecond = async (keyCode, key, isChar) => {
+    const typeInSecond = async (keyCode, key, isChar, flags = 0) => {
       const field = ofSecond(await windowsNow())?.views.find(
           v => v.cls === 'OmniboxViewViews' && v.shown);
       if (field) {
         await viewEvent(field, 'DOM.dispatchKeyEvent',
-                        { type: 'keyPressed', keyCode, code: 0, flags: 0, key, isChar });
+                        { type: 'keyPressed', keyCode, code: 0, flags, key, isChar });
       }
     };
-    for (let i = 0; i < 'koan'.length; i++) await typeInSecond(8, 8, false);
-    for (const ch of 'example.com/?typed') {
-      await typeInSecond(ch.codePointAt(0), ch.codePointAt(0), true);
+    const typedInSecond = async () => ofSecond(await windowsNow())?.views.find(
+        v => v.cls === 'OmniboxViewViews' && v.shown)?.props.Text;
+    // The suggestions' widget opens, closes and changes as the text does,
+    // which numbers the nodes again: a key sent to a node found just before
+    // went elsewhere and was lost ("exampe.com", "kexample.com"). So: select
+    // all and delete, let the popup settle, type a key at a time, and read
+    // what was typed back, trying again if a key was lost.
+    const TYPED = 'example.com/?typed';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await typeInSecond(65, 0, false, EF_ACCEL);
+      await typeInSecond(8, 8, false);
+      await sleep(1000);
+      for (const ch of TYPED) {
+        await typeInSecond(ch.codePointAt(0), ch.codePointAt(0), true);
+        await sleep(ch === TYPED[0] ? 1000 : 100);
+      }
+      const typed = await waitFor(async () => (await typedInSecond()) === TYPED, 2000);
+      if (typed) break;
+      console.log(`INFO  typed ${JSON.stringify(await typedInSecond())} in the second ` +
+                  'window: a key was lost, typing again');
     }
     const label = await waitFor(async () => (await viewTree()).find(
         v => v.shown && v.props.Text === 'Switch to Tab'), 8000);
     const chromiums = (await viewTree()).filter(
         v => v.shown && v.props.Text === 'Switch to this tab');
+    if (!label) {
+      console.log(`INFO  no "Switch to Tab": the popup shows ${JSON.stringify((await viewTree())
+          .filter(v => v.shown && v.props.Text && v.path.includes('OmniboxResultView'))
+          .map(v => v.props.Text))}, typed ${JSON.stringify(await typedInSecond())}`);
+    }
     check('...an address open in another window\'s tab says "Switch to Tab" beside it',
           !!label && label.cls === 'OmniboxSuggestionRowButton' && !chromiums.length,
           `${label ? `${label.cls} ${label.w}x${label.h}` : 'no label'}, ` +
