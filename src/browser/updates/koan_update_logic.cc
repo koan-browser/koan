@@ -63,6 +63,10 @@ struct SemVer {
 std::optional<SemVer> ParseSemVer(std::string_view text) {
   // Build metadata: identifiers after '+', ignored for precedence.
   if (const size_t plus = text.find('+'); plus != std::string_view::npos) {
+    // SplitStringPiece() gives no pieces for "", so "1.0.0+" would pass.
+    if (plus + 1 == text.size()) {
+      return std::nullopt;
+    }
     for (std::string_view part :
          base::SplitStringPiece(text.substr(plus + 1), ".",
                                 base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL)) {
@@ -74,6 +78,9 @@ std::optional<SemVer> ParseSemVer(std::string_view text) {
   }
   SemVer version;
   if (const size_t dash = text.find('-'); dash != std::string_view::npos) {
+    if (dash + 1 == text.size()) {
+      return std::nullopt;
+    }
     version.pre_release =
         base::SplitStringPiece(text.substr(dash + 1), ".",
                                base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
