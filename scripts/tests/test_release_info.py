@@ -363,8 +363,35 @@ class ReleaseWorkflowTest(unittest.TestCase):
     self.assertNotIn('environment', _job(self.text, 'build-linux'))
 
   def test_publish_needs_both_builds(self):
-    self.assertIn('needs: [prepare, build, build-linux]',
+    self.assertIn('needs: [prepare, build, build-linux, flatpak-repo]',
                   _job(self.text, 'publish'))
+
+  def test_the_flatpak_is_signed_into_its_repository(self):
+    job = _job(self.text, 'flatpak-repo')
+    self.assertIn('needs: [prepare, build-linux]', job)
+    self.assertIn('environment: release', job)
+    self.assertIn('runs-on: ubuntu-', job)
+    step = _step(job, 'Sign the release into the repository')
+    self.assertIn('scripts/ci/flatpak_repo.sh', step)
+    self.assertIn(
+        'KOAN_FLATPAK_REPO_URL=https://koan-browser.github.io/flatpak/repo/',
+        step)
+    # The key, only in that step, and its keyring removed afterwards.
+    self.assertEqual(self.text.count('secrets.KOAN_FLATPAK_GPG_KEY'), 1)
+    self.assertIn('KOAN_FLATPAK_GPG_KEY: ${{ secrets.KOAN_FLATPAK_GPG_KEY }}',
+                  step)
+    self.assertNotIn('GH_TOKEN', step)
+    self.assertIn('rm -rf "$RUNNER_TEMP/flatpak-gnupg"',
+                  _step(job, 'Remove the keyring'))
+    # The manifest signs the commit the job made, in the file it made.
+    publish = _job(self.text, 'publish')
+    self.assertIn('FLATPAK_COMMIT: ${{ needs.flatpak-repo.outputs.commit }}',
+                  publish)
+    self.assertIn('name: koan-flatpak-release',
+                  _step(publish, 'Download the Flatpak'))
+    manifest = _step(publish, 'Make the update manifest')
+    self.assertEqual(
+        manifest.count('commit=(--flatpak-commit "$FLATPAK_COMMIT")'), 2)
 
   def test_the_manifest_signs_both_platforms(self):
     publish = _job(self.text, 'publish')
@@ -396,7 +423,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
   def test_the_release_has_the_flatpak_and_the_manifest(self):
     step = _step(_job(self.text, 'publish'), 'Publish')
     for asset in ('"dist/$DMG"', '"dist/$DMG.sha256"', '"dist/$FLATPAK"',
-                  '"dist/$FLATPAK.sha256"', 'dist/koan-update.json'):
+                  '"dist/$FLATPAK.sha256"', 'dist/koan-update.json',
+                  'dist/koan-flatpak-repo.tar'):
       self.assertIn(asset, step)
 
 
