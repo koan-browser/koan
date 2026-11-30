@@ -823,6 +823,14 @@ in their order. A link or URL that start was given opens in the Space you
 were in. If Koan crashes again within a minute of that, Chromium's "Restore
 pages?" bubble asks first.
 
+A damaged session file (cut short, garbled) still brings back the tabs Koan
+can read from it, up to the damage. Koan keeps the last two session files
+(`Sessions/Session_*`) and restores the one that gives back more tabs, so an
+unreadable newest file falls back to the older one. A file that can't be read
+at all never stops Koan from starting; it opens with your Spaces and a new
+tab. (A Space whose tabs were all past the damage isn't brought back yet:
+#681.)
+
 **Every window has the same Spaces** (Zen's window sync,
 `koan.window_sync.enabled`): creating, renaming, re-icon'ing, re-theming,
 reordering or deleting a Space in one window does the same in the others.

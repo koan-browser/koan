@@ -39,6 +39,7 @@ test("koan_unittests") {
     "//koan/browser/window_sync/koan_window_sync_model_unittest.cc",
     "//koan/common/koan_cookie_store_keyring_unittest.cc",
     "//koan/common/koan_glance_trigger_unittest.cc",
+    "//koan/components/sessions/koan_session_recovery_unittest.cc",
     "//koan/version/koan_version_unittest.cc",
   ]
   deps = [
