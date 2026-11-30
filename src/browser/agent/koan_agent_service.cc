@@ -119,7 +119,13 @@ class AgentControlService::GatewayHost final : public ApprovalPresenter,
               base::WeakPtr<AgentControlService> service)
       : ui_(std::move(ui)),
         service_(std::move(service)),
-        resolver_(CreatePlatformPeerResolver(PeerHello::kExpected)),
+        // In Koan's Flatpak the kernel hides a host program's executable:
+        // such a peer is served as unverified, and asked about per process
+        // (agent-control.md section 4.6).
+        resolver_(CreatePlatformPeerResolver(
+            PeerHello::kExpected,
+            RunsInFlatpak() ? UnverifiedPeers::kAllowFromTheHost
+                            : UnverifiedPeers::kRefuse)),
         store_(std::make_unique<InMemoryClientStore>()) {}
 
   ~GatewayHost() override { Stop(); }
@@ -312,11 +318,9 @@ void AgentControlService::RemoveObserver(Observer* observer) {
 }
 
 bool AgentControlService::IsOn() const {
-  // Enterprise policy RemoteDebuggingAllowed=false keeps it off (T15), and
-  // so does Koan's Flatpak for now (AgentControlUnavailableReason()).
+  // Enterprise policy RemoteDebuggingAllowed=false keeps it off (T15).
   return local_state_->GetBoolean(prefs::kAgentControlEnabled) &&
-         local_state_->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed) &&
-         !AgentControlUnavailableReason();
+         local_state_->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed);
 }
 
 void AgentControlService::Update() {

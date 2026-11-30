@@ -202,7 +202,13 @@ What we claim: it cannot **start silently** (first use and any change of paired 
 verified executable), it cannot be **invisible** (indicator, live chain, audit log), it cannot reach the cookie jar,
 HttpOnly values, the browser, the extensions, the clipboard or incognito, it cannot forge a pairing by editing a file,
 and it is revocable and expiring. On Linux, the Flatpak's browser holds a descriptor into the host's `/proc` while a host program is connected
-(§4.6), which a compromised browser process could use beyond the sandbox's file-system confinement.
+(§4.6); the kernel refuses it a host process's `exe`, `cwd`, `root`, `environ` and `maps`, so it reaches no more than any process's
+public `/proc` entries. **In the Linux Flatpak the program is not verified at all** (§4.6, "Per-process approval"): Koan knows the
+connecting *process* (pidfd) and *user* from the kernel, and nothing about the program but what it says itself. There the claim is
+narrower: nothing connects without a yes from the user **for that very process**, an approval can't be borrowed by another
+process (a copy of `koan` included) and ends with the process, and a process of another user or in another sandbox is refused.
+What it gives up: the dialog can't name the program truthfully, and a same-user program can start its own `koan` and ask; the
+user, told it is unverified, is the only check. No pin, so no "the paired program changed" prompt either.
 Hardening kept for later: a Keychain item whose ACL is the signed CLI (UNVERIFIED that
 Koan.app's ACL can list a second binary, C§5); Touch ID (LocalAuthentication) for strict mode and for `drive`.
 
@@ -462,20 +468,58 @@ Linux is a product platform equal to the Mac (tracker #490). Before #489 the gat
 `GatewayHost::Start()` → `Gateway::Start()` stopped at `kNoPeerResolver`, because `CreatePlatformPeerResolver()`
 returned null off the Mac. What #489 adds, and why each piece is as it is:
 
-> **Off in the Flatpak for 0.0.3 (owner's decision, 2026-11-29: option A of
-> https://github.com/koan-browser/koan/pull/514#issuecomment-7258726735).** Testing the Flatpak showed the design
-> below can't work there: the Flatpak runs in a user namespace of its own (bwrap isn't setuid), and
-> `ptrace_may_access()` denies a process in a child user namespace a host process's `exe`, `cwd`, `root`,
-> `environ` and `maps` (EACCES); only `stat`, `status`, `cmdline` and `comm`, which the program sets itself, are
-> readable. So the browser can never verify a host program. Under `/.flatpak-info`
-> `AgentControlUnavailableReason()` (`koan_agent_platform.h`) makes `AgentControlService::IsOn()` false (the
-> gateway never starts, whatever Agent ready says), the settings rows unavailable, and the Agent Control pane show
-> only "Agent control isn't available in the Flatpak yet…" (`agentControlOff`), with no setup and no containers
-> (e2e `agent_control_flatpak.mjs`). Everything below still holds outside the Flatpak (an unpacked build); the
-> Flatpak pieces (hello, `koan setup` from the host, `SandboxRuntimeRoot()`) stay for the follow-up, option C:
-> an approval bound to the holder's pidfd, asked again for each new `koan` holder (once per agent session), the
-> dialog showing the client's own name marked "unverified". §3.5's "cost" below doesn't arise: the kernel refuses
-> those reads.
+> **Per-process approval in the Flatpak (#628, option C of
+> https://github.com/koan-browser/koan/pull/514#issuecomment-7258726735; 0.0.3 shipped option A, agent control off
+> there).** Testing #514's Flatpak showed that the verification below can't work in it: the Flatpak runs in a user
+> namespace of its own (bwrap isn't setuid), and `ptrace_may_access()` (`cap_ptrace_access_check`) denies a process in
+> a child user namespace a host process's `exe`, `cwd`, `root`, `environ` and `maps` (EACCES). Only `stat`, `status`,
+> `cmdline` and `comm`, which the program sets itself, are readable. So the Flatpak can never verify a host program.
+> What still holds is the kernel's: the pidfd of the process that called `connect()` (`SO_PEERPIDFD`), the uid
+> (`SO_PEERCRED`), and the process's liveness through the pidfd. So in the Flatpak the user approves a **process**:
+>
+> - **Resolver (`koan_agent_peer.cc`, `UnverifiedPeers`).** The gateway's resolver gets `kAllowFromTheHost` only
+>   when `RunsInFlatpak()` (`koan_agent_service.cc`); the CLI's resolvers never do. Everything above still runs
+>   first: the hello's `/proc` must be a procfs root, `self` must resolve (Koan visible), the pidfd's `Pid:` must be
+>   positive, every lookup is `openat2()` with `RESOLVE_NO_XDEV | RESOLVE_NO_MAGICLINKS | RESOLVE_BENEATH`, and the
+>   pidfd must outlive the opening of `/proc/<pid>`. Only when `Executable()` then fails, **and** the peer has pid 0
+>   in Koan's namespace (it is outside the sandbox), **and** the hello's `/proc` was used, **and** `readlinkat()` of
+>   the `exe` link fails with exactly `EACCES` (`ExecutableHidden()`), is the peer resolved as **unverified**
+>   (`PeerIdentity::unverified_process`). Any other failure (a mount root on `exe`, a path mismatch, a peer inside
+>   the sandbox whose `exe` can't be read, a peer in another sandbox, a malformed hello) is refused as before.
+> - **What an unverified peer is.** `unverified_process` = `<procfs device>:<pid>:<start time>`, all the kernel's;
+>   `process.path` = its `comm` and `claimed_command_line` = its `cmdline` (`ClaimedName()`,
+>   `ClaimedCommandLine()`: printable ASCII only, cut at 240 characters), `signing_identity` = `"unverified"`, no
+>   ancestors (their names would be their own words too). `PeerKey()` is per process, as for a FUSE program, so the
+>   failure counts can't make one process block another; prompts stay limited per user. `Unchanged()` for it is
+>   "the pidfd has not fired": there is no executable to compare, before or after an exec.
+> - **Session (`koan_agent_session.cc`).** Pairing works as before (proof of the key, then the dialog), but stores an
+>   **empty pin**: no pin by executable identity, and a verified program using that key later is a changed program
+>   and asks. After a key is proved, an unverified peer skips `CompareIdentity()` and is looked up in
+>   `ProcessApprovals` by client id and process: found and alive, it is authenticated; else the user is asked
+>   (`ApprovalKind::kNewProcess`, `Koan.approvalPending {reason: "newProcess"}`), and a yes is stored there. The
+>   process that paired is approved by the pairing. A probe (`koan status`) says `approvalNeeded` for a process not
+>   approved yet. Verify, then ask, then remember: unchanged.
+> - **`ProcessApprovals` (session.h, owned by the gateway).** Each entry holds a liveness callback that keeps a copy
+>   of the `ResolvedPeer`, so the pidfd stays open (`Gateway::Connection::PeerLiveness()`); it is dropped when that
+>   says the process has exited (on every lookup and the gateway's tick), when the client is revoked, and with the
+>   gateway (Agent ready off, Stop all agents, Koan quits). While the approved process lives its pid can't be reused,
+>   so a new connection with the same `<device>:<pid>:<start>` is that process. Bounded at 64.
+> - **The dialog (`koan_agent_approval_dialog.cc`).** For an unverified peer: “`<comm>`” (unverified), "Command line
+>   (unverified): …", the label ("It calls itself …" at pairing, "It holds the key of the agent paired as …" after),
+>   and a paragraph saying Koan runs in a Flatpak, can't check which program this is, that the name and command line
+>   are the program's own, to allow it only if you just started an agent, and that each new `koan` process asks.
+> - **What it guarantees.** Nothing connects without the user's yes for that process; the approval can't be used by
+>   another process (a copy of `koan`, a process that reads the client's key) because the pidfd names the process
+>   that called `connect()` and the kernel says its pid; it ends with the process; another uid (`SO_PEERCRED`) and a
+>   process in another sandbox (no `/proc` in which it and Koan are both visible) are refused; the mount attack
+>   below is still refused. **What it doesn't:** the program's identity (the name is its own word), a pinned
+>   program or chain, "the paired program changed" prompts; a same-user program can start a `koan` of its own and
+>   ask (the user is told the request is unverified); a process approved once keeps its approval if it execs
+>   another program (Koan can't see the exec). Unit tests: `KoanAgentPeerTest.AHostProgramSeenFromTheFlatpakIsUnverified`
+>   (a child in its own user and PID namespace plays the Flatpak; skipped where those are off),
+>   `KoanAgentSessionTest.*Unverified*|*Process*`, `KoanAgentProcessApprovalsTest.*`,
+>   `KoanAgentGatewayTest.InTheFlatpakEachProcessIsAskedAboutOnce`. E2E `agent_control_flatpak.mjs` checks Settings
+>   and the gateway in and out of the Flatpak.
 
 - **Socket.** Unchanged: `<profile>/AgentControl/agent.sock`. The Flatpak's profile is
   `~/.var/app/dev.koan.Koan/config/koan`, which Flatpak bind-mounts at the same path, so the host sees the socket.
@@ -531,9 +575,11 @@ returned null off the Mac. What #489 adds, and why each piece is as it is:
   - The dialog says "unsigned". An update of `koan` or of the agent is a changed program, and asks again, as an
     ad hoc (cdhash) signature does on the Mac.
 - **Cost, stated (an addition to §3.5).** While a host program is connected, the browser process holds a descriptor
-  into the host's `/proc`, which the program sent. Like any `/proc` entry, it reaches what that program can reach.
-  It gives an agent nothing: agents only get the filtered CDP. But a *compromised browser process* could use it to
-  step outside the Flatpak's file-system confinement while an agent is connected. The alternatives are worse:
+  into the host's `/proc`, which the program sent. It gives an agent nothing: agents only get the filtered CDP. In
+  the Flatpak (its own user namespace) the kernel refuses a host process's `exe`, `cwd`, `root`, `environ` and
+  `maps` through it, so a *compromised browser process* reaches only the `/proc` entries any process can read.
+  A Flatpak with a setuid bwrap (no user namespace of its own) would reach what that program can reach while an
+  agent is connected. The alternatives are worse:
   `org.freedesktop.Flatpak` / `flatpak-spawn --host` is a permanent, full escape; D-Bus credentials give a host pid
   and no `/proc` to read it in; and the client's own word is what the model forbids.
 - **The tools.**
@@ -689,6 +735,9 @@ On every connection:
   chain; a different chain gets a **soft re-prompt** (once per launch, per new chain), the same dialog, naming what
   changed;
 * the live chain is shown in the indicator and written to every audit line.
+
+**Not in the Linux Flatpak** (§4.6, "Per-process approval"): the sandbox can't see a host program's executable, so
+nothing is pinned there; each `koan` process is approved once, for as long as it runs.
 
 Limits, stated: the chain comes from the OS but a process can launch `koan` from a chain it likes; pinning makes
 the *change* visible, not impossible. That is why `observe` is off, `drive` is per tab, and strict mode exists.

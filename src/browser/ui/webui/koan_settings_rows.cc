@@ -136,12 +136,8 @@ constexpr Group kGroups[] = {
 };
 
 // Enterprise policy RemoteDebuggingAllowed=false turns agent control off; its
-// rows are then hidden (the group says why). So does Koan's Flatpak for now:
-// the pane says why (agent::AgentControlUnavailableReason()).
+// rows are then hidden (the group says why).
 bool IsAgentControlAllowed() {
-  if (agent::AgentControlUnavailableReason()) {
-    return false;
-  }
   PrefService* local_state =
       g_browser_process ? g_browser_process->local_state() : nullptr;
   return local_state &&
@@ -801,10 +797,6 @@ base::span<const Group> Groups() {
 
 base::span<const Row> Rows() {
   return kRows;
-}
-
-const char* AgentControlOffNote() {
-  return agent::AgentControlUnavailableReason();
 }
 
 const Row* FindRow(std::string_view pref) {

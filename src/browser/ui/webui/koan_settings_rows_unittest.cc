@@ -7,7 +7,6 @@
 #include <string_view>
 
 #include "build/build_config.h"
-#include "koan/browser/agent/koan_agent_platform.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace koan::settings {
@@ -50,23 +49,7 @@ TEST(KoanSettingsRowsTest, NoMacWordsOffMac) {
       ExpectNoMacWords(option.label, row.pref);
     }
   }
-  ExpectNoMacWords(agent::kAgentControlNotInFlatpak, "agentControlOff");
 #endif
-}
-
-// Koan's Flatpak has no agent control yet (#489, PR #514): the pane gets the
-// Flatpak's note in place of its rows. Elsewhere it has none.
-TEST(KoanSettingsRowsTest, AgentControlOffOnlyInTheFlatpak) {
-  ASSERT_NE(agent::AgentControlUnavailableReason(/*in_flatpak=*/true), nullptr);
-  EXPECT_NE(std::string_view(agent::AgentControlUnavailableReason(true))
-                .find("isn't available in the Flatpak yet"),
-            std::string_view::npos);
-  EXPECT_EQ(agent::AgentControlUnavailableReason(/*in_flatpak=*/false),
-            nullptr);
-  // The unit tests don't run in a Flatpak: the pane has its rows.
-  if (!agent::RunsInFlatpak()) {
-    EXPECT_EQ(AgentControlOffNote(), nullptr);
-  }
 }
 
 }  // namespace

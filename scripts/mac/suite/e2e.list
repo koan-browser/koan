@@ -37,8 +37,8 @@ agent_lease timeout=420
 # upload step on a plain, a multiple+accept, a hidden and a drop-zone input;
 # the page gets the files, no open panel shows; the refusals.
 agent_upload timeout=420
-# Agent control is off only in the Linux Flatpak (#489): on the Mac the
-# pane is the usual one and the gateway listens.
+# Agent control in the Linux Flatpak (#628, approved per koan process): on
+# the Mac the pane is the usual one and the gateway listens.
 agent_control_flatpak timeout=120
 # Copy current URL with several tabs selected (palette, test_helper).
 copy_urls timeout=180

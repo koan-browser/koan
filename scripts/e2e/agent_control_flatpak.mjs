@@ -1,14 +1,17 @@
-// End-to-end test: agent control is off in Koan's Flatpak, and the Agent
-// Control pane says so (#489, PR #514, option A). Inside the Flatpak's user
-// namespace the kernel won't let the browser read a host program's
-// /proc/<pid>/exe, so it can't name a program that connects; until it asks
-// again per `koan` process instead (the follow-up), the gateway doesn't
-// start there and the pane has no switches and no setup.
+// End-to-end test: agent control works in Koan's Flatpak (#628), approved per
+// `koan` process. Inside the Flatpak's user namespace the kernel won't let
+// the browser read a host program's /proc/<pid>/exe, so Koan can't verify
+// which program connects; it serves such a program as unverified and asks
+// the user about each new process (koan_agent_peer.h, koan_agent_session.h).
+// The pairing and the dialog are covered by the unit tests and the PR's
+// Flatpak test; this checks what a user of the Flatpak sees in Settings, and
+// that the gateway runs there as it does elsewhere.
 //
 // Agent ready is on in the seeded Local State (local_state/
-// agent_control_flatpak.json). Outside a Flatpak (run.sh's build) the test
-// checks that the pane is the usual one and the gateway listens; in the
-// Flatpak, that the pane has only the note and nothing listens.
+// agent_control_flatpak.json). In and out of a Flatpak the pane has its rows
+// and "Set up agents", and the gateway listens. In the Flatpak, "Set up
+// agents" is the command to run on the host, and it says that each koan
+// process is asked about, marked unverified.
 //
 //   scripts/e2e/run.sh agent_control_flatpak
 //   Against the Flatpak: start it with --remote-debugging-port=$CDP_PORT,
@@ -31,7 +34,10 @@ await waitFor(() => evalIn(settings,
     `window.koanSettingsRoot?.getElementById('pane')?.childElementCount > 0`), 8000);
 const info = await settingsCall(settings, 'koanGetSettings');
 check('The settings page opens with Koan\'s rows', (info?.rows?.length ?? 0) > 0);
-const inFlatpak = !!info?.agentControlOff;
+// The setup handler says whether Koan runs in a Flatpak (it then shows the
+// command to run on the host instead of a button).
+const setup = await settingsCall(settings, 'koanGetAgentSetup');
+const inFlatpak = !!setup?.sandboxed;
 console.log(`(${inFlatpak ? 'in the Flatpak' : 'not in a Flatpak'})`);
 
 const agentGroups = new Set(info.groups.filter(g => g.pane === 'agents').map(g => g.id));
@@ -42,51 +48,48 @@ const pane = await waitFor(() => evalIn(settings, `(() => {
   const pane = koanSettingsRoot.getElementById('pane');
   return pane?.childElementCount ? {
     text: pane.textContent,
-    note: koanSettingsRoot.getElementById('agent-control-off')?.textContent ?? null,
     setup: !!koanSettingsRoot.getElementById('group-agent-setup'),
-    controls: pane.querySelectorAll('input, select, button, textarea').length,
+    button: !!koanSettingsRoot.getElementById('agent-setup-button'),
+    command: koanSettingsRoot.getElementById('agent-setup-command')?.textContent ?? null,
+    unverified: koanSettingsRoot.getElementById('agent-setup-unverified')?.textContent ?? null,
   } : null;
 })()`), 4000);
+
+check('The Agent Control pane has its rows (Agent ready among them)',
+      agentRows.some(r => r.pref === 'koan.agent_control.enabled'),
+      agentRows.map(r => r.pref).join(', '));
+check('...and no "not available" note (option A is gone)',
+      !info.agentControlOff && !/isn.t available in the Flatpak/.test(pane?.text ?? ''));
+check('...and "Set up agents" is shown', !!pane?.setup);
+check('...and the pane names no Mac off the Mac',
+      process.platform === 'darwin' || !/\bMac\b/.test(pane?.text ?? ''));
+
+if (inFlatpak) {
+  check('Flatpak: "Set up agents" gives the command to run on the host, not a button',
+        !pane?.button && / setup$/.test(pane?.command ?? ''), J(pane?.command));
+  check('Flatpak: it says each koan process is asked about, marked unverified',
+        /each new koan process/.test(pane?.unverified ?? '') &&
+            /unverified/.test(pane?.unverified ?? ''),
+        J(pane?.unverified));
+} else {
+  check('Not in a Flatpak: "Set up agents" is a button, with no Flatpak note',
+        pane?.button && pane?.unverified === null, J({...pane, text: undefined}));
+}
 
 const args = (process.env.KOAN_CHROME_ARGS ?? '').split('\n').filter(Boolean);
 const userDataDir = process.env.KOAN_PROFILE_ON_HOST ??
     args.find(a => a.startsWith('--user-data-dir='))?.split('=').slice(1).join('=');
 const discovery = userDataDir && path.join(userDataDir, 'AgentControl', 'agent.json');
-
-if (inFlatpak) {
-  check('Flatpak: the Agent Control pane says agent control isn\'t available yet',
-        /isn.t available in the Flatpak yet/.test(pane?.note ?? ''), J(pane?.note));
-  check('...and has no switch, menu or button (no Set Up Agents, no containers)',
-        pane && pane.controls === 0 && !pane.setup, J(pane && {...pane, text: undefined}));
-  check('...and the page gets no Agent Control rows', agentRows.length === 0,
-        agentRows.map(r => r.pref).join(', '));
-  check('...nor will it set Agent ready', !await settingsCall(settings, 'koanSetPref',
-        'koan.agent_control.enabled', false));
-  check('...and the pane names no Mac', !/\bMac\b/.test(pane?.text ?? ''));
-  if (!discovery) {
-    skipped('Flatpak: the gateway doesn\'t start', 'no --user-data-dir in KOAN_CHROME_ARGS');
-  } else {
-    // Agent ready is on in Local State; the gateway would have written its
-    // discovery file in well under this.
-    await sleep(4000);
-    check('Flatpak: with Agent ready on, the gateway doesn\'t start (no AgentControl/agent.json)',
-          !fs.existsSync(discovery), discovery);
-  }
-  await evalIn(settings, searchSettings('agent'));
-  check('Flatpak: a search for "agent" shows the note',
-        await waitFor(() => evalIn(settings,
-            `!!koanSettingsRoot.getElementById('agent-control-off')`), 4000));
+if (!discovery) {
+  skipped('With Agent ready on, the gateway listens', 'no --user-data-dir in KOAN_CHROME_ARGS');
 } else {
-  check('Not in a Flatpak: the Agent Control pane has its rows and no Flatpak note',
-        agentRows.some(r => r.pref === 'koan.agent_control.enabled') && pane && !pane.note,
-        J(pane?.note));
-  check('...and "Set up agents" is shown', !!pane?.setup);
-  if (!discovery) {
-    skipped('Not in a Flatpak: the gateway listens', 'no --user-data-dir in KOAN_CHROME_ARGS');
-  } else {
-    check('Not in a Flatpak: with Agent ready on, the gateway listens (AgentControl/agent.json)',
-          await waitFor(() => fs.existsSync(discovery), 8000), discovery);
-  }
+  check(`${inFlatpak ? 'Flatpak' : 'Not in a Flatpak'}: with Agent ready on, the gateway ` +
+            'listens (AgentControl/agent.json)',
+        await waitFor(() => fs.existsSync(discovery), 8000), discovery);
 }
+await evalIn(settings, searchSettings('agent'));
+check('A search for "agent" shows "Set up agents"',
+      await waitFor(() => evalIn(settings,
+          `!!koanSettingsRoot.getElementById('group-agent-setup')`), 4000));
 await browserCall('Target.closeTarget', { targetId });
 finish();

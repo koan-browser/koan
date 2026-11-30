@@ -56,7 +56,6 @@ test("koan_unittests") {
     "//koan/browser:prefs",
     "//koan/browser:space_title",
     "//koan/browser:tab_auto_close",
-    "//koan/browser/agent:platform",
     "//koan/browser/importer:reader",
     "//koan/browser/importer:sources",
     "//koan/browser/importer:spaces",
