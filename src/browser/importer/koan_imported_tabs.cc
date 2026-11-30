@@ -26,6 +26,7 @@
 #include "components/sessions/core/session_service_commands.h"
 #include "components/sessions/core/session_types.h"
 #include "components/tab_groups/tab_group_id.h"
+#include "koan/browser/importer/koan_chromium_profile_reader.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "url/gurl.h"
@@ -174,6 +175,62 @@ void AddOpenTabs(
   std::ranges::move(folders, std::back_inserter(space.items));
 }
 
+namespace {
+
+// Runs `visit` on every tab (not folder) of `items`, folders' too.
+template <typename Items, typename Visit>
+void ForEachTab(Items& items, const Visit& visit) {
+  for (auto& item : items) {
+    if (item.is_folder) {
+      ForEachTab(item.children, visit);
+    } else {
+      visit(item);
+    }
+  }
+}
+
+}  // namespace
+
+std::set<GURL> UntitledUrls(const ImportedSpace& space) {
+  std::set<GURL> urls;
+  const auto add = [&](const ImportedItem& item) {
+    if (item.title.empty()) {
+      urls.insert(item.url);
+    }
+    for (const sessions::SerializedNavigationEntry& entry : item.navigations) {
+      if (entry.title().empty()) {
+        urls.insert(entry.virtual_url());
+      }
+    }
+  };
+  ForEachTab(space.items, add);
+  ForEachTab(space.tabs, add);
+  return urls;
+}
+
+void FillMissingTitles(const std::map<GURL, std::u16string>& titles,
+                       ImportedSpace& space) {
+  if (titles.empty()) {
+    return;
+  }
+  const auto title_of = [&](const GURL& url) {
+    const auto it = titles.find(url);
+    return it == titles.end() ? std::u16string() : it->second;
+  };
+  const auto fill = [&](ImportedItem& item) {
+    for (sessions::SerializedNavigationEntry& entry : item.navigations) {
+      if (entry.title().empty()) {
+        entry.set_title(title_of(entry.virtual_url()));
+      }
+    }
+    if (item.title.empty()) {
+      item.title = title_of(item.url);
+    }
+  };
+  ForEachTab(space.items, fill);
+  ForEachTab(space.tabs, fill);
+}
+
 std::optional<ImportedSpace> ReadOpenTabs(const base::FilePath& profile_dir) {
   base::ScopedTempDir copy;
   if (!copy.CreateUniqueTempDir() ||
@@ -212,6 +269,14 @@ std::optional<ImportedSpace> ReadOpenTabs(const base::FilePath& profile_dir) {
   }
   ImportedSpace space;
   AddOpenTabs(windows, active_window, space);
+  // Titles the session missed, from the same profile's history (a copy),
+  // looked up for those pages only.
+  if (const std::set<GURL> untitled = UntitledUrls(space); !untitled.empty()) {
+    FillMissingTitles(
+        ReadHistoryTitles(profile_dir.Append(FILE_PATH_LITERAL("History")),
+                          untitled),
+        space);
+  }
   return space;
 }
 

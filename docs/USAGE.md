@@ -1625,9 +1625,14 @@ Pick what to bring in the dialog, then Import.
   tabs** on): each of the browser's profiles becomes a Koan profile of the
   same name (one you already have of that name is reused), with a Space of
   that name in it, so each keeps its own cookies and logins from then on.
-  The first one takes your window's own Space while that has no pinned
-  tabs. With **Open tabs** on, each Space gets its profile's open tabs
-  (below). With **Cookies and site data**, each profile's sign-ins come
+  **Order:** the profile you used last in that browser comes first, then
+  the others in the order the browser lists them (its Local State's
+  `last_used`, then `profiles_order`). So the first Space is the profile you
+  were in when you quit it, which may not be its default profile. That
+  first Space takes your window's own Space while that has no pinned tabs:
+  it keeps the tabs it has, which move into that profile, and it stays the
+  one shown. The other Spaces are added after it, not shown. With **Open
+  tabs** on, each Space gets its profile's open tabs (below). With **Cookies and site data**, each profile's sign-ins come
   along into its Koan profile (below).
 - **Open tabs** (Helium, Chrome and the other Chromium browsers but Arc,
   whose Spaces bring its tabs; on in the dialog, where it shows when the
@@ -1640,8 +1645,9 @@ Pick what to bring in the dialog, then Import.
   becomes a folder with its name, and its tabs become pinned tabs in that
   folder.** Every other tab comes as an ordinary tab, in order (the window
   you used last first, then the others), each with its back and forward
-  history. The tab you had selected is the one shown; the others don't load
-  until you open them. A pinned tab the browser shows in every window
+  history, and its title (from the session, else from that profile's
+  history) shows before it loads. The tab you had selected is the one
+  shown; the others don't load until you open them. A pinned tab the browser shows in every window
   (Helium) comes once. New tab pages, `chrome://` pages and extensions'
   pages are left out, and so are popups and app windows. Quit the browser
   first: its session files are only complete once it has closed. A session

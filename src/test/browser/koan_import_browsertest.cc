@@ -1070,8 +1070,11 @@ class KoanOpenTabsImportBrowserTest : public KoanImportBrowserTest {
           R"({"profile": {"last_used": "Default", "info_cache": {"Default":
               {"name": "Person 1", "is_using_default_name": true}}}})");
     std::vector<std::unique_ptr<sessions::SessionCommand>> commands;
+    // A tab on `urls`, the last one current and titled `title` in the
+    // session (none: as Chromium often saves a navigation, #698).
     const auto tab = [&](SessionID window, int index,
-                         std::vector<const char*> urls) {
+                         std::vector<const char*> urls,
+                         std::u16string title = std::u16string()) {
       const SessionID id = SessionID::NewUnique();
       commands.push_back(sessions::CreateSetTabWindowCommand(window, id));
       commands.push_back(sessions::CreateSetTabIndexInWindowCommand(id, index));
@@ -1079,6 +1082,9 @@ class KoanOpenTabsImportBrowserTest : public KoanImportBrowserTest {
         sessions::SerializedNavigationEntry navigation;
         navigation.set_index(static_cast<int>(i));
         navigation.set_virtual_url(GURL(urls[i]));
+        if (i + 1 == urls.size()) {
+          navigation.set_title(title);
+        }
         commands.push_back(
             sessions::CreateUpdateTabNavigationCommand(id, navigation));
       }
@@ -1089,8 +1095,8 @@ class KoanOpenTabsImportBrowserTest : public KoanImportBrowserTest {
     const SessionID main = SessionID::NewUnique();
     commands.push_back(sessions::CreateSetWindowTypeCommand(
         main, sessions::SessionWindow::TYPE_NORMAL));
-    commands.push_back(
-        sessions::CreatePinnedStateCommand(tab(main, 0, {kOpenPinned}), true));
+    commands.push_back(sessions::CreatePinnedStateCommand(
+        tab(main, 0, {kOpenPinned}, kOpenPinnedTitle), true));
     tab(main, 1, {kOpenBack, kOpenHistory});
     const tab_groups::TabGroupId group = tab_groups::TabGroupId::GenerateNew();
     commands.push_back(
@@ -1116,9 +1122,12 @@ class KoanOpenTabsImportBrowserTest : public KoanImportBrowserTest {
   }
 
   static constexpr char kOpenPinned[] = "https://open-pinned.example/";
+  static constexpr char16_t kOpenPinnedTitle[] = u"Pinned, from the session";
   static constexpr char kOpenBack[] = "https://open-back.example/";
   static constexpr char kOpenHistory[] = "https://open-history.example/";
-  static constexpr char kOpenGrouped[] = "https://open-grouped.example/";
+  // Untitled in the session; Chrome's History has its title ("Chrome
+  // history").
+  static constexpr char kOpenGrouped[] = "https://chrome-history.example/";
   static constexpr char kOpenSelected[] = "https://open-selected.example/";
   static constexpr char kOpenOther[] = "https://open-other.example/";
 };
@@ -1173,6 +1182,21 @@ IN_PROC_BROWSER_TEST_F(KoanOpenTabsImportBrowserTest, ImportsOpenTabs) {
   // The selected tab is the window's now.
   EXPECT_EQ(GURL(kOpenSelected),
             model->GetActiveWebContents()->GetVisibleURL());
+}
+
+// Imported pinned tabs show their titles before they load (#698): the
+// session's, else the one the profile's history has for the page.
+IN_PROC_BROWSER_TEST_F(KoanOpenTabsImportBrowserTest, PinnedTitlesBeforeLoad) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  Import(Find(u"Google Chrome"), importer::kOpenTabsImportItem);
+  tabs::TabInterface* pinned = PinnedTab(kOpenPinned);
+  ASSERT_TRUE(pinned);
+  EXPECT_TRUE(pinned->GetContents()->GetController().NeedsReload());
+  EXPECT_EQ(kOpenPinnedTitle, pinned->GetContents()->GetTitle());
+  tabs::TabInterface* grouped = PinnedTab(kOpenGrouped);
+  ASSERT_TRUE(grouped);
+  EXPECT_TRUE(grouped->GetContents()->GetController().NeedsReload());
+  EXPECT_EQ(u"Chrome history", grouped->GetContents()->GetTitle());
 }
 
 // Helium with two profiles (#656): "Personal" (Default, the main one) and

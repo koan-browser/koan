@@ -5,13 +5,17 @@
 #ifndef KOAN_BROWSER_IMPORTER_KOAN_IMPORTED_TABS_H_
 #define KOAN_BROWSER_IMPORTER_KOAN_IMPORTED_TABS_H_
 
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "base/files/file_path.h"
 #include "components/sessions/core/session_id.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
+#include "url/gurl.h"
 
 namespace sessions {
 struct SessionWindow;
@@ -48,6 +52,17 @@ void AddOpenTabs(
     SessionID active_window,
     ImportedSpace& space);
 
+// The pages of `space`'s tabs whose session entry has no title (#698):
+// Chromium saves a navigation in the session when it commits, before its page
+// has a title, and often not again (koan_session_titles.h), so most imported
+// tabs would show their URL until they load.
+std::set<GURL> UntitledUrls(const ImportedSpace& space);
+
+// Gives those tabs and entries the title `titles` has for their page (the
+// same profile's history: ReadHistoryTitles()).
+void FillMissingTitles(const std::map<GURL, std::u16string>& titles,
+                       ImportedSpace& space);
+
 // Reads the last session of one source profile, the Chromium profile in
 // `source_profile_dir` (blocking), as AddOpenTabs() makes it: an
 // ImportedSpace with only its items and tabs set, for the caller to name and
@@ -56,7 +71,8 @@ void AddOpenTabs(
 // temporary folder first, since upstream's reader tidies the folder it reads.
 // A session written only encrypted (upstream's "Encrypted Sessions") isn't
 // read. Runs on a thread with a SingleThreadTaskRunner, which upstream's
-// reader asks for. Nothing if there is no session.
+// reader asks for. Titles the session lacks come from the profile's history
+// (FillMissingTitles()). Nothing if there is no session.
 std::optional<ImportedSpace> ReadOpenTabs(
     const base::FilePath& source_profile_dir);
 
