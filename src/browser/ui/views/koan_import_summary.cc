@@ -19,6 +19,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -70,11 +71,15 @@ void CloseTab(base::WeakPtr<content::WebContents> contents) {
 
 class ExtensionTabCloserImpl : public ExtensionTabCloser,
                                public BrowserCollectionObserver,
-                               public TabStripModelObserver {
+                               public TabStripModelObserver,
+                               public ProfileObserver {
  public:
   ExtensionTabCloserImpl(Profile* profile,
                          std::map<std::string, std::string> names)
       : names_(std::move(names)) {
+    // It may outlive the profile (a task that ends it is destroyed only at
+    // shutdown): it lets go of the profile's windows when the profile goes.
+    profile_.Observe(profile);
     ProfileBrowserCollection* browsers =
         ProfileBrowserCollection::GetForProfile(profile);
     browsers_.Observe(browsers);
@@ -105,6 +110,12 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
   // BrowserCollectionObserver:
   void OnBrowserCreated(BrowserWindowInterface* browser) override {
     Watch(browser);
+  }
+
+  // ProfileObserver:
+  void OnProfileWillBeDestroyed(Profile* profile) override {
+    browsers_.Reset();
+    profile_.Reset();
   }
 
   // TabStripModelObserver:
@@ -146,6 +157,7 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
   base::RepeatingClosure on_closed_;
   base::ScopedObservation<BrowserCollection, BrowserCollectionObserver>
       browsers_{this};
+  base::ScopedObservation<Profile, ProfileObserver> profile_{this};
   std::set<raw_ptr<TabStripModel, SetExperimental>> watched_;
 };
 
