@@ -9,7 +9,7 @@ diff --git a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout
  #include "third_party/abseil-cpp/absl/container/inlined_vector.h"
  #include "ui/base/class_property.h"
  #include "ui/compositor/layer.h"
-@@ -346,6 +347,10 @@
+@@ -346,6 +347,10 @@ void TabCollectionAnimatingLayoutManager::OnLayoutChanged() {
      // `PropagateRecalculateTarget()` pass once ancestor caches are cleared.
      return;
    }
@@ -20,7 +20,7 @@ diff --git a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout
    // If a new layout target was computed ensure we recalculate and update the
    // current layout to ensure layout metadata is available for preferred size
    // calculations. Running this once to compute metadata is more efficient than
-@@ -639,7 +644,8 @@
+@@ -639,7 +644,8 @@ void TabCollectionAnimatingLayoutManager::AnimateAndDestroyChildView(
    child_view->SetFocusBehavior(views::View::FocusBehavior::NEVER);
    child_view->SetProperty(kPendingDeletion, true);
  

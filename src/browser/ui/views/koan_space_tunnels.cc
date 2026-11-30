@@ -674,17 +674,21 @@ void KoanSpaceTunnels::Recount() {
     return;
   }
   // Each profile's tabs, in every window (not a Space's hidden empty tab).
-  std::map<std::string, int> tabs;
+  std::map<std::string, int> counts;
   ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
       [&](BrowserWindowInterface* browser) {
         TabStripModel* tab_strip = browser->GetTabStripModel();
-        for (int i = 0; tab_strip && i < tab_strip->count(); ++i) {
-          if (IsEmptyTab(tab_strip->GetTabAtIndex(i))) {
+        if (!tab_strip) {
+          return true;
+        }
+        // One pass (by index it was quadratic in the tabs, #674).
+        for (const tabs::TabInterface* tab : *tab_strip) {
+          if (IsEmptyTab(tab)) {
             continue;
           }
           if (std::optional<containers::ContainerId> container =
-                  containers::ContainerOf(tab_strip->GetWebContentsAt(i))) {
-            ++tabs[containers::Serialize(*container)];
+                  containers::ContainerOf(tab->GetContents())) {
+            ++counts[containers::Serialize(*container)];
           }
         }
         return true;
@@ -709,7 +713,7 @@ void KoanSpaceTunnels::Recount() {
                                       IsSandboxed() ? nullptr : platform());
       changed = true;
     }
-    entry->SetHasTabs(tabs[key] > 0);
+    entry->SetHasTabs(counts[key] > 0);
   }
   for (auto it = entries_.begin(); it != entries_.end();) {
     if (wanted.contains(it->first)) {
@@ -754,8 +758,11 @@ void KoanSpaceTunnels::ReloadFailedTabs(const std::string& container) {
   ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
       [&](BrowserWindowInterface* browser) {
         TabStripModel* tab_strip = browser->GetTabStripModel();
-        for (int i = 0; tab_strip && i < tab_strip->count(); ++i) {
-          content::WebContents* contents = tab_strip->GetWebContentsAt(i);
+        if (!tab_strip) {
+          return true;
+        }
+        for (const tabs::TabInterface* tab : *tab_strip) {
+          content::WebContents* contents = tab->GetContents();
           const std::optional<containers::ContainerId> of =
               containers::ContainerOf(contents);
           if (!of || containers::Serialize(*of) != container) {
