@@ -1641,7 +1641,13 @@ Pick what to bring in the dialog, then Import.
   IndexedDB, service workers and their caches, File System) comes along
   only into a Koan profile the import makes, before anything opens it; a
   profile you already had keeps its own and gets the cookies only, which
-  the dialog says when it's done. From a browser on a newer Chromium than
+  the dialog says when it's done. The exception is the first import, from
+  the welcome (#648), into Koan's own profile, which holds nothing of yours
+  yet: its site data is set aside and swapped in when Koan restarts by
+  itself, so sites that keep you signed in with stored data (Slack,
+  Discord, Notion...) do too. Koan's own data from before is kept beside it
+  until the start after (`<name>.replaced-<date>` in the profile's folder),
+  and if the swap fails partway Koan's own comes back. From a browser on a newer Chromium than
   Koan's, IndexedDB and service workers stay behind (Koan might not read
   their newer format). Sign-ins bound to that browser's device key
   (Google's Device Bound Session Credentials) and passkeys kept in its own

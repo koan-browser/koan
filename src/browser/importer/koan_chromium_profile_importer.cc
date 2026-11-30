@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "base/barrier_closure.h"
+#include "base/command_line.h"
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
@@ -55,7 +56,9 @@
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "koan/browser/importer/koan_imported_tabs.h"
 #include "koan/browser/importer/koan_site_data_import.h"
+#include "koan/browser/importer/koan_site_storage_restart.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/koan_switches.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces_rule.h"
 #include "koan/browser/ui/views/koan_import_summary.h"
 #include "koan/browser/ui/views/koan_space_history.h"
@@ -408,6 +411,8 @@ struct ImportRun {
   base::WeakPtr<Profile> profile;
   uint16_t items = 0;
   std::u16string browser_name;
+  // The source, for --koan-import-restart-test (RestartForTest()).
+  user_data_importer::SourceProfile source;
   ImportData data;
   // The target of each of `data.profiles` (targets.targets), in order.
   ImportTargets targets;
@@ -610,6 +615,25 @@ void WriteBookmarks(ImportRun& run) {
   }
 }
 
+// --koan-import-restart-test (#661), test-only: once an import of cookies
+// and site data has ended (after its extensions, #645), its site storage for
+// Koan's own profile is staged and Koan restarts to swap it in, as the
+// welcome's one-click import does on first run (#648, which calls the same
+// API). The product path never reads the switch.
+void RestartForTest(const ImportRun& run) {
+  if (!run.profile || !(run.items & user_data_importer::COOKIES) ||
+      !base::CommandLine::ForCurrentProcess()->HasSwitch(
+          switches::kImportRestartTest)) {
+    return;
+  }
+  StageSiteStorageForRestart(run.profile.get(), run.source,
+                             base::BindOnce([](bool staged) {
+                               if (staged) {
+                                 RestartToFinishImport();
+                               }
+                             }));
+}
+
 // The extensions step (#645), after everything else: each source profile's
 // extensions in turn into the Chromium profile, which every Koan profile
 // shares (one a source profile before brought is already there, so each
@@ -677,6 +701,7 @@ void WriteNextExtensions(std::unique_ptr<ExtensionsWrite> write,
     }
     run.bridge->NotifyEnded();
   }
+  RestartForTest(run);
 }
 
 void WriteExtensionsThenEnd(std::unique_ptr<ImportRun> run) {
@@ -685,6 +710,7 @@ void WriteExtensionsThenEnd(std::unique_ptr<ImportRun> run) {
   }
   if (!run->profile || !(run->items & kExtensionsImportItem)) {
     run->bridge->NotifyEnded();
+    RestartForTest(*run);
     return;
   }
   auto write = std::make_unique<ExtensionsWrite>();
@@ -957,6 +983,7 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
     run->profile = profile->GetWeakPtr();
     run->items = items;
     run->browser_name = source.importer_name;
+    run->source = source;
     run->bridge->NotifyStarted();
     // A thread of its own: upstream's session reader (the open tabs,
     // koan_imported_tabs.h) needs a SingleThreadTaskRunner.
