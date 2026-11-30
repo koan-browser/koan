@@ -101,6 +101,9 @@ class KoanSidebarTabsController : public TabStripModelObserver,
   // The window switched between vertical and horizontal tabs.
   void OnModeChanged(tabs::VerticalTabStripStateController* state);
   // Zen shows the separator only while the workspace has unpinned tabs.
+  // Once per task: a bulk change (Clear, a restore) changes many tabs, and
+  // each pass looks at every tab (#674).
+  void ScheduleUpdateClearRow();
   void UpdateClearRow();
   // Zen's zen.tabs.show-newtab-vertical and zen.view.show-newtab-button-top
   // (koan_prefs.h kShowNewTabVertical, kShowNewTabButtonTop).
@@ -132,14 +135,22 @@ class KoanSidebarTabsController : public TabStripModelObserver,
   bool started_ = false;
   // The vertical tab strip region; its pointer enter/exit reveals Clear.
   raw_ptr<views::View> region_ = nullptr;
-  // Whether each tab (by handle) was the empty tab at its last change: what
-  // decides whether a change needs a layout (OnTabChangedAt()). Dropped with
-  // the tab.
-  std::map<int32_t, bool> empty_tab_by_id_;
-  // Likewise whether each tab was pinned for the user (IsPinnedForUser()):
-  // pinning in place moves the rows in the focus order, a title change
-  // doesn't (power.mjs: no task per title change of a busy page).
-  std::map<int32_t, bool> pinned_tab_by_id_;
+  // What the sidebar shows of each tab (by handle), as of its last change:
+  // a full change (title, icon, load) needs work only when one of these
+  // changed (OnTabChangedAt()), so a busy page's title changes cost no task
+  // (power.mjs) and no layout. Dropped with the tab.
+  struct TabRowState {
+    // Zen's empty tab (IsEmptyTab()): it has no row.
+    bool empty = false;
+    // Pinned for the user (IsPinnedForUser()): pinning in place moves the
+    // rows in the focus order, and Clear keeps the tab.
+    bool pinned = false;
+    // Playing sound: Clear keeps the tab.
+    bool audible = false;
+    friend bool operator==(const TabRowState&, const TabRowState&) = default;
+  };
+  static TabRowState RowStateOf(const tabs::TabInterface* tab);
+  std::map<int32_t, TabRowState> tab_states_;
   // Z50: the moves of the tab drag started by the last press in the sidebar.
   // Each one after the first is a haptic tick, as Zen's drop target changes
   // are (ZenDragAndDrop: the first is skipped, "too annoying").
@@ -157,6 +168,7 @@ class KoanSidebarTabsController : public TabStripModelObserver,
   // zen.view.show-newtab-button-top off. Always with `rows_`, in their parent.
   raw_ptr<KoanSidebarTabRowsView> end_rows_ = nullptr;
   bool rows_host_update_pending_ = false;
+  bool clear_row_update_pending_ = false;
   base::ScopedMultiSourceObservation<views::View, views::ViewObserver>
       rows_observation_{this};
   base::CallbackListSubscription mode_subscription_;

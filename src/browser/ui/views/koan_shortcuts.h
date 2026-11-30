@@ -67,13 +67,16 @@ class KoanShortcutController : public ui::AcceleratorTarget {
   // Ctrl+Shift+T brings the tabs back.
   bool CloseUnpinnedTabs();
 
-  // The indices of the tabs CloseUnpinnedTabs considers: unpinned, in the
-  // focused workspace or, with none focused, in no tab group.
-  static std::vector<int> UnpinnedTabsForClear(const TabStripModel* model);
+  // The tabs CloseUnpinnedTabs considers, in order: unpinned, in the focused
+  // workspace or, with none focused, in no tab group. One pass over the tabs
+  // (by index it would be quadratic in them, #674).
+  static std::vector<tabs::TabInterface*> UnpinnedTabsForClear(
+      const TabStripModel* model);
 
-  // Whether CloseUnpinnedTabs closes the tab at `index`: like Zen, it keeps
+  // Whether CloseUnpinnedTabs closes `tab`, one of those: like Zen, it keeps
   // the selected tabs and those playing sound, unless that is all of them.
-  static bool IsClosableByClear(const TabStripModel* model, int index);
+  static bool IsClosableByClear(const TabStripModel* model,
+                                tabs::TabInterface* tab);
 
   // The keys in effect, for menus that show them.
   const std::vector<Binding>& bindings() const { return bindings_; }

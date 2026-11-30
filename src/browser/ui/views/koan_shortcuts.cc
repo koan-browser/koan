@@ -44,6 +44,7 @@
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_split_partner.h"
 #include "koan/browser/ui/views/koan_split_view.h"
+#include "koan/browser/ui/views/koan_tab_strip_batch.h"
 #include "koan/browser/ui/views/koan_tab_unload.h"
 #include "koan/browser/ui/views/koan_url_bar_controller.h"
 #include "koan/browser/ui/views/koan_window_sync.h"
@@ -723,14 +724,16 @@ std::optional<ui::Accelerator> KoanShortcutController::GetAccelerator(
 
 bool KoanShortcutController::CloseUnpinnedTabs() {
   TabStripModel* model = browser_view_->browser()->GetTabStripModel();
-  const std::vector<int> unpinned = UnpinnedTabsForClear(model);
+  const std::vector<tabs::TabInterface*> unpinned =
+      UnpinnedTabsForClear(model);
   if (unpinned.empty()) {
     return true;
   }
-  std::vector<int> to_close;
-  std::ranges::copy_if(
-      unpinned, std::back_inserter(to_close),
-      [model](int index) { return IsClosableByClear(model, index); });
+  std::vector<tabs::TabInterface*> to_close;
+  std::ranges::copy_if(unpinned, std::back_inserter(to_close),
+                       [model](tabs::TabInterface* tab) {
+                         return IsClosableByClear(model, tab);
+                       });
   // Nothing but kept tabs: Zen closes them all, the selected one included.
   const bool closes_selected = to_close.empty();
   if (closes_selected) {
@@ -738,8 +741,8 @@ bool KoanShortcutController::CloseUnpinnedTabs() {
   }
   // By handle: the empty tab may be added among them.
   std::vector<tabs::TabHandle> handles;
-  for (int index : to_close) {
-    handles.push_back(model->GetTabAtIndex(index)->GetHandle());
+  for (tabs::TabInterface* tab : to_close) {
+    handles.push_back(tab->GetHandle());
   }
   // Zen's space keeps no listed tab then, and shows its empty tab (selected
   // when the selected tab goes). A workspace is a tab group, which would go
@@ -749,49 +752,54 @@ bool KoanShortcutController::CloseUnpinnedTabs() {
   const std::optional<tab_groups::TabGroupId> workspace =
       model->GetFocusedGroup();
   if (closes_selected || (workspace && to_close.size() == unpinned.size())) {
-    EnsureEmptyTab(browser_view_->browser(), workspace, to_close.back() + 1,
+    EnsureEmptyTab(browser_view_->browser(), workspace,
+                   model->GetIndexOfTab(to_close.back()) + 1,
                    /*foreground=*/closes_selected);
   }
-  for (auto it = handles.rbegin(); it != handles.rend(); ++it) {
-    tabs::TabInterface* tab = it->Get();
-    const int index = tab ? model->GetIndexOfTab(tab) : TabStripModel::kNoTab;
-    if (index == TabStripModel::kNoTab) {
-      continue;
+  {
+    // The sidebar lays out once, after the last tab (#674).
+    const ScopedTabStripBatch batch(handles.size());
+    for (auto it = handles.rbegin(); it != handles.rend(); ++it) {
+      tabs::TabInterface* tab = it->Get();
+      const int index =
+          tab ? model->GetIndexOfTab(tab) : TabStripModel::kNoTab;
+      if (index == TabStripModel::kNoTab) {
+        continue;
+      }
+      // Into the history, so Ctrl+Shift+T restores them.
+      model->CloseWebContentsAt(index,
+                                TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB |
+                                    TabCloseTypes::CLOSE_USER_GESTURE);
     }
-    // Into the history, so Ctrl+Shift+T restores them.
-    model->CloseWebContentsAt(index,
-                              TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB |
-                                  TabCloseTypes::CLOSE_USER_GESTURE);
   }
   controller_->sidebar_tabs()->ShowTabsClosedToast();
   return true;
 }
 
 // static
-std::vector<int> KoanShortcutController::UnpinnedTabsForClear(
+std::vector<tabs::TabInterface*> KoanShortcutController::UnpinnedTabsForClear(
     const TabStripModel* model) {
   // Zen's Clear closes the space's unpinned tabs. With no workspace focused
   // ("all tabs"), the tabs in workspaces belong to those, so it leaves them.
   const std::optional<tab_groups::TabGroupId> workspace =
       model->GetFocusedGroup();
-  std::vector<int> indices;
-  for (int i = 0; i < model->count(); ++i) {
+  std::vector<tabs::TabInterface*> unpinned;
+  for (tabs::TabInterface* tab : *model) {
     // Pinned tabs (Essentials, and those pinned to the workspace) stay, and
     // so does the empty tab, which Zen's space doesn't list.
-    if (!IsPinnedForUser(model->GetTabAtIndex(i)) &&
-        !IsEmptyTab(model->GetTabAtIndex(i)) &&
-        model->GetTabGroupForTab(i) == workspace) {
-      indices.push_back(i);
+    if (tab->GetGroup() == workspace && !IsPinnedForUser(tab) &&
+        !IsEmptyTab(tab)) {
+      unpinned.push_back(tab);
     }
   }
-  return indices;
+  return unpinned;
 }
 
 // static
 bool KoanShortcutController::IsClosableByClear(const TabStripModel* model,
-                                               int index) {
-  return !model->IsTabSelected(index) &&
-         !model->GetWebContentsAt(index)->IsCurrentlyAudible();
+                                               tabs::TabInterface* tab) {
+  return !model->selection_model().IsSelected(tab) &&
+         !tab->GetContents()->IsCurrentlyAudible();
 }
 
 }  // namespace koan

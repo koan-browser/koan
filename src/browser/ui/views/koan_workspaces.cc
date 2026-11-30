@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -110,6 +111,7 @@
 #include "koan/browser/ui/views/koan_stored_tab.h"
 #include "koan/browser/ui/views/koan_swipe_input.h"
 #include "koan/browser/ui/views/koan_tab_drag.h"
+#include "koan/browser/ui/views/koan_tab_strip_batch.h"
 #include "koan/browser/ui/views/koan_tab_unload.h"
 #include "koan/browser/ui/views/koan_theme_controller.h"
 #include "koan/browser/ui/views/koan_toast.h"
@@ -150,8 +152,9 @@ namespace {
 
 // A page with nothing on it: a new tab page or about:blank.
 bool IsEmptyPageUrl(const GURL& url) {
-  return url.is_empty() || url.IsAboutBlank() ||
-         url == GURL(chrome::kChromeUINewTabURL);
+  // Parsed once: the sidebar's layout asks for every tab (#674).
+  static const base::NoDestructor<GURL> new_tab_url(chrome::kChromeUINewTabURL);
+  return url.is_empty() || url.IsAboutBlank() || url == *new_tab_url;
 }
 
 // Marks the tab at `index` as Zen's empty tab (kept with the session, so it
@@ -169,17 +172,15 @@ void MarkEmptyTab(TabStripModel* model, int index) {
 base::ListValue StoredPinnedTabs(TabStripModel* model,
                                  const tab_groups::TabGroupId& space) {
   base::ListValue list;
-  const TabGroup* group = model->group_model()->GetTabGroup(space);
-  if (!group) {
-    return list;
-  }
-  const gfx::Range range = group->ListTabs();
-  for (size_t index = range.start(); index < range.end(); ++index) {
-    tabs::TabInterface* tab = model->GetTabAtIndex(static_cast<int>(index));
-    content::WebContents* contents = tab ? tab->GetContents() : nullptr;
+  // One pass over the tabs (by index it was quadratic in them, #674).
+  for (tabs::TabInterface* tab : *model) {
+    if (tab->GetGroup() != space || !IsPinnedInSpace(tab)) {
+      continue;
+    }
+    content::WebContents* contents = tab->GetContents();
     // Also while it isn't loaded (restored, unloaded or imported).
     const GURL url = contents ? CurrentTabUrl(contents) : GURL();
-    if (!contents || !IsPinnedInSpace(tab) || !url.is_valid()) {
+    if (!contents || !url.is_valid()) {
       continue;
     }
     // A folder's tabs are stored with their folder (koan.folders.list), which
@@ -814,8 +815,20 @@ KoanWorkspaceController::GetSpaces() const {
   std::erase_if(groups, [model](const tab_groups::TabGroupId& id) {
     return model->IsEphemeralTabGroup(id);
   });
-  std::ranges::sort(groups, {}, [model](const tab_groups::TabGroupId& id) {
-    return model->group_model()->GetTabGroup(id)->ListTabs().start();
+  // In tab strip order: each group's first index, from one pass over the
+  // tabs (TabGroup::ListTabs() walks the group's tabs: per group and per
+  // comparison that was quadratic in them, #674).
+  std::map<tab_groups::TabGroupId, int> starts;
+  int index = 0;
+  for (const tabs::TabInterface* tab : *model) {
+    if (const std::optional<tab_groups::TabGroupId> group = tab->GetGroup()) {
+      starts.try_emplace(*group, index);
+    }
+    ++index;
+  }
+  std::ranges::sort(groups, {}, [&starts](const tab_groups::TabGroupId& id) {
+    const auto it = starts.find(id);
+    return it == starts.end() ? 0 : it->second;
   });
   std::vector<SpaceInfo> spaces;
   for (const tab_groups::TabGroupId& id : groups) {
@@ -1227,14 +1240,16 @@ int KoanWorkspaceController::DiscardSpaceTabs(
     const tab_groups::TabGroupId& space) {
   TabStripModel* model = tab_strip_model();
   // Handles: discarding swaps a tab's WebContents.
-  std::vector<tabs::TabHandle> tabs;
-  for (int i = 0; i < model->count(); ++i) {
-    if (model->GetTabGroupForTab(i) == space) {
-      tabs.push_back(model->GetTabAtIndex(i)->GetHandle());
+  std::vector<tabs::TabHandle> handles;
+  for (tabs::TabInterface* tab : *model) {
+    if (tab->GetGroup() == space) {
+      handles.push_back(tab->GetHandle());
     }
   }
+  // The sidebar lays out once, after the last tab (#674).
+  const ScopedTabStripBatch batch(handles.size());
   int kept = 0;
-  for (const tabs::TabHandle& handle : tabs) {
+  for (const tabs::TabHandle& handle : handles) {
     tabs::TabInterface* tab = handle.Get();
     if (!tab) {
       continue;
@@ -1246,8 +1261,7 @@ int KoanWorkspaceController::DiscardSpaceTabs(
     }
     // The tabs on screen (the active one and its split view partner), and
     // tabs Memory Saver keeps (sound, capture, form input, ...).
-    if (model->IsTabSelected(model->GetIndexOfTab(tab)) ||
-        IsTabInUse(contents)) {
+    if (model->selection_model().IsSelected(tab) || IsTabInUse(contents)) {
       ++kept;
       continue;
     }
@@ -1258,6 +1272,8 @@ int KoanWorkspaceController::DiscardSpaceTabs(
 
 void KoanWorkspaceController::UnloadAllOtherSpaces(
     const tab_groups::TabGroupId& space) {
+  // One layout for all of them (each Space's batch counts its own tabs).
+  const ScopedTabStripBatch batch(static_cast<size_t>(tab_strip_model()->count()));
   int kept = 0;
   for (const SpaceInfo& other : GetSpaces()) {
     if (other.id != space) {
@@ -1320,9 +1336,21 @@ void KoanWorkspaceController::CloseSpaceTabs(
   }
   deleting_.insert(space);
   last_active_tabs_.erase(space);
-  for (int i = model->count() - 1; i >= 0; --i) {
-    if (model->GetTabGroupForTab(i) == space) {
-      model->CloseWebContentsAt(i, close_types);
+  // By handle, last first, as before; found in one pass (by index that was
+  // quadratic in the tabs, #674).
+  std::vector<tabs::TabHandle> handles;
+  for (tabs::TabInterface* tab : *model) {
+    if (tab->GetGroup() == space) {
+      handles.push_back(tab->GetHandle());
+    }
+  }
+  // The sidebar lays out once, after the last tab.
+  const ScopedTabStripBatch batch(handles.size());
+  for (auto it = handles.rbegin(); it != handles.rend(); ++it) {
+    tabs::TabInterface* tab = it->Get();
+    const int index = tab ? model->GetIndexOfTab(tab) : TabStripModel::kNoTab;
+    if (index != TabStripModel::kNoTab) {
+      model->CloseWebContentsAt(index, close_types);
     }
   }
 }
@@ -1943,10 +1971,9 @@ void KoanWorkspaceController::EnsureOneSpaceShown() {
     if (!model->group_model()->ContainsTabGroup(id)) {
       return false;
     }
-    const gfx::Range tabs = model->group_model()->GetTabGroup(id)->ListTabs();
-    for (size_t i = tabs.start(); i < tabs.end(); ++i) {
-      if (model->GetWebContentsAt(static_cast<int>(i))
-              ->GetClosedByUserGesture()) {
+    for (const tabs::TabInterface* tab : *model) {
+      if (tab->GetGroup() == id &&
+          tab->GetContents()->GetClosedByUserGesture()) {
         return false;
       }
     }
@@ -1985,12 +2012,15 @@ void KoanWorkspaceController::EnsureOneSpaceShown() {
           new_index = TabStripModel::kNoTab;
         }
       }
-      for (int i = 0; new_index == TabStripModel::kNoTab && !empty_tab_.Get() &&
-                      i < model->count();
-           ++i) {
-        if (!model->IsTabPinned(i) && !model->GetTabGroupForTab(i) &&
-            IsEmptyPageUrl(model->GetWebContentsAt(i)->GetVisibleURL())) {
-          new_index = i;
+      if (new_index == TabStripModel::kNoTab && !empty_tab_.Get()) {
+        int i = 0;
+        for (const tabs::TabInterface* tab : *model) {
+          if (!tab->IsPinned() && !tab->GetGroup() &&
+              IsEmptyPageUrl(tab->GetContents()->GetVisibleURL())) {
+            new_index = i;
+            break;
+          }
+          ++i;
         }
       }
       empty_tab_ = tabs::TabHandle();
@@ -2026,10 +2056,7 @@ void KoanWorkspaceController::EnsureOneSpaceShown() {
     if (closed.was_active && !model->GetFocusedGroup()) {
       tabs::TabInterface* active_tab = model->GetActiveTab();
       const bool on_essential = active_tab && active_tab->IsPinned();
-      bool has_essentials = false;
-      for (int i = 0; i < model->count() && !has_essentials; ++i) {
-        has_essentials = model->IsTabPinned(i);
-      }
+      const bool has_essentials = model->IndexOfFirstNonPinnedTab() > 0;
       if (on_essential || !has_essentials) {
         SwitchTo(closed.id);
         // Entering the Space selected its tab; an Essential may stay
@@ -2048,10 +2075,12 @@ void KoanWorkspaceController::EnsureOneSpaceShown() {
   // Loose tabs (dragged in from another window, unpinned, from an older
   // Koan) join the active Space, or a new one.
   std::vector<int> loose;
-  for (int i = 0; i < model->count(); ++i) {
-    if (!model->IsTabPinned(i) && !model->GetTabGroupForTab(i)) {
-      loose.push_back(i);
+  int index = 0;
+  for (const tabs::TabInterface* tab : *model) {
+    if (!tab->IsPinned() && !tab->GetGroup()) {
+      loose.push_back(index);
     }
+    ++index;
   }
   std::vector<SpaceInfo> spaces = GetSpaces();
   if (spaces.empty() && loose.empty()) {
@@ -2156,18 +2185,21 @@ void KoanWorkspaceController::MatchEmptyTabsToSpaceContainers() {
     return;
   }
   TabStripModel* model = tab_strip_model();
+  // Each Space's empty tab, from one pass over the tabs (by index, per Space,
+  // that was quadratic in them, #674).
+  std::map<tab_groups::TabGroupId, tabs::TabInterface*> empty_tabs;
+  for (tabs::TabInterface* tab : *model) {
+    if (const std::optional<tab_groups::TabGroupId> group = tab->GetGroup();
+        group && IsEmptyTab(tab)) {
+      empty_tabs.try_emplace(*group, tab);
+    }
+  }
   for (const SpaceInfo& space : GetSpaces()) {
     const std::optional<containers::ContainerId> container =
         containers::SpaceContainerFromString(space.container);
-    const gfx::Range range =
-        model->group_model()->GetTabGroup(space.id)->ListTabs();
-    tabs::TabInterface* empty = nullptr;
-    for (size_t i = range.start(); i < range.end() && !empty; ++i) {
-      tabs::TabInterface* tab = model->GetTabAtIndex(static_cast<int>(i));
-      if (IsEmptyTab(tab)) {
-        empty = tab;
-      }
-    }
+    const auto found = empty_tabs.find(space.id);
+    tabs::TabInterface* empty =
+        found == empty_tabs.end() ? nullptr : found->second;
     if (!empty || containers::ContainerOf(empty->GetContents()) == container) {
       continue;
     }
@@ -3477,9 +3509,10 @@ bool IsEmptyTab(const tabs::TabInterface* tab) {
   }
   content::WebContents* contents = tab->GetContents();
   // Marked when Koan made it, and an empty page still: it never navigates
-  // (what is opened from it opens in a new tab).
-  return contents && IsEmptyPageUrl(contents->GetVisibleURL()) &&
-         !GetTabSessionData(contents, kEmptyTabKey).empty();
+  // (what is opened from it opens in a new tab). The mark first: most tabs
+  // have none.
+  return contents && !GetTabSessionData(contents, kEmptyTabKey).empty() &&
+         IsEmptyPageUrl(contents->GetVisibleURL());
 }
 
 void ClearEmptyTabMarkIfNavigated(tabs::TabInterface* tab) {

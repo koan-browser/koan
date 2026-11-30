@@ -7,6 +7,7 @@
 
 #include <optional>
 
+#include "base/memory/raw_ptr.h"
 #include "ui/gfx/geometry/rect.h"
 
 class TabStripView;
@@ -32,7 +33,7 @@ namespace koan {
 // "Clear" button (closes all unpinned tabs) and the "+ New Tab" row. They
 // are installed by KoanSidebarTabsController in the active Space's tab group
 // view, inside the scrolling tab list (Zen's pinned section, the separator
-// and the normal tabs scroll together), and laid out by PlaceSpaceTabRows().
+// and the normal tabs scroll together), and laid out by SpaceTabRows.
 // Without a Space (e.g. Incognito) they sit in the tab strip, above the tab
 // list, laid out by the TabStripView hooks below. Without the rows these lay
 // out nothing.
@@ -62,23 +63,39 @@ int PlaceSidebarEndRows(const TabStripView* tab_strip_view,
                         int y);
 
 // For TabGroupViewVerticalLayout's one Koan hook (SpaceGroupRows,
-// koan_folders.h), called before laying out each child `next_child` of
-// `tab_group_view` and once more with null after the last: if the rows are in
-// this group and `next_child` doesn't belong to the Space's pinned section
-// (its pinned tabs and folders), appends them to `layout` and returns the
-// height the caller moves down by (0 otherwise, and once they are placed).
-// After the pinned section they go at `y`, followed by `tab_padding`; without
-// one at the top of the group, in its top margin, as in the tab strip before.
-// The call after the last child also appends the end rows, at `y` (followed
-// by `tab_padding` unless they are empty).
-// Tabs are inset by the strip's padding when `collapsed`, and so are the rows.
-int PlaceSpaceTabRows(const views::View* tab_group_view,
-                      const views::View* next_child,
-                      bool collapsed,
-                      int y,
-                      const views::SizeBounds& size_bounds,
-                      int tab_padding,
-                      views::ProposedLayout& layout);
+// koan_folders.h): the rows' place among the children of `tab_group_view` in
+// one layout pass. The rows are looked up once per pass, not once per child,
+// which made a pass quadratic in the Space's tabs (#674).
+class SpaceTabRows {
+ public:
+  // Tabs are inset by the strip's padding when `collapsed`, and so are the
+  // rows; `tab_padding` is the gap after each tab.
+  SpaceTabRows(const views::View* tab_group_view, bool collapsed, int tab_padding);
+  SpaceTabRows(const SpaceTabRows&) = delete;
+  SpaceTabRows& operator=(const SpaceTabRows&) = delete;
+  ~SpaceTabRows();
+
+  // Called before laying out each child `next_child` of the group and once
+  // more with null after the last: if the rows are in this group and
+  // `next_child` doesn't belong to the Space's pinned section (its pinned
+  // tabs and folders), appends them to `layout` and returns the height the
+  // caller moves down by (0 otherwise, and once they are placed). After the
+  // pinned section they go at `y`, followed by the tab padding; without one at
+  // the top of the group, in its top margin, as in the tab strip before. The
+  // call after the last child also appends the end rows, at `y` (followed by
+  // the tab padding unless they are empty).
+  int Place(const views::View* next_child,
+            int y,
+            const views::SizeBounds& size_bounds,
+            views::ProposedLayout& layout);
+
+ private:
+  const bool collapsed_;
+  const int tab_padding_;
+  // The rows still to place: only the active Space's group has them.
+  raw_ptr<views::View> rows_ = nullptr;
+  raw_ptr<views::View> end_rows_ = nullptr;
+};
 
 // The rows between the active Space's pinned and normal tabs, while they are
 // drawn in its tab list: their bounds (the separator, then the New Tab row)

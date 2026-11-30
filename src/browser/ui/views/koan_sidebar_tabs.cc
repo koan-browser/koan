@@ -64,6 +64,7 @@
 #include "koan/browser/ui/views/koan_space_header.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_spaces.h"
+#include "koan/browser/ui/views/koan_tab_strip_batch.h"
 #include "koan/browser/ui/views/koan_tab_drag.h"
 #include "koan/browser/ui/views/koan_toast.h"
 #include "koan/browser/ui/views/koan_url_bar_controller.h"
@@ -201,6 +202,9 @@ TabGroupView* SpaceTabsView(const TabStripView* strip,
 // rebuilds both maps from its current children. Needs an open widget, which
 // MoveRowsTo() checks: a closed one skips the recomputation.
 void ForgetRows(TabGroupView* group) {
+  // Now, even in a bulk change: the target must lose the rows before the
+  // maps are rebuilt from it.
+  const ScopedTabStripLayoutNow layout_now;
   static_cast<TabCollectionAnimatingLayoutManager*>(group->GetLayoutManager())
       ->ResetViewsToTargetLayout({});
 }
@@ -682,42 +686,53 @@ int PlaceSidebarEndRows(const TabStripView* tab_strip_view,
                    width);
 }
 
-int PlaceSpaceTabRows(const views::View* tab_group_view,
-                      const views::View* next_child,
-                      bool collapsed,
-                      int y,
-                      const views::SizeBounds& size_bounds,
-                      int tab_padding,
-                      views::ProposedLayout& layout) {
+SpaceTabRows::SpaceTabRows(const views::View* tab_group_view,
+                           bool collapsed,
+                           int tab_padding)
+    : collapsed_(collapsed), tab_padding_(tab_padding) {
   // Only the active Space has them (the other Spaces' groups are hidden).
   if (!static_cast<const TabGroupView*>(tab_group_view)->IsGroupFocused()) {
+    return;
+  }
+  for (views::View* child : tab_group_view->children()) {
+    if (auto* rows = views::AsViewClass<KoanSidebarTabRowsView>(child)) {
+      (rows->at_end() ? end_rows_ : rows_) = rows;
+    }
+  }
+}
+
+SpaceTabRows::~SpaceTabRows() = default;
+
+int SpaceTabRows::Place(const views::View* next_child,
+                        int y,
+                        const views::SizeBounds& size_bounds,
+                        views::ProposedLayout& layout) {
+  if (!rows_ && !end_rows_) {
     return 0;
   }
-  const int x = collapsed ? SidebarStripInset() : 0;
+  const int x = collapsed_ ? SidebarStripInset() : 0;
   const int width = size_bounds.width().is_bounded()
                         ? std::max(0, size_bounds.width().value() - x)
                         : 0;
   int moved = 0;
-  views::View* rows = FindRows(tab_group_view, /*at_end=*/false);
-  if (rows && !layout.GetLayoutFor(rows) &&
-      !(next_child && IsInPinnedSection(next_child))) {
+  if (rows_ && !(next_child && IsInPinnedSection(next_child))) {
     const bool after_pinned =
         std::ranges::any_of(layout.child_layouts, [](const auto& child_layout) {
           return IsInPinnedSection(child_layout.child_view);
         });
-    const int height = rows->GetPreferredSize().height();
+    const int height = rows_->GetPreferredSize().height();
     layout.child_layouts.emplace_back(
-        rows, true, gfx::Rect(x, after_pinned ? y : 0, width, height));
-    moved = after_pinned ? height + tab_padding : height;
+        rows_.get(), true, gfx::Rect(x, after_pinned ? y : 0, width, height));
+    moved = after_pinned ? height + tab_padding_ : height;
+    rows_ = nullptr;
   }
   // The end rows, after the last tab (an empty row when hidden).
-  views::View* end_rows =
-      next_child ? nullptr : FindRows(tab_group_view, /*at_end=*/true);
-  if (end_rows && !layout.GetLayoutFor(end_rows)) {
-    const int height = PlaceRows(end_rows, layout, x, y + moved, width);
+  if (end_rows_ && !next_child) {
+    const int height = PlaceRows(end_rows_.get(), layout, x, y + moved, width);
     if (height) {
-      moved += height + tab_padding;
+      moved += height + tab_padding_;
     }
+    end_rows_ = nullptr;
   }
   return moved;
 }
@@ -1158,27 +1173,40 @@ void KoanSidebarTabsController::MoveRowsTo(
   }
 }
 
+void KoanSidebarTabsController::ScheduleUpdateClearRow() {
+  if (clear_row_update_pending_ || !rows_) {
+    return;
+  }
+  clear_row_update_pending_ = true;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&KoanSidebarTabsController::UpdateClearRow,
+                                weak_factory_.GetWeakPtr()));
+}
+
 void KoanSidebarTabsController::UpdateClearRow() {
+  clear_row_update_pending_ = false;
   if (!rows_) {
     return;
   }
   const TabStripModel* model = browser_view_->browser()->GetTabStripModel();
-  const std::vector<int> unpinned =
+  const std::vector<tabs::TabInterface*> unpinned =
       KoanShortcutController::UnpinnedTabsForClear(model);
-  const size_t closable =
-      static_cast<size_t>(std::ranges::count_if(unpinned, [model](int index) {
-        return KoanShortcutController::IsClosableByClear(model, index);
+  const size_t closable = static_cast<size_t>(
+      std::ranges::count_if(unpinned, [model](tabs::TabInterface* tab) {
+        return KoanShortcutController::IsClosableByClear(model, tab);
       }));
   // The line separates the pinned from the listed unpinned tabs: in the "all
   // tabs" view those include the workspaces' tabs, which Clear leaves alone,
-  // so it may have nothing to clear.
-  const std::optional<tab_groups::TabGroupId> workspace =
-      model->GetFocusedGroup();
-  bool listed = false;
-  for (int i = 0; i < model->count() && !listed; ++i) {
-    listed = !IsPinnedForUser(model->GetTabAtIndex(i)) &&
-             !IsEmptyTab(model->GetTabAtIndex(i)) &&
-             (!workspace || model->GetTabGroupForTab(i) == workspace);
+  // so it may have nothing to clear. (In a workspace the listed tabs are the
+  // ones Clear considers.)
+  bool listed = !unpinned.empty();
+  if (!listed && !model->GetFocusedGroup()) {
+    for (const tabs::TabInterface* tab : *model) {
+      if (!IsPinnedForUser(tab) && !IsEmptyTab(tab)) {
+        listed = true;
+        break;
+      }
+    }
   }
   // Also while compact mode hides the sidebar (upstream's "collapsed"
   // state): its reveal shows the whole sidebar, Clear included, as Zen's
@@ -1283,7 +1311,7 @@ void KoanSidebarTabsController::OnTabStripModelChanged(
     TabStripModel* tab_strip_model,
     const TabStripModelChange& change,
     const TabStripSelectionChange& selection) {
-  UpdateClearRow();
+  ScheduleUpdateClearRow();
   // A Space's group view comes and goes with its tabs.
   ScheduleUpdateRowsHost();
   // Z50: a tab drag moving the tab to another slot ticks the trackpad.
@@ -1293,17 +1321,14 @@ void KoanSidebarTabsController::OnTabStripModelChanged(
   }
   if (change.type() == TabStripModelChange::kRemoved) {
     for (const auto& removed : change.GetRemove()->contents) {
-      empty_tab_by_id_.erase(removed.tab->GetHandle().raw_value());
-      pinned_tab_by_id_.erase(removed.tab->GetHandle().raw_value());
+      tab_states_.erase(removed.tab->GetHandle().raw_value());
     }
   } else if (change.type() == TabStripModelChange::kInserted) {
     // Seeded here too, so a tab that never gets a full change (a restored,
     // never loaded one) has a state to compare with.
     for (const auto& inserted : change.GetInsert()->contents) {
-      empty_tab_by_id_[inserted.tab->GetHandle().raw_value()] =
-          IsEmptyTab(inserted.tab);
-      pinned_tab_by_id_[inserted.tab->GetHandle().raw_value()] =
-          IsPinnedForUser(inserted.tab);
+      tab_states_[inserted.tab->GetHandle().raw_value()] =
+          RowStateOf(inserted.tab);
     }
   }
 }
@@ -1319,49 +1344,66 @@ void KoanSidebarTabsController::OnTabGroupFocusChanged(
   ScheduleUpdateRowsHost();
 }
 
+// static
+KoanSidebarTabsController::TabRowState KoanSidebarTabsController::RowStateOf(
+    const tabs::TabInterface* tab) {
+  content::WebContents* contents = tab->GetContents();
+  return {.empty = IsEmptyTab(tab),
+          .pinned = IsPinnedForUser(tab),
+          .audible = contents && contents->IsCurrentlyAudible()};
+}
+
 void KoanSidebarTabsController::OnTabChangedAt(tabs::TabInterface* tab,
                                                TabChangeType change_type) {
-  // A tab starting or stopping to play sound changes what Clear keeps.
-  if (change_type == TabChangeType::kAll) {
-    UpdateClearRow();
-    // So does pinning a tab in place, and it moves the rows in the focus
-    // order. Only when that changes (or for a tab not seen before): this runs
-    // for every title, icon and load change, and a page that changes its
-    // title four times a second would post a task each time.
-    const int32_t tab_id = tab->GetHandle().raw_value();
-    const bool pinned = IsPinnedForUser(tab);
-    const auto pinned_known = pinned_tab_by_id_.find(tab_id);
-    if (pinned_known == pinned_tab_by_id_.end() ||
-        pinned_known->second != pinned) {
-      pinned_tab_by_id_[tab_id] = pinned;
-      ScheduleUpdateRowsHost();
-    }
-    // A Space's only tab showing a page, or an empty one, shows or hides its
-    // row (IsEmptyTab()); the layouts are not told by the tab's URL. Only
-    // when that changes: this runs for every title, icon and load change of
-    // every tab.
-    // An unknown tab (never seen, e.g. restored without a load) is laid out
-    // once, so a row hidden for a mark that is gone shows.
-    const bool empty = IsEmptyTab(tab);
-    const int32_t id = tab->GetHandle().raw_value();
-    const auto known = empty_tab_by_id_.find(id);
-    if ((known == empty_tab_by_id_.end() || known->second != empty) &&
-        region_) {
-      empty_tab_by_id_[id] = empty;
-      const auto relayout = [](auto& self, views::View* view) -> void {
-        view->InvalidateLayout();
-        for (views::View* child : view->children()) {
-          self(self, child);
+  if (change_type != TabChangeType::kAll) {
+    return;
+  }
+  // This runs for every title, icon and load change of every tab: only a
+  // change of what the sidebar shows of the tab needs work (or a tab not
+  // seen before).
+  const TabRowState state = RowStateOf(tab);
+  const auto [known, added] =
+      tab_states_.try_emplace(tab->GetHandle().raw_value(), state);
+  const TabRowState before = known->second;
+  known->second = state;
+  if (!added && before == state) {
+    return;
+  }
+  // A tab starting or stopping to play sound changes what Clear keeps; so
+  // do pinning it in place and the empty tab.
+  ScheduleUpdateClearRow();
+  // Pinning in place also moves the rows in the focus order.
+  if (added || before.pinned != state.pinned) {
+    ScheduleUpdateRowsHost();
+  }
+  // A Space's only tab showing a page, or an empty one, shows or hides its
+  // row (IsEmptyTab()); the layouts are not told by the tab's URL. An
+  // unknown tab (e.g. restored without a load) is laid out once, so a row
+  // hidden for a mark that is gone shows.
+  if ((added || before.empty != state.empty) && region_) {
+    // The tab's own view: the invalidation goes up to the group view, whose
+    // layout shows or hides the row, and the strip lays out once. (Each
+    // view's invalidation lays out the whole strip again: invalidating
+    // every view took minutes with thousands of tabs, #674.)
+    const auto find = [tab](auto& self, views::View* view) -> views::View* {
+      if (const auto* tab_view = views::AsViewClass<TabView>(view)) {
+        return tab_view->GetTabInterface() == tab ? view : nullptr;
+      }
+      for (views::View* child : view->children()) {
+        if (views::View* found = self(self, child)) {
+          return found;
         }
-      };
-      relayout(relayout, region_);
-    }
+      }
+      return nullptr;
+    };
+    views::View* tab_view = find(find, region_);
+    (tab_view ? tab_view : region_.get())->InvalidateLayout();
   }
 }
 
 void KoanSidebarTabsController::OnTabPinnedStateChanged(tabs::TabInterface* tab,
                                                         int index) {
-  UpdateClearRow();
+  ScheduleUpdateClearRow();
 }
 
 void KoanSidebarTabsController::OnMouseEvent(ui::MouseEvent* event) {

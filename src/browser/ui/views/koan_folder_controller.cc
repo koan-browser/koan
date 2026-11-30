@@ -2321,10 +2321,9 @@ class SpaceGroupRows::FolderRows {
 SpaceGroupRows::SpaceGroupRows(const views::View& tab_group_view,
                                bool collapsed,
                                int tab_padding)
-    : tab_group_view_(tab_group_view),
-      collapsed_(collapsed),
-      tab_padding_(tab_padding),
-      folders_(std::make_unique<FolderRows>(tab_group_view, tab_padding)) {}
+    : folders_(std::make_unique<FolderRows>(tab_group_view, tab_padding)),
+      tab_rows_(std::make_unique<SpaceTabRows>(&tab_group_view, collapsed,
+                                               tab_padding)) {}
 
 SpaceGroupRows::~SpaceGroupRows() = default;
 
@@ -2336,8 +2335,7 @@ SpaceGroupRows::Slot SpaceGroupRows::Place(const views::View& child,
   x_ = x;
   const Slot slot = folders_->Place(child, x, size_bounds, y, layout);
   // Then the separator and New Tab rows, before the first normal tab.
-  y += PlaceSpaceTabRows(&*tab_group_view_, &child, collapsed_, y, size_bounds,
-                         tab_padding_, layout);
+  y += tab_rows_->Place(&child, y, size_bounds, layout);
   return slot;
 }
 
@@ -2345,8 +2343,7 @@ void SpaceGroupRows::Finish(const views::SizeBounds& size_bounds,
                             int& y,
                             views::ProposedLayout& layout) {
   folders_->Finish(x_, size_bounds, y, layout);
-  y += PlaceSpaceTabRows(&*tab_group_view_, nullptr, collapsed_, y, size_bounds,
-                         tab_padding_, layout);
+  y += tab_rows_->Place(nullptr, y, size_bounds, layout);
 }
 
 bool SpaceGroupRows::IsVisible(const Slot& slot, bool upstream_visible) const {

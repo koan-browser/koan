@@ -8,8 +8,6 @@
 #include <memory>
 #include <string>
 
-#include "base/memory/raw_ref.h"
-
 class BrowserWindowInterface;
 class TabStripModel;
 
@@ -21,6 +19,7 @@ struct ProposedLayout;
 
 namespace koan {
 
+class SpaceTabRows;
 struct TabMenuContext;
 
 // Hooks for Zen-style tab folders (see koan_folder_controller.h). Folders are
@@ -71,11 +70,9 @@ class SpaceGroupRows {
  private:
   class FolderRows;
 
-  const raw_ref<const views::View> tab_group_view_;
-  const bool collapsed_;
-  const int tab_padding_;
   int x_ = 0;
   std::unique_ptr<FolderRows> folders_;
+  std::unique_ptr<SpaceTabRows> tab_rows_;
 };
 
 // Whether `view` is a folder's row, part of its Space's pinned section.

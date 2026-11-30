@@ -1,0 +1,32 @@
+diff --git a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc b/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
+--- a/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
+@@ -11,6 +11,7 @@
+ #include "base/check_deref.h"
+ #include "base/containers/flat_map.h"
+ #include "base/containers/flat_set.h"
++#include "koan/browser/ui/views/koan_tab_strip_batch.h"
+ #include "third_party/abseil-cpp/absl/container/inlined_vector.h"
+ #include "ui/base/class_property.h"
+ #include "ui/compositor/layer.h"
+@@ -346,6 +347,10 @@
+     // `PropagateRecalculateTarget()` pass once ancestor caches are cleared.
+     return;
+   }
++  // Koan: a bulk tab change lays out once, at its end (koan_tab_strip_batch.h).
++  if (koan::DefersTabStripLayout(host_view())) {
++    return;
++  }
+   // If a new layout target was computed ensure we recalculate and update the
+   // current layout to ensure layout metadata is available for preferred size
+   // calculations. Running this once to compute metadata is more efficient than
+@@ -639,7 +644,8 @@
+   child_view->SetFocusBehavior(views::View::FocusBehavior::NEVER);
+   child_view->SetProperty(kPendingDeletion, true);
+ 
+-  if (delegate_->ShouldAnimateOpacityForAddAndRemove(*child_view)) {
++  if (delegate_->ShouldAnimateOpacityForAddAndRemove(*child_view) &&
++      koan::AnimatesTabStripRemoval()) {
+     // Removed views should animate opacity from fully opaque to invisible.
+     child_view->SetPaintToLayer();
+     child_view->layer()->SetFillsBoundsOpaquely(false);
