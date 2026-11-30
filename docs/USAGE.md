@@ -1689,10 +1689,11 @@ Flatpak installed, else its initial.
 ## Updates
 
 Koan checks its [GitHub releases](https://github.com/koan-browser/koan/releases)
-for a newer version and tells you in the sidebar. On the Mac it then
-updates itself, as Zen does: it downloads the new version in the background
-and installs it the next time you restart or quit Koan. On Linux you install
-the new Flatpak over the old one (the Flatpak can't replace itself). A build
+for a newer version and tells you in the sidebar. Then it updates itself, as
+Zen does: on the Mac it downloads the new version in the background and
+installs it the next time you restart or quit Koan; on Linux, the Flatpak
+asks Flatpak to update it in the background from Koan's Flatpak repository,
+and the new version starts when you restart Koan. A build
 from your own clone updates with `git pull && scripts/build.sh`
 ([BUILDING-MAC.md](BUILDING-MAC.md#updating)); the check still looks at the
 releases, not at your clone.
@@ -1706,7 +1707,10 @@ releases, not at your clone.
   command that installs it once it is in your Downloads folder, `flatpak
   install --user --reinstall ~/Downloads/Koan-<version>-x86_64.flatpak`.
   Releases from 0.0.3 on carry the Flatpak and a signed Linux entry in the
-  manifest, so a Linux Koan 0.0.3 hears about the next release.
+  manifest, so a Linux Koan 0.0.3 hears about the next release. From 0.0.4
+  on, the Flatpak updates itself (below), and this notice is only for a
+  Koan that can't: one installed from a 0.0.3 or nightly file, or run
+  outside a Flatpak.
 - **Restart to update (Mac).** With **Automatically download and install
   updates** (the default), a newer release downloads into
   `~/Library/Application Support/Koan/Updates/` without asking. If a download
@@ -1769,6 +1773,39 @@ releases, not at your clone.
     Turning **Check for updates** off stops a download too; an update that
     is already ready still installs when you restart or quit, as in
     Firefox.
+- **Restart to update (Linux Flatpak).** The release's `.flatpak` (from
+  0.0.4 on) names Koan's Flatpak repository,
+  `https://koan-browser.github.io/flatpak/repo/`, as where Koan comes from
+  (its *origin*; also after `flatpak install` of the `.flatpakref`, see
+  [Installing the Linux build](#installing-the-linux-build)). Koan asks
+  Flatpak's portal (`org.freedesktop.portal.Flatpak`, which every Flatpak
+  app may use) to watch it. When a newer release is out and the repository
+  serves the very commit that release's signed manifest names, the portal
+  updates Koan in the background (with **Automatically download and install
+  updates**, the default; with **let me choose**, after you click **Update**
+  in "Update Available!"), and the sidebar says **Restart to update**.
+  Chromium's **Relaunch to update** joins it in the toolbar's menu after a
+  while, and the sidebar reminds you after 6 days.
+  - The first update asks once, in a dialog of the desktop's: "Update Koan?
+    The application wants to update itself." Click **Update**. Your answer
+    is kept (`flatpak permission-show dev.koan.Koan` shows it, as `flatpak
+    updates`; `flatpak permission-reset dev.koan.Koan` forgets it).
+  - **Restart to update** quits Koan as Chromium's restart does and starts
+    the new version, so your windows and tabs come back. If an agent is
+    using Koan it asks first, as on the Mac. Quitting works too: the next
+    start is the new version (Flatpak keeps the old one until then).
+  - The portal checks the repository every 30 minutes, so the update starts
+    up to half an hour after Koan finds the release. If the repository
+    doesn't serve the release's commit within 75 minutes (no origin: Koan
+    was installed from a 0.0.3 or nightly file; or the repository serves
+    something else), Koan shows "Update Available!" with **Download**, as
+    before, and doesn't update itself.
+  - `flatpak update` (and GNOME Software, KDE Discover) update Koan from the
+    same repository. If one did, Koan finds the new version installed and
+    offers **Restart to update** without updating again.
+  - The portal won't update a version that asks for more permissions than
+    the installed one; Koan then shows **Download**, and `flatpak update`
+    asks you.
 - **Trust:** Koan only believes a manifest signed with the release key built
   into it (Ed25519; the key is
   [`src/browser/updates/koan_update_public_key.txt`](../src/browser/updates/koan_update_public_key.txt)).
@@ -1776,7 +1813,14 @@ releases, not at your clone.
   platform. A manifest that isn't signed, or is signed with another key, or
   names a file or release notes anywhere but
   `github.com/koan-browser/koan/releases/`, is ignored. Pre-releases, drafts
-  and the nightlies are never offered: they aren't the latest release.
+  and the nightlies are never offered: they aren't the latest release. On
+  Linux the manifest also signs the release's commit in the Flatpak
+  repository, and Flatpak installs only commits signed with the
+  repository's GPG key
+  ([`scripts/ci/flatpak_repo_key.asc`](../scripts/ci/flatpak_repo_key.asc))
+  that aren't older than the installed one. Koan asks for an update only
+  while the repository serves the signed commit, so it takes both
+  signatures.
 - **Update Complete!** After you start a build whose Koan or Chromium
   version differs from the last one you started, the sidebar shows Zen's
   notification for 15 seconds (it waits while you point at it). **What's new
@@ -1788,9 +1832,9 @@ releases, not at your clone.
   credentials, and nothing about you or your build; GitHub sees your IP
   address, as for any page. No telemetry. Incognito windows never start it.
 - **Turn off:** Settings > Look and Feel > Updates: **Check for updates**
-  (on the Mac, **When a new version is out** chooses between installing
-  automatically and asking first) and **Show a notification after Koan was
-  updated**.
+  (on the Mac and in the Linux Flatpak, **When a new version is out**
+  chooses between installing automatically and asking first) and **Show a
+  notification after Koan was updated**.
 - **Trying it without a release** (developers): a test build (CI makes one
   for each pull request, never for a release or a nightly) also takes
   `--koan-update-manifest-url=<URL>` and `--koan-update-public-key=<base64>`,
@@ -1802,8 +1846,11 @@ releases, not at your clone.
   signature against another identity, e.g. `certificate leaf =
   H"<SHA-1 of your local signing certificate>"`). The helper logs to
   `Updates/helper.log`. In the Flatpak they go in
-  `~/.var/app/dev.koan.Koan/config/koan-flags.conf`. Builds people install
-  don't have them.
+  `~/.var/app/dev.koan.Koan/config/koan-flags.conf`, with
+  `--koan-update-repo-wait=<seconds>` to give up on the repository sooner
+  than 75 minutes; a local repository is made with
+  `scripts/ci/flatpak_repo.sh` and a throwaway GPG key (its header). Builds
+  people install don't have them.
 
 ## Haptic feedback (macOS)
 
@@ -1970,15 +2017,43 @@ flatpak install --user ./Koan-*.flatpak
 flatpak run dev.koan.Koan
 ```
 
+Or install it straight from Koan's Flatpak repository, on GitHub Pages, with
+its `.flatpakref` (a double click on the file in a file manager opens GNOME
+Software or KDE Discover too):
+
+```sh
+flatpak install --user https://koan-browser.github.io/flatpak/dev.koan.Koan.flatpakref
+```
+
+or add the repository and install Koan from it:
+
+```sh
+flatpak remote-add --user --if-not-exists koan https://koan-browser.github.io/flatpak/koan.flatpakrepo
+flatpak install --user koan dev.koan.Koan
+```
+
 Flatpak fetches the Freedesktop runtime (and your graphics drivers for it)
-from Flathub the first time. Koan then shows up in your app menu. To
-update, install the newer file over the old one, which keeps your profile
-(a plain `flatpak install` stops at "already installed"; Koan's "Update
-Available!" copies this command for you, see [Updates](#updates)):
+from Flathub the first time. Koan then shows up in your app menu.
+
+**Updates.** A release's file (from 0.0.4 on), the `.flatpakref` and the
+repository all make that repository Koan's origin, so Koan updates itself in
+the background and offers **Restart to update** (see [Updates](#updates)),
+and `flatpak update` updates it too. The repository holds the latest
+release and the one before it, signed with its own GPG key
+([`scripts/ci/flatpak_repo_key.asc`](../scripts/ci/flatpak_repo_key.asc)).
+A Koan installed from a 0.0.3 file, or from a nightly, has no origin: install
+the newer file over the old one, which keeps your profile (a plain `flatpak
+install` stops at "already installed"; Koan's "Update Available!" copies
+this command for you). Do that once with 0.0.4's file, and later releases
+come by themselves:
 
 ```sh
 flatpak install --user --reinstall ./Koan-*.flatpak
 ```
+
+`flatpak info --user dev.koan.Koan` says where yours comes from (Origin:
+`koan-origin` or `koan` with the repository, under `flatpak remotes --user
+--show-details`).
 
 To remove it, `flatpak uninstall dev.koan.Koan` (add `--delete-data` to
 remove the profile too).
