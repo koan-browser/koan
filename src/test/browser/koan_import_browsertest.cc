@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/containers/span.h"
@@ -121,6 +122,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/switches.h"
+#include "extensions/common/verifier_formats.h"
 #include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_history_profiles.h"
@@ -1976,8 +1978,9 @@ class KoanExtensionsImportBrowserTest : public KoanImportBrowserTest {
     embedded_test_server()->ServeFilesFromSourceDirectory(
         "chrome/test/data/extensions/api_test/webstore_inline_install");
     ASSERT_TRUE(embedded_test_server()->InitializeAndListen());
-    // A test store: its CRXs carry the test publisher proof, which the
-    // installer takes while a gallery URL is set (as upstream's tests).
+    // A test store, as upstream's webstore installer tests have it. Its CRXs
+    // carry no store publisher proof: the installer's check of it is off
+    // here (`publisher_check_off_`); the real store's CRXs pass it.
     command_line->AppendSwitchASCII(extensions::switches::kAppsGalleryURL,
                                     embedded_test_server()->GetURL("/").spec());
     command_line->AppendSwitchASCII(
@@ -2043,6 +2046,9 @@ class KoanExtensionsImportBrowserTest : public KoanImportBrowserTest {
     std::optional<base::DictValue> data = result.Take().data;
     return data ? std::move(*data) : base::DictValue();
   }
+
+  base::AutoReset<bool> publisher_check_off_ =
+      extensions::DisablePublisherKeyVerificationForTests();
 };
 
 IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest, ImportsExtensions) {
