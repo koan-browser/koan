@@ -106,9 +106,12 @@ for (const look of ['shadcn', 'zen']) {
   // Ctrl+L: the page's address, selected, with its (here empty) list.
   await key(page, VK.L, ACCEL, 'l');
   const address = await card(false);
+  // (The page may be a top site again by now: then Zen's card has its rows.)
   check(`${look}: Ctrl+L opens the same card, with no ring`,
-        !!address.card && !address.ring && address.card.w === empty.card?.w &&
-            address.card.h === empty.card?.h && address.text?.ax === empty.text?.ax,
+        !!address.card && !address.ring && address.card.ax === empty.card?.ax &&
+            address.card.ay === empty.card?.ay && address.card.w === empty.card?.w &&
+            (address.popup || address.card.h === empty.card?.h) &&
+            address.text?.ax === empty.text?.ax,
         `card ${rect(address.card)}, popup ${address.popup}, ring ${address.ring}`);
   await keyToWidget('BrowserView', VK.ESC);
   await sleep(800);
