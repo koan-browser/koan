@@ -1273,7 +1273,8 @@ int KoanWorkspaceController::DiscardSpaceTabs(
 void KoanWorkspaceController::UnloadAllOtherSpaces(
     const tab_groups::TabGroupId& space) {
   // One layout for all of them (each Space's batch counts its own tabs).
-  const ScopedTabStripBatch batch(static_cast<size_t>(tab_strip_model()->count()));
+  const ScopedTabStripBatch batch(
+      static_cast<size_t>(tab_strip_model()->count()));
   int kept = 0;
   for (const SpaceInfo& other : GetSpaces()) {
     if (other.id != space) {

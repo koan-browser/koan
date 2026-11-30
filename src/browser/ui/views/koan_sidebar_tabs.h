@@ -70,7 +70,9 @@ class SpaceTabRows {
  public:
   // Tabs are inset by the strip's padding when `collapsed`, and so are the
   // rows; `tab_padding` is the gap after each tab.
-  SpaceTabRows(const views::View* tab_group_view, bool collapsed, int tab_padding);
+  SpaceTabRows(const views::View* tab_group_view,
+               bool collapsed,
+               int tab_padding);
   SpaceTabRows(const SpaceTabRows&) = delete;
   SpaceTabRows& operator=(const SpaceTabRows&) = delete;
   ~SpaceTabRows();

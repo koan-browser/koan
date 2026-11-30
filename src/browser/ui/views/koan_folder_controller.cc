@@ -2322,7 +2322,8 @@ SpaceGroupRows::SpaceGroupRows(const views::View& tab_group_view,
                                bool collapsed,
                                int tab_padding)
     : folders_(std::make_unique<FolderRows>(tab_group_view, tab_padding)),
-      tab_rows_(std::make_unique<SpaceTabRows>(&tab_group_view, collapsed,
+      tab_rows_(std::make_unique<SpaceTabRows>(&tab_group_view,
+                                               collapsed,
                                                tab_padding)) {}
 
 SpaceGroupRows::~SpaceGroupRows() = default;

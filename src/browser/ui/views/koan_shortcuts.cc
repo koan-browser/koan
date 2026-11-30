@@ -724,8 +724,7 @@ std::optional<ui::Accelerator> KoanShortcutController::GetAccelerator(
 
 bool KoanShortcutController::CloseUnpinnedTabs() {
   TabStripModel* model = browser_view_->browser()->GetTabStripModel();
-  const std::vector<tabs::TabInterface*> unpinned =
-      UnpinnedTabsForClear(model);
+  const std::vector<tabs::TabInterface*> unpinned = UnpinnedTabsForClear(model);
   if (unpinned.empty()) {
     return true;
   }
@@ -761,8 +760,7 @@ bool KoanShortcutController::CloseUnpinnedTabs() {
     const ScopedTabStripBatch batch(handles.size());
     for (auto it = handles.rbegin(); it != handles.rend(); ++it) {
       tabs::TabInterface* tab = it->Get();
-      const int index =
-          tab ? model->GetIndexOfTab(tab) : TabStripModel::kNoTab;
+      const int index = tab ? model->GetIndexOfTab(tab) : TabStripModel::kNoTab;
       if (index == TabStripModel::kNoTab) {
         continue;
       }
