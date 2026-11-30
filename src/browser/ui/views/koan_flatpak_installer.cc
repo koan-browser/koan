@@ -82,6 +82,7 @@ void FlatpakInstaller::OnUpdateFound(const UpdateInfo& update) {
     repo_wait_over_ = false;
     repo_wait_timer_.Stop();
     installed_ = false;
+    manual_ = false;
   }
   update_ = update;
   Decide();
@@ -126,10 +127,12 @@ void FlatpakInstaller::Decide() {
       return;
     case RepoState::kInstalled:
       repo_wait_timer_.Stop();
+      manual_ = false;
       OnInstalledFound();
       return;
     case RepoState::kServed:
       repo_wait_timer_.Stop();
+      manual_ = false;
       Run(flow_.OnUpdateFound(update_->version, CurrentInstallMode(),
                               std::nullopt));
       return;
@@ -168,6 +171,8 @@ void FlatpakInstaller::OnInstalledFound() {
 }
 
 void FlatpakInstaller::OfferManual() {
+  manual_ = true;
+  NotifyStatus();
   // Once per version (koan_updates.cc's ShowInstallNotice()).
   show_notice_.Run(*update_, InstallNotice::kDownloadByHand);
 }
@@ -178,6 +183,23 @@ void FlatpakInstaller::Accept() {
 
 bool FlatpakInstaller::IsReady() const {
   return flow_.stage() == Stage::kReady;
+}
+
+InstallStatus FlatpakInstaller::GetStatus() const {
+  InstallStatus status;
+  status.stage = flow_.stage();
+  status.version = flow_.version();
+  if (status.stage == Stage::kDownloading) {
+    status.percent = updating_ ? percent_ : -1;
+  }
+  // The portal can't install it: the release page, as on the Mac when Koan
+  // can't replace itself. A flow that ended in kManual had failed updates.
+  if (status.stage == Stage::kIdle && manual_ && update_) {
+    status.stage = Stage::kManual;
+    status.version = update_->version;
+    status.blocker = Blocker::kUnsupported;
+  }
+  return status;
 }
 
 void FlatpakInstaller::CheckOtherInstances(
@@ -194,6 +216,8 @@ void FlatpakInstaller::OnSettingsChanged() {
 }
 
 void FlatpakInstaller::Run(Step step) {
+  // flow_ has moved on: the About page follows.
+  NotifyStatus();
   switch (step) {
     case Step::kNone:
       return;
@@ -242,6 +266,7 @@ void FlatpakInstaller::StartUpdate() {
                << " through Flatpak's portal";
   updating_ = true;
   logged_percent_ = -1;
+  percent_ = -1;
   portal_->Update(base::BindOnce(&FlatpakInstaller::OnUpdateRequested,
                                  weak_factory_.GetWeakPtr()));
 }
@@ -264,6 +289,10 @@ void FlatpakInstaller::OnProgress(const PortalProgress& progress) {
       if (percent / 10 != logged_percent_ / 10) {
         logged_percent_ = percent;
         VLOG(1) << "Flatpak update: " << percent << "%";
+      }
+      if (percent != percent_) {
+        percent_ = percent;
+        NotifyStatus();
       }
       return;
     }

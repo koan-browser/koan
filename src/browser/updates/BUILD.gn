@@ -83,6 +83,27 @@ source_set("install_logic") {
   ]
 }
 
+# What Settings > About Koan (chrome://settings/help) shows for where the
+# updater stands (#684): VersionUpdater's statuses and messages, and when the
+# page checks (pure, unit-tested in //koan/test:koan_unittests). It uses
+# VersionUpdater's enum only (nogncheck): //chrome/browser/ui/webui/help would
+# link the About page into the tests.
+source_set("about_status") {
+  sources = [
+    "koan_about_status.cc",
+    "koan_about_status.h",
+  ]
+  public_deps = [
+    ":install_logic",
+    "//base",
+  ]
+  deps = [
+    ":update_logic",
+    "//koan/common:url_constants",
+    "//url",
+  ]
+}
+
 # The mechanics behind koan_update_platform.h: the Mac's hdiutil, ditto,
 # codesign, quarantine removal and the helper's start. Elsewhere there are
 # none (CreateInstallPlatform() returns null).

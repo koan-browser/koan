@@ -256,6 +256,19 @@ std::vector<std::string> RelaunchArgs() {
   return args;
 }
 
+Installer::Installer() = default;
+Installer::~Installer() = default;
+
+void Installer::SetStatusCallback(base::RepeatingClosure callback) {
+  status_changed_ = std::move(callback);
+}
+
+void Installer::NotifyStatus() const {
+  if (status_changed_) {
+    status_changed_.Run();
+  }
+}
+
 InstallMode CurrentInstallMode() {
   return g_browser_process->local_state()->GetBoolean(
              prefs::kUpdatesAutoInstall)
@@ -465,6 +478,7 @@ void UpdateInstaller::TakeUpdate(const UpdateInfo& update) {
       flow_.OnUpdateFound(update.version, CurrentInstallMode(), blocker);
   if (step != Step::kNone) {
     update_ = update;
+    blocker_ = blocker;
   }
   Run(step);
 }
@@ -475,6 +489,24 @@ void UpdateInstaller::Accept() {
 
 bool UpdateInstaller::IsReady() const {
   return flow_.stage() == Stage::kReady && !rolling_back_;
+}
+
+InstallStatus UpdateInstaller::GetStatus() const {
+  InstallStatus status;
+  if (rolling_back_) {
+    return status;
+  }
+  status.stage = flow_.stage();
+  status.version = flow_.version();
+  if (status.stage == Stage::kDownloading) {
+    // What is on disk until this try's response continues it.
+    status.percent = DownloadPercent(
+        received_ > 0 ? offset_ + received_ : on_disk_, update_.size);
+  }
+  if (status.stage == Stage::kManual) {
+    status.blocker = blocker_;
+  }
+  return status;
 }
 
 void UpdateInstaller::CheckOtherInstances(
@@ -511,6 +543,8 @@ void UpdateInstaller::CancelDownload() {
 }
 
 void UpdateInstaller::Run(Step step) {
+  // flow_ has moved on: the About page follows.
+  NotifyStatus();
   switch (step) {
     case Step::kNone:
       return;
@@ -649,6 +683,11 @@ void UpdateInstaller::OnDataReceived(std::string_view data,
     LOG(ERROR) << "The download is longer than the signed size";
     AbortDownload(/*discard_partial=*/true);
     return;
+  }
+  const int percent = DownloadPercent(offset_ + received_, update_.size);
+  if (percent != notified_percent_) {
+    notified_percent_ = percent;
+    NotifyStatus();
   }
   partial_file_.AsyncCall(&UpdatePartialFile::Write)
       .WithArgs(std::string(data))

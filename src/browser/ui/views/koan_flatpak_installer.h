@@ -66,6 +66,7 @@ class FlatpakInstaller : public Installer {
   // Starts the relauncher.
   void PrepareRestart(base::OnceCallback<void(bool)> callback) override;
   void OnSettingsChanged() override;
+  InstallStatus GetStatus() const override;
 
  private:
   void OnMonitorCreated(bool ok);
@@ -100,6 +101,10 @@ class FlatpakInstaller : public Installer {
   std::optional<PortalCommits> reported_;
   // kRepoWait is over for update_ without the origin serving its commit.
   bool repo_wait_over_ = false;
+  // The release page is offered for update_ because the portal can't install
+  // it (OfferManual() outside InstallFlow: no portal, no signed commit, or
+  // the origin doesn't serve it).
+  bool manual_ = false;
   base::OneShotTimer repo_wait_timer_;
 
   InstallFlow flow_;
@@ -108,6 +113,8 @@ class FlatpakInstaller : public Installer {
   // The signed commit is installed (the portal said so).
   bool installed_ = false;
   int logged_percent_ = -1;
+  // The update's progress while updating_ (-1 until the portal says).
+  int percent_ = -1;
   base::OneShotTimer retry_timer_;
   // Wall-clock: the reminder survives a suspend.
   base::WallClockTimer reminder_timer_;
