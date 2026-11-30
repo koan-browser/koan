@@ -19,7 +19,6 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
-#include "koan/browser/importer/koan_ublock_id.h"
 #include "third_party/leveldatabase/env_chromium.h"
 #include "third_party/leveldatabase/src/include/leveldb/db.h"
 #include "third_party/leveldatabase/src/include/leveldb/iterator.h"
@@ -468,10 +467,6 @@ base::DictValue UBlockStorageFromBackup(const base::DictValue& backup,
 bool IsPendingExpired(const ImportedExtension& extension, base::Time now) {
   return !extension.pending_since.is_null() &&
          now - extension.pending_since > kPendingExtensionExpiry;
-}
-
-bool HasBuiltInUBlock() {
-  return !std::string_view(kUBlockOriginId).empty();
 }
 
 bool IsUntouchedUBlock(const base::DictValue& storage,

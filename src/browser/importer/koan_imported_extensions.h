@@ -16,6 +16,7 @@
 #include "base/files/file_path.h"
 #include "base/time/time.h"
 #include "base/values.h"
+#include "koan/browser/ublock/koan_ublock_ids.h"
 
 // Another Chromium-based browser's extensions, for Koan's "Extensions and
 // their settings" import (#645): which ones it has (Preferences' and Secure
@@ -31,11 +32,10 @@ namespace koan::importer {
 // uBlock Origin in other browsers: the Chrome Web Store's (older Chrome,
 // Brave and Edge profiles; the store no longer serves it) and Helium's
 // built-in one. Neither is installed: both map to Koan's own
-// (kUBlockOriginId, koan_ublock_id.h), with their settings.
-inline constexpr char kStoreUBlockOriginId[] =
-    "cjpalhdlnbpafiamejdnhcphjbkeiagm";
-inline constexpr char kHeliumUBlockOriginId[] =
-    "blockjmkbacgjkknlgpkjjiijinjdanf";
+// (kUBlockOriginId, koan/browser/ublock/koan_ublock_ids.h), with their
+// settings.
+inline constexpr const auto& kStoreUBlockOriginId = kUBlockOriginWebStoreId;
+inline constexpr const auto& kHeliumUBlockOriginId = kUBlockOriginHeliumId;
 
 // One extension to bring, and how the user had it.
 struct ImportedExtension {
@@ -168,10 +168,6 @@ inline constexpr base::TimeDelta kPendingExtensionExpiry = base::Days(14);
 // Whether `extension`, kept for later, is past kPendingExtensionExpiry at
 // `now`. Never for one being imported now.
 bool IsPendingExpired(const ImportedExtension& extension, base::Time now);
-
-// Whether Koan has a built-in uBlock Origin (#643: kUBlockOriginId is set),
-// so a missing one was removed rather than never there.
-bool HasBuiltInUBlock();
 
 // Whether Koan's uBlock Origin, with chrome.storage.local `storage` (at
 // least UBlockStorageKeys()) and its packaged lists `assets_json` (its

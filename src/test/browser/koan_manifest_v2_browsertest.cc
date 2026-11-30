@@ -296,7 +296,7 @@ class KoanUBlockOriginBrowserTest : public KoanManifestV2BrowserTest {
  public:
   void SetUpDefaultCommandLine(base::CommandLine* command_line) override {
     KoanManifestV2BrowserTest::SetUpDefaultCommandLine(command_line);
-    command_line->RemoveSwitch(switches::kDisableDefaultApps);
+    command_line->RemoveSwitch(::switches::kDisableDefaultApps);
   }
 
  protected:

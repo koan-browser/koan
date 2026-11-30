@@ -101,9 +101,11 @@ source_set("extensions_reader") {
   sources = [
     "koan_imported_extensions.cc",
     "koan_imported_extensions.h",
-    "koan_ublock_id.h",
   ]
-  public_deps = [ "//base" ]
+  public_deps = [
+    "//base",
+    "//koan/browser/ublock:ids",
+  ]
   deps = [
     "//third_party/leveldatabase",
     "//url",
