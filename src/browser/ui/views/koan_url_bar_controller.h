@@ -237,8 +237,10 @@ class KoanUrlBarController
   // again.
   void CloseIfFocusInvisible();
   // Z23: posted when the focus came back with the window, or the popup was
-  // rebuilt for the card. Restores on-focus, empty or typed suggestions.
-  void ReopenSuggestions();
+  // rebuilt for the card. Restores on-focus, empty or typed suggestions;
+  // `came_back`: with the window, when the page's address, untouched, gets
+  // Cmd+L's whole, selected address back too.
+  void ReopenSuggestions(bool came_back);
   // Z43: whether the active tab shows a tab-modal dialog; hiding the open bar
   // for it, and showing it again.
   bool IsTabModalDialogActive() const;
