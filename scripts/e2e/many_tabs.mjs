@@ -149,8 +149,8 @@ await browser.send('Target.closeTarget', { targetId: retitle });
 await rtt();
 
 // --- Quit and restore (Koan restores the last session; the tabs come back
-// unloaded).
-const count = (await targets()).length;
+// unloaded). (The busy tab's target can outlive its close for a moment.)
+const count = (await targets()).filter(t => !t.url.endsWith('#busy')).length;
 const browserPid = Number(browserKey.split(':')[1]);
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const q0 = performance.now();
