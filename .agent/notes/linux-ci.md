@@ -144,10 +144,21 @@ the job, so the run fails, nightly-linux isn't updated and the run is never a
 base. Logs and JSON: `tests/` in the `koan-linux-logs-N` artifact. A test
 that doesn't compile fails the build step like any other compile error.
 
-Cost: see PR #657 (measured on its runs). The browser tests are one binary
-that links most of Chromium again, so every incremental build that relinks
-`chrome` relinks it too. Adding more browser tests to the filter costs only
-their run time.
+Cost, measured on PR #657's runs (2026-11-30, on develop's nightly base,
+which had no test objects yet):
+- Restoring the sources: 14 s in the fetch job; the source archive grows
+  37 MB (5.48 to 5.52 GB).
+- The first build on a base without the test objects compiles their
+  upstream support (~3,900 more steps): the build step took 34 min instead
+  of ~6 min. Every PR pays this until the first nightly after the merge
+  carries the objects in its base.
+- After that, per build: the links, `koan_browsertests` 8 s and
+  `koan_unittests` 2.5 s (next to `chrome`'s 29 s), plus whatever test
+  files changed. The binaries are 563 MB and 95 MB in out/Release (the
+  base archive grows by those and the test objects).
+- Running: `koan_unittests` (288 tests, 4 jobs) ~5 s, the 7 Linux import
+  browser tests ~2 s (the Arc ones are Mac-only). Adding more browser tests
+  to the filter costs only their run time.
 
 ## Releases
 
