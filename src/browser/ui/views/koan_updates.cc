@@ -262,6 +262,8 @@ class Updater {
                                          base::Unretained(installer_.get())));
     }
     ScheduleCheck();
+    // An About page opened before this (a restored tab) learns the platform.
+    NotifyAbout();
   }
 
   // "Check for updates" changed: the installer stops a download when it is
