@@ -24,10 +24,11 @@ OUT="${KOAN_CI_OUT:-$ROOT/chromium/src/out/Release}"
 # Every fixture of koan_import_browsertest.cc (Koan*ImportBrowserTest: the
 # importer's, Arc's, Helium's profiles, open tabs, cookies and site data,
 # extensions; KoanStagedSiteStorageBrowserTest: the storage swapped in at
-# restart, #661, whose PRE_ steps the launcher runs with it), and the
+# restart, #661, and KoanProfileReplaceBrowserTest: the profile replaced at
+# restart, #655, whose PRE_ steps the launcher runs with them), and the
 # background-Space guards of #691 (koan_spaces_browsertest.cc), and the folder
 # limits of #675 (koan_folder_limits_browsertest.cc).
-BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-Koan*ImportBrowserTest.*:KoanStagedSiteStorageBrowserTest.*:KoanSpacesBrowserTest.AgentTaskSpaceKeepsActiveTabAndShownSpace:KoanSpacesBrowserTest.BackgroundSpaceKeepsActiveEssentialAndShownSpace:KoanFolderLimits*}"
+BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-Koan*ImportBrowserTest.*:KoanStagedSiteStorageBrowserTest.*:KoanProfileReplaceBrowserTest.*:KoanSpacesBrowserTest.AgentTaskSpaceKeepsActiveTabAndShownSpace:KoanSpacesBrowserTest.BackgroundSpaceKeepsActiveEssentialAndShownSpace:KoanFolderLimits*}"
 mkdir -p "$LOGS"
 cd "$ROOT/chromium/src" || exit 1
 

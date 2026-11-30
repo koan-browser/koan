@@ -534,6 +534,11 @@ void KoanWelcomeHandler::OnImportChanged() {
     replace_finished_ = true;
     importer::FinishProfileReplace(profile_);
   }
+  // Everything came along: the one-time card offering the rest (#655) is
+  // for those who switched before, never after this.
+  if (one_click_->succeeded()) {
+    profile_->GetPrefs()->SetBoolean(prefs::kImportRestOffered, true);
+  }
   if (IsJavascriptAllowed()) {
     FireWebUIListener("import-changed", ImportState());
   }

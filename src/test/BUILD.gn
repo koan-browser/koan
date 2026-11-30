@@ -307,6 +307,7 @@ source_set("browsertests_impl") {
     "//koan/browser/importer",
     "//koan/browser/importer:extensions",
     "//koan/browser/importer:extensions_reader",
+    "//koan/browser/importer:profile_replace",
     "//koan/browser/importer:reader",
     "//koan/browser/importer:staging",
     "//koan/browser/omnibox:hooks",
