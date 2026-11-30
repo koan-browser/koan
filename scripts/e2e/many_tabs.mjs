@@ -12,7 +12,9 @@
 //
 // The limits are generous (a shared machine, a component build with
 // DCHECKs): before #674 these took seconds to minutes at 1000 tabs. Set
-// KOAN_PERF_REPORT=<file> to also write the numbers as JSON.
+// KOAN_PERF_REPORT=<file> to also write the numbers as JSON, and
+// KOAN_MANY_TABS_SKIP=createSpace to leave Create Space out (for a baseline
+// of a build where it takes many minutes).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { CDP_PORT, CTRL, ALT, SHIFT, UI_PORT, check, finish, sleep } from './lib/koan.mjs';
@@ -181,27 +183,30 @@ check('Restoring is quick', results.restoreMs < LIMITS.restore,
 await sleep(3000);
 
 // --- Create Space (Ctrl+Alt+N, a name, Enter).
+const skip = (process.env.KOAN_MANY_TABS_SKIP ?? '').split(',');
 const big = (await targets()).find(t => t.title === 'Tab 1') ?? (await targets())[0];
 await busy(() => browser.send('Target.activateTarget', { targetId: big.targetId }));
 const before = (await targets()).length;
-await keyTo(big.targetId, 78, CTRL | ALT);
-const ui = await connect(`ws://127.0.0.1:${UI_PORT}/0`);
-await ui.send('DOM.enable');
-let field = null;
-for (let i = 0; i < 50 && !field; i++) {
-  field = await findView(ui, 'Textfield', 'KoanSpaceCreationView');
-  if (!field) await sleep(200);
+if (!skip.includes('createSpace')) {
+  await keyTo(big.targetId, 78, CTRL | ALT);
+  const ui = await connect(`ws://127.0.0.1:${UI_PORT}/0`);
+  await ui.send('DOM.enable');
+  let field = null;
+  for (let i = 0; i < 50 && !field; i++) {
+    field = await findView(ui, 'Textfield', 'KoanSpaceCreationView');
+    if (!field) await sleep(200);
+  }
+  check('The Create-a-Space form opens', !!field);
+  if (field) {
+    for (const ch of 'Two') await uiKey(ui, field, ch.codePointAt(0), true);
+    results.createSpaceMs = ms(await busy(() => uiKey(ui, field, 13, false)));
+    check('Create Space is quick', results.createSpaceMs < LIMITS.createSpace,
+          `${results.createSpaceMs} ms (limit ${LIMITS.createSpace})`);
+    check('...and the new Space has its empty tab', (await targets()).length === before + 1,
+          `${(await targets()).length} tabs, ${before} before`);
+  }
+  ui.close();
 }
-check('The Create-a-Space form opens', !!field);
-if (field) {
-  for (const ch of 'Two') await uiKey(ui, field, ch.codePointAt(0), true);
-  results.createSpaceMs = ms(await busy(() => uiKey(ui, field, 13, false)));
-  check('Create Space is quick', results.createSpaceMs < LIMITS.createSpace,
-        `${results.createSpaceMs} ms (limit ${LIMITS.createSpace})`);
-  check('...and the new Space has its empty tab', (await targets()).length === before + 1,
-        `${(await targets()).length} tabs, ${before} before`);
-}
-ui.close();
 
 // --- Clear (Ctrl+Shift+K) in the big Space.
 await busy(() => browser.send('Target.activateTarget', { targetId: big.targetId }));
