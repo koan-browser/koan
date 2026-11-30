@@ -1,0 +1,3 @@
+# Thousands of tabs of one local site share a few renderers, so the test
+# doesn't need gigabytes (the sidebar's cost doesn't depend on that).
+--renderer-process-limit=4

@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tab</title>
+<script>
+  // many_tabs.mjs: "#<n>" is "Tab <n>"; "#busy" retitles itself 10 times a
+  // second.
+  const name = location.hash.slice(1);
+  if (name === 'busy') {
+    let i = 0;
+    setInterval(() => (document.title = `Busy ${i++}`), 100);
+  } else {
+    document.title = `Tab ${name}`;
+  }
+</script>

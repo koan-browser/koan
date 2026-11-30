@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { CDP_PORT, CTRL, ALT, SHIFT, UI_PORT, check, finish, sleep } from './lib/koan.mjs';
 import { browserSession, connect, processCpu } from '../perf/cdp.mjs';
+import { servePages } from '../perf/pages_server.mjs';
 
 const N = Number(process.env.KOAN_MANY_TABS || 1000);
 // Limits (ms) at 1000 tabs. The fixed code is about linear in the tabs, so
@@ -56,8 +57,11 @@ const busy = async action => {
 };
 const targets = async () =>
   (await browser.send('Target.getTargets')).result.targetInfos.filter(t => t.type === 'page');
-const page = (title, body = '') =>
-  `data:text/html,<title>${encodeURIComponent(title)}</title>${encodeURIComponent(body)}`;
+// One local site (pages/many_tabs.html), so that the tabs share a few
+// renderers (many_tabs.flags).
+const pages = await servePages();
+process.on('exit', () => pages.close());
+const page = name => `${pages.origin}/many_tabs.html#${name}`;
 
 // Keys to the page `targetId` (its window's shortcuts take what it doesn't).
 async function keyTo(targetId, keyCode, modifiers) {
@@ -98,7 +102,7 @@ let t100 = 0;
 while (opened < N) {
   const t0 = performance.now();
   await browser.send('Target.createTarget',
-                     { url: page(`Tab ${opened}`), background: true }, undefined, 120000);
+                     { url: page(opened), background: true }, undefined, 120000);
   opened++;
   if (N - opened < 100) t100 += performance.now() - t0;
   if (opened % 250 === 0) console.log(`  ${opened} tabs`);
@@ -122,7 +126,7 @@ check('Switching tabs is quick', results.tabSwitchMs < LIMITS.tabSwitch,
 
 // --- One tab retitling itself 10 times a second, in the foreground.
 const retitle = (await browser.send('Target.createTarget', {
-  url: page('Busy', '<script>let i=0;setInterval(()=>document.title="Busy "+i++,100)</script>'),
+  url: page('busy'),
 })).result.targetId;
 await sleep(2000);
 const cpu0 = await processCpu(browser);
