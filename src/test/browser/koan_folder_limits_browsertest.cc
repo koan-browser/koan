@@ -143,30 +143,6 @@ IN_PROC_BROWSER_TEST_F(KoanFolderLimitsBrowserTest, SyncedCycleIsRefused) {
   ExpectLimited(browser());
 }
 
-// The crash path: a synced window takes the window-sync state's folders
-// (KoanWindowSync::Flush() -> ApplyItems() -> ApplyFolders()).
-IN_PROC_BROWSER_TEST_F(KoanFolderLimitsBrowserTest, DeepChainFromWindowSync) {
-  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
-  window_sync::WindowSyncModel& model =
-      KoanWindowSync::ForProfile(browser()->GetProfile())->model();
-  ASSERT_TRUE(base::test::RunUntil(
-      [&] { return model.seeded() && model.spaces().size() == 1; }));
-  std::vector<window_sync::FolderRecord> chain;
-  for (int i = 0; i < kChain; ++i) {
-    chain.push_back({.id = Token(i),
-                     .name = u"W",
-                     .space_id = model.spaces()[0].id,
-                     .parent_id = i ? Token(i - 1) : std::string()});
-  }
-  model.SetFolders(std::move(chain));
-  ASSERT_EQ(KoanFolderController::kMaxFolders, model.folders().size());
-
-  BrowserWindowInterface* other = CreateBrowser(browser()->GetProfile());
-  ASSERT_TRUE(WaitForSpaceCount(other, 1));
-  ASSERT_TRUE(WaitForFolders(other, KoanFolderController::kMaxFolders));
-  ExpectLimited(other);
-}
-
 // Folders the UI makes (five levels at most) reach another window exactly as
 // they are.
 IN_PROC_BROWSER_TEST_F(KoanFolderLimitsBrowserTest, NormalFoldersAreUnchanged) {
@@ -264,6 +240,17 @@ IN_PROC_BROWSER_TEST_F(KoanFolderLimitsStartupBrowserTest, StartsNormally) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
   ASSERT_TRUE(WaitForFolders(browser(), KoanFolderController::kMaxFolders));
   ExpectLimited(browser());
+  // The window-sync state was limited as it loaded.
+  const window_sync::WindowSyncModel& model =
+      KoanWindowSync::ForProfile(browser()->GetProfile())->model();
+  EXPECT_LE(model.folders().size(), KoanFolderController::kMaxFolders);
+
+  // The report's other crash path: a new synced window takes the state's
+  // folders (KoanWindowSync::Flush() -> ApplyItems() -> ApplyFolders()).
+  BrowserWindowInterface* other = CreateBrowser(browser()->GetProfile());
+  ASSERT_TRUE(WaitForSpaceCount(other, 1));
+  ASSERT_TRUE(WaitForFolders(other, KoanFolderController::kMaxFolders));
+  ExpectLimited(other);
 }
 
 }  // namespace koan
