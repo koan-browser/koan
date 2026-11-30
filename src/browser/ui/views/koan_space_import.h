@@ -7,6 +7,10 @@
 
 #include <stddef.h>
 
+#include <map>
+#include <string>
+#include <vector>
+
 class Profile;
 
 namespace koan {
@@ -52,10 +56,25 @@ size_t ImportSpaces(Profile* profile, const importer::ImportedSpaces& plan);
 //   window's active Space. Only Koan's untouched launch Space
 //   (KoanWorkspaceController::IsLaunchSpace()) is renamed, to `space.name`,
 //   which is empty unless the user named the source profile;
-// - with one ("All profiles", #656): in the Space of that name and profile,
-//   else in a new Space made as ImportSpaces() makes it.
+// - with one ("All profiles", #656): in the Space of that name in Koan
+//   profile `container` (the import's target for that source profile,
+//   koan/browser/importer/koan_import_targets.h: a Serialize()d user
+//   container, empty for Koan's Default), else in a new Space made as
+//   ImportSpaces() makes it, in that Koan profile.
 // Returns whether there was a window to write them in.
-bool WriteOpenTabs(Profile* target, const importer::ImportedSpace& space);
+bool WriteOpenTabs(Profile* target,
+                   const importer::ImportedSpace& space,
+                   const std::string& container);
+
+// The window sync ids (window_sync::SpaceRecord::id, the same in every
+// window) of `profile`'s Spaces by their profile (a Space's container,
+// Serialize()d; empty for Koan's Default), in the window ImportSpaces() makes
+// Spaces in: what an import's bookmarks belong to in each Koan profile (#656;
+// bookmarks per Space, #480). A Space without an id yet (window sync gives
+// new Spaces theirs once the window's Spaces update) is left out; so is
+// everything without a window or without window sync.
+std::map<std::string, std::vector<std::string>> SpaceIdsByProfile(
+    Profile* profile);
 
 }  // namespace koan
 

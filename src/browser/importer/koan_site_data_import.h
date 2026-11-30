@@ -5,7 +5,6 @@
 #ifndef KOAN_BROWSER_IMPORTER_KOAN_SITE_DATA_IMPORT_H_
 #define KOAN_BROWSER_IMPORTER_KOAN_SITE_DATA_IMPORT_H_
 
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,8 +13,6 @@
 #include "base/functional/callback_forward.h"
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
 #include "net/cookies/canonical_cookie.h"
-
-class Profile;
 
 namespace content {
 class StoragePartition;
@@ -32,10 +29,9 @@ class StoragePartition;
 //   reliable way, as nothing but content reads those databases. One that is
 //   open already has data of its own and gets the cookies only (the import
 //   dialog says so).
-// The per-profile shape is #656's: ReadSiteData() for one source profile,
-// WriteSiteData() into one target, CopySiteStorage() for a target's
-// pre-open step. ImportSiteData() routes "All profiles" to Koan's profiles
-// (user containers) until #656 routes every item.
+// The per-profile shape is #656's (koan_import_targets.h, which routes it):
+// ReadSiteData() for one source profile, CopySiteStorage() in a new Koan
+// profile's pre-open step, WriteCookies() into each target's partition.
 namespace koan::importer {
 
 // One source profile's cookies and site storage.
@@ -71,31 +67,6 @@ bool CopySiteStorage(const base::FilePath& source_profile_dir,
 void WriteCookies(content::StoragePartition* partition,
                   std::vector<net::CanonicalCookie> cookies,
                   base::OnceClosure done);
-
-// On the UI thread: writes `data` into `target`, a profile that is open (its
-// default partition): the cookies only, since its storage is in use.
-void WriteSiteData(Profile* target,
-                   ProfileSiteData data,
-                   base::OnceClosure done);
-
-// A source profile's site data and the Koan profile it goes to, by name
-// (KoanProfileName()): the user container of that name, made if missing;
-// nullopt for Koan's own (`profile`'s default partition).
-struct SiteDataImport {
-  std::optional<std::u16string> koan_profile;
-  ProfileSiteData data;
-};
-
-// On the UI thread, before the Spaces of the same import (which then find
-// the Koan profiles by name): writes each of `imports` into its Koan
-// profile in `profile`. A Koan profile made here gets its storage copied
-// (CopySiteStorage(), on the thread pool) before it is added to the user's
-// list, so nothing can open it first; then every one gets its cookies. A
-// source profile with neither cookies nor storage makes no Koan profile.
-// Runs `done` at the end, or at once if `profile` goes away.
-void ImportSiteData(Profile* profile,
-                    std::vector<SiteDataImport> imports,
-                    base::OnceClosure done);
 
 }  // namespace koan::importer
 

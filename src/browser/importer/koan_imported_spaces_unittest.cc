@@ -4,7 +4,9 @@
 
 #include "koan/browser/importer/koan_imported_spaces.h"
 
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -299,6 +301,39 @@ TEST(KoanImportedSpacesTest, ArcSpacesOfProfiles) {
 
   EXPECT_TRUE(
       ParseArcSpaces(kArcSidebar, base::span<const ArcProfile>()).empty());
+}
+
+// The one mapping from a source profile to its Koan profile (#656): its
+// name (trimmed), its folder without one; Arc's main profile ("Default") is
+// Koan's Default, another browser's main profile a Koan profile of its own.
+TEST(KoanImportedSpacesTest, KoanProfileOf) {
+  using enum MainProfile;
+  const ArcProfile main_profile{.dir = "Default", .name = u"Personal"};
+  EXPECT_EQ(u"", KoanProfileOf(main_profile, kToKoanDefault));
+  EXPECT_EQ(u"Personal", KoanProfileOf(main_profile, kOwnProfile));
+  EXPECT_EQ(u"Default", KoanProfileOf({.dir = "Default"}, kOwnProfile));
+  for (const MainProfile main : {kToKoanDefault, kOwnProfile}) {
+    EXPECT_EQ(u"Work",
+              KoanProfileOf({.dir = "Profile 1", .name = u" Work "}, main));
+    EXPECT_EQ(u"Profile 2", KoanProfileOf({.dir = "Profile 2"}, main));
+    EXPECT_EQ(u"Profile 3",
+              KoanProfileOf({.dir = "Profile 3", .name = u"  "}, main));
+  }
+}
+
+// Extensions per Koan profile (#656): off where none of its source
+// profiles has them; two source profiles of one Koan profile pool theirs;
+// Koan's Default has no list.
+TEST(KoanImportedSpacesTest, ExtensionsOffByProfile) {
+  const std::u16string koan_profiles[] = {u"", u"Work", u"Play", u"Work"};
+  const std::set<std::string> installed[] = {
+      {"aaa", "bbb"}, {"bbb"}, {}, {"ccc"}};
+  const std::map<std::u16string, std::set<std::string>> off =
+      ExtensionsOffByProfile(koan_profiles, installed);
+  EXPECT_EQ((std::map<std::u16string, std::set<std::string>>{
+                {u"Work", {"aaa"}}, {u"Play", {"aaa", "bbb", "ccc"}}}),
+            off);
+  EXPECT_TRUE(ExtensionsOffByProfile({}, {}).empty());
 }
 
 // Another Chromium browser's profiles (Helium's...; #607): a Space each,

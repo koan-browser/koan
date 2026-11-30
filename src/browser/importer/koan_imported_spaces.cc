@@ -57,9 +57,6 @@ namespace {
 // (kMaxTreeDepth).
 constexpr int kMaxDepth = 32;
 
-// Arc's main profile's folder (ZenMigrationUtils' kArcDefaultProfile).
-constexpr char kArcDefaultProfile[] = "Default";
-
 // Arc's default Space (ZenMigrationUtils' kArcDefaultSpaceId).
 constexpr char kArcDefaultSpaceId[] =
     "thebrowser.company.defaultPersonalSpaceID";
@@ -116,7 +113,7 @@ std::string ArcProfileOf(const base::Value* marker) {
       return *dir;
     }
   }
-  return kArcDefaultProfile;
+  return kMainProfileDir;
 }
 
 // The items of Arc's "global" container, by id.
@@ -698,13 +695,39 @@ class ZenSessionReader {
 
 }  // namespace
 
+std::u16string KoanProfileOf(const ArcProfile& profile, MainProfile main) {
+  if (main == MainProfile::kToKoanDefault && profile.dir == kMainProfileDir) {
+    return std::u16string();
+  }
+  std::u16string name(base::TrimWhitespace(profile.name, base::TRIM_ALL));
+  return name.empty() ? base::UTF8ToUTF16(profile.dir) : name;
+}
+
+std::map<std::u16string, std::set<std::string>> ExtensionsOffByProfile(
+    base::span<const std::u16string> koan_profiles,
+    base::span<const std::set<std::string>> installed) {
+  std::set<std::string> all;
+  std::map<std::u16string, std::set<std::string>> in_profile;
+  for (size_t i = 0; i < koan_profiles.size() && i < installed.size(); ++i) {
+    all.insert(installed[i].begin(), installed[i].end());
+    if (!koan_profiles[i].empty()) {
+      in_profile[koan_profiles[i]].insert(installed[i].begin(),
+                                          installed[i].end());
+    }
+  }
+  std::map<std::u16string, std::set<std::string>> off;
+  for (const auto& [koan_profile, has] : in_profile) {
+    std::set<std::string>& missing = off[koan_profile];
+    std::ranges::set_difference(all, has,
+                                std::inserter(missing, missing.end()));
+  }
+  return off;
+}
+
 ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles) {
   ImportedSpaces plan;
   for (const ArcProfile& profile : profiles) {
-    std::u16string name(base::TrimWhitespace(profile.name, base::TRIM_ALL));
-    if (name.empty()) {
-      name = base::UTF8ToUTF16(profile.dir);
-    }
+    std::u16string name = KoanProfileOf(profile, MainProfile::kOwnProfile);
     if (name.empty() ||
         std::ranges::any_of(plan.spaces, [&](const ImportedSpace& space) {
           return space.name == name;
@@ -733,16 +756,12 @@ ImportedSpaces ParseArcSpaces(std::string_view json,
   // main one, else its name.
   const auto profile_of =
       [&](const base::Value* marker) -> std::optional<std::u16string> {
-    const std::string dir = ArcProfileOf(marker);
-    const auto it = std::ranges::find(profiles, dir, &ArcProfile::dir);
+    const auto it =
+        std::ranges::find(profiles, ArcProfileOf(marker), &ArcProfile::dir);
     if (it == profiles.end()) {
       return std::nullopt;
     }
-    if (dir == kArcDefaultProfile) {
-      return std::u16string();
-    }
-    std::u16string name(base::TrimWhitespace(it->name, base::TRIM_ALL));
-    return name.empty() ? base::UTF8ToUTF16(dir) : name;
+    return KoanProfileOf(*it, MainProfile::kToKoanDefault);
   };
   // Kept for the whole function: everything read points into it.
   const std::optional<base::DictValue> file =

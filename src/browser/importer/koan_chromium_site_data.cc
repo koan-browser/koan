@@ -347,9 +347,4 @@ bool CopyStorageFolders(const base::FilePath& from,
   return ok;
 }
 
-std::u16string KoanProfileName(std::string_view dir, std::u16string_view name) {
-  std::u16string trimmed(base::TrimWhitespace(name, base::TRIM_ALL));
-  return trimmed.empty() ? base::UTF8ToUTF16(dir) : trimmed;
-}
-
 }  // namespace koan::importer

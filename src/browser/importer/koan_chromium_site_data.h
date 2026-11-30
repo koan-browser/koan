@@ -78,13 +78,6 @@ bool CopyStorageFolders(const base::FilePath& from,
                         const base::FilePath& to,
                         base::span<const std::string> folders);
 
-// The name of the Koan profile that the source profile in folder `dir` (its
-// folder name in "User Data") named `name` (Local State's) becomes: its name
-// without white space around it, else its folder's. The rule of
-// ChromiumProfileSpaces() and ParseArcSpaces() (koan_imported_spaces.h), so
-// that its cookies go where its Space's tabs open.
-std::u16string KoanProfileName(std::string_view dir, std::u16string_view name);
-
 }  // namespace koan::importer
 
 #endif  // KOAN_BROWSER_IMPORTER_KOAN_CHROMIUM_SITE_DATA_H_

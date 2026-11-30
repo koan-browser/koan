@@ -38,7 +38,9 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_view_util.h"
+#include "base/task/cancelable_task_tracker.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/test/bind.h"
 #include "base/test/run_until.h"
 #include "base/test/test_future.h"
 #include "base/threading/thread_restrictions.h"
@@ -48,6 +50,7 @@
 #include "chrome/browser/autofill/personal_data_manager_factory.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/importer/external_process_importer_host.h"
 #include "chrome/browser/importer/importer_list.h"
 #include "chrome/browser/importer/importer_progress_observer.h"
@@ -69,10 +72,13 @@
 #include "components/autofill/core/browser/data_model/addresses/autofill_profile.h"
 #include "components/autofill/core/browser/data_model/payments/credit_card.h"
 #include "components/bookmarks/browser/bookmark_model.h"
+#include "components/bookmarks/browser/bookmark_node.h"
 #include "components/bookmarks/test/bookmark_test_helpers.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/content_settings/core/common/content_settings_types.h"
+#include "components/history/core/browser/history_service.h"
+#include "components/history/core/browser/history_types.h"
 #include "components/keyed_service/core/service_access_type.h"
 #include "components/password_manager/core/browser/password_store/password_store_interface.h"
 #include "components/password_manager/core/browser/password_store/password_store_results_observer.h"
@@ -95,6 +101,7 @@
 #include "components/tabs/public/tab_group.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/user_data_importer/common/importer_data_types.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/storage_partition.h"
@@ -106,17 +113,22 @@
 #include "crypto/aes_cbc.h"
 #include "crypto/hash.h"
 #include "koan/browser/containers/koan_container_partition.h"
+#include "koan/browser/containers/koan_history_profiles.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
 #include "koan/browser/importer/koan_chromium_settings_reader.h"
 #include "koan/browser/importer/koan_import_sources.h"
+#include "koan/browser/importer/koan_import_targets.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switches.h"
+#include "koan/browser/ui/views/koan_bookmark_spaces.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_folder_controller.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
+#include "koan/browser/ui/views/koan_space_history_index.h"
 #include "koan/browser/ui/views/koan_space_routes.h"
+#include "koan/browser/ui/views/koan_window_sync_client.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
 #include "net/cookies/canonical_cookie.h"
@@ -159,14 +171,26 @@ constexpr char kHunter2[] = "7218b8ec8774bcaad0e8305f7a6cf965";
 constexpr char kPasswordPrefix[] = "v11";
 constexpr char kHunter2[] = "58186cf88abd515a1cd36afe2d4d93ca";
 #endif
-// The browsers' folders under the search root.
+// The browsers' folders under the search root, and Helium's Safe Storage
+// item.
 #if BUILDFLAG(IS_MAC)
 constexpr char kZenDir[] = "zen";
 constexpr char kChromeDir[] = "Google/Chrome";
+constexpr char kHeliumDir[] = "net.imput.helium";
+constexpr char kHeliumSafeStorage[] = "Helium Storage Key";
 #else
 constexpr char kZenDir[] = ".zen";
 constexpr char kChromeDir[] = ".config/google-chrome";
+constexpr char kHeliumDir[] = ".config/net.imput.helium";
+constexpr char kHeliumSafeStorage[] = "Chromium Safe Storage";
 #endif
+// Helium's two profiles (#656).
+constexpr char kPersonalBookmark[] = "https://personal-bookmark.example/";
+constexpr char kPersonalHistory[] = "https://personal-history.example/";
+constexpr char kPersonalLogin[] = "https://personal-login.example/";
+constexpr char kWorkBookmark[] = "https://work-bookmark.example/";
+constexpr char kWorkHistory[] = "https://work-history.example/";
+constexpr char kWorkLogin[] = "https://work-login.example/";
 
 class ImportWaiter : public ::importer::ImporterProgressObserver {
  public:
@@ -222,6 +246,58 @@ std::string FirefoxNow() {
 std::string ChromiumNow() {
   return base::NumberToString(
       base::Time::Now().ToDeltaSinceWindowsEpoch().InMicroseconds());
+}
+
+// A Chromium profile folder: a bookmark on its bar, a page in its history,
+// and a saved password (`user`, "hunter2" under the Safe Storage secret
+// "peanuts").
+void WriteChromiumProfile(const base::FilePath& profile,
+                          const char* bookmark,
+                          const char* history,
+                          const char* login,
+                          const char* user) {
+  Write(profile.AppendASCII("Bookmarks"),
+        base::StrCat({R"({"roots": {"bookmark_bar": {"type": "folder",
+            "name": "Bookmarks bar", "children": [{"type": "url",
+            "name": "Bookmark", "url": ")",
+                      bookmark, R"("}]}}, "version": 1})"}));
+  {
+    sql::Database db(sql::Database::Tag("Test"));
+    ASSERT_TRUE(db.Open(profile.AppendASCII("History")));
+    Exec(db,
+         "CREATE TABLE urls(id INTEGER PRIMARY KEY AUTOINCREMENT, url "
+         "LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0 "
+         "NOT NULL, typed_count INTEGER DEFAULT 0 NOT NULL, "
+         "last_visit_time INTEGER NOT NULL, hidden INTEGER DEFAULT 0 NOT "
+         "NULL)");
+    sql::Statement row(db.GetUniqueStatement(
+        "INSERT INTO urls (url, title, visit_count, typed_count, "
+        "last_visit_time) VALUES (?, 'History', 1, 0, ?)"));
+    row.BindString(0, history);
+    row.BindString(1, ChromiumNow());
+    ASSERT_TRUE(row.Run());
+  }
+  sql::Database db(sql::Database::Tag("Test"));
+  ASSERT_TRUE(db.Open(profile.AppendASCII("Login Data")));
+  Exec(db,
+       "CREATE TABLE logins (origin_url VARCHAR NOT NULL, action_url "
+       "VARCHAR, username_element VARCHAR, username_value VARCHAR, "
+       "password_element VARCHAR, password_value BLOB, signon_realm "
+       "VARCHAR NOT NULL, blacklisted_by_user INTEGER NOT NULL, scheme "
+       "INTEGER NOT NULL)");
+  const std::string_view prefix = kPasswordPrefix;
+  std::vector<uint8_t> password(prefix.begin(), prefix.end());
+  std::vector<uint8_t> body;
+  ASSERT_TRUE(base::HexStringToBytes(kHunter2, &body));
+  password.insert(password.end(), body.begin(), body.end());
+  sql::Statement row(db.GetUniqueStatement(
+      "INSERT INTO logins VALUES (?, ?, 'user', ?, 'pass', ?, ?, 0, 0)"));
+  row.BindString(0, login);
+  row.BindString(1, login);
+  row.BindString(2, user);
+  row.BindBlob(3, password);
+  row.BindString(4, login);
+  ASSERT_TRUE(row.Run());
 }
 
 class KoanImportBrowserTest : public InProcessBrowserTest {
@@ -1078,6 +1154,262 @@ IN_PROC_BROWSER_TEST_F(KoanOpenTabsImportBrowserTest, ImportsOpenTabs) {
             model->GetActiveWebContents()->GetVisibleURL());
 }
 
+// Helium with two profiles (#656): "Personal" (Default, the main one) and
+// "Work" (Profile 1, the last used), each with a bookmark, a page of history
+// and a saved password.
+class KoanHeliumProfilesImportBrowserTest : public KoanImportBrowserTest {
+ protected:
+  void SetUpOnMainThread() override {
+    // Not the other browsers' fixtures: this Helium only.
+    InProcessBrowserTest::SetUpOnMainThread();
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    const base::FilePath helium = root_.GetPath().AppendASCII(kHeliumDir);
+    Write(helium.AppendASCII("Local State"),
+          R"({"profile": {"last_used": "Profile 1",
+              "profiles_order": ["Default", "Profile 1"],
+              "info_cache": {"Default": {"name": "Personal"},
+                             "Profile 1": {"name": "Work"}}}})");
+    WriteChromiumProfile(helium.AppendASCII("Default"), kPersonalBookmark,
+                         kPersonalHistory, kPersonalLogin, "ana");
+    WriteChromiumProfile(helium.AppendASCII("Profile 1"), kWorkBookmark,
+                         kWorkHistory, kWorkLogin, "bo");
+    Write(
+        root_.GetPath().AppendASCII("Keychain").AppendASCII(kHeliumSafeStorage),
+        "peanuts\n");
+  }
+
+  SourceProfile AllProfiles() {
+    for (const SourceProfile& source : Detect()) {
+      if (source.importer_name == u"Helium" &&
+          source.profile == importer::kAllProfilesName) {
+        return source;
+      }
+    }
+    ADD_FAILURE() << "no Helium \"All profiles\"";
+    return SourceProfile();
+  }
+
+  Profile* profile() { return browser()->GetProfile(); }
+
+  // The user container named `name`, Serialize()d, or empty.
+  std::string ContainerNamed(std::u16string_view name) {
+    const std::optional<containers::ContainerId> id =
+        containers::FindUserContainer(
+            profile()->GetPrefs()->GetList(prefs::kUserContainers), name);
+    return id ? containers::Serialize(*id) : std::string();
+  }
+
+  // The pages with a visit tagged `app_id` (empty: Koan's Default's).
+  std::set<GURL> Pages(const std::string& app_id) {
+    history::QueryOptions options;
+    options.duplicate_policy = history::QueryOptions::KEEP_ALL_DUPLICATES;
+    options.app_id = app_id;
+    base::test::TestFuture<history::QueryResults> results;
+    base::CancelableTaskTracker tracker;
+    HistoryServiceFactory::GetForProfile(profile(),
+                                         ServiceAccessType::EXPLICIT_ACCESS)
+        ->QueryHistory(u"", options, results.GetCallback(), &tracker);
+    std::set<GURL> pages;
+    for (const history::URLResult& result : results.Take()) {
+      pages.insert(result.url());
+    }
+    return pages;
+  }
+
+  // Waits for window sync's id of `space`.
+  std::string SyncIdOf(const tab_groups::TabGroupId& space) {
+    KoanWindowSyncClient* client = Controller()->window_sync();
+    EXPECT_TRUE(base::test::RunUntil(
+        [&] { return client && !client->GetSpaceSyncId(space).empty(); }));
+    return client ? client->GetSpaceSyncId(space) : std::string();
+  }
+
+  const bookmarks::BookmarkNode* Bookmark(const char* url) {
+    return BookmarkModelFactory::GetForBrowserContext(profile())
+        ->GetMostRecentlyAddedUserNodeForURL(GURL(url));
+  }
+
+  std::set<std::string> SavedLoginRealms() {
+    password_manager::PasswordStoreInterface* store =
+        ProfilePasswordStoreFactory::GetForProfile(
+            profile(), ServiceAccessType::EXPLICIT_ACCESS)
+            .get();
+    password_manager::PasswordStoreResultsObserver results;
+    store->GetAutofillableLogins(results.GetWeakPtr());
+    std::set<std::string> realms;
+    for (const auto& login : results.WaitForResults()) {
+      realms.insert(login.signon_realm);
+    }
+    return realms;
+  }
+};
+
+// "All profiles" with the Spaces: each source profile's history in the Koan
+// profile of its Space, so that Space's URL bar suggests it and the other's
+// doesn't; its bookmarks in its Space; the shared items (passwords) in the
+// one store. Each Koan profile is made for it, filled by the pre-open hook
+// before it is listed.
+IN_PROC_BROWSER_TEST_F(KoanHeliumProfilesImportBrowserTest,
+                       EachProfileIntoItsKoanProfile) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  KoanWorkspaceController* spaces = GetSpaces(browser());
+  ASSERT_TRUE(spaces);
+  SyncIdOf(*spaces->GetActiveSpace());
+  const base::FilePath helium = root_.GetPath().AppendASCII(kHeliumDir);
+  struct PreOpen {
+    base::FilePath source;
+    base::FilePath storage;
+    bool storage_existed = false;
+  };
+  std::vector<PreOpen> pre_open;
+  // Whether the user's list had any profile at each step (UI thread only).
+  std::vector<bool> listed;
+  PrefService* prefs = profile()->GetPrefs();
+  importer::SetPreOpenObserverForTesting(base::BindLambdaForTesting(
+      [&](const base::FilePath& source, const base::FilePath& storage) {
+        // On the thread pool, as an item's step would: leaves a file.
+        pre_open.push_back({.source = source,
+                            .storage = storage,
+                            .storage_existed = base::PathExists(storage)});
+        ASSERT_TRUE(base::CreateDirectory(storage));
+        ASSERT_TRUE(base::WriteFile(storage.AppendASCII("koan-pre-open"), ""));
+        // Whether the user's list has a profile yet, read on the UI thread
+        // before the import's reply to these steps (which lists them).
+        content::GetUIThreadTaskRunner({})->PostTask(
+            FROM_HERE, base::BindLambdaForTesting([&] {
+              listed.push_back(!containers::ParseUserContainers(
+                                    prefs->GetList(prefs::kUserContainers))
+                                    .empty());
+            }));
+      }));
+  const std::vector<user_data_importer::ImportItem> ended =
+      Import(AllProfiles(),
+             user_data_importer::HISTORY | user_data_importer::FAVORITES |
+                 user_data_importer::PASSWORDS | importer::kSpacesImportItem);
+  importer::SetPreOpenObserverForTesting({});
+  // One import, each item once for every profile.
+  EXPECT_EQ((std::vector<user_data_importer::ImportItem>{
+                user_data_importer::HISTORY, user_data_importer::FAVORITES,
+                user_data_importer::PASSWORDS}),
+            ended);
+
+  // A Koan profile and Space each, the main profile's too, in Local State's
+  // order (Work, the last used, took the window's untouched Space).
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  EXPECT_THAT(SpaceNames(browser()),
+              testing::ElementsAre(u"Work", u"Personal"));
+  EXPECT_EQ(2u, containers::ParseUserContainers(
+                    prefs->GetList(prefs::kUserContainers))
+                    .size());
+  const std::string work = ContainerNamed(u"Work");
+  const std::string personal = ContainerNamed(u"Personal");
+  ASSERT_FALSE(work.empty());
+  ASSERT_FALSE(personal.empty());
+  const std::vector<KoanWorkspaceController::SpaceInfo> infos =
+      spaces->GetSpaces();
+  ASSERT_EQ(2u, infos.size());
+  EXPECT_EQ(work, infos[0].container);
+  EXPECT_EQ(personal, infos[1].container);
+
+  // The pre-open hook: once per new Koan profile, before it was listed or
+  // its storage existed, at the folder its storage partition then opened in.
+  ASSERT_EQ(2u, pre_open.size());
+  EXPECT_EQ(helium.AppendASCII("Profile 1"), pre_open[0].source);
+  EXPECT_EQ(helium.AppendASCII("Default"), pre_open[1].source);
+  for (const PreOpen& step : pre_open) {
+    EXPECT_FALSE(step.storage_existed);
+  }
+  EXPECT_EQ((std::vector<bool>{false, false}), listed);
+  const base::FilePath work_storage =
+      profile()
+          ->GetStoragePartition(importer::PartitionConfigOf(
+              profile(), importer::ImportTarget{.container = work}))
+          ->GetPath();
+  EXPECT_EQ(work_storage, pre_open[0].storage);
+  EXPECT_EQ(work_storage, importer::StorageDirOf(profile(), work));
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    EXPECT_TRUE(base::PathExists(work_storage.AppendASCII("koan-pre-open")));
+  }
+
+  // History: each page is its own Koan profile's; the URL bar of Work's
+  // Space suggests Work's page and not Personal's, and the reverse.
+  const std::set<GURL> in_work =
+      Pages(containers::HistoryAppIdForProfile(work));
+  const std::set<GURL> in_personal =
+      Pages(containers::HistoryAppIdForProfile(personal));
+  EXPECT_TRUE(in_work.contains(GURL(kWorkHistory)));
+  EXPECT_FALSE(in_work.contains(GURL(kPersonalHistory)));
+  EXPECT_TRUE(in_personal.contains(GURL(kPersonalHistory)));
+  EXPECT_FALSE(in_personal.contains(GURL(kWorkHistory)));
+  EXPECT_FALSE(Pages("").contains(GURL(kWorkHistory)));
+  SpaceHistoryIndex* index = SpaceHistoryIndex::For(profile());
+  ASSERT_TRUE(index);
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    return index->loaded() && index->ShowsPage(GURL(kWorkHistory), work) &&
+           index->ShowsPage(GURL(kPersonalHistory), personal);
+  }));
+  EXPECT_FALSE(index->ShowsPage(GURL(kWorkHistory), personal));
+  EXPECT_FALSE(index->ShowsPage(GURL(kPersonalHistory), work));
+  EXPECT_FALSE(index->ShowsPage(GURL(kWorkHistory), ""));
+
+  // Bookmarks (shared): each on the bar, no folder per profile, shown in its
+  // own profile's Space only (bookmarks per Space).
+  const bookmarks::BookmarkNode* bar =
+      BookmarkModelFactory::GetForBrowserContext(profile())
+          ->bookmark_bar_node();
+  const bookmarks::BookmarkNode* personal_bookmark =
+      Bookmark(kPersonalBookmark);
+  const bookmarks::BookmarkNode* work_bookmark = Bookmark(kWorkBookmark);
+  ASSERT_TRUE(personal_bookmark);
+  ASSERT_TRUE(work_bookmark);
+  EXPECT_EQ(bar, personal_bookmark->parent());
+  EXPECT_EQ(bar, work_bookmark->parent());
+  EXPECT_EQ(std::vector<std::string>{SyncIdOf(infos[0].id)},
+            KoanBookmarkSpaces::GetSpaces(work_bookmark));
+  EXPECT_EQ(std::vector<std::string>{SyncIdOf(infos[1].id)},
+            KoanBookmarkSpaces::GetSpaces(personal_bookmark));
+
+  // Passwords are the Chromium profile's, which every Koan profile shares:
+  // both profiles' in the one store, asked for one key.
+  EXPECT_EQ((std::set<std::string>{kPersonalLogin, kWorkLogin}),
+            SavedLoginRealms());
+}
+
+// Without the Spaces, history still goes to each profile's Koan profile
+// (made for it); the bookmarks, with no Space to show them in, come in a
+// folder per profile.
+IN_PROC_BROWSER_TEST_F(KoanHeliumProfilesImportBrowserTest,
+                       HistoryWithoutSpaces) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  Import(AllProfiles(),
+         user_data_importer::HISTORY | user_data_importer::FAVORITES);
+  EXPECT_THAT(SpaceNames(browser()), testing::ElementsAre(u"Space"));
+  const std::string work = ContainerNamed(u"Work");
+  ASSERT_FALSE(work.empty());
+  EXPECT_TRUE(Pages(containers::HistoryAppIdForProfile(work))
+                  .contains(GURL(kWorkHistory)));
+  EXPECT_FALSE(Pages("").contains(GURL(kWorkHistory)));
+  ASSERT_TRUE(Bookmark(kPersonalBookmark));
+  ASSERT_TRUE(Bookmark(kWorkBookmark));
+  EXPECT_EQ(u"Personal", Bookmark(kPersonalBookmark)->parent()->GetTitle());
+  EXPECT_EQ(u"Work", Bookmark(kWorkBookmark)->parent()->GetTitle());
+  EXPECT_TRUE(KoanBookmarkSpaces::GetSpaces(Bookmark(kWorkBookmark)).empty());
+}
+
+// Only shared items: no Koan profile is made, everything in the one profile.
+IN_PROC_BROWSER_TEST_F(KoanHeliumProfilesImportBrowserTest,
+                       SharedItemsMakeNoProfile) {
+  Import(AllProfiles(),
+         user_data_importer::FAVORITES | user_data_importer::PASSWORDS);
+  EXPECT_TRUE(containers::ParseUserContainers(
+                  profile()->GetPrefs()->GetList(prefs::kUserContainers))
+                  .empty());
+  EXPECT_TRUE(Bookmark(kWorkBookmark));
+  EXPECT_EQ((std::set<std::string>{kPersonalLogin, kWorkLogin}),
+            SavedLoginRealms());
+}
+
 #if BUILDFLAG(IS_MAC)
 // Arc (macOS only: none on Linux) with two profiles (#481), from the fixture
 // folder src/test/data/arc_import (README.md there): "Personal" (Default) and
@@ -1204,7 +1536,35 @@ IN_PROC_BROWSER_TEST_F(KoanArcProfilesImportBrowserTest, ImportsEveryProfile) {
             ParseSpaceRoutes(prefs()->GetList(prefs::kSpaceRoutes)));
   EXPECT_EQ("Home", prefs()->GetString(prefs::kSpaceRoutingExternalDefault));
 
-  // Bookmarks of both profiles, a folder each (on the empty bar).
+  // Bookmarks of both profiles on the bar, each in its profile's Spaces
+  // (#656): Home's, and Projects' and Clients'.
+  bookmarks::BookmarkModel* model =
+      BookmarkModelFactory::GetForBrowserContext(browser()->GetProfile());
+  const bookmarks::BookmarkNode* personal =
+      model->GetMostRecentlyAddedUserNodeForURL(
+          GURL("https://personal-bookmark.example/"));
+  const bookmarks::BookmarkNode* work_bookmark =
+      model->GetMostRecentlyAddedUserNodeForURL(
+          GURL("https://work-bookmark.example/"));
+  ASSERT_TRUE(personal);
+  ASSERT_TRUE(work_bookmark);
+  EXPECT_EQ(model->bookmark_bar_node(), personal->parent());
+  EXPECT_EQ(model->bookmark_bar_node(), work_bookmark->parent());
+  KoanWindowSyncClient* client = Controller()->window_sync();
+  ASSERT_TRUE(client);
+  EXPECT_EQ(std::vector<std::string>{client->GetSpaceSyncId(infos[0].id)},
+            KoanBookmarkSpaces::GetSpaces(personal));
+  EXPECT_EQ((std::vector<std::string>{client->GetSpaceSyncId(infos[1].id),
+                                      client->GetSpaceSyncId(infos[2].id)}),
+            KoanBookmarkSpaces::GetSpaces(work_bookmark));
+}
+
+// Without the Spaces, both profiles' bookmarks come in a folder each, as
+// before (on the empty bar).
+IN_PROC_BROWSER_TEST_F(KoanArcProfilesImportBrowserTest,
+                       BookmarksWithoutSpaces) {
+  Import(FindProfile(importer::kAllProfilesName),
+         user_data_importer::FAVORITES);
   EXPECT_EQ(u"Personal",
             BookmarkFolderOf("https://personal-bookmark.example/"));
   EXPECT_EQ(u"Work", BookmarkFolderOf("https://work-bookmark.example/"));
@@ -1520,7 +1880,7 @@ IN_PROC_BROWSER_TEST_F(KoanSiteDataImportBrowserTest,
   EXPECT_TRUE(Cookies(std::nullopt).empty());
 
   // content's layout of a container's partition, which the storage copy
-  // writes into (PartitionFolder(), koan_site_data_import.cc).
+  // writes into (StorageDirOf(), koan_import_targets.cc).
   EXPECT_EQ(
       profile()
           ->GetPath()

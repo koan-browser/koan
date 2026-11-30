@@ -44,6 +44,7 @@
 #include "koan/browser/ui/views/koan_space_routes.h"
 #include "koan/browser/ui/views/koan_space_theme.h"
 #include "koan/browser/ui/views/koan_spaces.h"
+#include "koan/browser/ui/views/koan_window_sync_client.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "ui/gfx/range/range.h"
 
@@ -187,8 +188,8 @@ class SpaceImport {
 
   // `space`'s open tabs (WriteOpenTabs()): one profile's in the window's
   // active Space; each profile's of "All profiles" in the Space of its name
-  // and profile, else a new one.
-  void RunOpenTabs(const ImportedSpace& space) {
+  // and Koan profile `container` (the import's target), else a new one.
+  void RunOpenTabs(const ImportedSpace& space, const std::string& container) {
     KoanWorkspaceController* spaces = window_->spaces;
     if (!space.profile) {
       const std::optional<tab_groups::TabGroupId> active =
@@ -201,13 +202,14 @@ class SpaceImport {
       if (!space.name.empty() && spaces->IsLaunchSpace(*active)) {
         spaces->RenameSpace(*active, space.name);
       }
-      const std::string container = spaces->GetSpaceContainer(*active);
-      AddItems(space.items, *active, container, 0, std::string(), 0);
-      AddOpenTabs(space.tabs, *active, container);
+      const std::string own = spaces->GetSpaceContainer(*active);
+      AddItems(space.items, *active, own, 0, std::string(), 0);
+      AddOpenTabs(space.tabs, *active, own);
       SelectTab(*active);
       return;
     }
-    const std::optional<std::string> container = ContainerFor(space.profile);
+    // The new Space, if one is made, is in the target's Koan profile too.
+    containers_.insert_or_assign(*space.profile, container);
     for (const KoanWorkspaceController::SpaceInfo& info : spaces->GetSpaces()) {
       if (info.name == space.name && info.container == container) {
         AddItems(space.items, info.id, info.container, 0, std::string(), 0);
@@ -252,16 +254,8 @@ class SpaceImport {
     if (const auto it = containers_.find(*name); it != containers_.end()) {
       return it->second;
     }
-    std::optional<containers::ContainerId> id;
-    const std::string utf8 = base::UTF16ToUTF8(*name);
-    for (const containers::UserContainer& container :
-         containers::ParseUserContainers(
-             window_->prefs->GetList(prefs::kUserContainers))) {
-      if (container.name == utf8) {
-        id = container.id;
-        break;
-      }
-    }
+    std::optional<containers::ContainerId> id = containers::FindUserContainer(
+        window_->prefs->GetList(prefs::kUserContainers), *name);
     if (!id) {
       ScopedListPrefUpdate update(window_->prefs, prefs::kUserContainers);
       if (std::optional<containers::UserContainer> added =
@@ -515,14 +509,38 @@ size_t ImportSpaces(Profile* profile, const ImportedSpaces& plan) {
   return SpaceImport(*window).Run(plan);
 }
 
-bool WriteOpenTabs(Profile* target, const ImportedSpace& space) {
+bool WriteOpenTabs(Profile* target,
+                   const ImportedSpace& space,
+                   const std::string& container) {
   const std::optional<Window> window = FindWindow(target);
   if (!window) {
     LOG(WARNING) << "Koan import: no window with Spaces for the open tabs";
     return false;
   }
-  SpaceImport(*window).RunOpenTabs(space);
+  SpaceImport(*window).RunOpenTabs(space, container);
   return true;
+}
+
+std::map<std::string, std::vector<std::string>> SpaceIdsByProfile(
+    Profile* profile) {
+  std::map<std::string, std::vector<std::string>> ids;
+  const std::optional<Window> window = FindWindow(profile);
+  BrowserView* browser_view =
+      window ? BrowserView::GetBrowserViewForBrowser(window->browser) : nullptr;
+  KoanBrowserViewController* controller =
+      browser_view ? KoanBrowserViewController::From(browser_view) : nullptr;
+  KoanWindowSyncClient* client =
+      controller ? controller->window_sync() : nullptr;
+  if (!client) {
+    return ids;
+  }
+  for (const KoanWorkspaceController::SpaceInfo& space :
+       window->spaces->GetSpaces()) {
+    if (std::string id = client->GetSpaceSyncId(space.id); !id.empty()) {
+      ids[space.container].push_back(std::move(id));
+    }
+  }
+  return ids;
 }
 
 }  // namespace koan

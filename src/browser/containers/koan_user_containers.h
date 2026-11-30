@@ -76,6 +76,12 @@ UserContainerNameError CheckUserContainerName(std::u16string_view name);
 std::optional<UserContainer> AddUserContainer(base::ListValue& list,
                                               std::u16string_view name);
 
+// The container of `list` named `name` (exactly), or nullopt: how an import
+// finds the Koan profile of a source profile (#481, #656) before it makes
+// one with AddUserContainer().
+std::optional<ContainerId> FindUserContainer(const base::ListValue& list,
+                                             std::u16string_view name);
+
 // Settings > Tab Management > Profiles (#477). The colours a profile can
 // have, in Firefox's order.
 base::span<const tab_groups::TabGroupColorId> UserContainerColors();
