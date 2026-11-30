@@ -121,6 +121,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/switches.h"
+#include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_history_profiles.h"
 #include "koan/browser/containers/koan_user_containers.h"
@@ -2112,6 +2113,54 @@ IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest, KeepsInstalledOnes) {
           kExtensionId));
   EXPECT_FALSE(extensions::ExtensionPrefs::Get(profile)->IsIncognitoEnabled(
       kExtensionId));
+}
+
+// "All profiles" of a Helium with two profiles (#656 with #645): the
+// extension only "Work" had is installed once (Koan's profiles share
+// extensions) and is off in the Koan profile of "Personal", which didn't
+// have it, and on in "Work"'s.
+IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
+                       OffInTheProfilesThatHadNone) {
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    const base::FilePath helium = root_.GetPath().AppendASCII(kHeliumDir);
+    Write(helium.AppendASCII("Local State"),
+          R"({"profile": {"last_used": "Default",
+              "info_cache": {"Default": {"name": "Personal"},
+                             "Profile 1": {"name": "Work"}}}})");
+    for (const char* dir : {"Default", "Profile 1"}) {
+      Write(helium.AppendASCII(dir).AppendASCII("Bookmarks"),
+            R"({"roots": {}, "version": 1})");
+    }
+    Write(helium.AppendASCII("Default/Preferences"), "{}");
+    Write(helium.AppendASCII("Profile 1/Preferences"),
+          base::StrCat({R"({"extensions": {"settings": {")", kExtensionId,
+                        R"(": {"location": 1, "from_webstore": true}}}})"}));
+  }
+  SourceProfile all;
+  for (const SourceProfile& source : Detect()) {
+    if (source.importer_name == u"Helium" &&
+        source.profile == importer::kAllProfilesName) {
+      all = source;
+    }
+  }
+  ASSERT_EQ(importer::kAllProfilesName, all.profile);
+  Import(all, importer::kExtensionsImportItem);
+
+  Profile* profile = browser()->GetProfile();
+  ASSERT_TRUE(
+      extensions::ExtensionRegistry::Get(profile)->enabled_extensions().GetByID(
+          kExtensionId));
+  const base::ListValue& list =
+      profile->GetPrefs()->GetList(prefs::kUserContainers);
+  const std::optional<containers::ContainerId> personal =
+      containers::FindUserContainer(list, u"Personal");
+  const std::optional<containers::ContainerId> work =
+      containers::FindUserContainer(list, u"Work");
+  ASSERT_TRUE(personal);
+  ASSERT_TRUE(work);
+  EXPECT_TRUE(containers::IsExtensionOffIn(list, *personal, kExtensionId));
+  EXPECT_FALSE(containers::IsExtensionOffIn(list, *work, kExtensionId));
 }
 
 }  // namespace koan
