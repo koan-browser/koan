@@ -374,7 +374,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
     step = _step(job, 'Sign the release into the repository')
     self.assertIn('scripts/ci/flatpak_repo.sh', step)
     self.assertIn(
-        'KOAN_FLATPAK_REPO_URL=https://koan-browser.github.io/flatpak/repo/',
+        'KOAN_FLATPAK_REPO_URL=https://koan-browser.github.io/koan/repo/',
         step)
     # The key, only in that step, and its keyring removed afterwards.
     self.assertEqual(self.text.count('secrets.KOAN_FLATPAK_GPG_KEY'), 1)
@@ -419,6 +419,28 @@ class ReleaseWorkflowTest(unittest.TestCase):
         'KOAN_UPDATE_SIGNING_KEY: ${{ secrets.KOAN_UPDATE_SIGNING_KEY }}',
         step)
     self.assertNotIn('GH_TOKEN', step)
+
+  def test_the_published_release_deploys_the_flatpak_repository(self):
+    job = _job(self.text, 'pages')
+    self.assertIn('needs: [prepare, publish]', job)
+    # Only what releases/latest serves: not a draft, not an older branch.
+    self.assertIn(
+        "if: needs.prepare.outputs.latest == 'true' && !inputs.draft", job)
+    self.assertIn('uses: ./.github/workflows/flatpak-pages.yml', job)
+    for permission in ('contents: read', 'pages: write', 'id-token: write'):
+      self.assertIn(permission, job)
+    self.assertNotIn('secrets', job)
+    pages = (WORKFLOW.parent / 'flatpak-pages.yml').read_text()
+    self.assertIn('workflow_call:', pages)
+    self.assertNotIn('schedule:', pages)
+    self.assertNotIn('secrets.', pages)
+    self.assertIn('name: github-pages', pages)
+    self.assertIn('releases/latest', pages)
+    self.assertIn('koan-flatpak-repo.tar', pages)
+    # Pinned by SHA, as every action in the workflows.
+    for action in ('actions/upload-pages-artifact@', 'actions/deploy-pages@'):
+      line = next(l for l in pages.splitlines() if action in l)
+      self.assertRegex(line, action + r'[0-9a-f]{40} # v')
 
   def test_the_release_has_the_flatpak_and_the_manifest(self):
     step = _step(_job(self.text, 'publish'), 'Publish')

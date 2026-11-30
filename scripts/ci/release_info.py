@@ -161,12 +161,12 @@ flatpak run dev.koan.Koan
 
 Over an older Koan, add `--reinstall` to the install (your profile stays).
 From 0.0.4 on, Koan installed from this file updates itself from [Koan's
-Flatpak repository](https://koan-browser.github.io/flatpak/) and offers
+Flatpak repository](https://koan-browser.github.io/koan/) and offers
 **Restart to update**; `flatpak update` updates it too. You can also install
 it from there:
 
 ```sh
-flatpak install --user https://koan-browser.github.io/flatpak/dev.koan.Koan.flatpakref
+flatpak install --user https://koan-browser.github.io/koan/dev.koan.Koan.flatpakref
 ```
 
 Its SHA-256 checksum is in the `.sha256` file next to it:

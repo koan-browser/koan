@@ -164,8 +164,10 @@ key), `build-update-repo --generate-static-deltas --prune --prune-depth=1`
 with a signed summary, and `build-bundle --repo-url --gpg-keys` from the new
 commit. `publish` downloads that bundle (not the chain's) and the site tar,
 signs the commit into the manifest (`--flatpak-commit`) and uploads both.
-`scripts/ci/flatpak_pages.yml` is koan-browser/flatpak's Pages workflow; it
-deploys the latest release's tar and needs no secret. Locally (2026-11-30,
+Then `pages` (`flatpak-pages.yml`, a reusable workflow also run by hand)
+deploys the latest release's tar to this repository's GitHub Pages
+(`https://koan-browser.github.io/koan/repo/`, the `github-pages`
+environment); it signs nothing and needs no secret. Locally (2026-11-30,
 the `nightly-linux` bundle of 0.0.2-alpha.1, a throwaway key): one release
 is a 213 MB site, `build-bundle` takes about 3 minutes (single-threaded
 compression).

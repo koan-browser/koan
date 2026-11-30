@@ -1775,7 +1775,7 @@ releases, not at your clone.
     Firefox.
 - **Restart to update (Linux Flatpak).** The release's `.flatpak` (from
   0.0.4 on) names Koan's Flatpak repository,
-  `https://koan-browser.github.io/flatpak/repo/`, as where Koan comes from
+  `https://koan-browser.github.io/koan/repo/`, as where Koan comes from
   (its *origin*; also after `flatpak install` of the `.flatpakref`, see
   [Installing the Linux build](#installing-the-linux-build)). Koan asks
   Flatpak's portal (`org.freedesktop.portal.Flatpak`, which every Flatpak
@@ -2022,13 +2022,13 @@ its `.flatpakref` (a double click on the file in a file manager opens GNOME
 Software or KDE Discover too):
 
 ```sh
-flatpak install --user https://koan-browser.github.io/flatpak/dev.koan.Koan.flatpakref
+flatpak install --user https://koan-browser.github.io/koan/dev.koan.Koan.flatpakref
 ```
 
 or add the repository and install Koan from it:
 
 ```sh
-flatpak remote-add --user --if-not-exists koan https://koan-browser.github.io/flatpak/koan.flatpakrepo
+flatpak remote-add --user --if-not-exists koan https://koan-browser.github.io/koan/koan.flatpakrepo
 flatpak install --user koan dev.koan.Koan
 ```
 

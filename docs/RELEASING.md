@@ -72,9 +72,9 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
 1. **Bump `VERSION`** on `develop` in a pull request, e.g. `0.0.2-alpha.1`.
    After the release, bump it to the next version, so nightlies never claim
    to be a release that's out.
-2. **Write `docs/releases/<version>.md`.** Copy the sections of the last one
-   (Download/Installing, What's new, Known issues, Build), or start from the
-   skeleton the previous release left. `@DMG@` and `@SHA256@` are filled in
+2. **Write `docs/releases/<version>.md`.** Start from
+   [`docs/releases/TEMPLATE.md`](releases/TEMPLATE.md) (Download/Installing,
+   What's new, Known issues, Build), or copy the sections of the last one. `@DMG@` and `@SHA256@` are filled in
    by the workflow, and so are `@FLATPAK@` and `@FLATPAK_SHA256@` (the Linux
    Flatpak; notes without them get a short Linux section added). Remove every `TODO(release)`: the workflow refuses to
    publish while one is left. House rules: say what Koan does and how; **no
@@ -108,10 +108,19 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
    owner's approval in the `release` environment (the run's page shows
    **Review deployments**, first for `flatpak-repo`, minutes later for
    `publish`); the environment only accepts `v*` tags and `develop`.
-6. **Deploy the repository:** in `koan-browser/flatpak`, Actions > Pages >
-   **Run workflow** (or wait for its hourly run). Within about 10 minutes
-   `https://koan-browser.github.io/flatpak/release.txt` says the new tag,
-   and installed Flatpaks start updating at their next poll (30 minutes).
+   **Approving only `flatpak-repo` publishes nothing:** it signs the
+   Flatpak and its repository into the run's artifacts. Nothing is public
+   until `publish` is approved too, and a `publish` that is rejected leaves
+   only that unused artifact (kept 3 days).
+6. **The repository goes live** by itself after `publish`: the `pages` job
+   (`flatpak-pages.yml`) deploys the release's `koan-flatpak-repo.tar` to
+   this repository's GitHub Pages. Within about 10 minutes
+   `https://koan-browser.github.io/koan/release.txt` says the new tag, and
+   installed Flatpaks start updating at their next poll (30 minutes). A
+   draft (`-f draft=true`) isn't deployed: after publishing it, run
+   `gh workflow run flatpak-pages.yml`. Neither is a release that isn't
+   the latest (a fix on a `release/*` branch): the repository serves only
+   what `releases/latest` does.
 7. **Check the release:** download the `.dmg`, compare its SHA-256, install
    it, and look at About Koan (`0.0.2 (Alpha) · Chromium …`). Do the same
    with the Flatpak (`flatpak install --user ./Koan-*.flatpak`, then
@@ -193,8 +202,8 @@ button opens the release page and copies
 
 ### Koan's Flatpak repository
 
-An OSTree repository on GitHub Pages, from the public repository
-`koan-browser/flatpak`: `https://koan-browser.github.io/flatpak/repo/`, with
+An OSTree repository on this repository's GitHub Pages,
+`https://koan-browser.github.io/koan/repo/`, with
 `koan.flatpakrepo`, `dev.koan.Koan.flatpakref`, the public key and a short
 `index.html` next to it (#638).
 
@@ -219,13 +228,15 @@ An OSTree repository on GitHub Pages, from the public repository
   `KOAN_FLATPAK_KEEP`). Each update downloads roughly the changed files,
   compressed (often most of the 140 MB, since `chrome` changes every
   release): about 700 updates a month.
-- **Serving it:** `koan-browser/flatpak`'s workflow,
-  [`scripts/ci/flatpak_pages.yml`](../scripts/ci/flatpak_pages.yml) (copied
-  there as `.github/workflows/pages.yml`), deploys the latest release's
-  `koan-flatpak-repo.tar` with `actions/deploy-pages`, every hour and when
-  run by hand. It reads koan-browser/koan's public releases only, so it
-  needs no token for this repository and no secret. Everything it serves is
-  signed in the `release` environment.
+- **Serving it:** [`flatpak-pages.yml`](../.github/workflows/flatpak-pages.yml),
+  which `release.yml`'s `pages` job calls after `publish`, deploys the
+  latest release's `koan-flatpak-repo.tar` as it is with
+  `actions/upload-pages-artifact` and `actions/deploy-pages` (the
+  `github-pages` environment). It deploys only what `releases/latest`
+  serves, needs no secret or token beyond its own, and signs nothing:
+  everything it serves was signed in the `release` environment. No
+  schedule: the site changes only with a release. The release keeps the
+  tar as an asset, since the next release builds on it.
 - **Trust:** Flatpak installs only commits signed with the repository key,
   checks the summary's signature, and refuses a commit older than the
   installed one. Koan asks for an update only while the repository serves
@@ -240,8 +251,10 @@ An OSTree repository on GitHub Pages, from the public repository
   `flatpak remote-modify --gpg-import`). Keep an offline backup.
 - **Setting it up** (once, the owner): see the PR that added it (#638) for
   the exact commands: make the key, add the secret, commit the public key,
-  create `koan-browser/flatpak` with the Pages workflow and turn Pages on
-  (Settings > Pages > Source: GitHub Actions).
+  turn on this repository's Pages with "Source: GitHub Actions" (`gh api -X
+  POST repos/koan-browser/koan/pages -f build_type=workflow`), and let the
+  `github-pages` environment deploy from `v*` tags (its deployment branch
+  and tag rules) if they are restricted to the default branch.
 - **Testing it** without a release: `flatpak_repo.sh` with a throwaway key
   (`GNUPGHOME`, `KOAN_FLATPAK_GPG_KEY_ID`, `KOAN_FLATPAK_PUBLIC_KEY`) and
   `KOAN_FLATPAK_REPO_URL=http://127.0.0.1:<port>/repo/`, served with
@@ -251,9 +264,11 @@ An OSTree repository on GitHub Pages, from the public repository
 - **Limits:** the restart runs the new version with the runtime the old one
   runs on (the portal's `Spawn` keeps the runtime branch). A release that
   moves to a new runtime (`runtime-version` in `flatpak/dev.koan.Koan.yml`)
-  should say in its notes to quit and start Koan once more. The portal
+  should say in its notes to quit and start Koan once more (the
+  template's `TODO(release)` under "Updating" has the words). The portal
   doesn't update a version that asks for new permissions (`finish-args`);
-  such a release needs `flatpak update` by hand, also in its notes.
+  such a release needs `flatpak update` by hand, also in its notes (the
+  same placeholder).
 
 ## Signing and updates
 

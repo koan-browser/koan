@@ -40,8 +40,7 @@
 #    against the committed scripts/ci/flatpak_repo_key.asc), keeps one
 #    release before it, and makes the release's .flatpak from that commit,
 #    naming the repository as its origin. The commit goes into the manifest
-#    below; koan-browser/flatpak's Pages workflow serves the tar
-#    (flatpak/pages/README.md). No token for that repository is needed.
+#    below.
 # 4. publish (macOS, the "release" environment: the second approval; it
 #    needs both builds, so a failed one means no release at all): takes
 #    Koan.app out of the build's ad hoc .dmg, signs it with
@@ -61,7 +60,13 @@
 #    serves that commit, and otherwise shows "Update Available!" and copies
 #    the `flatpak install --user --reinstall` command for the file.
 #    The release has the .dmg, the .flatpak, their .sha256 files,
-#    koan-update.json and koan-flatpak-repo.tar. Title "Koan <x.y.z> (<Label>) · Chromium <version>";
+#    koan-update.json and koan-flatpak-repo.tar.
+# 5. pages (after publish, for the latest published release): deploys
+#    koan-flatpak-repo.tar to this repository's GitHub Pages
+#    (flatpak-pages.yml, the github-pages environment), where installed
+#    Flatpaks update from: https://koan-browser.github.io/koan/repo/.
+#    Approving only flatpak-repo publishes nothing: the repository goes live
+#    only after publish. Title "Koan <x.y.z> (<Label>) · Chromium <version>";
 #    always a full release marked Latest, alphas too (the "(Alpha)" in the title and the notes'
 #    warning carry the stage; only the rolling Nightly is a GitHub
 #    pre-release, so /releases/latest and the repository's sidebar always
@@ -304,7 +309,7 @@ jobs:
           KOAN_FLATPAK_GPG_KEY_ID="$(gpg --batch --with-colons --show-keys \
             scripts/ci/flatpak_repo_key.asc | awk -F: '$1 == "fpr" { print $10; exit }')"
           export KOAN_FLATPAK_GPG_KEY_ID
-          KOAN_FLATPAK_REPO_URL=https://koan-browser.github.io/flatpak/repo/ \
+          KOAN_FLATPAK_REPO_URL=https://koan-browser.github.io/koan/repo/ \
             KOAN_VERSION="$VERSION" KOAN_FLATPAK_TAG="$TAG" \
             scripts/ci/flatpak_repo.sh "build/$FLATPAK" dist
           gpgconf --kill gpg-agent
@@ -544,3 +549,18 @@ jobs:
         run: |
           scripts/ci/mac_codesign.sh teardown
           rm -f "$RUNNER_TEMP/update-key.pem"
+
+  # Koan's Flatpak repository goes live on this repository's GitHub Pages
+  # (flatpak-pages.yml) once the release is out: only a published release
+  # that releases/latest serves, so not a draft (run flatpak-pages.yml by hand
+  # after publishing it) and not a fix on an older branch. The release keeps
+  # koan-flatpak-repo.tar as an asset: the next release builds on it.
+  pages:
+    name: Deploy the Flatpak repository
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.latest == 'true' && !inputs.draft
+    uses: ./.github/workflows/flatpak-pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

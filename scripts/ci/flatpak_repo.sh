@@ -4,9 +4,9 @@
 #
 #   scripts/ci/flatpak_repo.sh <the build's .flatpak> <dest dir>
 #
-# The repository is an OSTree repository served by GitHub Pages
-# (koan-browser/flatpak; flatpak/pages/README.md). Each release is one commit
-# of app/dev.koan.Koan/x86_64/<branch>, on top of the one before it (its
+# The repository is an OSTree repository served by this repository's GitHub
+# Pages (.github/workflows/flatpak-pages.yml). Each release is one commit of
+# app/dev.koan.Koan/x86_64/<branch>, on top of the one before it (its
 # parent), GPG-signed, with static deltas from the release before, and only
 # KOAN_FLATPAK_KEEP releases before it kept. Koan in the Flatpak updates
 # itself from it through Flatpak's portal, and only to the commit the
@@ -25,7 +25,7 @@
 #
 # Environment:
 #   KOAN_FLATPAK_REPO_URL     the repository's URL, ending in /repo/
-#       (https://koan-browser.github.io/flatpak/repo/; a local
+#       (https://koan-browser.github.io/koan/repo/; a local
 #       http://127.0.0.1:<port>/repo/ to test).
 #   KOAN_FLATPAK_PUBLIC_KEY   the repository's public key, ASCII-armored
 #       (default scripts/ci/flatpak_repo_key.asc).
