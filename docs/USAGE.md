@@ -1217,7 +1217,9 @@ highlighted; "No results" only when neither has any.
 - **Look and Feel**: the look (see "Look" above), the browser layout (Only
   Sidebar / Sidebar and Top Toolbar), the side panel's position (left or
   right) and Customize the toolbar (Customize Chrome's toolbar editor; the
-  buttons show in the Sidebar and Top Toolbar layout), tabs on the right,
+  buttons show only in the Sidebar and Top Toolbar layout: in Only Sidebar
+  the editor still opens, but the sidebar keeps its own buttons and its
+  note says so), tabs on the right,
   compact mode, what it hides and its flash popup, and on Linux desktops
   that draw title bars (X11, KDE) the system title bar and borders.
 - **Tab Management**: whether windows show the active Space's theme,

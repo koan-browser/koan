@@ -152,7 +152,12 @@ constexpr Group kGroups[] = {
     // Chromium's (under Appearance before #685): Firefox keeps the same
     // switches in General > Tabs and Browsing.
     {"browsing", "tabs", "Browsing", "Tabs, windows and pages",
+#if BUILDFLAG(IS_MAC)
      "How split view, quitting and the keyboard behave"},
+#else
+     // Off the Mac the group has only the split view row.
+     "How dragging a tab into split view behaves"},
+#endif
     // Koan's own: Zen has no setting for this.
     {"background-tabs", "tabs", "Performance", "Background tabs",
      "Save memory and battery with the tabs you aren't using. Memory Saver "
@@ -433,7 +438,11 @@ constexpr Row kRows[] = {
      .control = Control::kButton,
      .pref = nullptr,
      .label = "Customize the toolbar",
-     .note = "Its buttons show in the Sidebar and Top Toolbar layout",
+     // Shown in both layouts: a kButton has no pref, so it can't follow
+     // koan.single_toolbar, and the buttons can be chosen ahead of switching.
+     .note = "Chooses the top toolbar's buttons, which only the Sidebar and "
+             "Top Toolbar layout shows. The Only Sidebar layout has no top "
+             "toolbar, and its sidebar keeps its own buttons.",
      .command = IDC_SHOW_CUSTOMIZE_CHROME_TOOLBAR},
     {.group = "compact",
      .control = Control::kCheckbox,

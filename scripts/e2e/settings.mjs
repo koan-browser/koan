@@ -636,6 +636,15 @@ for (const [text, pref, fontsSection] of [
     check(`A search for "${text}" finds Koan's row (${pref})`,
           await waitFor(() => koanRowFound(pref), 5000));
   }
+  if (text === 'quit') {
+    // Off macOS the Browsing group has only the split view row, and its
+    // description doesn't mention quitting.
+    const browsing = await evalIn(settings,
+        `!!koanSettingsRoot.querySelector('#group-browsing')?.checkVisibility()`);
+    check(IS_MAC ? '..."quit" shows Tab Management > Browsing' :
+                   '..."quit" shows no Browsing group off macOS',
+          browsing === IS_MAC, String(browsing));
+  }
   const fonts = await waitFor(async () => await sectionFound('appearance') === fontsSection,
                               5000);
   check(fontsSection ?
