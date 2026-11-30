@@ -109,6 +109,57 @@ scripts, since replaced by the shared ones): new, changed and removed
 patches; a changed and a deleted repo file; untouched files keep their
 mtimes; branding change exits 3.
 
+## C++ tests (#558)
+
+The fetch job puts back what the tests' upstream support builds from and
+`prune_chromium_source.py` deletes (`scripts/ci/restore_test_sources.py`):
+`third_party/test_fonts/test_fonts` (the GCS object in Chromium's DEPS,
+SHA-256 checked) and `chrome/test/data/{webui,pdf,extensions/extension_api_unittest}`
+(googlesource's archive of each at the pinned commit; `test_support_ui`
+compiles the WebUI test sources). Only missing or changed files are written,
+so a base's tree that has them is left alone. A separate script so the
+pruning, a full-build input, stays as the bases were made. If a roll makes
+the test build read another pruned folder, the build fails naming it: add it
+to `RESTORE`.
+
+`linux_build_slice.sh` builds `koan_unittests` and `koan_browsertests` in
+the same `autoninja` run as `chrome` (`scripts/build.sh chrome <more
+targets>`), so they share out/Release, the base's objects, the deadline and
+the resume check, and a nightly base carries their objects for the PR builds
+after it. The job that finishes the build runs `scripts/ci/linux_run_tests.sh`
+("Run the C++ tests") after uploading the Flatpak and before a trusted run
+packs its base:
+
+- all of `koan_unittests`;
+- `koan_browsertests` filtered to `KOAN_CI_BROWSER_TESTS` (default: the
+  importer's, `KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*`),
+  headless Ozone with `scripts/test_browser.sh`'s flags plus `--no-sandbox`
+  (Ubuntu 24.04's AppArmor denies the sandbox's user namespaces).
+
+`scripts/ci/test_results.py` turns each launcher's
+`--test-launcher-summary-output` JSON into a job-summary section: counts,
+failed tests by name with the end of their output, flaky and disabled ones.
+A failed, crashed or timed-out test, a non-zero exit or no test at all fails
+the job, so the run fails, nightly-linux isn't updated and the run is never a
+base. Logs and JSON: `tests/` in the `koan-linux-logs-N` artifact. A test
+that doesn't compile fails the build step like any other compile error.
+
+Cost, measured on PR #657's runs (2026-11-30, on develop's nightly base,
+which had no test objects yet):
+- Restoring the sources: 14 s in the fetch job; the source archive grows
+  37 MB (5.48 to 5.52 GB).
+- The first build on a base without the test objects compiles their
+  upstream support (~3,900 more steps): the build step took 34 min instead
+  of ~6 min. Every PR pays this until the first nightly after the merge
+  carries the objects in its base.
+- After that, per build: the links, `koan_browsertests` 8 s and
+  `koan_unittests` 2.5 s (next to `chrome`'s 29 s), plus whatever test
+  files changed. The binaries are 563 MB and 95 MB in out/Release (the
+  base archive grows by those and the test objects).
+- Running: `koan_unittests` (288 tests, 4 jobs) ~5 s, the 7 Linux import
+  browser tests ~2 s (the Arc ones are Mac-only). Adding more browser tests
+  to the filter costs only their run time.
+
 ## Releases
 
 `release.yml`'s `build-linux` job calls `linux-chain.yml` with

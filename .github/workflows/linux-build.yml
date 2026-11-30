@@ -186,6 +186,26 @@ jobs:
           KOAN_RELEASE: ${{ inputs.release && '1' || '0' }}
         run: scripts/ci/linux_package.sh "$KOAN_SCRATCH/flatpak-dist"
 
+      # Uploaded before the tests run, so a run whose tests fail still has a
+      # Flatpak to try.
+      - name: Upload the Flatpak
+        if: steps.build.outputs.status == 'finished'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.KOAN_SCRATCH }}/flatpak-dist/${{ steps.package.outputs.file_name }}
+          archive: false
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+
+      # koan_unittests and the importer's browser tests, built with the
+      # browser (linux_build_slice.sh; issue #558). A failure fails the job,
+      # names the tests in the job summary, and keeps a failing run from
+      # becoming a base. Logs and JSON results: the koan-linux-logs artifact.
+      - name: Run the C++ tests
+        if: steps.build.outputs.status == 'finished'
+        run: scripts/ci/linux_run_tests.sh "$LOGS/tests"
+
       # Kept for the next runs to build on (scripts/ci/find_base.sh), only
       # by a trusted run (keep_base): a pull request's objects never become
       # a base.
@@ -203,15 +223,6 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload the Flatpak
-        if: steps.build.outputs.status == 'finished'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: ${{ env.KOAN_SCRATCH }}/flatpak-dist/${{ steps.package.outputs.file_name }}
-          archive: false
-          overwrite: true
-          retention-days: 7
-          if-no-files-found: error
 
       - name: Summary
         if: always()

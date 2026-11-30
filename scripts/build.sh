@@ -30,6 +30,8 @@
 # Linux:
 #   scripts/build.sh [target]                       development build (out/Koan)
 #   KOAN_CONFIG=release scripts/build.sh [target]   release build (out/Release)
+#   More targets after the first are built in the same autoninja run (CI
+#   builds the tests with the browser: chrome koan_unittests ...).
 #   Only builds: run bootstrap, apply_patches and apply_branding first.
 #
 # Options:
@@ -60,6 +62,8 @@ source "$ROOT/scripts/koan_prereqs.sh"
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 
 TARGET=chrome
+EXTRA_TARGETS=()
+TARGET_SET=0
 FAST=0
 INSTALL=auto
 # CI (macos.yml) fetches and applies in its own job, then deletes Chromium's
@@ -79,7 +83,10 @@ while (($#)); do
     --sync-only) MODE=sync ;;
     -h | --help) usage; exit 0 ;;
     -*) echo "unknown option $1 (scripts/build.sh --help)" >&2; exit 2 ;;
-    *) TARGET=$1 ;;
+    *)
+      if [[ $TARGET_SET == 0 ]]; then TARGET=$1; TARGET_SET=1
+      else EXTRA_TARGETS+=("$1"); fi
+      ;;
   esac
   shift
 done
@@ -95,6 +102,8 @@ TARGETS=("$TARGET")
 if [[ $OS == linux && $TARGET == chrome ]]; then
   TARGETS+=(koan/cli:koan koan/cli:koan-relay)
 fi
+# (The macOS system bash 3.2 calls an empty array unbound under set -u.)
+TARGETS+=(${EXTRA_TARGETS[@]+"${EXTRA_TARGETS[@]}"})
 if [[ $MODE != dry ]]; then koan_require_env; fi
 export PATH="$ROOT/depot_tools:$PATH"
 SRC="$ROOT/chromium/src"

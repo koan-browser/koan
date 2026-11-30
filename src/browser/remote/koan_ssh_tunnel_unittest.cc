@@ -293,6 +293,9 @@ TEST_F(KoanSshTunnelTest, ABannerCantMakeADropFinal) {
 // and again (OpenSSH 10.4 prints these lines and carries on).
 TEST_F(KoanSshTunnelTest, AnIpv6OnlyConfigFailsWithoutRetrying) {
   tunnel_->Start();
+  // ssh sets up the forwards after it has authenticated; before that, the
+  // line would be the server's text (OnForwardLine()).
+  platform_.EmitAuthenticated();
   platform_.EmitStderr(
       "channel_setup_fwd_listener_tcpip: getaddrinfo(127.0.0.1): Address "
       "family for hostname not supported\r");

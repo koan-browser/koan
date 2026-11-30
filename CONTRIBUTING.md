@@ -312,9 +312,12 @@ pull request. It checks that:
 - clang-format, shellcheck and `node --check` find no problems.
 
 CI builds Chromium on Linux only for the nightly Flatpak and for a pull
-request a maintainer labels `linux-build`, and doesn't run the C++ tests
-there. So the C++ tests (`koan_unittests` and `koan_browsertests`) run on
-your build instead, and the macOS CI can compile them (see below).
+request a maintainer labels `linux-build`. Those builds also build
+`koan_unittests` and `koan_browsertests` and run all the unit tests and the
+importer's browser tests (`koan_import_browsertest.cc`) headless; a failure
+fails the run and is named in the job summary
+([`.agent/notes/linux-ci.md`](.agent/notes/linux-ci.md), "C++ tests"). The
+other browser tests still run on your build.
 
 Run the same checks locally before pushing:
 
