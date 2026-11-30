@@ -19,7 +19,11 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOGS="${1:?usage: $0 <log dir>}"
 OUT="${KOAN_CI_OUT:-$ROOT/chromium/src/out/Release}"
-BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*:KoanExtensionsImportBrowserTest.*}"
+# Every fixture of koan_import_browsertest.cc (Koan*ImportBrowserTest: the
+# importer's, Arc's, Helium's profiles, open tabs, cookies and site data,
+# extensions; KoanStagedSiteStorageBrowserTest: the storage swapped in at
+# restart, #661, whose PRE_ steps the launcher runs with it).
+BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-Koan*ImportBrowserTest.*:KoanStagedSiteStorageBrowserTest.*}"
 mkdir -p "$LOGS"
 cd "$ROOT/chromium/src" || exit 1
 
