@@ -234,6 +234,10 @@ class KoanWorkspaceController : public TabStripModelObserver,
   // (including upstream's swipe) lands there without passing through the
   // Space's first tab.
   tabs::TabInterface* GetLastActiveTab(const tab_groups::TabGroupId& space);
+  // The tab upstream's EnterFocusMode() shows for `space` (PickSpaceTab()):
+  // the active Essential while CreateBackgroundSpace() shows the Space again,
+  // else GetLastActiveTab().
+  tabs::TabInterface* GetTabToShow(const tab_groups::TabGroupId& space);
 
   // Creates a Space (with a new tab, right after the active Space) and
   // shows it. `container` is its profile (SpaceData::container), which its
@@ -634,6 +638,9 @@ class KoanWorkspaceController : public TabStripModelObserver,
   // group isn't foreign, the visuals are Koan's).
   bool creating_space_ = false;
   bool writing_space_ = false;
+  // The active Essential while CreateBackgroundSpace() shows the Space again:
+  // it stays active (GetTabToShow()).
+  tabs::TabHandle keep_active_essential_;
   // Tabs taken out of a Space since the last update, and the Space each left
   // (it gets them back).
   std::map<tabs::TabHandle, tab_groups::TabGroupId> ungrouped_from_;

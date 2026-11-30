@@ -30,6 +30,7 @@
 #include "chrome/browser/ui/startup/startup_browser_creator.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/unload_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/test/base/in_process_browser_test.h"
@@ -144,6 +145,25 @@ void OpenBlankAndCloseOpener(BrowserWindowInterface* window,
   ASSERT_EQ(1, model->count());
   ASSERT_EQ(*blank, model->GetActiveTab());
 }
+
+// Counts the times the window's active tab changes, even for a moment.
+class ActiveTabChanges : public TabStripModelObserver {
+ public:
+  explicit ActiveTabChanges(TabStripModel* model) { model->AddObserver(this); }
+  int count() const { return count_; }
+
+  void OnTabStripModelChanged(
+      TabStripModel* tab_strip_model,
+      const TabStripModelChange& change,
+      const TabStripSelectionChange& selection) override {
+    if (selection.active_tab_changed()) {
+      ++count_;
+    }
+  }
+
+ private:
+  int count_ = 0;
+};
 
 }  // namespace
 
@@ -1103,9 +1123,12 @@ IN_PROC_BROWSER_TEST_F(KoanSpacesBrowserTest,
     const auto container = StartAgentTask(browser()->GetProfile(),
                                           containers::AgentMode::kThrowaway);
     ASSERT_TRUE(container);
-    // The task's first tab, which makes its Space.
+    // The task's first tab, which makes its Space. The active tab is never
+    // left, not even for a moment.
+    ActiveTabChanges changes(model);
     ASSERT_TRUE(containers::OpenAgentTab(browser()->GetProfile(), container->id,
                                          GURL(url::kAboutBlankURL)));
+    EXPECT_EQ(0, changes.count());
     EXPECT_EQ(active, model->GetActiveTab());
     EXPECT_EQ(work, spaces->GetActiveSpace());
     ASSERT_TRUE(WaitForSpaceCount(browser(), 3));
@@ -1117,6 +1140,7 @@ IN_PROC_BROWSER_TEST_F(KoanSpacesBrowserTest,
     ASSERT_TRUE(containers::OpenAgentTab(browser()->GetProfile(), container->id,
                                          GURL(url::kAboutBlankURL)));
     base::RunLoop().RunUntilIdle();
+    EXPECT_EQ(0, changes.count());
     EXPECT_EQ(active, model->GetActiveTab());
     EXPECT_EQ(work, spaces->GetActiveSpace());
 
@@ -1161,12 +1185,15 @@ IN_PROC_BROWSER_TEST_F(KoanSpacesBrowserTest,
       content::WebContents::Create(
           content::WebContents::CreateParams(browser()->GetProfile())),
       AddTabTypes::ADD_NONE);
+  ActiveTabChanges changes(model);
   const tab_groups::TabGroupId imported =
       spaces->CreateBackgroundSpace(index, {.name = u"Imported"});
+  EXPECT_EQ(0, changes.count());
   EXPECT_EQ(essential, model->GetActiveTab());
   EXPECT_EQ(work, spaces->GetActiveSpace());
   ASSERT_TRUE(WaitForSpaceCount(browser(), 3));
   base::RunLoop().RunUntilIdle();
+  EXPECT_EQ(0, changes.count());
   EXPECT_EQ(essential, model->GetActiveTab());
   EXPECT_EQ(work, spaces->GetActiveSpace());
   ASSERT_TRUE(spaces->GetSpace(imported));

@@ -905,6 +905,15 @@ tabs::TabInterface* KoanWorkspaceController::GetLastActiveTab(
   return last;
 }
 
+tabs::TabInterface* KoanWorkspaceController::GetTabToShow(
+    const tab_groups::TabGroupId& space) {
+  tabs::TabInterface* essential = keep_active_essential_.Get();
+  if (essential && essential == tab_strip_model()->GetActiveTab()) {
+    return essential;
+  }
+  return GetLastActiveTab(space);
+}
+
 void KoanWorkspaceController::Cycle(bool forward) {
   const std::vector<SpaceInfo> spaces = GetSpaces();
   if (spaces.size() < 2) {
@@ -1015,21 +1024,18 @@ tab_groups::TabGroupId KoanWorkspaceController::CreateBackgroundSpace(
   // the active tab, the update would show its new Space, as before.)
   const std::optional<tab_groups::TabGroupId> shown =
       model->active_index() != index ? model->GetFocusedGroup() : std::nullopt;
-  const tabs::TabInterface* active_tab = model->GetActiveTab();
-  const tabs::TabHandle active =
-      active_tab ? active_tab->GetHandle() : tabs::TabHandle();
+  tabs::TabInterface* active = model->GetActiveTab();
+  const tabs::TabHandle essential =
+      active && active->IsPinned() ? active->GetHandle() : tabs::TabHandle();
   const tab_groups::TabGroupId space = NewSpaceGroup({index});
   WriteSpace(space, data);
   if (shown && GetSpace(*shown)) {
-    // Upstream selects one of the Space's tabs when the active tab (an
-    // Essential) isn't in it: the Essential comes back, as in
-    // ShowActiveEssential().
+    // Upstream selects one of the Space's tabs when the active tab isn't in
+    // it: an active Essential is the one it picks (PickSpaceTab()), so it is
+    // never left, not even for a moment (its fullscreen, its page's
+    // visibility).
+    base::AutoReset<tabs::TabHandle> keep(&keep_active_essential_, essential);
     SwitchTo(*shown);
-    tabs::TabInterface* tab = active.Get();
-    if (tab && tab->IsPinned() && model->GetActiveTab() != tab &&
-        model->GetIndexOfTab(tab) != TabStripModel::kNoTab) {
-      model->ActivateTabAt(model->GetIndexOfTab(tab));
-    }
   }
   return space;
 }
@@ -3450,9 +3456,12 @@ tabs::TabInterface* PickSpaceTab(TabStripModel* tab_strip,
                                  const tab_groups::TabGroupId& group) {
   KoanWorkspaceController* spaces =
       KoanWorkspaceController::FromTabStrip(tab_strip);
-  tabs::TabInterface* tab = spaces ? spaces->GetLastActiveTab(group) : nullptr;
-  // Only one of the group's own tabs (upstream's selection must stay valid).
-  return tab && tab->GetGroup() == group &&
+  tabs::TabInterface* tab = spaces ? spaces->GetTabToShow(group) : nullptr;
+  // Only one of the group's own tabs, or the active Essential (upstream's
+  // selection must stay valid: a pinned tab is, in any focused group).
+  return tab &&
+                 (tab->GetGroup() == group ||
+                  (tab->IsPinned() && tab == tab_strip->GetActiveTab())) &&
                  tab_strip->GetIndexOfTab(tab) != TabStripModel::kNoTab
              ? tab
              : nullptr;

@@ -135,9 +135,11 @@ void ReplaceTabGroupMenuItems(ui::SimpleMenuModel* menu,
 
 // TabStripModel::EnterFocusMode(), when the active tab isn't in `group`:
 // the tab to show, the Space's last active tab (Zen), instead of the
-// group's first one. Every way of switching Space (Koan's, upstream's swipe
-// and keys) goes through it, so the first tab never loads on the way. Null:
-// upstream decides (no Spaces in the window).
+// group's first one; or the active Essential itself, while a background
+// Space is made (KoanWorkspaceController::CreateBackgroundSpace()). Every way
+// of switching Space (Koan's, upstream's swipe and keys) goes through it, so
+// the first tab never loads on the way. Null: upstream decides (no Spaces in
+// the window).
 tabs::TabInterface* PickSpaceTab(TabStripModel* tab_strip,
                                  const tab_groups::TabGroupId& group);
 
