@@ -16,11 +16,9 @@
 #include "base/numerics/safe_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
-#include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/importer/importer_list.h"
-#include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/regional_capabilities/regional_capabilities_service_factory.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
@@ -36,6 +34,7 @@
 #include "koan/browser/importer/koan_import_platform.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_one_click_import.h"
+#include "koan/browser/importer/koan_site_storage_restart.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_welcome_shortcuts.h"
 #include "koan/browser/ui/webui/koan_welcome_host.h"
@@ -474,6 +473,9 @@ void KoanWelcomeHandler::HandleStartImport(const base::ListValue& args) {
   one_click_ = std::make_unique<importer::OneClickImport>(
       profile_, source, items,
       web_ui()->GetWebContents()->GetTopLevelNativeWindow(),
+      // The first run's welcome: Koan's own storage holds nothing of the
+      // user's yet, so its site storage comes too, at a restart (#661).
+      /*stage_site_storage=*/true,
       base::BindRepeating(&KoanWelcomeHandler::OnImportChanged,
                           base::Unretained(this)));
   one_click_->Start();
@@ -507,6 +509,9 @@ base::DictValue KoanWelcomeHandler::ImportState() const {
       break;
     case importer::OneClickImport::State::kImporting:
       state = "importing";
+      break;
+    case importer::OneClickImport::State::kFinishing:
+      state = "finishing";
       break;
     case importer::OneClickImport::State::kDone:
       state = "done";
@@ -618,8 +623,7 @@ void KoanWelcomeHandler::HandleFinish(const base::ListValue& args) {
   host->callbacks().finish.Run();
   if (restart) {
     // After the screen has closed (the finish callback's own task).
-    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(&chrome::AttemptRestart));
+    importer::RestartToFinishImport();
   }
 }
 

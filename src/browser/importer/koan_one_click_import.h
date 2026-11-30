@@ -34,18 +34,19 @@ namespace koan::importer {
 // dialog for a Firefox-based browser.
 bool IsSourceRunning(const user_data_importer::SourceProfile& source);
 
-// Whether `profile` needs Koan to restart to finish the import just made.
-// The hook for #661, which stages the site storage of an open profile and
-// applies it at the next start: the welcome then restarts Koan by itself
-// once its last step is done. False until #661 stages anything.
+// Whether `profile` needs Koan to restart to finish the import just made:
+// the site storage of Koan's own, open profile was staged (#661,
+// HasStagedSiteStorage()). The welcome then restarts Koan by itself, as its
+// last step closes (RestartToFinishImport()).
 bool NeedsRestartToFinishImport(Profile* profile);
 
 // One import from `source` into `profile`: waits while the browser is open
 // ("Quit Helium to continue": Koan never quits or signals it), then runs
 // Chromium's import (ExternalProcessImporterHost; Koan's own for a
-// Chromium-format source, koan_chromium_profile_importer.h), reporting each
-// step through `on_changed`. Deleting it stops the wait; an import already
-// running finishes on its own.
+// Chromium-format source, koan_chromium_profile_importer.h), then, with
+// `stage_site_storage`, stages the site storage of Koan's own profile for
+// the next start ("Finishing…"), reporting each step through `on_changed`.
+// Deleting it stops the wait; an import already running finishes on its own.
 class OneClickImport : public ::importer::ImporterProgressObserver {
  public:
   enum class State {
@@ -54,6 +55,9 @@ class OneClickImport : public ::importer::ImporterProgressObserver {
     // The browser is open: looked at again every kPollInterval.
     kWaitingForQuit,
     kImporting,
+    // Imported; the site storage of Koan's own profile is being staged for
+    // the next start (`stage_site_storage`, #661).
+    kFinishing,
     kDone,
   };
   enum class ItemState { kPending, kActive, kDone };
@@ -65,6 +69,7 @@ class OneClickImport : public ::importer::ImporterProgressObserver {
                  user_data_importer::SourceProfile source,
                  uint16_t items,
                  gfx::NativeWindow parent_window,
+                 bool stage_site_storage,
                  base::RepeatingClosure on_changed);
   OneClickImport(const OneClickImport&) = delete;
   OneClickImport& operator=(const OneClickImport&) = delete;
@@ -84,6 +89,7 @@ class OneClickImport : public ::importer::ImporterProgressObserver {
   void CheckSource();
   void OnSourceChecked(bool running);
   void StartImport();
+  void OnSiteStorageStaged(bool staged);
   void SetState(State state);
 
   // ::importer::ImporterProgressObserver:
@@ -96,6 +102,11 @@ class OneClickImport : public ::importer::ImporterProgressObserver {
   const user_data_importer::SourceProfile source_;
   const uint16_t items_;
   const gfx::NativeWindow parent_window_;
+  // On a first run, where Koan's own storage holds nothing of the user's yet:
+  // once imported with cookies and site data, the source's site storage for
+  // Koan's own profile is staged for the next start (#661). Never for a
+  // profile the user has been using.
+  const bool stage_site_storage_;
   const base::RepeatingClosure on_changed_;
   State state_ = State::kChecking;
   // Upstream's items, as the import reports them; Koan's own are done when

@@ -36,7 +36,6 @@ source_set("webui") {
     "//chrome/browser:browser_process",
     "//chrome/browser:shell_integration",
     "//chrome/browser/importer",
-    "//chrome/browser/lifetime",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/regional_capabilities",
     "//chrome/browser/search_engines",

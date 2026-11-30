@@ -16,6 +16,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "koan/browser/importer/koan_import_platform.h"
 #include "koan/browser/importer/koan_import_sources.h"
+#include "koan/browser/importer/koan_site_storage_restart.h"
 #include "koan/browser/importer/koan_source_in_use.h"
 
 namespace koan::importer {
@@ -38,18 +39,20 @@ bool IsSourceRunning(const user_data_importer::SourceProfile& source) {
 }
 
 bool NeedsRestartToFinishImport(Profile* profile) {
-  return false;
+  return HasStagedSiteStorage(profile);
 }
 
 OneClickImport::OneClickImport(Profile* profile,
                                user_data_importer::SourceProfile source,
                                uint16_t items,
                                gfx::NativeWindow parent_window,
+                               bool stage_site_storage,
                                base::RepeatingClosure on_changed)
     : profile_(profile),
       source_(std::move(source)),
       items_(items),
       parent_window_(parent_window),
+      stage_site_storage_(stage_site_storage),
       on_changed_(std::move(on_changed)) {}
 
 OneClickImport::~OneClickImport() {
@@ -107,7 +110,7 @@ void OneClickImport::SetState(State state) {
 }
 
 OneClickImport::ItemState OneClickImport::item_state(uint16_t bit) const {
-  if (state_ == State::kDone || (ended_ & bit)) {
+  if (state_ == State::kFinishing || state_ == State::kDone || (ended_ & bit)) {
     return ItemState::kDone;
   }
   return started_ & bit ? ItemState::kActive : ItemState::kPending;
@@ -129,6 +132,20 @@ void OneClickImport::ImportEnded() {
   // (The host deletes itself next.)
   host_->set_observer(nullptr);
   host_ = nullptr;
+  if (!stage_site_storage_ || ended_ == 0 ||
+      !(items_ & user_data_importer::COOKIES)) {
+    SetState(State::kDone);
+    return;
+  }
+  // The browser has quit: its Local Storage, IndexedDB... can be copied.
+  SetState(State::kFinishing);
+  StageSiteStorageForRestart(
+      profile_, source_,
+      base::BindOnce(&OneClickImport::OnSiteStorageStaged,
+                     weak_factory_.GetWeakPtr()));
+}
+
+void OneClickImport::OnSiteStorageStaged(bool staged) {
   SetState(State::kDone);
 }
 

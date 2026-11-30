@@ -1556,6 +1556,12 @@ space around the card drags the window.
     along, then "Everything from Helium is here", with what can't come
     along (sites that tie a sign-in to that browser on this device, and its
     passkeys, may ask you to sign in again).
+  - **Finishing**: with sign-ins and site data, the step then says
+    "Finishing…" while it gets the browser's site storage (Local Storage,
+    IndexedDB...) ready for Koan's own profile, which is open and can only
+    take it at a start (#661). The last step then says Koan restarts once,
+    and **Start browsing** restarts it by itself: it comes back signed in,
+    sites that keep a sign-in in their storage too.
   - **Then**: "Make Koan your default browser" (left out when it already
     is): **Make Koan the default** shows the system's own confirmation on
     the Mac; **Not now** moves on. When the import brought the browser's

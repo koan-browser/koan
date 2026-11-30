@@ -248,6 +248,8 @@ function importStep(data) {
         case 'checking':
         case 'importing':
           return `Bringing everything from ${name()}`;
+        case 'finishing':
+          return 'Finishing…';
         case 'done':
           return gImport.succeeded ? `Everything from ${name()} is here` :
                                      'The import didn\'t finish';
@@ -262,6 +264,8 @@ function importStep(data) {
         case 'checking':
         case 'importing':
           return `This takes a moment. Nothing changes in ${name()}.`;
+        case 'finishing':
+          return `Getting ${name()}'s sign-ins ready for when Koan restarts.`;
         case 'done':
           return gImport.succeeded ?
               'Here is what came along.' :
@@ -385,6 +389,8 @@ function importStep(data) {
           ];
         case 'importing':
           return [spacer, button('Importing…', {primary: true, busy: true})];
+        case 'finishing':
+          return [spacer, button('Finishing…', {primary: true, busy: true})];
         case 'done':
           if (gImport.succeeded) {
             return [back, spacer, next('Next')];
