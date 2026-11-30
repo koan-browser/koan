@@ -599,6 +599,8 @@ std::vector<ProfileDir> ParseLocalState(std::string_view json,
       if (const std::string* name = info->FindString("name")) {
         profile.name = base::UTF8ToUTF16(*name);
       }
+      profile.default_name =
+          info->FindBool("is_using_default_name").value_or(false);
     }
     profiles.push_back(std::move(profile));
   }

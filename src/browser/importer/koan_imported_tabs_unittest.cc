@@ -124,7 +124,7 @@ TEST_F(KoanImportedTabsTest, ReadsLastSession) {
   base::ScopedTempDir profile;
   ASSERT_TRUE(profile.CreateUniqueTempDir());
   SessionWriter writer;
-  // A window that wasn't active: its tabs come in a folder.
+  // A window that wasn't active: its tabs come after the active one's.
   const SessionID other = writer.Window();
   writer.Tab(other, 1, {"https://other.example/"});
   const SessionID other_pinned =
@@ -166,23 +166,24 @@ TEST_F(KoanImportedTabsTest, ReadsLastSession) {
   ASSERT_TRUE(read);
   const ImportedSpace& space = *read;
 
-  // Pinned, the group as a folder, the other window as "Window 2".
+  // Both windows' pinned tabs, then the group as a folder.
   EXPECT_EQ(Urls(space.items),
             (std::vector<std::string>{"https://pinned.example/",
-                                      "folder Reading", "folder Window 2"}));
-  EXPECT_TRUE(space.items[1].collapsed);
-  EXPECT_EQ(Urls(space.items[1].children),
+                                      "https://other-pinned.example/",
+                                      "folder Reading"}));
+  EXPECT_TRUE(space.items[2].collapsed);
+  EXPECT_EQ(Urls(space.items[2].children),
             (std::vector<std::string>{"https://group-a.example/",
                                       "https://group-b.example/"}));
-  EXPECT_EQ(Urls(space.items[2].children),
-            (std::vector<std::string>{"https://other-pinned.example/",
-                                      "https://other.example/"}));
-  // The open tabs, without chrome://settings, the selected one marked.
+  // The open tabs, the active window's first, then the other window's, as
+  // ordinary tabs; without chrome://settings; the selected one marked.
   EXPECT_EQ(Urls(space.tabs),
             (std::vector<std::string>{"https://history.example/",
-                                      "https://selected.example/"}));
+                                      "https://selected.example/",
+                                      "https://other.example/"}));
   EXPECT_FALSE(space.tabs[0].selected);
   EXPECT_TRUE(space.tabs[1].selected);
+  EXPECT_FALSE(space.tabs[2].selected);
   // Its back history comes along.
   ASSERT_EQ(space.tabs[0].navigations.size(), 2u);
   EXPECT_EQ(space.tabs[0].current_navigation, 1);
@@ -222,9 +223,8 @@ std::unique_ptr<SessionWindow> MakeWindow(
   return window;
 }
 
-// Without a known active window, the first is the main one; a window with
-// nothing Koan imports takes no number; an unnamed group is an unnamed
-// folder.
+// Without a known active window, the first is the main one; every window's
+// tabs come in order as open tabs; an unnamed group is an unnamed folder.
 TEST_F(KoanImportedTabsTest, Windows) {
   std::vector<std::unique_ptr<SessionWindow>> windows;
   windows.push_back(MakeWindow({"https://first.example/"}));
@@ -244,18 +244,14 @@ TEST_F(KoanImportedTabsTest, Windows) {
   ImportedSpace space;
   AddOpenTabs(windows, SessionID::InvalidValue(), space);
   EXPECT_EQ(Urls(space.tabs),
-            std::vector<std::string>{"https://first.example/"});
+            (std::vector<std::string>{"https://first.example/",
+                                      "https://third.example/"}));
   EXPECT_TRUE(space.tabs[0].selected);
-  EXPECT_EQ(Urls(space.items),
-            (std::vector<std::string>{"https://everywhere.example/",
-                                      "folder Window 2", "folder Window 3"}));
+  EXPECT_FALSE(space.tabs[1].selected);
+  EXPECT_EQ(Urls(space.items), (std::vector<std::string>{
+                                   "https://everywhere.example/", "folder "}));
+  EXPECT_TRUE(space.items[1].title.empty());
   EXPECT_EQ(Urls(space.items[1].children),
-            std::vector<std::string>{"https://third.example/"});
-  EXPECT_FALSE(space.items[1].children[0].selected);
-  ASSERT_EQ(space.items[2].children.size(), 1u);
-  EXPECT_TRUE(space.items[2].children[0].is_folder);
-  EXPECT_TRUE(space.items[2].children[0].title.empty());
-  EXPECT_EQ(Urls(space.items[2].children[0].children),
             std::vector<std::string>{"https://fourth.example/"});
 }
 

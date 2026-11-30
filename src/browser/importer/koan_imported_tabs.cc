@@ -18,7 +18,6 @@
 #include "base/files/scoped_temp_dir.h"
 #include "base/logging.h"
 #include "base/memory/scoped_refptr.h"
-#include "base/strings/string_number_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "components/sessions/core/command_storage_backend.h"
 #include "components/sessions/core/command_storage_manager.h"
@@ -157,32 +156,22 @@ void AddOpenTabs(
   });
   // The pinned tabs' pages so far: a browser that shows its pinned tabs in
   // every window (Helium) has them in each window's session; they come once.
-  std::set<GURL> pinned;
-  int number = 1;
+  std::set<GURL> pinned_urls;
+  std::vector<ImportedItem> pinned;
+  std::vector<ImportedItem> folders;
   for (const sessions::SessionWindow* window : normal) {
-    const bool first = number == 1;
-    WindowTabs tabs = TabsOf(*window, /*keep_selected=*/first);
-    std::erase_if(tabs.pinned, [&](const ImportedItem& item) {
-      return !pinned.insert(item.url).second;
-    });
-    if (first) {
-      std::ranges::move(tabs.pinned, std::back_inserter(space.items));
-      std::ranges::move(tabs.folders, std::back_inserter(space.items));
-      std::ranges::move(tabs.loose, std::back_inserter(space.tabs));
-      number = 2;
-      continue;
+    WindowTabs tabs =
+        TabsOf(*window, /*keep_selected=*/window == normal.front());
+    for (ImportedItem& item : tabs.pinned) {
+      if (pinned_urls.insert(item.url).second) {
+        pinned.push_back(std::move(item));
+      }
     }
-    ImportedItem folder;
-    folder.is_folder = true;
-    std::ranges::move(tabs.pinned, std::back_inserter(folder.children));
-    std::ranges::move(tabs.folders, std::back_inserter(folder.children));
-    std::ranges::move(tabs.loose, std::back_inserter(folder.children));
-    if (folder.children.empty()) {
-      continue;
-    }
-    folder.title = u"Window " + base::NumberToString16(number++);
-    space.items.push_back(std::move(folder));
+    std::ranges::move(tabs.folders, std::back_inserter(folders));
+    std::ranges::move(tabs.loose, std::back_inserter(space.tabs));
   }
+  std::ranges::move(pinned, std::back_inserter(space.items));
+  std::ranges::move(folders, std::back_inserter(space.items));
 }
 
 std::optional<ImportedSpace> ReadOpenTabs(const base::FilePath& profile_dir) {

@@ -955,6 +955,10 @@ class KoanOpenTabsImportBrowserTest : public KoanImportBrowserTest {
   void SetUpOnMainThread() override {
     KoanImportBrowserTest::SetUpOnMainThread();
     base::ScopedAllowBlockingForTesting allow_blocking;
+    // "Person 1" as Chrome names a profile: not a name the user gave.
+    Write(root_.GetPath().AppendASCII(kChromeDir).AppendASCII("Local State"),
+          R"({"profile": {"last_used": "Default", "info_cache": {"Default":
+              {"name": "Person 1", "is_using_default_name": true}}}})");
     std::vector<std::unique_ptr<sessions::SessionCommand>> commands;
     const auto tab = [&](SessionID window, int index,
                          std::vector<const char*> urls) {
@@ -1009,15 +1013,16 @@ class KoanOpenTabsImportBrowserTest : public KoanImportBrowserTest {
   static constexpr char kOpenOther[] = "https://open-other.example/";
 };
 
-// The one profile's tabs in the window's untouched Space, named after the
-// profile: the pinned tab pinned, the group and the other window as
-// folders, then the open tabs in order, unloaded but the selected one.
+// The one profile's tabs in the window's own Space, which keeps its name
+// (Chrome's "Person 1" isn't the user's): the pinned tab pinned, the group as
+// a folder, then every window's other tabs in order as ordinary tabs,
+// unloaded but the selected one.
 IN_PROC_BROWSER_TEST_F(KoanOpenTabsImportBrowserTest, ImportsOpenTabs) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
   const SourceProfile chrome = Find(u"Google Chrome");
   ASSERT_TRUE(chrome.services_supported & importer::kOpenTabsImportItem);
   Import(chrome, importer::kOpenTabsImportItem);
-  EXPECT_THAT(SpaceNames(browser()), testing::ElementsAre(u"Person 1"));
+  EXPECT_THAT(SpaceNames(browser()), testing::ElementsAre(u"Space"));
   KoanWorkspaceController* spaces = GetSpaces(browser());
   ASSERT_TRUE(spaces);
   const tab_groups::TabGroupId space = spaces->GetSpaces()[0].id;
@@ -1029,12 +1034,12 @@ IN_PROC_BROWSER_TEST_F(KoanOpenTabsImportBrowserTest, ImportsOpenTabs) {
     urls.push_back(
         model->GetWebContentsAt(static_cast<int>(i))->GetVisibleURL().spec());
   }
-  // The window's own tab (its empty tab) stays after them.
+  // The window's own tab stays after them.
   ASSERT_GE(urls.size(), 5u);
   urls.resize(5);
   EXPECT_EQ(urls,
-            (std::vector<std::string>{kOpenPinned, kOpenGrouped, kOpenOther,
-                                      kOpenHistory, kOpenSelected}));
+            (std::vector<std::string>{kOpenPinned, kOpenGrouped, kOpenHistory,
+                                      kOpenSelected, kOpenOther}));
 
   tabs::TabInterface* pinned = PinnedTab(kOpenPinned);
   ASSERT_TRUE(pinned);
@@ -1044,15 +1049,15 @@ IN_PROC_BROWSER_TEST_F(KoanOpenTabsImportBrowserTest, ImportsOpenTabs) {
   ASSERT_TRUE(folders);
   const std::vector<KoanFolderController::Entry> entries =
       folders->GetFolders(space);
-  ASSERT_EQ(2u, entries.size());
+  ASSERT_EQ(1u, entries.size());
   EXPECT_EQ(u"Reading", folders->GetFolder(entries[0].id)->name);
-  EXPECT_EQ(u"Window 2", folders->GetFolder(entries[1].id)->name);
   EXPECT_EQ(entries[0].id, folders->GetFolderOf(PinnedTab(kOpenGrouped)));
-  EXPECT_EQ(entries[1].id, folders->GetFolderOf(PinnedTab(kOpenOther)));
+  // The other window's tab is an ordinary tab.
+  EXPECT_FALSE(PinnedTab(kOpenOther));
 
   // The open tab keeps its back history and isn't pinned.
   tabs::TabInterface* history_tab =
-      model->GetTabAtIndex(static_cast<int>(range.start()) + 3);
+      model->GetTabAtIndex(static_cast<int>(range.start()) + 2);
   EXPECT_FALSE(IsPinnedInSpace(history_tab));
   EXPECT_EQ(2, history_tab->GetContents()->GetController().GetEntryCount());
   // The selected tab is the window's now.

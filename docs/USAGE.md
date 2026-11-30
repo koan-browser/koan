@@ -1582,24 +1582,26 @@ shares anyway. Pick what to bring in the dialog, then Import.
   same name (one you already have of that name is reused), with a Space of
   that name in it, so each keeps its own cookies and logins from then on.
   The first one takes your window's own Space while that has no pinned
-  tabs. With **Open tabs** on, each Space gets its profile's tabs (below).
+  tabs. With **Open tabs** on, each Space gets its profile's open tabs
+  (below).
   Sign in again once in each; the dialog says so when it's done.
 - **Open tabs** (Helium, Chrome and the other Chromium browsers but Arc,
   whose Spaces bring its tabs; on in the dialog, where it shows when the
   browser has a last session): the windows and tabs the browser had open
-  when it last quit, from its session files (Koan reads a copy). They go in
-  the profile's Space (with All profiles, each profile's in its own; for one
-  profile, a Space named after it, which takes your window's own Space while
-  that has no pinned tabs): its pinned tabs as the Space's pinned tabs, each
-  tab group as a folder with its name, then its other tabs in order, each
-  with its back and forward history. The tab you had selected is the one
-  the Space shows; the others don't load until you open them. A second
-  window's tabs go in a folder "Window 2" (and so on), since every Koan
-  window shows the same Spaces; a pinned tab the browser shows in every
-  window (Helium) comes once. New tab pages, `chrome://` pages and
-  extensions' pages are left out, and so are popups and app windows. Quit
-  the browser first: its session files are only complete once it has
-  closed. A session the browser saved only encrypted can't be read.
+  when it last quit, from its session files (Koan reads a copy). From one
+  profile they go in the Space you're in; it takes the profile's name only
+  if it is still Koan's untouched first Space and you named that profile
+  yourself (never "Person 1" or "Your Helium"). With All profiles each
+  profile's go in its own Space. Pinned tabs stay pinned. **Each tab group
+  becomes a folder with its name, and its tabs become pinned tabs in that
+  folder.** Every other tab comes as an ordinary tab, in order (the window
+  you used last first, then the others), each with its back and forward
+  history. The tab you had selected is the one shown; the others don't load
+  until you open them. A pinned tab the browser shows in every window
+  (Helium) comes once. New tab pages, `chrome://` pages and extensions'
+  pages are left out, and so are popups and app windows. Quit the browser
+  first: its session files are only complete once it has closed. A session
+  the browser saved only encrypted can't be read.
 - **Search engines**: only the ones you added in that browser (Settings >
   Search engines), not its built-in ones nor those it picked up from sites;
   one whose keyword or address Koan already has is skipped. **Form

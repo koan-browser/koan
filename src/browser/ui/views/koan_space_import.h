@@ -45,12 +45,15 @@ struct ImportedSpaces;
 // in.
 size_t ImportSpaces(Profile* profile, const importer::ImportedSpaces& plan);
 
-// The open tabs of one source profile (#646; `space`: its name, its profile
-// as ImportedSpace::profile, its items and tabs, from importer::
-// ReadOpenTabs()) in `target`'s window, as ImportSpaces() adds a Space's: in
-// the Space of that name (and of that profile, when `space` names one) if
-// the window has one, else in a new Space made as ImportSpaces() makes it.
-// One source profile at a time, into the Koan profile its Space has (#656).
+// The open tabs of one source profile (#646; `space`: its items and tabs
+// from importer::ReadOpenTabs(), its name and profile) in `target`'s window,
+// added as ImportSpaces() adds a Space's:
+// - without a profile (a one-profile import into this Koan profile): in the
+//   window's active Space. Only Koan's untouched launch Space
+//   (KoanWorkspaceController::IsLaunchSpace()) is renamed, to `space.name`,
+//   which is empty unless the user named the source profile;
+// - with one ("All profiles", #656): in the Space of that name and profile,
+//   else in a new Space made as ImportSpaces() makes it.
 // Returns whether there was a window to write them in.
 bool WriteOpenTabs(Profile* target, const importer::ImportedSpace& space);
 

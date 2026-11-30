@@ -144,6 +144,10 @@ std::string_view BundleIdOf(const user_data_importer::SourceProfile& source);
 struct ProfileDir {
   base::FilePath path;
   std::u16string name;
+  // A Chromium profile still named as the browser named it ("Person 1",
+  // Helium's "Your Helium"; Local State's is_using_default_name), not by the
+  // user.
+  bool default_name = false;
 };
 
 // The profiles a Firefox-style profiles.ini (`ini`, in folder `ini_dir`)

@@ -26,22 +26,19 @@ struct SessionWindow;
 namespace koan::importer {
 
 // Adds the tabs of `windows` (a last session's normal windows, as upstream's
-// RestoreSessionFromCommands() makes them) to `space`. The window that was
-// active (`active_window`; else the first) comes first:
-// - its pinned tabs become the Space's pinned tabs (ImportedSpace::items),
-//   in order;
-// - each tab group becomes a folder (Zen's folders hold pinned tabs: Koan
-//   has no other kind of group in a Space), with the group's title and
-//   collapsed state, after the pinned tabs, in the groups' order;
-// - its other tabs become the Space's open tabs (ImportedSpace::tabs), in
-//   order;
-// - its selected tab stays selected (ImportedItem::selected).
-// Every other window becomes a folder "Window <n>" (n from 2) after those,
-// with its pinned tabs, then its groups as folders and its other tabs in
-// order: Koan shows one window's Spaces in every window (Zen's window sync),
-// so a second window would only repeat the first. A pinned tab already
-// imported from an earlier window (a browser that shows its pinned tabs in
-// every window) comes once.
+// RestoreSessionFromCommands() makes them) to `space`, the window that was
+// active (`active_window`; else the first) first, then the others in order:
+// - their pinned tabs become the Space's pinned tabs (ImportedSpace::items),
+//   in order, a pinned tab already there (a browser that shows its pinned
+//   tabs in every window: Helium) once;
+// - each tab group becomes a folder after them, with the group's title and
+//   collapsed state, its tabs pinned in it (Zen's folders hold pinned tabs:
+//   Koan has no other kind of group in a Space);
+// - every window's other tabs become the Space's open tabs
+//   (ImportedSpace::tabs), ordinary tabs in order: Koan shows the same
+//   Spaces in every window (Zen's window sync), so a window is no group of
+//   its own;
+// - the active window's selected tab stays selected (ImportedItem::selected).
 // Each tab keeps its back/forward history (ImportedItem::navigations) and is
 // left out when its current page is one Koan doesn't import (a new tab page,
 // chrome://, an extension's page). Popups, apps and DevTools windows are left

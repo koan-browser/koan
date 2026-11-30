@@ -8,7 +8,6 @@
 #include <iterator>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -131,12 +130,11 @@ void AddProfileBookmarks(
 // The open tabs of each of `profiles` (#646), read one source profile at a
 // time (#656): for "All profiles" each in its Space (`spaces`, from
 // ChromiumProfileSpaces(), by folder) and that Space's profile; else the one
-// profile's in a Space named after it (or `browser_name`), which keeps the
-// profile of the Space it takes.
+// profile's for the window's active Space (no profile, the name the user
+// gave the source profile if any: WriteOpenTabs()).
 std::vector<ImportedSpace> ReadOpenTabsOf(
     const std::vector<ProfileDir>& profiles,
     bool all_profiles,
-    std::u16string_view browser_name,
     const std::optional<ImportedSpaces>& spaces) {
   std::vector<ImportedSpace> open_tabs;
   const auto read = [&](const base::FilePath& dir, std::u16string name,
@@ -150,9 +148,9 @@ std::vector<ImportedSpace> ReadOpenTabsOf(
   };
   if (!all_profiles) {
     if (!profiles.empty()) {
+      // Never the browser's own name for a profile ("Your Helium").
       read(profiles[0].path,
-           profiles[0].name.empty() ? std::u16string(browser_name)
-                                    : profiles[0].name,
+           profiles[0].default_name ? std::u16string() : profiles[0].name,
            std::nullopt);
     }
     return open_tabs;
@@ -260,8 +258,7 @@ ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
     data.spaces = ChromiumProfileSpaces(source_profiles);
   }
   if ((items & kOpenTabsImportItem) && browser && !browser->arc_sidebar) {
-    data.open_tabs =
-        ReadOpenTabsOf(profiles, all_profiles, browser->name, data.spaces);
+    data.open_tabs = ReadOpenTabsOf(profiles, all_profiles, data.spaces);
   }
   if (items & user_data_importer::HISTORY) {
     for (const ProfileDir& profile : profiles) {

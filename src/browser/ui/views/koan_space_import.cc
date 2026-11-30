@@ -185,14 +185,31 @@ class SpaceImport {
     return count;
   }
 
-  // `space`'s open tabs (WriteOpenTabs()) in the Space of its name (and
-  // profile), else in a new one.
+  // `space`'s open tabs (WriteOpenTabs()): one profile's in the window's
+  // active Space; each profile's of "All profiles" in the Space of its name
+  // and profile, else a new one.
   void RunOpenTabs(const ImportedSpace& space) {
+    KoanWorkspaceController* spaces = window_->spaces;
+    if (!space.profile) {
+      const std::optional<tab_groups::TabGroupId> active =
+          spaces->GetActiveSpace();
+      if (!active) {
+        return;
+      }
+      // Only Koan's untouched launch Space takes the name the user gave the
+      // source profile; never a Space of the user's.
+      if (!space.name.empty() && spaces->IsLaunchSpace(*active)) {
+        spaces->RenameSpace(*active, space.name);
+      }
+      const std::string container = spaces->GetSpaceContainer(*active);
+      AddItems(space.items, *active, container, 0, std::string(), 0);
+      AddOpenTabs(space.tabs, *active, container);
+      SelectTab(*active);
+      return;
+    }
     const std::optional<std::string> container = ContainerFor(space.profile);
-    for (const KoanWorkspaceController::SpaceInfo& info :
-         window_->spaces->GetSpaces()) {
-      if (info.name == space.name &&
-          (!container || info.container == *container)) {
+    for (const KoanWorkspaceController::SpaceInfo& info : spaces->GetSpaces()) {
+      if (info.name == space.name && info.container == container) {
         AddItems(space.items, info.id, info.container, 0, std::string(), 0);
         AddOpenTabs(space.tabs, info.id, info.container);
         SelectTab(info.id);
