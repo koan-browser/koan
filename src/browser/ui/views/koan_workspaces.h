@@ -208,6 +208,11 @@ class KoanWorkspaceController : public TabStripModelObserver,
   base::CallbackListSubscription AddSpacesChangedCallback(
       base::RepeatingClosure callback);
 
+  // Whether `space` (the window's one Space from before a session restore,
+  // or the one an import goes into) is still as the launch made it: the
+  // default name, no icon, theme or profile, and no tab pinned in it.
+  bool IsLaunchSpace(const tab_groups::TabGroupId& space) const;
+
   // Shows `space`, on its last active tab.
   void SwitchTo(const tab_groups::TabGroupId& space);
   // The next or previous Space, wrapping around like Zen.
@@ -473,10 +478,6 @@ class KoanWorkspaceController : public TabStripModelObserver,
   // restore adds no Space, #554). Only that Space, and only while it is the
   // launch's (IsLaunchSpace()); other Spaces made before the restore stay.
   void MergeStartupSpaceAfterRestore();
-  // Whether `space` (the window's one Space from before a session restore)
-  // is still as the launch made it: the default name, no icon, theme or
-  // profile, and no tab pinned in it.
-  bool IsLaunchSpace(const tab_groups::TabGroupId& space) const;
   // Writes the Space shown and the selected tab to the window's session
   // (kShownSpaceSessionKey) when they changed.
   void StoreShownInSession();

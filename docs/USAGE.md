@@ -1564,7 +1564,7 @@ list the browsers whose data Koan finds in your Mac's
 | Zen | bookmarks, history, form entries, and its Spaces and pinned tabs (below) |
 | Floorp, LibreWolf, Waterfox | bookmarks, history, form entries |
 | Arc | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions, and its Spaces and pinned tabs (below) |
-| Dia, Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium, Helium | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions; with All profiles, each profile as a Koan profile with its Space (below) |
+| Dia, Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium, Helium | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions, open tabs (below); with All profiles, each profile as a Koan profile with its Space (below) |
 | Safari, Firefox (Chromium's own) | bookmarks, history, and what Chromium brings from them |
 | A bookmarks HTML file | bookmarks |
 
@@ -1582,9 +1582,26 @@ shares anyway. Pick what to bring in the dialog, then Import.
   same name (one you already have of that name is reused), with a Space of
   that name in it, so each keeps its own cookies and logins from then on.
   The first one takes your window's own Space while that has no pinned
-  tabs. These Spaces start empty: Chromium keeps a profile's open and
-  pinned tabs in its session files, which Koan doesn't read. Sign in again
-  once in each; the dialog says so when it's done.
+  tabs. With **Open tabs** on, each Space gets its profile's open tabs
+  (below).
+  Sign in again once in each; the dialog says so when it's done.
+- **Open tabs** (Helium, Chrome and the other Chromium browsers but Arc,
+  whose Spaces bring its tabs; on in the dialog, where it shows when the
+  browser has a last session): the windows and tabs the browser had open
+  when it last quit, from its session files (Koan reads a copy). From one
+  profile they go in the Space you're in; it takes the profile's name only
+  if it is still Koan's untouched first Space and you named that profile
+  yourself (never "Person 1" or "Your Helium"). With All profiles each
+  profile's go in its own Space. Pinned tabs stay pinned. **Each tab group
+  becomes a folder with its name, and its tabs become pinned tabs in that
+  folder.** Every other tab comes as an ordinary tab, in order (the window
+  you used last first, then the others), each with its back and forward
+  history. The tab you had selected is the one shown; the others don't load
+  until you open them. A pinned tab the browser shows in every window
+  (Helium) comes once. New tab pages, `chrome://` pages and extensions'
+  pages are left out, and so are popups and app windows. Quit the browser
+  first: its session files are only complete once it has closed. A session
+  the browser saved only encrypted can't be read.
 - **Search engines**: only the ones you added in that browser (Settings >
   Search engines), not its built-in ones nor those it picked up from sites;
   one whose keyword or address Koan already has is skipped. **Form
@@ -1610,7 +1627,7 @@ shares anyway. Pick what to bring in the dialog, then Import.
   encrypts them with its own key and ties them to its own cookie store;
   Koan doesn't import cookies from any browser), extensions (installed per
   browser with their own data; reinstall them from the Chrome Web Store,
-  their settings stay behind) and open tabs.
+  their settings stay behind).
 
 If the bookmarks bar is empty the bookmarks go on it; otherwise into an
 "Imported from …" folder on it.

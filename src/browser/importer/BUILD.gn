@@ -17,9 +17,30 @@ source_set("spaces") {
   ]
   public_deps = [
     "//base",
+    "//components/sessions",
     "//url",
   ]
   deps = [ "//koan/browser:space_title" ]
+}
+
+# Another Chromium browser's open windows and tabs from its last session
+# (#646), as the Spaces' open tabs: upstream's session reader on a copy of
+# its session files. Unit-tested in //koan/test:koan_unittests.
+source_set("open_tabs") {
+  sources = [
+    "koan_imported_tabs.cc",
+    "koan_imported_tabs.h",
+  ]
+  public_deps = [
+    ":spaces",
+    "//base",
+    "//components/sessions",
+  ]
+  deps = [
+    ":sources",
+    "//components/tab_groups",
+    "//url",
+  ]
 }
 
 # Which browsers and profiles there are (pure, unit-tested in
@@ -36,6 +57,7 @@ source_set("sources") {
   deps = [
     ":spaces",
     "//chrome/common:ini_parser",
+    "//components/sessions",
     "//koan/browser:features",
   ]
   if (is_linux) {
@@ -87,6 +109,7 @@ source_set("importer") {
     "//components/user_data_importer/common",
   ]
   deps = [
+    ":open_tabs",
     ":reader",
     ":spaces",
     "//chrome/browser:browser_process",

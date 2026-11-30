@@ -11,12 +11,14 @@
 #include <utility>
 #include <vector>
 
+#include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/strings/string_util.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/task/task_traits.h"
 #include "base/task/thread_pool.h"
 #include "build/build_config.h"
@@ -32,6 +34,7 @@
 #include "koan/browser/importer/koan_import_platform.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
+#include "koan/browser/importer/koan_imported_tabs.h"
 #include "koan/browser/ui/views/koan_space_import.h"
 
 namespace koan::importer {
@@ -50,8 +53,11 @@ struct ProfileData {
   // Asked for (kSettingsImportItem, #647).
   std::optional<BrowserSettings> settings;
   // Asked for (kSpacesImportItem) and found (Arc), or a Space per profile
-  // (another browser's "All profiles").
+  // (another browser's "All profiles", for its Spaces or its open tabs).
   std::optional<ImportedSpaces> spaces;
+  // Each source profile's open tabs (kOpenTabsImportItem, #646), with its
+  // Space's name and profile: one entry per profile, never merged (#656).
+  std::vector<ImportedSpace> open_tabs;
 };
 
 // The browser's Safe Storage secret: from the keychain (macOS asks the
@@ -119,6 +125,49 @@ void AddProfileBookmarks(
     }
     out.push_back(std::move(entry));
   }
+}
+
+// The open tabs of each of `profiles` (#646), read one source profile at a
+// time (#656): for "All profiles" each in its Space (`spaces`, from
+// ChromiumProfileSpaces(), by folder) and that Space's profile; else the one
+// profile's for the window's active Space (no profile, the name the user
+// gave the source profile if any: WriteOpenTabs()).
+std::vector<ImportedSpace> ReadOpenTabsOf(
+    const std::vector<ProfileDir>& profiles,
+    bool all_profiles,
+    const std::optional<ImportedSpaces>& spaces) {
+  std::vector<ImportedSpace> open_tabs;
+  const auto read = [&](const base::FilePath& dir, std::u16string name,
+                        std::optional<std::u16string> profile) {
+    std::optional<ImportedSpace> space = ReadOpenTabs(dir);
+    if (space && !(space->items.empty() && space->tabs.empty())) {
+      space->name = std::move(name);
+      space->profile = std::move(profile);
+      open_tabs.push_back(std::move(*space));
+    }
+  };
+  if (!all_profiles) {
+    if (!profiles.empty()) {
+      // Never the browser's own name for a profile ("Your Helium").
+      read(profiles[0].path,
+           profiles[0].default_name ? std::u16string() : profiles[0].name,
+           std::nullopt);
+    }
+    return open_tabs;
+  }
+  if (!spaces) {
+    return open_tabs;
+  }
+  for (const ImportedSpace& space : spaces->spaces) {
+    const auto profile =
+        std::ranges::find_if(profiles, [&](const ProfileDir& dir) {
+          return dir.path.BaseName().AsUTF8Unsafe() == space.source_id;
+        });
+    if (profile != profiles.end()) {
+      read(profile->path, space.name, space.profile);
+    }
+  }
+  return open_tabs;
 }
 
 // On the thread pool: what `items` asks for from `source_path`, one
@@ -198,14 +247,18 @@ ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
   }
   // Another browser's "All profiles" (Helium's, Chrome's...; #607): a Space
   // per profile, each in its Koan profile.
+  // Their open tabs come in those Spaces too.
   if (all_profiles && browser && !browser->arc_sidebar &&
-      (items & kSpacesImportItem)) {
+      (items & (kSpacesImportItem | kOpenTabsImportItem))) {
     std::vector<ArcProfile> source_profiles;
     for (const ProfileDir& profile : profiles) {
       source_profiles.push_back({.dir = profile.path.BaseName().AsUTF8Unsafe(),
                                  .name = profile.name});
     }
     data.spaces = ChromiumProfileSpaces(source_profiles);
+  }
+  if ((items & kOpenTabsImportItem) && browser && !browser->arc_sidebar) {
+    data.open_tabs = ReadOpenTabsOf(profiles, all_profiles, data.spaces);
   }
   if (items & user_data_importer::HISTORY) {
     for (const ProfileDir& profile : profiles) {
@@ -268,22 +321,30 @@ ProfileData ReadProfile(const base::FilePath& source_path, uint16_t items) {
   return data;
 }
 
-// On the UI thread: makes the Spaces of `plan` in `profile`, as a step of
-// the import `bridge` reports. Chromium's import dialog counts an import that
-// ended no item as failed, so Spaces asked for without the bookmarks are
-// reported as the bookmarks' item (Arc calls its Essentials Favorites).
+// On the UI thread: makes the Spaces of `plan` (if any) in `profile`, then
+// each source profile's open tabs (`open_tabs`, #646) in its Space, as a step
+// of the import `bridge` reports. Chromium's import dialog counts an import
+// that ended no item as failed, so Spaces or tabs asked for without the
+// bookmarks are reported as the bookmarks' item (Arc calls its Essentials
+// Favorites).
 void WriteSpaces(const scoped_refptr<ImporterBridge>& bridge,
                  const base::WeakPtr<ExternalProcessImporterHost>& host,
                  const base::WeakPtr<Profile>& profile,
                  uint16_t items,
-                 const ImportedSpaces& plan) {
+                 const ImportedSpaces* plan,
+                 base::span<const ImportedSpace> open_tabs = {}) {
   const bool as_item = !(items & user_data_importer::FAVORITES);
   if (as_item) {
     bridge->NotifyItemStarted(user_data_importer::FAVORITES);
   }
-  if (profile) {
-    const size_t count = ImportSpaces(profile.get(), plan);
+  if (profile && plan) {
+    const size_t count = ImportSpaces(profile.get(), *plan);
     VLOG(1) << "Koan import: " << count << " Spaces";
+  }
+  for (const ImportedSpace& space : open_tabs) {
+    if (profile) {
+      WriteOpenTabs(profile.get(), space);
+    }
   }
   if (as_item && host) {
     bridge->NotifyItemEnded(user_data_importer::FAVORITES);
@@ -380,8 +441,12 @@ void WriteProfile(scoped_refptr<ImporterBridge> bridge,
   if (host && (items & kSettingsImportItem) && data.settings) {
     WriteSettings(bridge, host, profile, items, *data.settings);
   }
-  if (host && (items & kSpacesImportItem) && data.spaces) {
-    WriteSpaces(bridge, host, profile, items, *data.spaces);
+  const ImportedSpaces* plan =
+      (items & (kSpacesImportItem | kOpenTabsImportItem)) && data.spaces
+          ? &*data.spaces
+          : nullptr;
+  if (host && (plan || !data.open_tabs.empty())) {
+    WriteSpaces(bridge, host, profile, items, plan, data.open_tabs);
   }
   if (host) {
     bridge->NotifyEnded();
@@ -396,7 +461,7 @@ void EndZenSpacesImport(scoped_refptr<ImporterBridge> bridge,
   if (!host) {
     return;
   }
-  WriteSpaces(bridge, host, profile, kSpacesImportItem, plan);
+  WriteSpaces(bridge, host, profile, kSpacesImportItem, &plan);
   if (host) {
     bridge->NotifyEnded();
   }
@@ -430,12 +495,15 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
     scoped_refptr<ImporterBridge> bridge =
         base::MakeRefCounted<InProcessImporterBridge>(writer, host);
     bridge->NotifyStarted();
-    base::ThreadPool::PostTaskAndReplyWithResult(
-        FROM_HERE, kReadTraits,
-        base::BindOnce(&ReadProfile, source.source_path, items),
-        base::BindOnce(&WriteProfile, std::move(bridge), std::move(host),
-                       base::WrapRefCounted(writer), profile->GetWeakPtr(),
-                       items, source.importer_name));
+    // A thread of its own: upstream's session reader (the open tabs,
+    // koan_imported_tabs.h) needs a SingleThreadTaskRunner.
+    base::ThreadPool::CreateSingleThreadTaskRunner(
+        kReadTraits, base::SingleThreadTaskRunnerThreadMode::DEDICATED)
+        ->PostTaskAndReplyWithResult(
+            FROM_HERE, base::BindOnce(&ReadProfile, source.source_path, items),
+            base::BindOnce(&WriteProfile, std::move(bridge), std::move(host),
+                           base::WrapRefCounted(writer), profile->GetWeakPtr(),
+                           items, source.importer_name));
     return true;
   }
   // Zen's Spaces (a Firefox-format source): never for the utility process.

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -25,12 +26,15 @@
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_writer.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/path_service.h"
 #include "base/run_loop.h"
 #include "base/strings/cstring_view.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/test/run_until.h"
 #include "base/threading/thread_restrictions.h"
 #include "base/time/time.h"
@@ -46,6 +50,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/zoom/chrome_zoom_level_prefs.h"
@@ -71,9 +76,21 @@
 #include "components/search_engines/template_url_data.h"
 #include "components/search_engines/template_url_data_util.h"
 #include "components/search_engines/template_url_service.h"
+#include "components/sessions/core/command_storage_backend.h"
+#include "components/sessions/core/command_storage_manager.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
+#include "components/sessions/core/session_command.h"
+#include "components/sessions/core/session_id.h"
+#include "components/sessions/core/session_service_commands.h"
+#include "components/sessions/core/session_types.h"
+#include "components/tab_groups/tab_group_color.h"
+#include "components/tab_groups/tab_group_id.h"
+#include "components/tab_groups/tab_group_visual_data.h"
+#include "components/tabs/public/tab_group.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/user_data_importer/common/importer_data_types.h"
 #include "content/public/browser/host_zoom_map.h"
+#include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "crypto/aes_cbc.h"
@@ -94,6 +111,7 @@
 #include "sql/database.h"
 #include "sql/statement.h"
 #include "testing/gmock/include/gmock/gmock.h"
+#include "ui/gfx/range/range.h"
 #include "url/gurl.h"
 
 namespace koan {
@@ -927,6 +945,124 @@ IN_PROC_BROWSER_TEST_F(KoanImportBrowserTest, ImportsOnlyTheItemsAsked) {
   Import(Find(u"Google Chrome"), user_data_importer::FAVORITES);
   EXPECT_TRUE(IsBookmarked(kChromeBookmark));
   EXPECT_FALSE(InHistory(kChromeHistory));
+}
+
+// Chrome's open windows and tabs (#646), from the session file Chrome wrote
+// when it last quit (written here with upstream's own writer): two windows,
+// a pinned tab, a tab group and a tab with back history.
+class KoanOpenTabsImportBrowserTest : public KoanImportBrowserTest {
+ protected:
+  void SetUpOnMainThread() override {
+    KoanImportBrowserTest::SetUpOnMainThread();
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    // "Person 1" as Chrome names a profile: not a name the user gave.
+    Write(root_.GetPath().AppendASCII(kChromeDir).AppendASCII("Local State"),
+          R"({"profile": {"last_used": "Default", "info_cache": {"Default":
+              {"name": "Person 1", "is_using_default_name": true}}}})");
+    std::vector<std::unique_ptr<sessions::SessionCommand>> commands;
+    const auto tab = [&](SessionID window, int index,
+                         std::vector<const char*> urls) {
+      const SessionID id = SessionID::NewUnique();
+      commands.push_back(sessions::CreateSetTabWindowCommand(window, id));
+      commands.push_back(sessions::CreateSetTabIndexInWindowCommand(id, index));
+      for (size_t i = 0; i < urls.size(); ++i) {
+        sessions::SerializedNavigationEntry navigation;
+        navigation.set_index(static_cast<int>(i));
+        navigation.set_virtual_url(GURL(urls[i]));
+        commands.push_back(
+            sessions::CreateUpdateTabNavigationCommand(id, navigation));
+      }
+      commands.push_back(sessions::CreateSetSelectedNavigationIndexCommand(
+          id, static_cast<int>(urls.size()) - 1));
+      return id;
+    };
+    const SessionID main = SessionID::NewUnique();
+    commands.push_back(sessions::CreateSetWindowTypeCommand(
+        main, sessions::SessionWindow::TYPE_NORMAL));
+    commands.push_back(
+        sessions::CreatePinnedStateCommand(tab(main, 0, {kOpenPinned}), true));
+    tab(main, 1, {kOpenBack, kOpenHistory});
+    const tab_groups::TabGroupId group = tab_groups::TabGroupId::GenerateNew();
+    commands.push_back(
+        sessions::CreateTabGroupCommand(tab(main, 2, {kOpenGrouped}), group));
+    const tab_groups::TabGroupVisualData visual_data(
+        u"Reading", tab_groups::TabGroupColorId::kBlue);
+    commands.push_back(
+        sessions::CreateTabGroupMetadataUpdateCommand(group, &visual_data));
+    tab(main, 3, {kOpenSelected});
+    commands.push_back(sessions::CreateSetSelectedTabInWindowCommand(main, 3));
+    const SessionID other = SessionID::NewUnique();
+    commands.push_back(sessions::CreateSetWindowTypeCommand(
+        other, sessions::SessionWindow::TYPE_NORMAL));
+    tab(other, 0, {kOpenOther});
+    commands.push_back(sessions::CreateSetActiveWindowCommand(main));
+    auto backend = base::MakeRefCounted<sessions::CommandStorageBackend>(
+        base::SequencedTaskRunner::GetCurrentDefault(),
+        root_.GetPath().AppendASCII(kChromeDir).AppendASCII("Default"),
+        sessions::CommandStorageManager::SessionType::kSessionRestore,
+        /*encryptor=*/nullptr);
+    backend->AppendCommands(std::move(commands), /*truncate=*/true,
+                            base::DoNothing());
+  }
+
+  static constexpr char kOpenPinned[] = "https://open-pinned.example/";
+  static constexpr char kOpenBack[] = "https://open-back.example/";
+  static constexpr char kOpenHistory[] = "https://open-history.example/";
+  static constexpr char kOpenGrouped[] = "https://open-grouped.example/";
+  static constexpr char kOpenSelected[] = "https://open-selected.example/";
+  static constexpr char kOpenOther[] = "https://open-other.example/";
+};
+
+// The one profile's tabs in the window's own Space, which keeps its name
+// (Chrome's "Person 1" isn't the user's): the pinned tab pinned, the group as
+// a folder, then every window's other tabs in order as ordinary tabs,
+// unloaded but the selected one.
+IN_PROC_BROWSER_TEST_F(KoanOpenTabsImportBrowserTest, ImportsOpenTabs) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  const SourceProfile chrome = Find(u"Google Chrome");
+  ASSERT_TRUE(chrome.services_supported & importer::kOpenTabsImportItem);
+  Import(chrome, importer::kOpenTabsImportItem);
+  EXPECT_THAT(SpaceNames(browser()), testing::ElementsAre(u"Space"));
+  KoanWorkspaceController* spaces = GetSpaces(browser());
+  ASSERT_TRUE(spaces);
+  const tab_groups::TabGroupId space = spaces->GetSpaces()[0].id;
+
+  TabStripModel* model = browser()->GetTabStripModel();
+  std::vector<std::string> urls;
+  const gfx::Range range = model->group_model()->GetTabGroup(space)->ListTabs();
+  for (size_t i = range.start(); i < range.end(); ++i) {
+    urls.push_back(
+        model->GetWebContentsAt(static_cast<int>(i))->GetVisibleURL().spec());
+  }
+  // The window's own tab stays after them.
+  ASSERT_GE(urls.size(), 5u);
+  urls.resize(5);
+  EXPECT_EQ(urls,
+            (std::vector<std::string>{kOpenPinned, kOpenGrouped, kOpenHistory,
+                                      kOpenSelected, kOpenOther}));
+
+  tabs::TabInterface* pinned = PinnedTab(kOpenPinned);
+  ASSERT_TRUE(pinned);
+  EXPECT_TRUE(IsPinnedInSpace(pinned));
+  EXPECT_EQ(space, SpaceOf(pinned));
+  KoanFolderController* folders = Controller()->folders();
+  ASSERT_TRUE(folders);
+  const std::vector<KoanFolderController::Entry> entries =
+      folders->GetFolders(space);
+  ASSERT_EQ(1u, entries.size());
+  EXPECT_EQ(u"Reading", folders->GetFolder(entries[0].id)->name);
+  EXPECT_EQ(entries[0].id, folders->GetFolderOf(PinnedTab(kOpenGrouped)));
+  // The other window's tab is an ordinary tab.
+  EXPECT_FALSE(PinnedTab(kOpenOther));
+
+  // The open tab keeps its back history and isn't pinned.
+  tabs::TabInterface* history_tab =
+      model->GetTabAtIndex(static_cast<int>(range.start()) + 2);
+  EXPECT_FALSE(IsPinnedInSpace(history_tab));
+  EXPECT_EQ(2, history_tab->GetContents()->GetController().GetEntryCount());
+  // The selected tab is the window's now.
+  EXPECT_EQ(GURL(kOpenSelected),
+            model->GetActiveWebContents()->GetVisibleURL());
 }
 
 #if BUILDFLAG(IS_MAC)

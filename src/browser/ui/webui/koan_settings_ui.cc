@@ -275,6 +275,8 @@ void ExtendSettingsUI(content::WebUI& web_ui,
   // Another Chromium browser's settings (#647): its default search engine,
   // site permissions, zoom levels, addresses and cards.
   source.AddString("koanImportSettings", "Settings and site permissions");
+  // Another Chromium browser's last session (#646).
+  source.AddString("koanImportOpenTabs", "Open tabs");
   // Its last step after an import whose Spaces have their own profiles
   // (Arc's, #481): cookies don't come along.
   source.AddString("koanImportSpaceProfiles",
@@ -307,6 +309,8 @@ void AddImportDialogItems(uint16_t services_supported,
       spaces && (services_supported & importer::kSpaceProfilesNote) != 0);
   browser_profile.Set("koanSettings", (services_supported &
                                        importer::kSettingsImportItem) != 0);
+  browser_profile.Set("koanOpenTabs", (services_supported &
+                                       importer::kOpenTabsImportItem) != 0);
 }
 
 uint16_t GetImportDialogItems(const base::DictValue& types) {
@@ -316,6 +320,9 @@ uint16_t GetImportDialogItems(const base::DictValue& types) {
   }
   if (types.FindBool(prefs::kImportDialogSettings).value_or(false)) {
     items |= importer::kSettingsImportItem;
+  }
+  if (types.FindBool(prefs::kImportDialogOpenTabs).value_or(false)) {
+    items |= importer::kOpenTabsImportItem;
   }
   return items;
 }

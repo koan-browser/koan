@@ -96,7 +96,8 @@ TEST(KoanImportSourcesTest, LocalState) {
       R"({"profile": {"last_used": "Profile 2",
           "profiles_order": ["Default", "Profile 2", "../evil"],
           "info_cache": {"Default": {"name": "Personal"},
-                         "Profile 2": {"name": "Work"},
+                         "Profile 2": {"name": "Work",
+                                       "is_using_default_name": false},
                          "Profile 3": {"name": "Old"}}}})",
       dir);
   ASSERT_EQ(3u, profiles.size());
@@ -105,6 +106,15 @@ TEST(KoanImportSourcesTest, LocalState) {
   EXPECT_EQ(dir.AppendASCII("Default"), profiles[1].path);
   EXPECT_EQ(u"Personal", profiles[1].name);
   EXPECT_EQ(dir.AppendASCII("Profile 3"), profiles[2].path);
+  EXPECT_FALSE(profiles[0].default_name);
+
+  // A name the browser gave (Helium's "Your Helium").
+  profiles = ParseLocalState(
+      R"({"profile": {"info_cache": {"Default": {"name": "Your Helium",
+          "is_using_default_name": true}}}})",
+      dir);
+  ASSERT_EQ(1u, profiles.size());
+  EXPECT_TRUE(profiles[0].default_name);
 
   // No Local State: the default profile.
   profiles = ParseLocalState("", dir);

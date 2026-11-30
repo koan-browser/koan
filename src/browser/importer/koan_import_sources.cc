@@ -16,6 +16,7 @@
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/files/file.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include "base/memory/raw_ptr.h"
@@ -30,6 +31,7 @@
 #include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/common/ini_parser.h"
+#include "components/sessions/core/session_constants.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "koan/browser/koan_switches.h"
 
@@ -48,6 +50,7 @@ static_assert(user_data_importer::TYPE_FIREFOX != kChromiumImporterType &&
 static_assert(user_data_importer::ALL < kSpacesImportItem);
 static_assert(kSpacesImportItem < kSpaceProfilesNote);
 static_assert(kSpaceProfilesNote < kSettingsImportItem);
+static_assert(kSpaceProfilesNote < kOpenTabsImportItem);
 
 #if BUILDFLAG(IS_MAC)
 // Zen first: Koan is for people leaving Zen and Arc (#348). Data folders and
@@ -355,6 +358,18 @@ base::Time LastModified(const base::FilePath& path) {
   return base::GetFileInfo(path, &info) ? info.last_modified : base::Time();
 }
 
+// Whether a Chromium profile has a session file (its last session's open
+// windows and tabs, #646).
+bool HasSessionFile(const base::FilePath& profile_dir) {
+  return !base::FileEnumerator(
+              profile_dir.Append(sessions::kSessionsDirectory),
+              /*recursive=*/false, base::FileEnumerator::FILES,
+              base::FilePath::StringType(sessions::kSessionFileNamePrefix) +
+                  FILE_PATH_LITERAL("_*"))
+              .Next()
+              .empty();
+}
+
 // A profile folder's data file whose time says when it was last used, or
 // empty if it has no data to import.
 base::FilePath DataFileOf(Engine engine, const base::FilePath& profile_dir) {
@@ -584,6 +599,8 @@ std::vector<ProfileDir> ParseLocalState(std::string_view json,
       if (const std::string* name = info->FindString("name")) {
         profile.name = base::UTF8ToUTF16(*name);
       }
+      profile.default_name =
+          info->FindBool("is_using_default_name").value_or(false);
     }
     profiles.push_back(std::move(profile));
   }
@@ -667,6 +684,10 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
             base::PathExists(data_dir.DirName().AppendASCII(kArcSidebarFile))) {
           source.services_supported |= kSpacesImportItem;
         }
+        // Its open tabs (#646); Arc's are its Spaces'.
+        if (!browser.arc_sidebar && HasSessionFile(source.source_path)) {
+          source.services_supported |= kOpenTabsImportItem;
+        }
       }
       entry.sources.push_back(std::move(source));
     }
@@ -709,6 +730,11 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
         // Another browser's profiles as Koan's, a Space each (#607); their
         // logins don't come along.
         all.services_supported |= kSpacesImportItem | kSpaceProfilesNote;
+        // Every profile's open tabs (#646), if any has some.
+        for (const SourceProfile& source : entry.sources) {
+          all.services_supported |=
+              source.services_supported & kOpenTabsImportItem;
+        }
       }
       entry.sources.insert(entry.sources.begin(), std::move(all));
       if (entry.browser->arc_sidebar) {

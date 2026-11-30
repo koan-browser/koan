@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts b/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
-index 89321068222f0387855a126a3fd8ea2deca1a4bf..dcdd92196d515ed5c46004b34b89ee201bcf3e71 100644
+index 89321068222f0387855a126a3fd8ea2deca1a4bf..341e44cf63bbf0c29eead47a0f7025f3791e7120 100644
 --- a/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
 +++ b/chrome/browser/resources/settings/people_page/import_data_dialog.html.ts
 @@ -23,6 +23,11 @@ export function getHtml(this: SettingsImportDataDialogElement) {
@@ -14,7 +14,7 @@ index 89321068222f0387855a126a3fd8ea2deca1a4bf..dcdd92196d515ed5c46004b34b89ee20
          </div>
  
          <div ?hidden="${this.hasImportStatus_(ImportDataStatus.SUCCEEDED)}">
-@@ -70,6 +75,18 @@ export function getHtml(this: SettingsImportDataDialogElement) {
+@@ -70,6 +75,24 @@ export function getHtml(this: SettingsImportDataDialogElement) {
                  pref-key="import_dialog_autofill_form_data"
                  label="$i18n{importAutofillFormData}" no-set-pref>
              </settings-checkbox>
@@ -29,6 +29,12 @@ index 89321068222f0387855a126a3fd8ea2deca1a4bf..dcdd92196d515ed5c46004b34b89ee20
 +                ?hidden="${!this.selected_.koanSettings}"
 +                pref-key="koan.import_dialog.settings"
 +                label="$i18n{koanImportSettings}" no-set-pref>
++            </settings-checkbox>
++            <!-- Koan: open tabs (koan_settings_ui.h). -->
++            <settings-checkbox id="koanImportDialogOpenTabs"
++                ?hidden="${!this.selected_.koanOpenTabs}"
++                pref-key="koan.import_dialog.open_tabs"
++                label="$i18n{koanImportOpenTabs}" no-set-pref>
 +            </settings-checkbox>
            </div>
          </div>
