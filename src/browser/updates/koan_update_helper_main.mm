@@ -89,6 +89,8 @@ constexpr base::TimeDelta kIdleTimeout = base::Seconds(30);
 // confirmed itself (kConfirmDelay after its first window).
 constexpr base::TimeDelta kWatchTimeout = base::Minutes(2);
 constexpr base::TimeDelta kPollInterval = base::Milliseconds(250);
+// How often a wait for the app's other processes says what it waits for.
+constexpr base::TimeDelta kStillRunningLogInterval = base::Seconds(5);
 // How long LaunchServices gets to open the app.
 constexpr base::TimeDelta kOpenTimeout = base::Seconds(30);
 // How long the new version gets to print its version.
@@ -147,30 +149,49 @@ void WaitForParentExit(pid_t pid) {
   HANDLE_EINTR(kevent(queue.get(), nullptr, 0, &event, 1, nullptr));
 }
 
-// Whether a process other than this one keeps the helper from replacing
-// `app` (BlocksSwap(); proc_pidpath() gives resolved paths).
-bool AnyProcessBlocksSwap(const base::FilePath& app) {
+// A process other than this one that keeps the helper from replacing `app`
+// (BlocksSwap(); proc_pidpath() gives resolved paths), if any.
+std::optional<RunningProcess> ProcessBlockingSwap(const base::FilePath& app) {
   const base::FilePath resolved = base::MakeAbsoluteFilePath(app);
   const base::FilePath& running_from = resolved.empty() ? app : resolved;
   for (const RunningProcess& process : ListProcesses()) {
     if (process.pid != getpid() && BlocksSwap(running_from, process.path)) {
-      LOG(INFO) << "Still running from the app: " << process.pid << " "
-                << process.path;
-      return true;
+      return process;
     }
   }
-  return false;
+  return std::nullopt;
 }
 
+// Waits up to kIdleTimeout for nothing to run from `app`. Logs what it waits
+// for at the first poll, then every kStillRunningLogInterval, and how it
+// ended.
 bool WaitUntilNothingRunsFrom(const base::FilePath& app) {
-  const base::TimeTicks deadline = base::TimeTicks::Now() + kIdleTimeout;
-  while (AnyProcessBlocksSwap(app)) {
-    if (base::TimeTicks::Now() > deadline) {
+  const base::TimeTicks start = base::TimeTicks::Now();
+  base::TimeTicks next_log = start;
+  bool waited = false;
+  for (;;) {
+    const std::optional<RunningProcess> blocking = ProcessBlockingSwap(app);
+    const base::TimeTicks now = base::TimeTicks::Now();
+    if (!blocking) {
+      if (waited) {
+        LOG(INFO) << "Nothing runs from the app any more, after "
+                  << now - start;
+      }
+      return true;
+    }
+    if (now - start > kIdleTimeout) {
+      LOG(ERROR) << "Still running from the app after " << now - start << ": "
+                 << blocking->pid << " " << blocking->path;
       return false;
     }
+    if (now >= next_log) {
+      LOG(INFO) << "Still running from the app: " << blocking->pid << " "
+                << blocking->path;
+      next_log = now + kStillRunningLogInterval;
+    }
+    waited = true;
     base::PlatformThread::Sleep(kPollInterval);
   }
-  return true;
 }
 
 // Swaps the installed app and the staged copy in one rename. 0, or the
