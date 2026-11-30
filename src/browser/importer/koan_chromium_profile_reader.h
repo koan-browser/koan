@@ -6,7 +6,9 @@
 #define KOAN_BROWSER_IMPORTER_KOAN_CHROMIUM_PROFILE_READER_H_
 
 #include <array>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +19,7 @@
 #include "components/user_data_importer/common/imported_bookmark_entry.h"
 #include "components/user_data_importer/common/importer_data_types.h"
 #include "components/user_data_importer/common/importer_url_row.h"
+#include "url/gurl.h"
 
 namespace base {
 class ScopedTempDir;
@@ -102,6 +105,13 @@ std::vector<user_data_importer::ImportedBookmarkEntry> ParseArcSidebar(
 // URLs only).
 std::vector<user_data_importer::ImporterURLRow> ReadHistory(
     const base::FilePath& history_file);
+
+// The titles a History file has for `urls` (#698), by URL; pages it has no
+// title for are left out. One lookup per URL (the urls table's index), not
+// the whole table.
+std::map<GURL, std::u16string> ReadHistoryTitles(
+    const base::FilePath& history_file,
+    const std::set<GURL>& urls);
 
 // The saved passwords (and sites never to save for) of a Login Data file,
 // decrypted with `keys`. Forms of a scheme the importer can't take (digest,

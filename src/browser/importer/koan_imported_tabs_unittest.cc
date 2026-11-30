@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,7 +31,6 @@
 #include "components/tab_groups/tab_group_color.h"
 #include "components/tab_groups/tab_group_id.h"
 #include "components/tab_groups/tab_group_visual_data.h"
-#include "components/user_data_importer/common/importer_url_row.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -280,17 +280,14 @@ TEST_F(KoanImportedTabsTest, FillsMissingTitlesFromHistory) {
   open.current_navigation = 1;
   space.tabs.push_back(open);
 
-  std::vector<user_data_importer::ImporterURLRow> history;
-  for (const auto& [url, title] :
-       std::vector<std::pair<const char*, const char16_t*>>{
-           {"https://pinned.example/", u"Pinned page"},
-           {"https://back.example/", u"Back page"},
-           {"https://open.example/", u"History title"}}) {
-    user_data_importer::ImporterURLRow row{GURL(url)};
-    row.title = title;
-    history.push_back(row);
-  }
-  FillMissingTitles(history, space);
+  // The pages to look up: the untitled tab and back entry, not the titled.
+  EXPECT_EQ((std::set<GURL>{GURL("https://pinned.example/"),
+                            GURL("https://back.example/")}),
+            UntitledUrls(space));
+  FillMissingTitles({{GURL("https://pinned.example/"), u"Pinned page"},
+                     {GURL("https://back.example/"), u"Back page"},
+                     {GURL("https://open.example/"), u"History title"}},
+                    space);
 
   const ImportedItem& filled = space.items[0].children[0];
   EXPECT_EQ(u"Pinned page", filled.title);

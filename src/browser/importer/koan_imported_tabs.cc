@@ -175,15 +175,41 @@ void AddOpenTabs(
   std::ranges::move(folders, std::back_inserter(space.items));
 }
 
-void FillMissingTitles(
-    const std::vector<user_data_importer::ImporterURLRow>& history,
-    ImportedSpace& space) {
-  std::map<GURL, std::u16string> titles;
-  for (const user_data_importer::ImporterURLRow& row : history) {
-    if (!row.title.empty()) {
-      titles.emplace(row.url, row.title);
+namespace {
+
+// Runs `visit` on every tab (not folder) of `items`, folders' too.
+template <typename Items, typename Visit>
+void ForEachTab(Items& items, const Visit& visit) {
+  for (auto& item : items) {
+    if (item.is_folder) {
+      ForEachTab(item.children, visit);
+    } else {
+      visit(item);
     }
   }
+}
+
+}  // namespace
+
+std::set<GURL> UntitledUrls(const ImportedSpace& space) {
+  std::set<GURL> urls;
+  const auto add = [&](const ImportedItem& item) {
+    if (item.title.empty()) {
+      urls.insert(item.url);
+    }
+    for (const sessions::SerializedNavigationEntry& entry : item.navigations) {
+      if (entry.title().empty()) {
+        urls.insert(entry.virtual_url());
+      }
+    }
+  };
+  ForEachTab(space.items, add);
+  ForEachTab(space.tabs, add);
+  return urls;
+}
+
+void FillMissingTitles(const std::map<GURL, std::u16string>& titles,
+                       ImportedSpace& space) {
   if (titles.empty()) {
     return;
   }
@@ -191,24 +217,18 @@ void FillMissingTitles(
     const auto it = titles.find(url);
     return it == titles.end() ? std::u16string() : it->second;
   };
-  const auto fill = [&](auto& self, std::vector<ImportedItem>& items) -> void {
-    for (ImportedItem& item : items) {
-      if (item.is_folder) {
-        self(self, item.children);
-        continue;
-      }
-      for (sessions::SerializedNavigationEntry& entry : item.navigations) {
-        if (entry.title().empty()) {
-          entry.set_title(title_of(entry.virtual_url()));
-        }
-      }
-      if (item.title.empty()) {
-        item.title = title_of(item.url);
+  const auto fill = [&](ImportedItem& item) {
+    for (sessions::SerializedNavigationEntry& entry : item.navigations) {
+      if (entry.title().empty()) {
+        entry.set_title(title_of(entry.virtual_url()));
       }
     }
+    if (item.title.empty()) {
+      item.title = title_of(item.url);
+    }
   };
-  fill(fill, space.items);
-  fill(fill, space.tabs);
+  ForEachTab(space.items, fill);
+  ForEachTab(space.tabs, fill);
 }
 
 std::optional<ImportedSpace> ReadOpenTabs(const base::FilePath& profile_dir) {
@@ -249,10 +269,14 @@ std::optional<ImportedSpace> ReadOpenTabs(const base::FilePath& profile_dir) {
   }
   ImportedSpace space;
   AddOpenTabs(windows, active_window, space);
-  // Titles the session missed, from the same profile's history (its own
-  // copy: ReadHistory()).
-  FillMissingTitles(
-      ReadHistory(profile_dir.Append(FILE_PATH_LITERAL("History"))), space);
+  // Titles the session missed, from the same profile's history (a copy),
+  // looked up for those pages only.
+  if (const std::set<GURL> untitled = UntitledUrls(space); !untitled.empty()) {
+    FillMissingTitles(
+        ReadHistoryTitles(profile_dir.Append(FILE_PATH_LITERAL("History")),
+                          untitled),
+        space);
+  }
   return space;
 }
 

@@ -5,6 +5,7 @@
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
 
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -277,6 +278,17 @@ TEST(KoanChromiumProfileReaderTest, History) {
   EXPECT_TRUE(rows[1].hidden);
 
   EXPECT_TRUE(ReadHistory(dir.GetPath().AppendASCII("missing")).empty());
+
+  // Only the pages asked for (#698), and only those with a title.
+  const std::map<GURL, std::u16string> titles = ReadHistoryTitles(
+      file, {GURL("https://example.com/"), GURL("https://unknown.example/")});
+  EXPECT_EQ((std::map<GURL, std::u16string>{
+                {GURL("https://example.com/"), u"Example"}}),
+            titles);
+  EXPECT_TRUE(ReadHistoryTitles(file, {}).empty());
+  EXPECT_TRUE(ReadHistoryTitles(dir.GetPath().AppendASCII("missing"),
+                                {GURL("https://example.com/")})
+                  .empty());
 }
 
 TEST(KoanChromiumProfileReaderTest, Logins) {

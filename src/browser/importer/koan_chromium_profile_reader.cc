@@ -294,6 +294,31 @@ std::vector<ImporterURLRow> ReadHistory(const base::FilePath& history_file) {
   return rows;
 }
 
+std::map<GURL, std::u16string> ReadHistoryTitles(
+    const base::FilePath& history_file,
+    const std::set<GURL>& urls) {
+  std::map<GURL, std::u16string> titles;
+  base::ScopedTempDir temp_dir;
+  sql::Database db(kDatabaseTag);
+  static constexpr char kQuery[] = "SELECT title FROM urls WHERE url = ?";
+  if (urls.empty() || !OpenCopy(history_file, temp_dir, db) ||
+      !db.IsSQLValid(kQuery)) {
+    return titles;
+  }
+  sql::Statement s(db.GetUniqueStatement(kQuery));
+  for (const GURL& url : urls) {
+    s.Reset(/*clear_bound_vars=*/true);
+    s.BindString(0, url.spec());
+    if (s.Step()) {
+      std::u16string title = s.ColumnString16(0);
+      if (!title.empty()) {
+        titles.emplace(url, std::move(title));
+      }
+    }
+  }
+  return titles;
+}
+
 std::vector<ImportedPasswordForm> ReadLogins(
     const base::FilePath& login_data_file,
     base::span<const PasswordKey> keys) {
