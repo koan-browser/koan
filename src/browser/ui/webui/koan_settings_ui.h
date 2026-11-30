@@ -36,8 +36,8 @@ void ExtendSettingsUI(content::WebUI& web_ui, content::WebUIDataSource& source);
 // dialog's BrowserProfile ("koanSpaces": Spaces and pinned tabs, the
 // checkbox of import_data_dialog.html.ts's hook; "koanSpaceProfiles": its
 // Spaces have their own profiles, said on the last step; "koanSettings":
-// Settings and site permissions, #647; "koanOpenTabs": open tabs, #646); and
-// the Koan items
+// Settings and site permissions, #647; "koanOpenTabs": open tabs, #646;
+// "koanCookies": cookies and site data, #644); and the Koan items
 // the dialog's checkboxes ask for (`types`: each checkbox's pref name, whether
 // it is checked).
 void AddImportDialogItems(uint16_t services_supported,

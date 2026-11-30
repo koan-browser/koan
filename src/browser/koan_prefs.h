@@ -435,6 +435,9 @@ inline constexpr char kImportDialogSettings[] = "koan.import_dialog.settings";
 // Its "Open tabs" checkbox (#646), the same way. Named in the hook patch to
 // import_data_dialog.html.ts: keep the name there.
 inline constexpr char kImportDialogOpenTabs[] = "koan.import_dialog.open_tabs";
+// Its "Cookies and site data (stay signed in)" checkbox (#644; upstream's
+// COOKIES item), the same way.
+inline constexpr char kImportDialogCookies[] = "koan.import_dialog.cookies";
 
 // How many crashes in a row were restored silently (koan_crash_restore.h):
 // 0 after a clean launch; and when the last silent restore was a while ago.

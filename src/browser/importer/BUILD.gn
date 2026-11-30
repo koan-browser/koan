@@ -68,17 +68,21 @@ source_set("sources") {
 
 # Reading a Chromium-format profile (pure, unit-tested): its data and, for
 # "Settings and site permissions" (#647), its Preferences and Web Data
-# settings.
+# settings; its cookies and site storage too (koan_chromium_site_data.h,
+# #644).
 source_set("reader") {
   sources = [
     "koan_chromium_profile_reader.cc",
     "koan_chromium_profile_reader.h",
     "koan_chromium_settings_reader.cc",
     "koan_chromium_settings_reader.h",
+    "koan_chromium_site_data.cc",
+    "koan_chromium_site_data.h",
   ]
   public_deps = [
     "//base",
     "//components/user_data_importer/common",
+    "//net",
   ]
   deps = [
     ":spaces",
@@ -102,6 +106,8 @@ source_set("importer") {
     "koan_chromium_settings_writer.cc",
     "koan_chromium_settings_writer.h",
     "koan_import_platform.h",
+    "koan_site_data_import.cc",
+    "koan_site_data_import.h",
   ]
   public_deps = [
     ":sources",
@@ -112,6 +118,7 @@ source_set("importer") {
     ":open_tabs",
     ":reader",
     ":spaces",
+    "//base/version_info",
     "//chrome/browser:browser_process",
     "//chrome/browser/autofill",
     "//chrome/browser/content_settings:content_settings_factory",
@@ -131,7 +138,13 @@ source_set("importer") {
     "//components/translate/core/browser:translate_pref_names",
     "//content/public/browser",
     "//koan/browser:features",
+    "//koan/browser:prefs",
+    "//koan/browser/containers:partition",
+    "//koan/browser/containers:user_containers",
     "//koan/browser/ui/views",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
     "//url",
   ]
   if (is_mac) {

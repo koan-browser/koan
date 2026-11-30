@@ -278,11 +278,20 @@ void ExtendSettingsUI(content::WebUI& web_ui,
   // Another Chromium browser's last session (#646).
   source.AddString("koanImportOpenTabs", "Open tabs");
   // Its last step after an import whose Spaces have their own profiles
-  // (Arc's, #481): cookies don't come along.
+  // (Arc's, #481).
   source.AddString("koanImportSpaceProfiles",
                    "If you brought your Spaces, they keep their separate "
-                   "profiles. Sign in again in each: logins don't come "
-                   "along.");
+                   "profiles.");
+  // Upstream's unused COOKIES item, Koan's (#644): the cookies keep the user
+  // signed in; the rest of the site data comes only into a profile the
+  // import made (koan_site_data_import.h), which the last step says.
+  source.AddString("koanImportCookies",
+                   "Cookies and site data (stay signed in)");
+  source.AddString("koanImportCookiesNote",
+                   "If you brought cookies and site data, you stay signed in. "
+                   "A profile Koan already had got the cookies only: sites "
+                   "that keep you signed in with their stored data may ask "
+                   "you to sign in again there.");
   // Clear browsing data clears the Spaces' profiles too (#477,
   // koan::containers::RemoveUserContainersData()): the dialog says so.
   if (!profile->GetPrefs()->GetList(prefs::kUserContainers).empty()) {
@@ -311,6 +320,8 @@ void AddImportDialogItems(uint16_t services_supported,
                                        importer::kSettingsImportItem) != 0);
   browser_profile.Set("koanOpenTabs", (services_supported &
                                        importer::kOpenTabsImportItem) != 0);
+  browser_profile.Set("koanCookies",
+                      (services_supported & user_data_importer::COOKIES) != 0);
 }
 
 uint16_t GetImportDialogItems(const base::DictValue& types) {
@@ -323,6 +334,9 @@ uint16_t GetImportDialogItems(const base::DictValue& types) {
   }
   if (types.FindBool(prefs::kImportDialogOpenTabs).value_or(false)) {
     items |= importer::kOpenTabsImportItem;
+  }
+  if (types.FindBool(prefs::kImportDialogCookies).value_or(false)) {
+    items |= user_data_importer::COOKIES;
   }
   return items;
 }

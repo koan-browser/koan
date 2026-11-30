@@ -13,6 +13,7 @@ test("koan_unittests") {
   sources = [
     "//koan/browser/importer/koan_chromium_profile_reader_unittest.cc",
     "//koan/browser/importer/koan_chromium_settings_reader_unittest.cc",
+    "//koan/browser/importer/koan_chromium_site_data_unittest.cc",
     "//koan/browser/importer/koan_import_sources_unittest.cc",
     "//koan/browser/importer/koan_imported_spaces_unittest.cc",
     "//koan/browser/importer/koan_imported_tabs_unittest.cc",

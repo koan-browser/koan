@@ -59,6 +59,13 @@ std::vector<PasswordKey> MacPasswordKeys(std::string_view keychain_secret);
 std::vector<PasswordKey> LinuxPasswordKeys(
     const std::optional<std::string>& keyring_secret);
 
+// A value os_crypt encrypted with one of `keys` (its prefix + AES-128-CBC
+// with a 16-space IV): a saved password, a cookie. Nullopt if it isn't one or
+// doesn't decrypt.
+std::optional<std::vector<uint8_t>> DecryptSafeStorage(
+    base::span<const uint8_t> encrypted,
+    base::span<const PasswordKey> keys);
+
 // A saved password's value (the prefix of one of `keys` + AES-128-CBC with a
 // 16-space IV, as os_crypt), or nullopt if it isn't one or doesn't decrypt.
 std::optional<std::u16string> DecryptPassword(
@@ -123,6 +130,13 @@ struct FormEntry {
 // The form entries of a Web Data file's autofill table (#607). Addresses and
 // cards (its other tables) are left out.
 std::vector<FormEntry> ReadFormEntries(const base::FilePath& web_data_file);
+
+// Opens a copy of the SQLite file `file` (with its journal or WAL) in
+// `temp_dir` as `db`: the browser may be running and hold it locked. For the
+// other readers of a profile's files (koan_chromium_site_data.h).
+bool OpenDatabaseCopy(const base::FilePath& file,
+                      base::ScopedTempDir& temp_dir,
+                      sql::Database& db);
 
 }  // namespace koan::importer
 

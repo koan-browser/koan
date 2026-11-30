@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-index ca628e702953f73b9fbebcdc716b845c7978f1ba..5a1303af87e18eb3b1438f83c9a6b9260801b927 100644
+index ca628e702953f73b9fbebcdc716b845c7978f1ba..eae2ef495b1f5e0eb7d6887c8d954da0b13d9ac7 100644
 --- a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
 +++ b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-@@ -19,6 +19,14 @@ export interface BrowserProfile {
+@@ -19,6 +19,16 @@ export interface BrowserProfile {
    passwords: boolean;
    search: boolean;
    autofillFormData: boolean;
@@ -14,6 +14,8 @@ index ca628e702953f73b9fbebcdc716b845c7978f1ba..5a1303af87e18eb3b1438f83c9a6b926
 +  koanSettings?: boolean;
 +  // Koan: open tabs (koan_settings_ui.h).
 +  koanOpenTabs?: boolean;
++  // Koan: cookies and site data (koan_settings_ui.h).
++  koanCookies?: boolean;
  }
  
  /**
