@@ -192,7 +192,7 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
         return;
       }
       // Already in Koan: left as the user has it.
-      ++result_.brought;
+      Brought(extension.id);
       ++next_;
     }
     RestoreUBlock();
@@ -293,7 +293,7 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
           base::StrCat({extension.name, " (its install failed)"}));
     } else {
       ApplyState(*installed, extension);
-      ++result_.brought;
+      Brought(extension.id);
       result_.installed_ids.push_back(extension.id);
     }
     ++next_;
@@ -507,7 +507,7 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
     }
     ublock_->id = kUBlockOriginId;
     ApplyState(*ublock, *ublock_);
-    ++result_.brought;
+    Brought(kUBlockOriginId);
     ublock_.reset();
     Finish();
   }
@@ -531,6 +531,12 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
       }
     }
     return ublock;
+  }
+
+  void Brought(const std::string& id) {
+    if (!std::ranges::contains(result_.brought_ids, id)) {
+      result_.brought_ids.push_back(id);
+    }
   }
 
   // Into the pending pref at the end, with when it was first kept (the
@@ -600,7 +606,7 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
         pending->Append(PendingExtensionToDict(extension));
       }
     }
-    VLOG(1) << "Koan import: " << result_.brought << " extensions, "
+    VLOG(1) << "Koan import: " << result_.brought_ids.size() << " extensions, "
             << result_.pending.size() << " pending, "
             << result_.not_brought.size() << " not brought";
     std::move(done_).Run(std::move(result_));

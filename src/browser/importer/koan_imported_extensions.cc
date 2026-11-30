@@ -600,7 +600,8 @@ std::u16string ExtensionImportSummary(
     size_t brought,
     base::span<const std::string> pending,
     base::span<const std::string> not_in_store,
-    base::span<const std::string> not_brought) {
+    base::span<const std::string> not_brought,
+    base::span<const std::string> welcome_closed) {
   std::vector<std::u16string> parts;
   if (brought) {
     parts.push_back(
@@ -626,6 +627,10 @@ std::u16string ExtensionImportSummary(
   }
   if (!not_brought.empty()) {
     parts.push_back(base::StrCat({u"Not brought: ", names(not_brought), u"."}));
+  }
+  if (!welcome_closed.empty()) {
+    parts.push_back(base::StrCat(
+        {u"Closed the tabs ", names(welcome_closed), u" opened on install."}));
   }
   return base::JoinString(parts, u" ");
 }

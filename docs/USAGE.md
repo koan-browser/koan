@@ -1737,7 +1737,11 @@ Pick what to bring in the dialog, then Import.
   go into a uBlock Origin you haven't changed since, never over your own
   filters, lists or trusted sites. With All profiles, each extension comes
   once (Koan's profiles share them) and is turned off in the Koan profiles
-  whose browser profile didn't have it. A toast says how it went.
+  whose browser profile didn't have it. The welcome, onboarding or "please
+  pay" tabs an extension opens when it is installed are closed at once (you
+  had set it up in the other browser). A toast says how it went: how many
+  extensions came (each once), which are still to come or not brought and
+  why, and whose install tabs were closed.
 - **What can't come along**: cookies from Firefox-based browsers and
   Safari (only Chromium-based ones' come along).
 

@@ -432,6 +432,11 @@ TEST(KoanImportedExtensionsTest, Summary) {
       u"when it next starts). Not brought (not in the Chrome Web Store): My "
       u"own, Edge only. Not brought: Foo (its install failed).",
       ExtensionImportSummary(3, pending, not_in_store, not_brought));
+  const std::vector<std::string> closed = {"Dark Reader"};
+  EXPECT_EQ(
+      u"Brought 2 extensions. Closed the tabs Dark Reader opened on "
+      u"install.",
+      ExtensionImportSummary(2, {}, {}, {}, closed));
 }
 
 TEST(KoanImportedExtensionsTest, PendingExpires) {

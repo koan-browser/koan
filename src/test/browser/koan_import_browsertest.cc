@@ -118,6 +118,7 @@
 #include "crypto/hash.h"
 #include "extensions/browser/api/storage/storage_area_namespace.h"
 #include "extensions/browser/api/storage/storage_frontend.h"
+#include "extensions/browser/extension_creator.h"
 #include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/permissions_manager.h"
@@ -142,6 +143,7 @@
 #include "koan/browser/ui/views/koan_bookmark_spaces.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_folder_controller.h"
+#include "koan/browser/ui/views/koan_import_summary.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_history_index.h"
@@ -2003,8 +2005,15 @@ class KoanExtensionsImportBrowserTest : public KoanImportBrowserTest {
 
   void SetUpCommandLine(base::CommandLine* command_line) override {
     KoanImportBrowserTest::SetUpCommandLine(command_line);
-    embedded_test_server()->ServeFilesFromSourceDirectory(
-        "chrome/test/data/extensions/api_test/webstore_inline_install");
+    // The store's CRXs, "<id>.crx": upstream's test one to start with.
+    {
+      base::ScopedAllowBlockingForTesting allow_blocking;
+      ASSERT_TRUE(store_.CreateUniqueTempDir());
+      ASSERT_TRUE(base::CopyFile(
+          TestStoreDir().AppendASCII("extension_with_host_permissions.crx"),
+          CrxOf(kExtensionId)));
+    }
+    embedded_test_server()->ServeFilesFromDirectory(store_.GetPath());
     ASSERT_TRUE(embedded_test_server()->InitializeAndListen());
     // A test store, as upstream's webstore installer tests have it. Its CRXs
     // carry no store publisher proof: the installer's check of it is off
@@ -2013,10 +2022,58 @@ class KoanExtensionsImportBrowserTest : public KoanImportBrowserTest {
                                     embedded_test_server()->GetURL("/").spec());
     command_line->AppendSwitchASCII(
         extensions::switches::kAppsGalleryDownloadURL,
-        embedded_test_server()
-            ->GetURL("/extension_with_host_permissions.crx")
-            .spec());
+        embedded_test_server()->GetURL("/%s.crx").spec());
   }
+
+  // Upstream's test-store folder: its CRXs and the key they're signed with.
+  static base::FilePath TestStoreDir() {
+    base::FilePath source_root;
+    CHECK(base::PathService::Get(base::DIR_SRC_TEST_DATA_ROOT, &source_root));
+    return source_root.AppendASCII(
+        "chrome/test/data/extensions/api_test/webstore_inline_install");
+  }
+
+  base::FilePath CrxOf(std::string_view id) {
+    return store_.GetPath().AppendASCII(base::StrCat({id, ".crx"}));
+  }
+
+  // Helium with "Personal" (Default) and "Work" (Profile 1), with the
+  // extensions.settings `personal` and `work` (JSON).
+  void WriteHelium(std::string_view personal, std::string_view work) {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    const base::FilePath helium = root_.GetPath().AppendASCII(kHeliumDir);
+    Write(helium.AppendASCII("Local State"),
+          R"({"profile": {"last_used": "Default",
+              "info_cache": {"Default": {"name": "Personal"},
+                             "Profile 1": {"name": "Work"}}}})");
+    for (const char* dir : {"Default", "Profile 1"}) {
+      Write(helium.AppendASCII(dir).AppendASCII("Bookmarks"),
+            R"({"roots": {}, "version": 1})");
+    }
+    Write(helium.AppendASCII("Default/Preferences"),
+          base::StrCat({R"({"extensions": {"settings": )", personal, "}}"}));
+    Write(helium.AppendASCII("Profile 1/Preferences"),
+          base::StrCat({R"({"extensions": {"settings": )", work, "}}"}));
+  }
+
+  SourceProfile HeliumAllProfiles() {
+    for (const SourceProfile& source : Detect()) {
+      if (source.importer_name == u"Helium" &&
+          source.profile == importer::kAllProfilesName) {
+        return source;
+      }
+    }
+    ADD_FAILURE() << "no Helium \"All profiles\"";
+    return SourceProfile();
+  }
+
+  // The store entry of the extension `kExtensionId`.
+  static std::string StoreEntry() {
+    return base::StrCat({R"({")", kExtensionId,
+                         R"(": {"location": 1, "from_webstore": true}})"});
+  }
+
+  base::ScopedTempDir store_;
 
   void SetUpOnMainThread() override {
     KoanImportBrowserTest::SetUpOnMainThread();
@@ -2197,31 +2254,8 @@ IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest, KeepsInstalledOnes) {
 // have it, and on in "Work"'s.
 IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
                        OffInTheProfilesThatHadNone) {
-  {
-    base::ScopedAllowBlockingForTesting allow_blocking;
-    const base::FilePath helium = root_.GetPath().AppendASCII(kHeliumDir);
-    Write(helium.AppendASCII("Local State"),
-          R"({"profile": {"last_used": "Default",
-              "info_cache": {"Default": {"name": "Personal"},
-                             "Profile 1": {"name": "Work"}}}})");
-    for (const char* dir : {"Default", "Profile 1"}) {
-      Write(helium.AppendASCII(dir).AppendASCII("Bookmarks"),
-            R"({"roots": {}, "version": 1})");
-    }
-    Write(helium.AppendASCII("Default/Preferences"), "{}");
-    Write(helium.AppendASCII("Profile 1/Preferences"),
-          base::StrCat({R"({"extensions": {"settings": {")", kExtensionId,
-                        R"(": {"location": 1, "from_webstore": true}}}})"}));
-  }
-  SourceProfile all;
-  for (const SourceProfile& source : Detect()) {
-    if (source.importer_name == u"Helium" &&
-        source.profile == importer::kAllProfilesName) {
-      all = source;
-    }
-  }
-  ASSERT_EQ(importer::kAllProfilesName, all.profile);
-  Import(all, importer::kExtensionsImportItem);
+  WriteHelium("{}", StoreEntry());
+  Import(HeliumAllProfiles(), importer::kExtensionsImportItem);
 
   Profile* profile = browser()->GetProfile();
   ASSERT_TRUE(
@@ -2317,6 +2351,76 @@ IN_PROC_BROWSER_TEST_F(KoanStagedSiteStorageBrowserTest, SwapsInStagedStorage) {
       base::test::RunUntil([&] { return ReplacedLocalStorage().empty(); }));
   EXPECT_EQ("fixture-local",
             ReadInOwnProfile("localStorage.getItem('koan-import')"));
+}
+
+// "All profiles" with an extension in both profiles: installed once, and the
+// summary counts it once (#696).
+IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
+                       CountsEachExtensionOnce) {
+  WriteHelium(StoreEntry(), StoreEntry());
+  Import(HeliumAllProfiles(), importer::kExtensionsImportItem);
+  ASSERT_TRUE(extensions::ExtensionRegistry::Get(browser()->GetProfile())
+                  ->enabled_extensions()
+                  .GetByID(kExtensionId));
+  EXPECT_EQ(u"Brought 1 extension.", LastExtensionImportSummaryForTesting());
+}
+
+// An imported extension that opens a page on install (a welcome, onboarding
+// or "please pay" page, #697): the tab is closed and the summary names it.
+IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
+                       ClosesTheTabsOpenedOnInstall) {
+  // Signed with the test store's key: the same id as kExtensionId.
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    base::ScopedTempDir source;
+    ASSERT_TRUE(source.CreateUniqueTempDir());
+    Write(source.GetPath().AppendASCII("manifest.json"),
+          R"({"name": "Welcome Test", "version": "1.0",
+              "manifest_version": 3,
+              "background": {"service_worker": "sw.js"}})");
+    Write(source.GetPath().AppendASCII("welcome.html"), "Welcome!");
+    Write(source.GetPath().AppendASCII("sw.js"),
+          R"(chrome.runtime.onInstalled.addListener(details => {
+               if (details.reason === 'install') {
+                 chrome.tabs.create({url: 'welcome.html'});
+               }
+             });)");
+    extensions::ExtensionCreator creator;
+    ASSERT_TRUE(creator.Run(
+        source.GetPath(), CrxOf(kExtensionId),
+        TestStoreDir().AppendASCII("extension_with_host_permissions.pem"),
+        base::FilePath(), extensions::ExtensionCreator::kOverwriteCRX))
+        << creator.error_message();
+  }
+  WriteHelium("{}", base::StrCat({R"({")", kExtensionId,
+                                  R"(": {"location": 1, "from_webstore": true,
+                                    "manifest": {"name": "Welcome Test"}}})"}));
+  ui_test_utils::AllBrowserTabAddedWaiter tab_added;
+  Import(HeliumAllProfiles(), importer::kExtensionsImportItem);
+  ASSERT_TRUE(extensions::ExtensionRegistry::Get(browser()->GetProfile())
+                  ->enabled_extensions()
+                  .GetByID(kExtensionId));
+
+  // Its page opens once its service worker runs, and goes at once.
+  content::WebContents* welcome = tab_added.Wait();
+  ASSERT_TRUE(welcome);
+  const GURL welcome_url(
+      base::StrCat({"chrome-extension://", kExtensionId, "/welcome.html"}));
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    TabStripModel* model = browser()->GetTabStripModel();
+    for (int i = 0; i < model->count(); ++i) {
+      if (model->GetWebContentsAt(i)->GetVisibleURL() == welcome_url) {
+        return false;
+      }
+    }
+    return true;
+  }));
+  // The summary, shown again once it is closed, says so.
+  EXPECT_TRUE(base::test::RunUntil([] {
+    return LastExtensionImportSummaryForTesting().find(
+               u"Closed the tabs Welcome Test opened on install.") !=
+           std::u16string::npos;
+  })) << LastExtensionImportSummaryForTesting();
 }
 
 }  // namespace koan
