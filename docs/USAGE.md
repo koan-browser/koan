@@ -1563,8 +1563,8 @@ list the browsers whose data Koan finds in your Mac's
 |---|---|
 | Zen | bookmarks, history, form entries, and its Spaces and pinned tabs (below) |
 | Floorp, LibreWolf, Waterfox | bookmarks, history, form entries |
-| Arc | bookmarks, history, saved passwords, search engines you added, form entries, and its Spaces and pinned tabs (below) |
-| Dia, Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium, Helium | bookmarks, history, saved passwords, search engines you added, form entries; with All profiles, each profile as a Koan profile with its Space (below) |
+| Arc | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions, and its Spaces and pinned tabs (below) |
+| Dia, Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium, Helium | bookmarks, history, saved passwords, search engines you added, form entries, settings and site permissions; with All profiles, each profile as a Koan profile with its Space (below) |
 | Safari, Firefox (Chromium's own) | bookmarks, history, and what Chromium brings from them |
 | A bookmarks HTML file | bookmarks |
 
@@ -1588,14 +1588,29 @@ shares anyway. Pick what to bring in the dialog, then Import.
 - **Search engines**: only the ones you added in that browser (Settings >
   Search engines), not its built-in ones nor those it picked up from sites;
   one whose keyword or address Koan already has is skipped. **Form
-  entries** are the values it suggests in forms; its saved addresses and
-  cards don't come along.
+  entries** are the values it suggests in forms.
+- **Settings and site permissions** (the Chromium-based browsers; on by
+  default in the dialog): its default search engine (Koan's own when it has
+  the same one, else added), its site exceptions (camera, microphone,
+  location, notifications, pop-ups, sound, clipboard, automatic downloads
+  and the other per-site choices of Site settings; not one-time or
+  temporary grants, and not over a choice you already made for that site
+  in Koan), the zoom of each site and the default zoom, its saved addresses
+  and cards (Settings > Autofill and passwords; a card's number is
+  decrypted with the same key as the passwords, so the same keychain
+  answer covers both; its security code stays behind) and IBANs, the
+  downloads folder (if it exists on this computer) and "Ask where to save
+  each file", "Continue where you left off" or the pages to open on
+  startup (opened as well as your session, which Koan keeps by default; not
+  "Open the New Tab page"), and the languages and translate settings. With All profiles,
+  the settings of the last-used profile, and every profile's site
+  exceptions, zoom levels, addresses and cards (once each). Not its sync
+  and account settings, nor its look.
 - **What can't come along**: cookies and signed-in sessions (each browser
   encrypts them with its own key and ties them to its own cookie store;
   Koan doesn't import cookies from any browser), extensions (installed per
   browser with their own data; reinstall them from the Chrome Web Store,
-  their settings stay behind), open tabs, site permissions and the browser's
-  settings.
+  their settings stay behind) and open tabs.
 
 If the bookmarks bar is empty the bookmarks go on it; otherwise into an
 "Imported from …" folder on it.

@@ -48,6 +48,15 @@ inline constexpr uint16_t kSpacesImportItem = 1 << 7;
 // that logins don't come along.
 inline constexpr uint16_t kSpaceProfilesNote = 1 << 8;
 
+// Koan's "Settings and site permissions" item (#647): a Chromium-based
+// browser's default search engine, site exceptions, zoom levels, addresses,
+// cards and a few settings (koan_chromium_settings_reader.h). As
+// kSpacesImportItem, past upstream's ImportItem bits and never sent to the
+// utility process: only Chromium-format sources, which Koan imports itself,
+// offer it. (Bits 9 and 10 are reserved for the extensions and open tabs of
+// #642.)
+inline constexpr uint16_t kSettingsImportItem = 1 << 11;
+
 // The profile name of a Chromium-based browser's "every profile in one run"
 // source (Arc's #481, the others' #631; Zen's "All profiles"), whose
 // source_path is the browser's "User Data" folder itself.

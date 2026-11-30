@@ -18,6 +18,14 @@
 #include "components/user_data_importer/common/importer_data_types.h"
 #include "components/user_data_importer/common/importer_url_row.h"
 
+namespace base {
+class ScopedTempDir;
+}  // namespace base
+
+namespace sql {
+class Database;
+}  // namespace sql
+
 // Reads another Chromium-based browser's profile folder (Arc, Chrome, Brave,
 // Edge...; #348) into the importer's types, for ProfileWriter: Bookmarks
 // (and AccountBookmarks) JSON, Arc's StorableSidebar.json, the History and
@@ -56,6 +64,13 @@ std::vector<PasswordKey> LinuxPasswordKeys(
 std::optional<std::u16string> DecryptPassword(
     base::span<const uint8_t> encrypted,
     base::span<const PasswordKey> keys);
+
+// Opens `file` from a copy in `temp_dir` (with its journal or WAL), which
+// `db` then holds: the browser may be running and hold it locked, and the
+// source's own files are never written to.
+bool OpenCopy(const base::FilePath& file,
+              base::ScopedTempDir& temp_dir,
+              sql::Database& db);
 
 // Chromium's times: microseconds since 1601 (base::Time's internal value).
 base::Time FromChromiumTime(int64_t microseconds);

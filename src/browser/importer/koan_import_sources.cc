@@ -47,6 +47,7 @@ static_assert(user_data_importer::TYPE_FIREFOX != kChromiumImporterType &&
 // Koan's Spaces item is none of upstream's.
 static_assert(user_data_importer::ALL < kSpacesImportItem);
 static_assert(kSpacesImportItem < kSpaceProfilesNote);
+static_assert(kSpaceProfilesNote < kSettingsImportItem);
 
 #if BUILDFLAG(IS_MAC)
 // Zen first: Koan is for people leaving Zen and Arc (#348). Data folders and
@@ -339,11 +340,12 @@ constexpr uint16_t kGeckoServices = user_data_importer::HISTORY |
 // A Chromium-based browser's saved passwords need its Safe Storage key: from
 // the keychain (macOS) or the keyring (Linux; without it, only those saved
 // without a keyring), or a test's key file. Its search engines and form
-// entries are in its Web Data (#607).
+// entries are in its Web Data (#607); its settings in its Preferences and
+// Web Data (#647).
 constexpr uint16_t kChromiumServices =
     user_data_importer::HISTORY | user_data_importer::FAVORITES |
     user_data_importer::PASSWORDS | user_data_importer::SEARCH_ENGINES |
-    user_data_importer::AUTOFILL_FORM_DATA;
+    user_data_importer::AUTOFILL_FORM_DATA | kSettingsImportItem;
 
 // A profiles.ini or a Local State is far smaller.
 constexpr size_t kMaxProfileListBytes = 16 * 1024 * 1024;

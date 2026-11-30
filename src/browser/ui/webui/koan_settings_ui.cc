@@ -272,6 +272,9 @@ void ExtendSettingsUI(content::WebUI& web_ui,
   // The import dialog's Koan checkbox (Zen's migration-zen-spaces-option-
   // label).
   source.AddString("koanImportSpaces", "Spaces and pinned tabs");
+  // Another Chromium browser's settings (#647): its default search engine,
+  // site permissions, zoom levels, addresses and cards.
+  source.AddString("koanImportSettings", "Settings and site permissions");
   // Its last step after an import whose Spaces have their own profiles
   // (Arc's, #481): cookies don't come along.
   source.AddString("koanImportSpaceProfiles",
@@ -302,12 +305,19 @@ void AddImportDialogItems(uint16_t services_supported,
   browser_profile.Set(
       "koanSpaceProfiles",
       spaces && (services_supported & importer::kSpaceProfilesNote) != 0);
+  browser_profile.Set("koanSettings", (services_supported &
+                                       importer::kSettingsImportItem) != 0);
 }
 
 uint16_t GetImportDialogItems(const base::DictValue& types) {
-  return types.FindBool(prefs::kImportDialogSpaces).value_or(false)
-             ? importer::kSpacesImportItem
-             : 0;
+  uint16_t items = 0;
+  if (types.FindBool(prefs::kImportDialogSpaces).value_or(false)) {
+    items |= importer::kSpacesImportItem;
+  }
+  if (types.FindBool(prefs::kImportDialogSettings).value_or(false)) {
+    items |= importer::kSettingsImportItem;
+  }
+  return items;
 }
 
 }  // namespace koan::settings

@@ -175,7 +175,7 @@ check('...its "Spaces and pinned tabs" is hidden for Chrome',
 // --- Importing, as the dialog's Import button (ImportDataHandler).
 const profiles = await evalIn(dialog, `import('chrome://resources/js/cr.js')
     .then(cr => cr.sendWithPromise('initializeImportDialog'))`) ?? [];
-async function importFrom(name, { history, bookmarks, passwords, spaces = false }) {
+async function importFrom(name, { history, bookmarks, passwords, spaces = false, settings = false }) {
   const index = profiles.find(p => p.name === name)?.index;
   if (index === undefined) return 'not listed';
   await evalIn(dialog, `import('chrome://resources/js/cr.js').then(cr => {
@@ -186,7 +186,8 @@ async function importFrom(name, { history, bookmarks, passwords, spaces = false 
     chrome.send('importData', [${index}, {
       import_dialog_history: ${history}, import_dialog_bookmarks: ${bookmarks},
       import_dialog_saved_passwords: ${passwords}, import_dialog_search_engine: false,
-      import_dialog_autofill_form_data: false, 'koan.import_dialog.spaces': ${spaces}}]);
+      import_dialog_autofill_form_data: false, 'koan.import_dialog.spaces': ${spaces},
+      'koan.import_dialog.settings': ${settings}}]);
     return true;
   })`);
   return waitFor(async () => {
@@ -220,6 +221,13 @@ check('The dialog offers Chrome\'s history, bookmarks and passwords',
       chromeEntry?.history && chromeEntry?.favorites && chromeEntry?.passwords, JSON.stringify(chromeEntry));
 check('Importing from Chrome succeeds',
       await importFrom('Google Chrome', { history: true, bookmarks: true, passwords: true }) === 'succeeded');
+// Settings and site permissions (#647): the Chromium-based browsers' only.
+check('The dialog offers settings for Chrome, not for Zen',
+      chromeEntry?.koanSettings === true && !profiles.find(p => p.name === 'Zen')?.koanSettings,
+      JSON.stringify(profiles.map(p => [p.name, p.koanSettings])));
+check('Importing Chrome\'s settings alone succeeds',
+      await importFrom('Google Chrome', { history: false, bookmarks: false, passwords: false,
+                                          settings: true }) === 'succeeded');
 if (zenOk) {
   const zenEntry = profiles.find(p => p.name === 'Zen');
   check('Zen offers history and bookmarks, no passwords (Chromium\'s Firefox importer on macOS)',

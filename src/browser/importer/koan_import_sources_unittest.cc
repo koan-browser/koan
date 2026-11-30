@@ -32,7 +32,7 @@ using user_data_importer::SourceProfile;
 constexpr uint16_t kChromiumData =
     user_data_importer::HISTORY | user_data_importer::FAVORITES |
     user_data_importer::PASSWORDS | user_data_importer::SEARCH_ENGINES |
-    user_data_importer::AUTOFILL_FORM_DATA;
+    user_data_importer::AUTOFILL_FORM_DATA | kSettingsImportItem;
 
 void Write(const base::FilePath& file, std::string_view contents) {
   ASSERT_TRUE(base::CreateDirectory(file.DirName()));
