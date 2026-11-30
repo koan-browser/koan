@@ -94,6 +94,53 @@ source_set("reader") {
   ]
 }
 
+# Another browser's extensions, their state and uBlock Origin's settings, for
+# the "Extensions and their settings" import (#645): pure, unit-tested in
+# //koan/test:koan_unittests; reads the source's LevelDB storage from a copy.
+source_set("extensions_reader") {
+  sources = [
+    "koan_imported_extensions.cc",
+    "koan_imported_extensions.h",
+    "koan_ublock_id.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    "//third_party/leveldatabase",
+    "//url",
+  ]
+}
+
+# Their install from the Chrome Web Store, with their state and storage, and
+# uBlock Origin's settings restored into Koan's built-in one
+# (koan_extension_import.h). Used by the import and, for the retry at a
+# window's start, by //koan/browser/ui/views.
+source_set("extensions") {
+  sources = [
+    "koan_extension_import.cc",
+    "koan_extension_import.h",
+  ]
+  public_deps = [
+    ":extensions_reader",
+    "//base",
+  ]
+  deps = [
+    "//chrome/browser/profiles:profile",
+    "//components/prefs",
+    "//components/update_client",
+    "//content/public/browser",
+    "//extensions/browser",
+    "//extensions/browser:crx_installer",
+    "//extensions/browser/api/storage",
+    "//extensions/common",
+    "//koan/browser:prefs",
+    "//net",
+    "//net/traffic_annotation",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+    "//url",
+  ]
+}
+
 # The hooks' side: Koan's sources in Chromium's ImporterList (importer_list.cc),
 # the Chromium-format import and the Spaces (external_process_importer_host.cc),
 # each source profile into its Koan profile (koan_import_targets.h),
@@ -118,6 +165,7 @@ source_set("importer") {
     "//components/user_data_importer/common",
   ]
   deps = [
+    ":extensions",
     ":open_tabs",
     ":reader",
     ":spaces",

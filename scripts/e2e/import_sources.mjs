@@ -21,7 +21,10 @@
 // - "Spaces and pinned tabs" (#363) is offered for Zen and Arc only, in the
 //   welcome and in the dialog, and brings their Spaces, pinned tabs and
 //   folders (kept for the next start in koan.workspaces.list and
-//   koan.folders.list).
+//   koan.folders.list);
+// - "Extensions and their settings" (#645) is offered for the Chromium-based
+//   browsers only (its install needs the store: koan_import_browsertest.cc
+//   and the hands-on test cover it).
 // The C++ side is koan_import_browsertest.cc; this checks the pages.
 //
 //   scripts/e2e/run.sh import_sources      (scripts/mac/suite.sh on the Mac)
@@ -181,6 +184,14 @@ const spacesBox = () => evalIn(dialog, `(() => {
 const chromeBox = await spacesBox();
 check('...its "Spaces and pinned tabs" is hidden for Chrome',
       chromeBox?.hidden === true && chromeBox?.label === 'Spaces and pinned tabs', JSON.stringify(chromeBox));
+// Its "Extensions and their settings" (#645): shown for Chrome.
+const extensionsBox = await evalIn(dialog, `(() => {
+  const box = window.__deepQuery('#koanImportDialogExtensions');
+  return box ? { hidden: box.hidden, label: box.label } : null;
+})()`);
+check('...its "Extensions and their settings" is shown for Chrome',
+      extensionsBox?.hidden === false && extensionsBox?.label === 'Extensions and their settings',
+      JSON.stringify(extensionsBox));
 
 // --- Importing, as the dialog's Import button (ImportDataHandler).
 const profiles = await evalIn(dialog, `import('chrome://resources/js/cr.js')
@@ -235,6 +246,11 @@ check(`The dialog offers cookies and site data for Chrome and ${SPACES_BROWSER},
       profiles.find(p => p.name === SPACES_BROWSER)?.koanCookies === true &&
       !profiles.find(p => p.name === 'Zen')?.koanCookies,
       JSON.stringify(profiles.map(p => [p.name, p.koanCookies])));
+check('The dialog offers extensions for Chrome and Helium, not for Zen',
+      profiles.find(p => p.name === 'Google Chrome')?.koanExtensions === true &&
+      profiles.find(p => p.name === 'Helium')?.koanExtensions === true &&
+      !profiles.find(p => p.name === 'Zen')?.koanExtensions,
+      JSON.stringify(profiles.map(p => [p.name, p.koanExtensions])));
 const chromeEntry = profiles.find(p => p.name === 'Google Chrome');
 check('The dialog offers Chrome\'s history, bookmarks and passwords',
       chromeEntry?.history && chromeEntry?.favorites && chromeEntry?.passwords, JSON.stringify(chromeEntry));

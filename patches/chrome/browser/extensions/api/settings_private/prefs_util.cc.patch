@@ -10,11 +10,11 @@ index 98d7b6df1cd57d393e0d146f62ab58580edffd90..a4dc6c6e54bdad8d51a902045b2b4f8e
  
  #if BUILDFLAG(IS_CHROMEOS)
  #include "ash/constants/ash_login_pref_names.h"
-@@ -1258,6 +1259,16 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+@@ -1258,6 +1259,18 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
        settings_api::PrefType::kBoolean;
    (*s_allowlist)[::prefs::kImportDialogSearchEngine] =
        settings_api::PrefType::kBoolean;
-+  // Koan: Spaces and pinned tabs, settings, open tabs, cookies
++  // Koan: Spaces and pinned tabs, settings, open tabs, cookies, extensions
 +  // (koan_settings_ui.h).
 +  (*s_allowlist)[koan::prefs::kImportDialogSpaces] =
 +      settings_api::PrefType::kBoolean;
@@ -23,6 +23,8 @@ index 98d7b6df1cd57d393e0d146f62ab58580edffd90..a4dc6c6e54bdad8d51a902045b2b4f8e
 +  (*s_allowlist)[koan::prefs::kImportDialogOpenTabs] =
 +      settings_api::PrefType::kBoolean;
 +  (*s_allowlist)[koan::prefs::kImportDialogCookies] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)[koan::prefs::kImportDialogExtensions] =
 +      settings_api::PrefType::kBoolean;
  #endif  // BUILDFLAG(IS_CHROMEOS)
  

@@ -51,6 +51,7 @@ static_assert(user_data_importer::ALL < kSpacesImportItem);
 static_assert(kSpacesImportItem < kSpaceProfilesNote);
 static_assert(kSpaceProfilesNote < kSettingsImportItem);
 static_assert(kSpaceProfilesNote < kOpenTabsImportItem);
+static_assert(kSpaceProfilesNote < kExtensionsImportItem);
 
 #if BUILDFLAG(IS_MAC)
 // Zen first: Koan is for people leaving Zen and Arc (#348). Data folders and
@@ -682,6 +683,8 @@ std::vector<SourceProfile> DetectSourceProfiles(const base::FilePath& root,
       } else {
         source.importer_type = kChromiumImporterType;
         source.services_supported = kChromiumServices;
+        // Its extensions (#645).
+        source.services_supported |= kExtensionsImportItem;
         if (browser.arc_sidebar &&
             base::PathExists(data_dir.DirName().AppendASCII(kArcSidebarFile))) {
           source.services_supported |= kSpacesImportItem;

@@ -28,12 +28,14 @@ namespace {
 using user_data_importer::SourceProfile;
 
 // What a Chromium-based browser's profile offers (#607: its Web Data's
-// search engines and form entries too; #644: its cookies and site data).
+// search engines and form entries too; #644: its cookies and site data;
+// #645: its extensions).
 constexpr uint16_t kChromiumData =
     user_data_importer::HISTORY | user_data_importer::FAVORITES |
     user_data_importer::COOKIES | user_data_importer::PASSWORDS |
     user_data_importer::SEARCH_ENGINES |
-    user_data_importer::AUTOFILL_FORM_DATA | kSettingsImportItem;
+    user_data_importer::AUTOFILL_FORM_DATA | kSettingsImportItem |
+    kExtensionsImportItem;
 
 void Write(const base::FilePath& file, std::string_view contents) {
   ASSERT_TRUE(base::CreateDirectory(file.DirName()));

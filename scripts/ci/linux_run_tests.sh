@@ -19,7 +19,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOGS="${1:?usage: $0 <log dir>}"
 OUT="${KOAN_CI_OUT:-$ROOT/chromium/src/out/Release}"
-BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*}"
+BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*:KoanExtensionsImportBrowserTest.*}"
 mkdir -p "$LOGS"
 cd "$ROOT/chromium/src" || exit 1
 

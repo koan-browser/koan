@@ -439,6 +439,17 @@ inline constexpr char kImportDialogOpenTabs[] = "koan.import_dialog.open_tabs";
 // COOKIES item), the same way.
 inline constexpr char kImportDialogCookies[] = "koan.import_dialog.cookies";
 
+// Settings > Import's "Extensions and their settings" checkbox (#645), as
+// kImportDialogSpaces. Named in the hook patch to import_data_dialog.html.ts.
+inline constexpr char kImportDialogExtensions[] =
+    "koan.import_dialog.extensions";
+
+// The imported extensions still to install (koan_extension_import.h): those
+// the Chrome Web Store couldn't be reached for, and uBlock Origin's settings
+// while Koan has no built-in uBO. Tried again at the next start.
+inline constexpr char kImportPendingExtensions[] =
+    "koan.import.pending_extensions";
+
 // How many crashes in a row were restored silently (koan_crash_restore.h):
 // 0 after a clean launch; and when the last silent restore was a while ago.
 inline constexpr char kResumedCrashes[] = "koan.session.resumed_crashes";

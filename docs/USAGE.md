@@ -1650,10 +1650,30 @@ Pick what to bring in the dialog, then Import.
   the settings of the last-used profile, and every profile's site
   exceptions, zoom levels, addresses and cards (once each). Not its sync
   and account settings, nor its look.
+- **Extensions and their settings** (#645; the Chromium-based browsers, on
+  by default in the dialog): each extension from the Chrome Web Store is
+  installed again from the store, with no prompt (you accepted its
+  permissions in that browser) and the same id, so its settings and data
+  come along (its `chrome.storage` and IndexedDB). It is on or off as it
+  was, keeps Incognito and file access, its site access ("On click" or "On
+  specific sites", with the sites you allowed) and its toolbar pin, in the
+  same order. An extension Koan already has is left as it is. Extensions
+  that aren't in the Chrome Web Store (loaded unpacked, from Edge's store or
+  another site) are named when the import ends but not installed; themes
+  and the browser's own built-in extensions are skipped. **uBlock Origin**
+  (the store's, or Helium's built-in one) isn't installed from the store,
+  which no longer serves it: its filters, lists, trusted sites, rules and
+  settings go to Koan's own uBlock Origin, as its "Restore from file" would
+  (its settings show "Last restore: Helium (imported by Koan)"). If the
+  store can't be reached, or Koan has no uBlock Origin of its own yet, the
+  import says which are still to come and Koan tries again when it next
+  starts, for up to 14 days after the import. Settings kept for later only
+  go into a uBlock Origin you haven't changed since, never over your own
+  filters, lists or trusted sites. With All profiles, each extension comes
+  once (Koan's profiles share them) and is turned off in the Koan profiles
+  whose browser profile didn't have it. A toast says how it went.
 - **What can't come along**: cookies from Firefox-based browsers and
-  Safari (only Chromium-based ones' come along), extensions (installed per
-  browser with their own data; reinstall them from the Chrome Web Store,
-  their settings stay behind).
+  Safari (only Chromium-based ones' come along).
 
 If the bookmarks bar is empty the bookmarks go on it; otherwise into an
 "Imported from …" folder on it.
@@ -1718,8 +1738,8 @@ its own package keeps its data and where its Flatpak does
 | Zen | `~/.zen` or `~/.config/zen`; Flatpak `app.zen_browser.zen` | bookmarks, history, form entries, saved passwords, and its Spaces and pinned tabs |
 | Firefox | `~/.mozilla/firefox` or `~/.config/mozilla/firefox`, the Snap's; Flatpak `org.mozilla.firefox` | bookmarks, history, form entries, saved passwords |
 | Floorp, LibreWolf, Waterfox | `~/.floorp`, `~/.librewolf`, `~/.waterfox` (or under `~/.config`); their Flatpaks | bookmarks, history, form entries, saved passwords |
-| Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium | `~/.config/google-chrome`, `BraveSoftware/Brave-Browser`, `microsoft-edge`, `vivaldi`, `chromium`; their Flatpaks | bookmarks, history, saved passwords, search engines, form entries, cookies and site data; All profiles as on the Mac |
-| Helium | `~/.config/net.imput.helium` (its AppImage and its packages; it has no Flatpak) | bookmarks, history, saved passwords and cookies (its key is Chromium's: "Chromium Safe Storage"), search engines, form entries, site data; All profiles as on the Mac |
+| Google Chrome, Brave, Microsoft Edge, Vivaldi, Chromium | `~/.config/google-chrome`, `BraveSoftware/Brave-Browser`, `microsoft-edge`, `vivaldi`, `chromium`; their Flatpaks | bookmarks, history, saved passwords, search engines, form entries, cookies and site data, extensions; All profiles as on the Mac |
+| Helium | `~/.config/net.imput.helium` (its AppImage and its packages; it has no Flatpak) | bookmarks, history, saved passwords and cookies (its key is Chromium's: "Chromium Safe Storage"), search engines, form entries, site data, extensions (its uBlock Origin's settings into Koan's); All profiles as on the Mac |
 | A bookmarks HTML file | | bookmarks |
 
 Arc and Dia don't exist on Linux. A browser installed both ways is listed

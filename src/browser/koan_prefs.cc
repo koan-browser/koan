@@ -97,6 +97,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kImportDialogSettings, true);
   registry->RegisterBooleanPref(kImportDialogOpenTabs, true);
   registry->RegisterBooleanPref(kImportDialogCookies, true);
+  registry->RegisterBooleanPref(kImportDialogExtensions, true);
+  registry->RegisterListPref(kImportPendingExtensions);
   registry->RegisterIntegerPref(kResumedCrashes, 0);
   registry->RegisterTimePref(kLastResumedTime, base::Time());
   registry->RegisterDictionaryPref(kAgentSavedContainers);

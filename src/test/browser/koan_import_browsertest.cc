@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/containers/span.h"
@@ -30,6 +31,7 @@
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
+#include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/path_service.h"
@@ -112,6 +114,16 @@
 #include "content/public/test/url_loader_interceptor.h"
 #include "crypto/aes_cbc.h"
 #include "crypto/hash.h"
+#include "extensions/browser/api/storage/storage_area_namespace.h"
+#include "extensions/browser/api/storage/storage_frontend.h"
+#include "extensions/browser/extension_prefs.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/permissions_manager.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/permissions/permissions_data.h"
+#include "extensions/common/switches.h"
+#include "extensions/common/verifier_formats.h"
+#include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_history_profiles.h"
 #include "koan/browser/containers/koan_user_containers.h"
@@ -119,6 +131,8 @@
 #include "koan/browser/importer/koan_chromium_settings_reader.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_import_targets.h"
+#include "koan/browser/importer/koan_imported_extensions.h"
+#include "koan/browser/importer/koan_ublock_id.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switches.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces.h"
@@ -132,10 +146,13 @@
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
 #include "net/cookies/canonical_cookie.h"
+#include "net/test/embedded_test_server/embedded_test_server.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "sql/database.h"
 #include "sql/statement.h"
 #include "testing/gmock/include/gmock/gmock.h"
+#include "third_party/leveldatabase/env_chromium.h"
+#include "third_party/leveldatabase/src/include/leveldb/db.h"
 #include "ui/gfx/range/range.h"
 #include "url/gurl.h"
 
@@ -1943,6 +1960,217 @@ IN_PROC_BROWSER_TEST_F(KoanSiteDataImportBrowserTest, OnlyWhenAsked) {
   Import(FindHelium(importer::kAllProfilesName), user_data_importer::FAVORITES);
   EXPECT_FALSE(ContainerNamed("Personal"));
   EXPECT_TRUE(Cookies(std::nullopt).empty());
+}
+
+// Chrome's extensions (#645), from a local store: the test CRX upstream's
+// webstore installer tests use (an MV3 extension asking for every site),
+// served as the store's download URL, installed with no prompt, with the
+// same id; its chrome.storage.local, its pin, Incognito and site access as
+// in Chrome. An unpacked one is named, not installed; uBlock Origin isn't
+// installed but goes to Koan's built-in one (#643), or waits for it.
+class KoanExtensionsImportBrowserTest : public KoanImportBrowserTest {
+ protected:
+  static constexpr char kExtensionId[] = "lpbboafeefjeccjhdhcfdibnjcecpmhd";
+  static constexpr char kUnpackedId[] = "cccccccccccccccccccccccccccccccc";
+
+  void SetUpCommandLine(base::CommandLine* command_line) override {
+    KoanImportBrowserTest::SetUpCommandLine(command_line);
+    embedded_test_server()->ServeFilesFromSourceDirectory(
+        "chrome/test/data/extensions/api_test/webstore_inline_install");
+    ASSERT_TRUE(embedded_test_server()->InitializeAndListen());
+    // A test store, as upstream's webstore installer tests have it. Its CRXs
+    // carry no store publisher proof: the installer's check of it is off
+    // here (`publisher_check_off_`); the real store's CRXs pass it.
+    command_line->AppendSwitchASCII(extensions::switches::kAppsGalleryURL,
+                                    embedded_test_server()->GetURL("/").spec());
+    command_line->AppendSwitchASCII(
+        extensions::switches::kAppsGalleryDownloadURL,
+        embedded_test_server()
+            ->GetURL("/extension_with_host_permissions.crx")
+            .spec());
+  }
+
+  void SetUpOnMainThread() override {
+    KoanImportBrowserTest::SetUpOnMainThread();
+    embedded_test_server()->StartAcceptingConnections();
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    const base::FilePath profile =
+        root_.GetPath().AppendASCII(kChromeDir).AppendASCII("Default");
+    Write(profile.AppendASCII("Preferences"),
+          base::StrCat({R"({"extensions": {
+              "pinned_extensions": [")",
+                        kExtensionId, R"("],
+              "settings": {")",
+                        kExtensionId, R"(": {"location": 1,
+                  "from_webstore": true, "incognito": true,
+                  "withholding_permissions": true,
+                  "runtime_granted_permissions": {
+                    "explicit_host": ["https://granted.example/*"]},
+                  "manifest": {"name": "Inline Install Test Extension"}},
+                ")",
+                        kUnpackedId, R"(": {"location": 4,
+                  "path": "/nowhere", "manifest": {"name": "My own"}},
+                ")",
+                        importer::kStoreUBlockOriginId, R"(": {"location": 1,
+                  "from_webstore": true,
+                  "manifest": {"name": "uBlock Origin"}}}}})"}));
+    WriteStorage(profile.AppendASCII("Local Extension Settings")
+                     .AppendASCII(kExtensionId),
+                 R"({"fixture": "kept"})");
+    WriteStorage(profile.AppendASCII("Local Extension Settings")
+                     .AppendASCII(importer::kStoreUBlockOriginId),
+                 R"({"user-filters": "example.com##.ad",
+                     "selectedFilterLists": ["user-filters", "easylist"]})");
+  }
+
+  // chrome.storage's LevelDB, as Chromium's value store writes it.
+  static void WriteStorage(const base::FilePath& dir, std::string_view json) {
+    ASSERT_TRUE(base::CreateDirectory(dir.DirName()));
+    leveldb_env::Options options;
+    options.create_if_missing = true;
+    std::unique_ptr<leveldb::DB> db;
+    ASSERT_TRUE(leveldb_env::OpenDB(options, dir.AsUTF8Unsafe(), &db).ok());
+    for (const auto [key, value] :
+         *base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC)) {
+      ASSERT_TRUE(db->Put(leveldb::WriteOptions(), key,
+                          base::WriteJson(value).value_or(""))
+                      .ok());
+    }
+  }
+
+  base::DictValue LocalStorageOf(const extensions::Extension* extension) {
+    base::test::TestFuture<extensions::StorageFrontend::GetResult> result;
+    extensions::StorageFrontend::Get(browser()->GetProfile())
+        ->GetValues(extension, extensions::StorageAreaNamespace::kLocal,
+                    std::nullopt, result.GetCallback());
+    std::optional<base::DictValue> data = result.Take().data;
+    return data ? std::move(*data) : base::DictValue();
+  }
+
+  base::AutoReset<bool> publisher_check_off_ =
+      extensions::DisablePublisherKeyVerificationForTests();
+};
+
+IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest, ImportsExtensions) {
+  const SourceProfile chrome = Find(u"Google Chrome");
+  ASSERT_TRUE(chrome.services_supported & importer::kExtensionsImportItem);
+  // Asked for alone, reported as the bookmarks' item (the dialog counts an
+  // import that ended none as failed).
+  EXPECT_EQ(
+      std::vector<user_data_importer::ImportItem>{
+          user_data_importer::FAVORITES},
+      Import(chrome, importer::kExtensionsImportItem));
+
+  Profile* profile = browser()->GetProfile();
+  extensions::ExtensionRegistry* registry =
+      extensions::ExtensionRegistry::Get(profile);
+  const extensions::Extension* extension =
+      registry->enabled_extensions().GetByID(kExtensionId);
+  ASSERT_TRUE(extension);
+  EXPECT_TRUE(extension->from_webstore());
+  extensions::ExtensionPrefs* extension_prefs =
+      extensions::ExtensionPrefs::Get(profile);
+  EXPECT_TRUE(std::ranges::contains(extension_prefs->GetPinnedExtensions(),
+                                    kExtensionId));
+  EXPECT_TRUE(extension_prefs->IsIncognitoEnabled(kExtensionId));
+  // Site access on click, with the site granted in Chrome.
+  EXPECT_TRUE(
+      extensions::PermissionsManager::Get(profile)->HasWithheldHostPermissions(
+          *extension));
+  EXPECT_TRUE(extension->permissions_data()->HasHostPermission(
+      GURL("https://granted.example/")));
+  EXPECT_FALSE(extension->permissions_data()->HasHostPermission(
+      GURL("https://other.example/")));
+  // Its chrome.storage.local came along.
+  EXPECT_EQ("kept", *LocalStorageOf(extension).FindString("fixture"));
+
+  // Not from the store: not installed.
+  EXPECT_FALSE(registry->GetInstalledExtension(kUnpackedId));
+  // uBlock Origin: never installed from the store.
+  EXPECT_FALSE(registry->GetInstalledExtension(importer::kStoreUBlockOriginId));
+  const extensions::Extension* ublock =
+      registry->GetInstalledExtension(kUBlockOriginId);
+  if (ublock) {
+    // Koan's own has the filters restored.
+    EXPECT_EQ("example.com##.ad",
+              *LocalStorageOf(ublock).FindString("user-filters"));
+  } else {
+    // Until #643 builds it in: kept for later.
+    const base::ListValue& pending =
+        profile->GetPrefs()->GetList(prefs::kImportPendingExtensions);
+    ASSERT_EQ(1u, pending.size());
+    EXPECT_EQ(importer::kStoreUBlockOriginId,
+              *pending[0].GetDict().FindString("id"));
+    // uBO's backup keeps the user filters as lines.
+    const base::ListValue* filters =
+        pending[0].GetDict().FindListByDottedPath("ublock_backup.userFilters");
+    ASSERT_TRUE(filters);
+    ASSERT_EQ(1u, filters->size());
+    EXPECT_EQ("example.com##.ad", (*filters)[0].GetString());
+  }
+}
+
+// One already in Koan is left as the user has it.
+IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest, KeepsInstalledOnes) {
+  const SourceProfile chrome = Find(u"Google Chrome");
+  Import(chrome, importer::kExtensionsImportItem);
+  Profile* profile = browser()->GetProfile();
+  extensions::ExtensionPrefs::Get(profile)->SetIsIncognitoEnabled(kExtensionId,
+                                                                  false);
+  Import(chrome, importer::kExtensionsImportItem);
+  EXPECT_TRUE(
+      extensions::ExtensionRegistry::Get(profile)->enabled_extensions().GetByID(
+          kExtensionId));
+  EXPECT_FALSE(extensions::ExtensionPrefs::Get(profile)->IsIncognitoEnabled(
+      kExtensionId));
+}
+
+// "All profiles" of a Helium with two profiles (#656 with #645): the
+// extension only "Work" had is installed once (Koan's profiles share
+// extensions) and is off in the Koan profile of "Personal", which didn't
+// have it, and on in "Work"'s.
+IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
+                       OffInTheProfilesThatHadNone) {
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    const base::FilePath helium = root_.GetPath().AppendASCII(kHeliumDir);
+    Write(helium.AppendASCII("Local State"),
+          R"({"profile": {"last_used": "Default",
+              "info_cache": {"Default": {"name": "Personal"},
+                             "Profile 1": {"name": "Work"}}}})");
+    for (const char* dir : {"Default", "Profile 1"}) {
+      Write(helium.AppendASCII(dir).AppendASCII("Bookmarks"),
+            R"({"roots": {}, "version": 1})");
+    }
+    Write(helium.AppendASCII("Default/Preferences"), "{}");
+    Write(helium.AppendASCII("Profile 1/Preferences"),
+          base::StrCat({R"({"extensions": {"settings": {")", kExtensionId,
+                        R"(": {"location": 1, "from_webstore": true}}}})"}));
+  }
+  SourceProfile all;
+  for (const SourceProfile& source : Detect()) {
+    if (source.importer_name == u"Helium" &&
+        source.profile == importer::kAllProfilesName) {
+      all = source;
+    }
+  }
+  ASSERT_EQ(importer::kAllProfilesName, all.profile);
+  Import(all, importer::kExtensionsImportItem);
+
+  Profile* profile = browser()->GetProfile();
+  ASSERT_TRUE(
+      extensions::ExtensionRegistry::Get(profile)->enabled_extensions().GetByID(
+          kExtensionId));
+  const base::ListValue& list =
+      profile->GetPrefs()->GetList(prefs::kUserContainers);
+  const std::optional<containers::ContainerId> personal =
+      containers::FindUserContainer(list, u"Personal");
+  const std::optional<containers::ContainerId> work =
+      containers::FindUserContainer(list, u"Work");
+  ASSERT_TRUE(personal);
+  ASSERT_TRUE(work);
+  EXPECT_TRUE(containers::IsExtensionOffIn(list, *personal, kExtensionId));
+  EXPECT_FALSE(containers::IsExtensionOffIn(list, *work, kExtensionId));
 }
 
 }  // namespace koan

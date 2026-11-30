@@ -55,6 +55,12 @@ inline constexpr uint16_t kSpaceProfilesNote = 1 << 8;
 // utility process: only Chromium-format sources, which Koan imports itself,
 // offer it. (Bit 9 is reserved for the extensions of #642.)
 inline constexpr uint16_t kSettingsImportItem = 1 << 11;
+// Koan's "Extensions and their settings" item (#645): a Chromium-based
+// browser's extensions, installed from the Chrome Web Store with their state
+// and storage (koan_extension_import.h). As kSpacesImportItem, never an
+// ImportItem and never sent to the utility process. (#642 reserves 1 << 10
+// for open tabs, 1 << 11 for settings.)
+inline constexpr uint16_t kExtensionsImportItem = 1 << 9;
 
 // Koan's "Open tabs" item (#646): the windows and tabs a Chromium-based
 // browser (not Arc, whose Spaces bring its tabs) had open when it last quit,

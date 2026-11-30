@@ -23,6 +23,7 @@
 #include "base/memory/raw_ref.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/task_traits.h"
@@ -46,14 +47,17 @@
 #include "koan/browser/importer/koan_chromium_settings_reader.h"
 #include "koan/browser/importer/koan_chromium_settings_writer.h"
 #include "koan/browser/importer/koan_chromium_site_data.h"
+#include "koan/browser/importer/koan_extension_import.h"
 #include "koan/browser/importer/koan_import_platform.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_import_targets.h"
+#include "koan/browser/importer/koan_imported_extensions.h"
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "koan/browser/importer/koan_imported_tabs.h"
 #include "koan/browser/importer/koan_site_data_import.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces_rule.h"
+#include "koan/browser/ui/views/koan_import_summary.h"
 #include "koan/browser/ui/views/koan_space_history.h"
 #include "koan/browser/ui/views/koan_space_import.h"
 #include "url/gurl.h"
@@ -89,6 +93,8 @@ struct SourceProfileData {
   // the Space they go in: its own for "All profiles" (never merged with
   // another profile's), else the window's active one.
   std::optional<ImportedSpace> open_tabs;
+  // Its extensions (kExtensionsImportItem, #645).
+  ImportedExtensions extensions;
 };
 
 struct ImportData {
@@ -110,9 +116,9 @@ struct ImportData {
 // profiles (koan_import_targets.h). The item PRs add theirs: cookies and
 // site data (#644, upstream's COOKIES), extensions (#645, their "Extensions
 // off"), open tabs (#646).
-constexpr uint16_t kPerProfileItems = kSpacesImportItem | kOpenTabsImportItem |
-                                      user_data_importer::HISTORY |
-                                      user_data_importer::COOKIES;
+constexpr uint16_t kPerProfileItems =
+    kSpacesImportItem | kOpenTabsImportItem | kExtensionsImportItem |
+    user_data_importer::HISTORY | user_data_importer::COOKIES;
 
 // The browser's Safe Storage secret: from the keychain (macOS asks the
 // user) or the keyring (Linux: the Secret Service, else KWallet, which may
@@ -230,6 +236,9 @@ SourceProfileData ReadSourceProfile(const ProfileDir& dir,
   }
   if (items & user_data_importer::AUTOFILL_FORM_DATA) {
     data.form_entries = ReadFormEntries(web_data);
+  }
+  if (items & kExtensionsImportItem) {
+    data.extensions = ReadExtensions(dir.path);
   }
   if (items & user_data_importer::COOKIES) {
     // The key only when there are cookies to decrypt.
@@ -601,6 +610,107 @@ void WriteBookmarks(ImportRun& run) {
   }
 }
 
+// The extensions step (#645), after everything else: each source profile's
+// extensions in turn into the Chromium profile, which every Koan profile
+// shares (one a source profile before brought is already there, so each
+// comes once, the first profile's state winning), then turned off in each
+// Koan profile whose source profiles didn't have them
+// (TurnOffMissingExtensions()); then the summary and the import's end.
+struct ExtensionsWrite {
+  std::unique_ptr<ImportRun> run;
+  // The next source profile to write.
+  size_t next = 0;
+  // Asked for without an item the import dialog sees end: reported as the
+  // bookmarks' item, as WriteSpaces() does.
+  bool as_item = false;
+  // Each source profile's store extensions (ids), in order.
+  std::vector<std::set<std::string>> source_ids;
+  ExtensionImportResult result;
+};
+
+void WriteNextExtensions(std::unique_ptr<ExtensionsWrite> write,
+                         ExtensionImportResult written) {
+  ExtensionImportResult& result = write->result;
+  result.brought += written.brought;
+  // A name once (an extension in several source profiles).
+  const auto add = [](std::vector<std::string>& from,
+                      std::vector<std::string>& into) {
+    for (std::string& name : from) {
+      if (!std::ranges::contains(into, name)) {
+        into.push_back(std::move(name));
+      }
+    }
+  };
+  add(written.pending, result.pending);
+  add(written.not_in_store, result.not_in_store);
+  add(written.not_brought, result.not_brought);
+  add(written.installed_ids, result.installed_ids);
+  ImportRun& run = *write->run;
+  Profile* profile = run.profile.get();
+  if (profile && write->next < run.data.profiles.size()) {
+    ImportedExtensions next =
+        std::move(run.data.profiles[write->next].extensions);
+    ++write->next;
+    const std::string browser_name = base::UTF16ToUTF8(run.browser_name);
+    WriteExtensions(profile, std::move(next), browser_name,
+                    base::BindOnce(&WriteNextExtensions, std::move(write)));
+    return;
+  }
+  if (profile) {
+    // Only those this import installed: one the user had stays as it was
+    // in every Koan profile.
+    std::vector<std::set<std::string>> installed;
+    for (const std::set<std::string>& ids : write->source_ids) {
+      std::set<std::string>& brought = installed.emplace_back();
+      for (const std::string& id : ids) {
+        if (std::ranges::contains(result.installed_ids, id)) {
+          brought.insert(id);
+        }
+      }
+    }
+    TurnOffMissingExtensions(profile, run.targets, installed);
+    ShowExtensionImportSummary(profile, result);
+  }
+  if (run.host) {
+    if (write->as_item) {
+      run.bridge->NotifyItemEnded(user_data_importer::FAVORITES);
+    }
+    run.bridge->NotifyEnded();
+  }
+}
+
+void WriteExtensionsThenEnd(std::unique_ptr<ImportRun> run) {
+  if (!run->host) {
+    return;
+  }
+  if (!run->profile || !(run->items & kExtensionsImportItem)) {
+    run->bridge->NotifyEnded();
+    return;
+  }
+  auto write = std::make_unique<ExtensionsWrite>();
+  write->as_item =
+      !(run->items & (user_data_importer::ALL | kSettingsImportItem |
+                      kSpacesImportItem | kOpenTabsImportItem));
+  if (write->as_item) {
+    run->bridge->NotifyItemStarted(user_data_importer::FAVORITES);
+  }
+  // uBlock Origin is shared too: one restore, the first source profile's
+  // (Local State's order: the last used first).
+  bool ublock = false;
+  for (SourceProfileData& source : run->data.profiles) {
+    std::set<std::string>& ids = write->source_ids.emplace_back();
+    for (const ImportedExtension& extension : source.extensions.store) {
+      ids.insert(extension.id);
+    }
+    if (ublock) {
+      source.extensions.ublock.reset();
+    }
+    ublock = ublock || source.extensions.ublock.has_value();
+  }
+  write->run = std::move(run);
+  WriteNextExtensions(std::move(write), ExtensionImportResult());
+}
+
 // On the UI thread, the import's end: the cookies (#644), each source
 // profile's into its Koan profile's partition (its site storage was copied
 // by the pre-open step, koan_import_targets.h), then the end. Written by Koan
@@ -608,9 +718,7 @@ void WriteBookmarks(ImportRun& run) {
 void WriteCookiesThenEnd(std::unique_ptr<ImportRun> run) {
   Profile* profile = run->profile.get();
   if (!run->host || !profile || !(run->items & user_data_importer::COOKIES)) {
-    if (run->host) {
-      run->bridge->NotifyEnded();
-    }
+    WriteExtensionsThenEnd(std::move(run));
     return;
   }
   run->bridge->NotifyItemStarted(user_data_importer::COOKIES);
@@ -631,8 +739,8 @@ void WriteCookiesThenEnd(std::unique_ptr<ImportRun> run) {
           [](std::unique_ptr<ImportRun> run) {
             if (run->host) {
               run->bridge->NotifyItemEnded(user_data_importer::COOKIES);
-              run->bridge->NotifyEnded();
             }
+            WriteExtensionsThenEnd(std::move(run));
           },
           std::move(run)));
   for (auto& [partition, cookies] : writes) {
@@ -859,6 +967,8 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
             base::BindOnce(&OnImportRead, std::move(run)));
     return true;
   }
+  // Koan's extensions item is a Chromium-format source's only.
+  items = static_cast<uint16_t>(items & ~kExtensionsImportItem);
   // Zen's Spaces (a Firefox-format source): never for the utility process.
   if (!(items & kSpacesImportItem)) {
     return false;

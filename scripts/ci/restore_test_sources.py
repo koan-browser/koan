@@ -40,8 +40,10 @@ FONTS_DEP = 'src/third_party/test_fonts/test_fonts'
 FONTS_DIR = 'third_party/test_fonts/test_fonts'
 # Folders under chrome/test/data the tests' build reads (found with
 # `ninja -t inputs` over koan_browsertests' test support, then filtered by
-# prune_chromium_source.py's lists).
+# prune_chromium_source.py's lists), and the test data the tests the build
+# runs serve: upstream's test-store CRXs (KoanExtensionsImportBrowserTest).
 RESTORE = (
+    'chrome/test/data/extensions/api_test/webstore_inline_install',
     'chrome/test/data/extensions/extension_api_unittest',
     'chrome/test/data/pdf',
     'chrome/test/data/webui',
