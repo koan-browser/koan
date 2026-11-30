@@ -463,22 +463,17 @@ void AddShadcnKoanColors(ui::ColorMixer& mixer,
   mixer[kColorKoanSplitFakePane] = {t.Alpha(Token::kSidebarPrimary, 0.1f)};
   mixer[kColorKoanSplitFakePaneBorder] = {t[Token::kSidebarPrimary]};
 
-  // The URL pill is an Input; the floating bar a popover with shadcn's
-  // `shadow-lg`.
+  // The URL pill is an Input; the floating bar a popover, with or without
+  // suggestions shaped and shadowed as Chromium's suggestions frame
+  // (KoanUrlBarController::IsSuggestionsFrameCard()), and no focus ring.
   mixer[kColorKoanUrlPill] = {t.InputFill(Token::kSidebar)};
   mixer[kColorKoanUrlPillHovered] = {t[Token::kSidebarAccent]};
   mixer[kColorKoanUrlPillForeground] = {t[Token::kSidebarForeground]};
   mixer[kColorKoanFloatingUrlBarBackground] = {FloatingUrlBarCardColor(key)};
   mixer[kColorKoanOmniboxRowTitle] = {t[Token::kForeground]};
-  mixer[kColorKoanFloatingUrlBarFocusRing] = {t[Token::kRing]};
-  mixer[kColorKoanFloatingUrlBarDivider] = {
-      t.Opaque(Token::kBorder, Token::kPopover)};
+  mixer[kColorKoanFloatingUrlBarFocusRing] = {SK_ColorTRANSPARENT};
   mixer[kColorKoanFloatingUrlBarPlaceholder] = {t[Token::kMutedForeground]};
   mixer[kColorKoanFloatingUrlBarGlass] = {t.Alpha(Token::kPopover, 0.9f)};
-  mixer[kColorKoanFloatingUrlBarBorder] = {
-      t.Opaque(Token::kBorder, Token::kPopover)};
-  mixer[kColorKoanFloatingUrlBarShadow] = ui::SetAlpha(
-      ui::kColorShadowBase, static_cast<SkAlpha>(t.dark() ? 0x80 : 0x40));
 
   // Toasts are Sonner's: a popover with a border.
   mixer[kColorKoanToastBackgroundTop] = {t[Token::kPopover]};

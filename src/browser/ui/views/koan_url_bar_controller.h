@@ -164,6 +164,9 @@ class KoanUrlBarController
   bool IsCommandCard() const;
   // Whether it is Zen's (not shadcn's) card: 62pt tall.
   bool IsFloatingZenCard() const;
+  // Whether it is shadcn's card: Chromium's suggestions frame while it has
+  // suggestions, which the card looks like without them.
+  bool IsSuggestionsFrameCard() const;
   // Whether the open card is a glass pane (Zen's acrylic-urlbar, see
   // UpdateGlassCard()).
   bool IsGlassCard() const { return glass_card_; }
@@ -213,6 +216,8 @@ class KoanUrlBarController
   LocationBarView* location_bar() const;
 
   void ApplyCardStyle();
+  // The open card's (or the bar's over the pill) corner radius.
+  float CardCornerRadius() const;
   // Makes the open card a glass pane or not, live: Zen's acrylic-urlbar (a
   // pref), not with macOS's Reduce Transparency on, in an active window
   // (zen-omnibox.css: `prefers-reduced-transparency`, `:-moz-window-inactive`).

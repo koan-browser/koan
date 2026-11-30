@@ -45,6 +45,7 @@
 #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
 #include "chrome/browser/ui/omnibox/omnibox_popup_state_manager.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/chrome_layout_provider.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/top_container_view.h"
 #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
@@ -106,10 +107,12 @@
 #include "ui/gfx/skia_paint_util.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/animation/ink_drop.h"
+#include "ui/views/bubble/bubble_border.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/focus/focus_manager.h"
+#include "ui/views/layout/layout_provider.h"
 #include "ui/views/style/platform_style.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
@@ -166,8 +169,8 @@ constexpr base::TimeDelta kKeepLastSearch = base::Seconds(45);
 
 }  // namespace
 
-// Behind the floating card, over the whole window: paints Zen's shadow of
-// the card and closes the URL bar when clicked (Zen: a click outside closes
+// Behind the floating card, over the whole window: paints the card's shadow
+// and border and closes the URL bar when clicked (Zen: a click outside closes
 // it without opening anything).
 class KoanUrlBarBackdrop : public views::View {
   METADATA_HEADER(KoanUrlBarBackdrop, views::View)
@@ -176,13 +179,44 @@ class KoanUrlBarBackdrop : public views::View {
   explicit KoanUrlBarBackdrop(base::RepeatingClosure on_press)
       : on_press_(std::move(on_press)) {
     GetViewAccessibility().SetIsIgnored(true);
+    frame_border_ = AddChildView(std::make_unique<views::View>());
+    frame_border_->SetCanProcessEventsWithinSubtree(false);
+    frame_border_->GetViewAccessibility().SetIsIgnored(true);
+    frame_border_->SetVisible(false);
   }
 
-  void SetCard(const gfx::Rect& card) {
-    if (card_ != card) {
-      card_ = card;
-      SchedulePaint();
+  // The card's bounds in this view and its corner radius. With `frame_look`
+  // (the shadcn look's card, which is Chromium's suggestions frame while it
+  // has suggestions) the shadow is that frame's, painted as the frame paints
+  // it (RoundedOmniboxResultsFrame::SetElevation()), so the card looks the
+  // same with suggestions and without; `covered`: the frame is open over the
+  // card, with its own. Else Zen's shadow and outline.
+  void SetCard(const gfx::Rect& card,
+               float radius,
+               bool frame_look,
+               bool covered) {
+    if (card_ == card && radius_ == radius && frame_look_ == frame_look &&
+        covered_ == covered) {
+      return;
     }
+    if (frame_look && (radius_ != radius || !frame_look_)) {
+      auto border = std::make_unique<views::BubbleBorder>(
+          views::BubbleBorder::Arrow::NONE,
+          views::BubbleBorder::Shadow::STANDARD_SHADOW);
+      border->set_md_shadow_elevation(
+          RoundedOmniboxResultsFrame::kDefaultElevation);
+      border->set_rounded_corners(gfx::RoundedCornersF(radius));
+      frame_border_->SetBorder(std::move(border));
+    }
+    card_ = card;
+    radius_ = radius;
+    frame_look_ = frame_look;
+    covered_ = covered;
+    gfx::Rect frame = card;
+    frame.Inset(-RoundedOmniboxResultsFrame::GetShadowInsets());
+    frame_border_->SetBoundsRect(frame);
+    frame_border_->SetVisible(frame_look && !covered && !card.IsEmpty());
+    SchedulePaint();
   }
 
   // The controller puts it on a layer of its own, which a theme change (the
@@ -201,16 +235,17 @@ class KoanUrlBarBackdrop : public views::View {
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
-    if (card_.IsEmpty()) {
+    // (The frame's look is `frame_border_`'s.)
+    if (card_.IsEmpty() || frame_look_) {
       return;
     }
     const ui::ColorProvider* colors = GetColorProvider();
     const gfx::ShadowValues shadows = {gfx::ShadowValue(
-        gfx::Vector2d(0, FloatingUrlBarShadowY()), FloatingUrlBarShadowBlur(),
+        gfx::Vector2d(0, kFloatingUrlBarShadowY), kFloatingUrlBarShadowBlur,
         colors->GetColor(kColorKoanFloatingUrlBarShadow))};
     // The shape itself, in the card's colour, is hidden under the card.
     gfx::Rect shape = card_;
-    shape.Inset(-FloatingUrlBarShadowSpread());
+    shape.Inset(-kFloatingUrlBarShadowSpread);
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     flags.setColor(colors->GetColor(kColorToolbar));
@@ -220,30 +255,30 @@ class KoanUrlBarBackdrop : public views::View {
       // it, which must be the page, not this shape.
       gfx::ScopedCanvas scoped(canvas);
       canvas->sk_canvas()->clipRRect(
-          SkRRect::MakeRectXY(gfx::RectToSkRect(card_),
-                              FloatingUrlBarCornerRadius(),
-                              FloatingUrlBarCornerRadius()),
+          SkRRect::MakeRectXY(gfx::RectToSkRect(card_), radius_, radius_),
           SkClipOp::kDifference, /*doAntiAlias=*/true);
-      canvas->DrawRoundRect(gfx::RectF(shape), FloatingUrlBarCornerRadius(),
-                            flags);
+      canvas->DrawRoundRect(gfx::RectF(shape), radius_, flags);
     }
-    // shadcn's 1px `border` around the card, just outside it.
+    // Zen's 0.5px outline, just outside the card.
     cc::PaintFlags border;
     border.setAntiAlias(true);
     border.setStyle(cc::PaintFlags::kStroke_Style);
-    border.setStrokeWidth(FloatingUrlBarBorderWidth());
+    border.setStrokeWidth(kFloatingUrlBarBorderWidth);
     border.setColor(colors->GetColor(kColorKoanFloatingUrlBarBorder));
-    // Just outside the card, as Zen's outline is.
     gfx::RectF ring(card_);
-    ring.Outset(FloatingUrlBarBorderWidth() / 2);
-    canvas->DrawRoundRect(
-        ring, FloatingUrlBarCornerRadius() + FloatingUrlBarBorderWidth() / 2,
-        border);
+    ring.Outset(kFloatingUrlBarBorderWidth / 2);
+    canvas->DrawRoundRect(ring, radius_ + kFloatingUrlBarBorderWidth / 2,
+                          border);
   }
 
  private:
   base::RepeatingClosure on_press_;
   gfx::Rect card_;
+  float radius_ = 0;
+  bool frame_look_ = false;
+  bool covered_ = false;
+  // The suggestions frame's shadow around the card (SetCard()).
+  raw_ptr<views::View> frame_border_ = nullptr;
 };
 
 BEGIN_METADATA(KoanUrlBarBackdrop)
@@ -310,18 +345,21 @@ class KoanUrlBarCardDecoration : public views::View {
   // icon. `toolbar` is the toolbar's bounds in this view (the card fill is in
   // it): the card's colour goes everywhere else, the strip the toolbar, moved
   // right for Zen's text inset, leaves at the card's start, the input row's
-  // top and bottom around it, and the suggestions under it. The divider is at
-  // the bottom of the `input_row_height` tall input row.
+  // top and bottom around it, and the suggestions under it. With `divider`
+  // (suggestions under it; Zen's separator is the results view's top border)
+  // a divider is at the bottom of the `input_row_height` tall input row.
   void SetLayout(const gfx::Rect& icon,
                  std::optional<int> glyph_x,
                  const gfx::Rect& toolbar,
-                 int input_row_height) {
+                 int input_row_height,
+                 bool divider) {
     if (icon_ != icon || glyph_x_ != glyph_x || toolbar_ != toolbar ||
-        input_row_height_ != input_row_height) {
+        input_row_height_ != input_row_height || divider_ != divider) {
       icon_ = icon;
       glyph_x_ = glyph_x;
       toolbar_ = toolbar;
       input_row_height_ = input_row_height;
+      divider_ = divider;
       SchedulePaint();
     }
   }
@@ -376,10 +414,12 @@ class KoanUrlBarCardDecoration : public views::View {
           magnifier, x, icon_.y() + (icon_.height() - magnifier.height()) / 2);
     }
     // A thin line inset from the card's edges (Zen's input row padding).
-    canvas->FillRect(
-        gfx::Rect(kFloatingUrlBarDividerInset, input_row_height_ - 1,
-                  std::max(0, width() - 2 * kFloatingUrlBarDividerInset), 1),
-        colors->GetColor(kColorKoanFloatingUrlBarDivider));
+    if (divider_) {
+      canvas->FillRect(
+          gfx::Rect(kFloatingUrlBarDividerInset, input_row_height_ - 1,
+                    std::max(0, width() - 2 * kFloatingUrlBarDividerInset), 1),
+          colors->GetColor(kColorKoanFloatingUrlBarDivider));
+    }
   }
 
  private:
@@ -387,6 +427,7 @@ class KoanUrlBarCardDecoration : public views::View {
   std::optional<int> glyph_x_;
   gfx::Rect toolbar_;
   int input_row_height_ = 0;
+  bool divider_ = false;
   bool glass_ = false;
 };
 
@@ -1215,6 +1256,16 @@ void KoanUrlBarController::SetPlacement(Placement placement) {
     top_container->SetCanProcessEventsWithinSubtree(true);
     top_container_observation_.Observe(top_container);
     toolbar_observation_.Observe(browser_view_->toolbar());
+    if (!popup_state_subscription_) {
+      // Upstream's own signal that the popup opened or closed: the card
+      // follows it (OnPopupStateChanged()).
+      popup_state_subscription_ =
+          bar->GetOmniboxController()
+              ->popup_state_manager()
+              ->AddPopupStateChangedCallback(base::BindRepeating(
+                  &KoanUrlBarController::OnPopupStateChanged,
+                  base::Unretained(this)));
+    }
     UpdateKeyHandler();
     ui::Layer* layer = top_container->layer();
     layer->GetAnimator()->AbortAllAnimations();
@@ -1258,26 +1309,17 @@ bool KoanUrlBarController::OnOmniboxPopupFrameCreated() {
   LocationBarView* bar = location_bar();
   popup_in_card_ = is_open() && IsFloatingZenCard() && bar;
   popup_results_height_ = 0;
-  if (popup_in_card_ && !popup_state_subscription_) {
-    // Upstream's own signal that the popup opened or closed: the card shrinks
-    // back to its input row when it closes.
-    popup_state_subscription_ =
-        bar->GetOmniboxController()
-            ->popup_state_manager()
-            ->AddPopupStateChangedCallback(
-                base::BindRepeating(&KoanUrlBarController::OnPopupStateChanged,
-                                    base::Unretained(this)));
-  }
   return popup_in_card_;
 }
 
 void KoanUrlBarController::OnPopupStateChanged(OmniboxPopupState old_state,
                                                OmniboxPopupState new_state) {
-  if (new_state == OmniboxPopupState::kClassic || !popup_in_card_) {
-    return;
+  if (new_state != OmniboxPopupState::kClassic) {
+    popup_in_card_ = false;
+    popup_results_height_ = 0;
   }
-  popup_in_card_ = false;
-  popup_results_height_ = 0;
+  // Zen's card shrinks back to its input row when the popup closes; shadcn's
+  // takes back the shadow that the suggestions frame over it had.
   Layout();
 }
 
@@ -1379,7 +1421,13 @@ void KoanUrlBarController::ApplyCardStyle() {
       ring->SetColorId(IsCommandCard() ? std::optional<ui::ColorId>(
                                              kColorKoanFloatingUrlBarFocusRing)
                                        : std::nullopt);
+      // In the card the location bar looks as with its suggestions open,
+      // whether it has any or not (KeepsOmniboxPopupOpenAppearance()): no
+      // ring, and its icon and text where the suggestions put them (laid out
+      // again by Layout()).
+      ring->Refresh();
     }
+    bar->InvalidateLayout();
   }
   if (omnibox) {
     // "Search..." in the card, Chromium's text elsewhere.
@@ -1398,8 +1446,7 @@ void KoanUrlBarController::ApplyCardStyle() {
     return;
   }
   ui::Layer* layer = top_container->layer();
-  layer->SetRoundedCornerRadius(gfx::RoundedCornersF(
-      floating ? FloatingUrlBarCornerRadius() : UrlPillCornerRadius()));
+  layer->SetRoundedCornerRadius(gfx::RoundedCornersF(CardCornerRadius()));
   layer->SetIsFastRoundedCorner(true);
   layer->SetMasksToBounds(true);
 }
@@ -1515,6 +1562,22 @@ bool KoanUrlBarController::IsCommandCard() const {
   return placement_ == Placement::kFloating && features::IsUrlBarEnabled();
 }
 
+bool KoanUrlBarController::IsSuggestionsFrameCard() const {
+  return IsCommandCard() && look::IsShadcnStyle();
+}
+
+float KoanUrlBarController::CardCornerRadius() const {
+  if (placement_ != Placement::kFloating) {
+    return UrlPillCornerRadius();
+  }
+  // The suggestions frame's corners (RoundedOmniboxResultsFrame).
+  if (IsSuggestionsFrameCard()) {
+    return views::LayoutProvider::Get()->GetCornerRadiusMetric(
+        ChromeShapeContextTokens::kOmniboxExpandedRadius);
+  }
+  return FloatingUrlBarCornerRadius();
+}
+
 ui::Layer* KoanUrlBarController::card_layer() const {
   return IsCommandCard() ? browser_view_->top_container()->layer() : nullptr;
 }
@@ -1548,9 +1611,16 @@ void KoanUrlBarController::Layout() {
       views::View::ConvertRectToTarget(bar->parent(), toolbar, bar->bounds());
   const int right_padding = toolbar->width() - field.right();
   const bool zen_card = IsFloatingZenCard();
+  // shadcn's card is Chromium's suggestions frame while it has suggestions:
+  // its input row, with or without them, is that frame's, the location bar
+  // inset by the frame's alignment insets.
+  const gfx::Insets frame_insets =
+      IsSuggestionsFrameCard()
+          ? RoundedOmniboxResultsFrame::GetLocationBarAlignmentInsets()
+          : gfx::Insets();
   // Zen's text starts kFloatingUrlBarTextInset into the card: move the field
   // right by what the location bar's own insets leave short of that.
-  int lead = 0;
+  int lead = frame_insets.left();
   if (zen_card && bar->omnibox_view()) {
     views::View* omnibox = bar->omnibox_view();
     const int text_x = views::View::ConvertRectToTarget(
@@ -1565,7 +1635,9 @@ void KoanUrlBarController::Layout() {
   // input row grows down from there, as Zen's results do.
   const int card_height =
       zen_card ? std::max(field.height(), kFloatingUrlBarInputHeight)
-               : field.height();
+               : field.height() + frame_insets.height();
+  const int field_top =
+      zen_card ? (card_height - field.height()) / 2 : frame_insets.top();
   // Zen's card holds the suggestions under the input row: the popup's rows
   // are laid out there (AdjustOmniboxPopupBounds()), over the card's surface.
   input_row_height_ = card_height;
@@ -1577,8 +1649,9 @@ void KoanUrlBarController::Layout() {
   top_container->SetBoundsRect(bar_card);
   const int toolbar_x = lead - field.x();
   toolbar->SetBoundsRect(gfx::Rect(
-      toolbar_x, -field.y() + (card_height - field.height()) / 2,
-      card.width() + field.x() + right_padding - lead, card.height()));
+      toolbar_x, -field.y() + field_top,
+      card.width() + field.x() + right_padding - lead - frame_insets.right(),
+      card.height()));
   toolbar->DeprecatedLayoutImmediately();
   if (card_size_ != bar_card.size()) {
     card_size_ = bar_card.size();
@@ -1590,7 +1663,9 @@ void KoanUrlBarController::Layout() {
   }
   if (backdrop_) {
     backdrop_->SetBoundsRect(top_container->parent()->GetLocalBounds());
-    backdrop_->SetCard(bar_card);
+    backdrop_->SetCard(
+        bar_card, CardCornerRadius(), IsSuggestionsFrameCard(),
+        IsSuggestionsFrameCard() && bar->GetOmniboxController()->IsPopupOpen());
   }
   if (fill_) {
     fill_->SetBoundsRect(toolbar->GetLocalBounds());
@@ -1604,7 +1679,7 @@ void KoanUrlBarController::Layout() {
                                                icon->bounds())
             : gfx::Rect(),
         zen_card ? std::optional<int>(kFloatingUrlBarGlyphInset) : std::nullopt,
-        toolbar->bounds(), card_height);
+        toolbar->bounds(), card_height, results_height > 0);
   }
 }
 
@@ -1995,6 +2070,11 @@ void OnOmniboxChanged(views::View* location_bar, bool user_input_in_progress) {
   if (KoanUrlBarController* url_bar = UrlBarOf(location_bar)) {
     url_bar->OnOmniboxChanged(user_input_in_progress);
   }
+}
+
+bool KeepsOmniboxPopupOpenAppearance(const views::View* location_bar) {
+  const KoanUrlBarController* url_bar = UrlBarOf(location_bar);
+  return url_bar && url_bar->IsCommandCard();
 }
 
 bool ShowsCardPlaceholder(views::View* location_bar) {

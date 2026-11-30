@@ -136,6 +136,14 @@ void AdjustOmniboxPlaceholder(views::View* location_bar, std::u16string& text);
 // Called from OmniboxViewViews::ShouldShowPlaceholderText().
 bool ShowsCardPlaceholder(views::View* location_bar);
 
+// Whether `location_bar` (a LocationBarView) keeps the look it has while its
+// suggestions are open (no focus ring, the icon and text indented to the
+// suggestions', its page actions hidden) when there are none: while the
+// floating command card is open for it, which looks the same with
+// suggestions and without (#680). Called from
+// LocationBarView::ShouldUsePopupOpenAppearance().
+bool KeepsOmniboxPopupOpenAppearance(const views::View* location_bar);
+
 // The colour id of the omnibox's placeholder text: the card's own while the
 // floating card is open for `location_bar`. Called from
 // OmniboxViewViews::UpdatePlaceholderTextColor().
