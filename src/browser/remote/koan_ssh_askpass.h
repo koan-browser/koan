@@ -115,6 +115,12 @@ inline constexpr size_t kMaxSshAnswerBytes = 1023;
 // "none"), '\n', then the prompt to the end of the file.
 SshPrompt ParseAskpassRequest(std::string_view request);
 
+// Whether `prompt` is ssh asking for a private key's passphrase
+// (sshconnect2.c load_identity_file(): "Enter passphrase for key '<file>': ").
+// Built by ssh itself, so a server can't fake one: its keyboard-interactive
+// prompts start with "(user@host) ".
+bool IsSshKeyPassphrasePrompt(const SshPrompt& prompt);
+
 // Whether ssh can take `secret` as an answer: not empty, at most
 // kMaxSshAnswerBytes, and no line break or NUL (ssh would cut it short).
 bool IsValidSshSecret(std::string_view secret);

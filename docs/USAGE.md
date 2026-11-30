@@ -707,7 +707,12 @@ belongs to a Space, and new tabs open in the active one.
   the profile's last tab closes and when Koan quits. A tab that failed while
   it connected reloads once it is up. A password, 2FA code, key passphrase
   or an unknown host key is asked in a dialog in the window (Koan passes
-  the answer to ssh and keeps nothing); a host key is never accepted for
+  the answer to ssh and keeps nothing). On the Mac the tunnel uses your
+  login Keychain for key passphrases, whatever host you typed and whether
+  or not your `~/.ssh/config` says `UseKeychain yes`: a passphrase already
+  in the Keychain connects with no dialog, and one you type in the dialog
+  is saved there by macOS once it works, as Terminal's `ssh` does with
+  `UseKeychain` (this overrides a config's `UseKeychain no`); a host key is never accepted for
   you, even if your config says `StrictHostKeyChecking accept-new` or `no`
   (`yes` stays as strict: an unknown key fails). If the temporary folder is
   mounted noexec, ssh's sign-in helper runs from the profile's folder, and

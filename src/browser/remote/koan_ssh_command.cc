@@ -14,6 +14,7 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
+#include "build/build_config.h"
 
 namespace koan::remote {
 
@@ -270,6 +271,17 @@ std::vector<std::string> BuildSshTunnelArgv(const base::FilePath& ssh,
       "-o",
       "LogLevel=DEBUG1",
   };
+#if BUILDFLAG(IS_MAC)
+  // Apple's ssh looks for a key's passphrase in the login Keychain, and saves
+  // one the user gives once it's right, only with UseKeychain (default "no").
+  // Users often set it for one Host alias only, so without this a tunnel to
+  // any other name asks on every connect (#686). It overrides a config's
+  // "UseKeychain no" too: `ssh -G` doesn't print it, so Koan can't read it.
+  // Mac only: upstream OpenSSH (Linux) fails with "Bad configuration option:
+  // usekeychain".
+  argv.push_back("-o");
+  argv.push_back("UseKeychain=yes");
+#endif
   if (destination.port) {
     argv.push_back("-p");
     argv.push_back(base::NumberToString(*destination.port));
