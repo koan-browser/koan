@@ -63,7 +63,62 @@ source_set("update_source") {
   ]
   deps = [
     ":buildflags",
+    ":install_logic",
     ":public_key_header",
     "//base",
   ]
+}
+
+# What Koan decides when it installs an update itself (the Mac, #550): the
+# download, staging and rollback state, the fallbacks and the install marker
+# (pure, unit-tested in //koan/test:koan_unittests).
+source_set("install_logic") {
+  sources = [
+    "koan_update_install_logic.cc",
+    "koan_update_install_logic.h",
+  ]
+  public_deps = [
+    ":update_logic",
+    "//base",
+  ]
+}
+
+# The mechanics behind koan_update_platform.h: the Mac's hdiutil, ditto,
+# codesign, quarantine removal and the helper's start. Elsewhere there are
+# none (CreateInstallPlatform() returns null).
+source_set("install_platform") {
+  sources = [
+    "koan_update_platform.cc",
+    "koan_update_platform.h",
+  ]
+  public_deps = [
+    ":install_logic",
+    "//base",
+  ]
+  if (is_mac) {
+    sources += [ "koan_update_platform_mac.mm" ]
+    deps = [ ":update_source" ]
+    frameworks = [ "Foundation.framework" ]
+  }
+}
+
+if (is_mac) {
+  # Swaps a staged update in once Koan has exited, and rolls it back
+  # (koan_update_helper_main.mm). In Koan.app/Contents/Resources/bin, with
+  # the agent's tools (//koan/cli:koan_bundle_data), and signed with the app.
+  executable("koan-update-helper") {
+    sources = [ "koan_update_helper_main.mm" ]
+    deps = [
+      ":install_logic",
+      ":install_platform",
+      ":update_source",
+      "//base",
+      "//third_party/crashpad/crashpad/client",
+    ]
+    frameworks = [
+      "AppKit.framework",
+      "CoreServices.framework",
+      "Foundation.framework",
+    ]
+  }
 }

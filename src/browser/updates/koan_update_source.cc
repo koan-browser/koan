@@ -6,10 +6,13 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include "base/command_line.h"
 #include "base/logging.h"
+#include "base/strings/string_util.h"
 #include "koan/browser/updates/buildflags.h"
+#include "koan/browser/updates/koan_update_install_logic.h"
 #include "koan/browser/updates/koan_update_public_key.h"
 
 namespace koan::updates {
@@ -25,13 +28,19 @@ PublicKey BuiltInPublicKey() {
 }
 
 UpdateSource GetUpdateSource(const base::CommandLine& command_line) {
-  UpdateSource source{GURL(kManifestUrl), BuiltInPublicKey()};
+  UpdateSource source;
+  source.manifest_url = GURL(kManifestUrl);
+  source.public_key = BuiltInPublicKey();
+  source.code_requirement = ReleaseCodeRequirement();
 #if BUILDFLAG(KOAN_UPDATE_TEST_HOOKS)
+  // What the switches changed, for the log: only that (the helper, say, gets
+  // only the code requirement, and never checks a manifest).
+  std::vector<std::string> overrides;
   if (command_line.HasSwitch(kManifestUrlSwitch)) {
     const GURL url(command_line.GetSwitchValueASCII(kManifestUrlSwitch));
     if (url.is_valid() && url.SchemeIsHTTPOrHTTPS()) {
       source.manifest_url = url;
-      source.overridden = true;
+      overrides.push_back("checking " + url.spec());
     } else {
       LOG(ERROR) << "--" << kManifestUrlSwitch << ": not an http(s) URL";
     }
@@ -40,17 +49,35 @@ UpdateSource GetUpdateSource(const base::CommandLine& command_line) {
     if (const std::optional<PublicKey> key = ParsePublicKey(
             command_line.GetSwitchValueASCII(kPublicKeySwitch))) {
       source.public_key = *key;
-      source.overridden = true;
+      overrides.push_back("trusting a test key");
     } else {
       LOG(ERROR) << "--" << kPublicKeySwitch
                  << ": not the base64 of a 32-byte Ed25519 key";
     }
   }
+  if (command_line.HasSwitch(kDownloadUrlSwitch)) {
+    const GURL url(command_line.GetSwitchValueASCII(kDownloadUrlSwitch));
+    if (url.is_valid() && url.SchemeIsHTTPOrHTTPS()) {
+      source.download_url = url;
+      overrides.push_back("downloading " + url.spec());
+    } else {
+      LOG(ERROR) << "--" << kDownloadUrlSwitch << ": not an http(s) URL";
+    }
+  }
+  if (command_line.HasSwitch(kCodeRequirementSwitch)) {
+    const std::string requirement =
+        command_line.GetSwitchValueASCII(kCodeRequirementSwitch);
+    if (!requirement.empty() && requirement[0] != '=') {
+      source.code_requirement = "=" + requirement;
+      overrides.push_back("requiring " + source.code_requirement);
+    } else {
+      LOG(ERROR) << "--" << kCodeRequirementSwitch
+                 << ": not a requirement's text";
+    }
+  }
+  source.overridden = !overrides.empty();
   if (source.overridden) {
-    LOG(WARNING) << "Update test hooks: checking " << source.manifest_url
-                 << (source.public_key == BuiltInPublicKey()
-                         ? " with the built-in key"
-                         : " with a test key");
+    LOG(WARNING) << "Update test hooks: " << base::JoinString(overrides, ", ");
   }
 #endif
   return source;
