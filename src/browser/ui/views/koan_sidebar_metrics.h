@@ -128,8 +128,8 @@ inline constexpr int kFloatingUrlBarFontDelta = 2;
 inline constexpr int kFloatingUrlBarShadowY = 30;
 inline constexpr int kFloatingUrlBarShadowBlur = 140;
 inline constexpr int kFloatingUrlBarShadowSpread = -15;
-// shadcn's softer shadow (shadow-lg: 0 10px 15px -3px) and text size
-// (text-base: 16px).
+// shadcn's card has the shadow of Chromium's suggestions frame
+// (KoanUrlBarController::IsSuggestionsFrameCard()) and text-base (16px).
 // The floating bar's magnifier and the pill's on an empty tab: Firefox's
 // search-glass.svg as Zen draws it in the identity box, a 16px box with a
 // 14px glyph at half opacity (kKoanUrlbarSearchGlassIcon).
@@ -144,21 +144,10 @@ inline constexpr float kSearchGlassGlyphStart = 1.f / 16.f;
 // The divider under the input stops short of the card's edges (Zen's input row
 // padding).
 inline constexpr int kFloatingUrlBarDividerInset = 20;
-// The glass card's background blur (zen-omnibox.css: blur(40px)) and its
-// outline's width (0.5px; shadcn's border is 1px).
+// The glass card's background blur (zen-omnibox.css: blur(40px)) and Zen's
+// outline's width (0.5px).
 inline constexpr float kFloatingUrlBarBlurRadius = 40;
-inline float FloatingUrlBarBorderWidth() {
-  return look::IsShadcnStyle() ? 1.f : 0.5f;
-}
-inline int FloatingUrlBarShadowY() {
-  return look::IsShadcnStyle() ? 10 : kFloatingUrlBarShadowY;
-}
-inline int FloatingUrlBarShadowBlur() {
-  return look::IsShadcnStyle() ? 15 : kFloatingUrlBarShadowBlur;
-}
-inline int FloatingUrlBarShadowSpread() {
-  return look::IsShadcnStyle() ? -3 : kFloatingUrlBarShadowSpread;
-}
+inline constexpr float kFloatingUrlBarBorderWidth = 0.5f;
 // Zen's suggestion rows (zen-omnibox.css, measured on Zen 1.24b): 49pt high,
 // the selected one rounded by 8, the text 14pt.
 inline constexpr int kOmniboxRowHeight = 49;

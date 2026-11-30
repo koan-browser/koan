@@ -38,7 +38,20 @@ index 972bd7bc04..3326e6b461 100644
    return views::ElementTrackerViews::GetInstance()->GetElementForView(this);
  }
  
-@@ -1296,6 +1311,11 @@ bool LocationBarView::ShouldHidePageActi
+@@ -1279,6 +1294,12 @@ void LocationBarView::SetPermissionPromp
+ }
+ 
+ bool LocationBarView::ShouldUsePopupOpenAppearance() const {
++  // Koan: the floating URL bar card looks the same with or without
++  // suggestions (no focus ring, the icon and text where the suggestions put
++  // them).
++  if (koan::KeepsOmniboxPopupOpenAppearance(this)) {
++    return true;
++  }
+   // The full popup covers the location bar, so the native look underneath
+   // isn't visible while it's on screen, and any frame where it isn't on screen
+   // shows a normal focused omnibox instead of a hollow one. The AIM popup
+@@ -1296,6 +1317,11 @@ bool LocationBarView::ShouldHidePageActi
      return false;
    }
  
@@ -50,7 +63,7 @@ index 972bd7bc04..3326e6b461 100644
    // When the user is typing in the omnibox, the page action icons are no longer
    // associated with the current omnibox text, so hide them.
    if (GetOmniboxController()->edit_model()->user_input_in_progress()) {
-@@ -1416,6 +1436,9 @@ void LocationBarView::RefreshBackground(
+@@ -1416,6 +1442,9 @@ void LocationBarView::RefreshBackground(
      background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
    }
  
@@ -60,7 +73,7 @@ index 972bd7bc04..3326e6b461 100644
    SkColor border_color = SK_ColorTRANSPARENT;
    if (high_contrast) {
      // High contrast schemes get a border stroke even on a rounded omnibox.
-@@ -2120,6 +2143,16 @@ void LocationBarView::OnChanged() {
+@@ -2120,6 +2149,16 @@ void LocationBarView::OnChanged() {
    // user text has been entered into the omnibox, so refresh the icon on
    // changes.
    RefreshAiModePageAction();

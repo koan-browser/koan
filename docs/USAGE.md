@@ -1160,6 +1160,9 @@ generated from its registry (`scripts/gen_shadcn_palettes.py`).
 In both looks the floating URL bar (typing in the URL bar, or ⌘T / ⌘L) is a
 command-dialog card with a magnifier, a "Search..." placeholder (muted, also
 while focused), a thin divider under the field and "title — url" suggestions.
+It is the same card when there is nothing to suggest (an empty box on a fresh
+profile), just without the rows (and without the divider), never Chromium's
+own rounded field with its focus ring (#680).
 
 - **Zen look**: the card is two thirds of the window wide (at most 750 px),
   centred as Zen centres it, on a flat `#181818` (white in light mode) fill
@@ -1169,8 +1172,9 @@ while focused), a thin divider under the field and "title — url" suggestions.
   14 pt medium text, the selected row in the accent colour. These row
   styles apply only to this card: any other omnibox popup keeps Chromium's.
 - **shadcn look**: the card is 55% of the window wide, a little above the
-  middle, on `popover` (#18181b) with a 1px `border` outline, shadcn's soft
-  shadow and a `rounded-xl` corner, in Geist. Suggestions below it are
+  middle, on `popover` (#18181b), in Geist. With suggestions the card is
+  Chromium's suggestions frame (its `rounded-xl` corners, its shadow); with
+  none the input row keeps that frame's size, corners and shadow. Suggestions below it are
   `popover` too, with `accent` for the selected row, and the url in
   `muted-foreground`. Not yet: the background blur and the card's 0.9 alpha.
 
