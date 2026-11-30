@@ -65,6 +65,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/zoom/chrome_zoom_level_prefs.h"
+#include "chrome/common/chrome_switches.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/search_test_utils.h"
 #include "chrome/test/base/ui_test_utils.h"
@@ -132,9 +133,9 @@
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_import_targets.h"
 #include "koan/browser/importer/koan_imported_extensions.h"
-#include "koan/browser/importer/koan_ublock_id.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switches.h"
+#include "koan/browser/ublock/koan_ublock_ids.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_folder_controller.h"
@@ -2088,26 +2089,64 @@ IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest, ImportsExtensions) {
   EXPECT_FALSE(registry->GetInstalledExtension(kUnpackedId));
   // uBlock Origin: never installed from the store.
   EXPECT_FALSE(registry->GetInstalledExtension(importer::kStoreUBlockOriginId));
-  const extensions::Extension* ublock =
-      registry->GetInstalledExtension(kUBlockOriginId);
-  if (ublock) {
-    // Koan's own has the filters restored.
-    EXPECT_EQ("example.com##.ad",
-              *LocalStorageOf(ublock).FindString("user-filters"));
-  } else {
-    // Until #643 builds it in: kept for later.
-    const base::ListValue& pending =
-        profile->GetPrefs()->GetList(prefs::kImportPendingExtensions);
-    ASSERT_EQ(1u, pending.size());
-    EXPECT_EQ(importer::kStoreUBlockOriginId,
-              *pending[0].GetDict().FindString("id"));
-    // uBO's backup keeps the user filters as lines.
-    const base::ListValue* filters =
-        pending[0].GetDict().FindListByDottedPath("ublock_backup.userFilters");
-    ASSERT_TRUE(filters);
-    ASSERT_EQ(1u, filters->size());
-    EXPECT_EQ("example.com##.ad", (*filters)[0].GetString());
+  // Koan's own isn't installed yet here (browser tests run with
+  // --disable-default-apps, which keeps it out; KoanUBlockImportBrowserTest
+  // has it): its settings are kept for when it is.
+  ASSERT_FALSE(registry->GetInstalledExtension(kUBlockOriginId));
+  const base::ListValue& pending =
+      profile->GetPrefs()->GetList(prefs::kImportPendingExtensions);
+  ASSERT_EQ(1u, pending.size());
+  EXPECT_EQ(importer::kStoreUBlockOriginId,
+            *pending[0].GetDict().FindString("id"));
+  // uBO's backup keeps the user filters as lines.
+  const base::ListValue* filters =
+      pending[0].GetDict().FindListByDottedPath("ublock_backup.userFilters");
+  ASSERT_TRUE(filters);
+  ASSERT_EQ(1u, filters->size());
+  EXPECT_EQ("example.com##.ad", (*filters)[0].GetString());
+}
+
+// With Koan's built-in uBlock Origin (#643) in the profile: the store uBO's
+// settings are restored into it, nothing is kept for later, and the store's
+// uBO isn't installed.
+class KoanUBlockImportBrowserTest : public KoanExtensionsImportBrowserTest {
+ protected:
+  void SetUpDefaultCommandLine(base::CommandLine* command_line) override {
+    KoanExtensionsImportBrowserTest::SetUpDefaultCommandLine(command_line);
+    command_line->RemoveSwitch(::switches::kDisableDefaultApps);
   }
+};
+
+IN_PROC_BROWSER_TEST_F(KoanUBlockImportBrowserTest, RestoresIntoKoansOwn) {
+  Profile* profile = browser()->GetProfile();
+  extensions::ExtensionRegistry* registry =
+      extensions::ExtensionRegistry::Get(profile);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return registry->enabled_extensions().Contains(kUBlockOriginId) &&
+           profile->GetPrefs()->GetBoolean(prefs::kUBlockOriginInstalled);
+  }));
+
+  Import(Find(u"Google Chrome"), importer::kExtensionsImportItem);
+
+  EXPECT_FALSE(registry->GetInstalledExtension(importer::kStoreUBlockOriginId));
+  EXPECT_TRUE(
+      profile->GetPrefs()->GetList(prefs::kImportPendingExtensions).empty());
+  // Restored while stopped, then on again with the user's filters.
+  std::string filters;
+  for (int i = 0; i < 100 && filters != "example.com##.ad"; ++i) {
+    base::RunLoop wait;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE, wait.QuitClosure(), base::Milliseconds(100));
+    wait.Run();
+    if (const extensions::Extension* ublock =
+            registry->enabled_extensions().GetByID(kUBlockOriginId)) {
+      const base::DictValue storage = LocalStorageOf(ublock);
+      if (const std::string* value = storage.FindString("user-filters")) {
+        filters = *value;
+      }
+    }
+  }
+  EXPECT_EQ("example.com##.ad", filters);
 }
 
 // One already in Koan is left as the user has it.

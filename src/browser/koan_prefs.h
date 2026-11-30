@@ -506,6 +506,11 @@ inline constexpr char kUserContainers[] = "koan.containers.user";
 inline constexpr char kDeletedContainersHistory[] =
     "koan.containers.deleted_history";
 
+// Koan installed the built-in uBlock Origin in this profile, or found it there
+// (#643, koan/browser/ublock/koan_ublock_installer.h). Once true, Koan never
+// installs it again: the user may have removed it. Not synced.
+inline constexpr char kUBlockOriginInstalled[] = "koan.ublock_origin.installed";
+
 // Registers Koan's profile prefs. Called from
 // chrome/browser/ui/tabs/tab_strip_prefs.cc.
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);

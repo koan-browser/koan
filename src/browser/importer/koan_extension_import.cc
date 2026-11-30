@@ -54,8 +54,8 @@
 #include "extensions/common/extension_urls.h"
 #include "extensions/common/switches.h"
 #include "extensions/common/url_pattern.h"
-#include "koan/browser/importer/koan_ublock_id.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/ublock/koan_ublock_ids.h"
 #include "net/http/http_response_headers.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
@@ -366,17 +366,18 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
       Finish();
       return;
     }
-    // (None while kUBlockOriginId is #643's empty placeholder.)
     const Extension* ublock =
         ExtensionRegistry::Get(profile)->GetInstalledExtension(kUBlockOriginId);
     if (!ublock) {
-      if (HasBuiltInUBlock()) {
-        // The user removed Koan's own: not brought back.
+      // Koan installed its own here once (koan_ublock_installer.h), so the
+      // user removed it: not brought back.
+      if (profile->GetPrefs()->GetBoolean(prefs::kUBlockOriginInstalled)) {
         result_.not_brought.push_back(
             base::StrCat({ublock_->name, " (removed from Koan)"}));
         ublock_.reset();
       } else {
-        // No built-in uBO yet (#643): kept until there is one.
+        // Not installed yet (it is installed as the profile starts, or Koan
+        // runs with --disable-default-apps): kept until it is.
         KeepForLater(std::move(*ublock_));
       }
       Finish();

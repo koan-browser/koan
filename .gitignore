@@ -7,3 +7,6 @@
 /.cache/
 __pycache__/
 /scripts/mac/local.env
+# The uBlock Origin release zip, fetched by src/third_party/ublock/fetch_ublock.py
+/src/third_party/ublock/*.zip
+/src/third_party/ublock/.download-*

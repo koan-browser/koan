@@ -61,6 +61,18 @@ BASE_DECLARE_FEATURE(kKoanNewTab);
 // (koan_container_extensions.h). Off, every extension is on everywhere.
 BASE_DECLARE_FEATURE(kKoanSpaceExtensions);
 
+// Manifest V2 extensions install and run, as in Helium and ungoogled-chromium
+// (#643): upstream's MV2 deprecation doesn't block, disable or flag them
+// (the patches to extensions/browser/manifest_v2_util.cc and
+// extensions/common/extension.cc). Off, upstream's deprecation applies again.
+// Read in every process that parses manifests.
+BASE_DECLARE_FEATURE(kKoanManifestV2Extensions);
+
+// uBlock Origin, built in: installed into every profile that doesn't have it
+// yet (koan/browser/ublock/koan_ublock_installer.h). Off, Koan installs it
+// nowhere new and leaves the copies profiles have alone.
+BASE_DECLARE_FEATURE(kKoanBuiltInUBlockOrigin);
+
 bool IsSidebarEnabled();
 bool IsCompactModeEnabled();
 bool IsSidebarSingleReflowEnabled();
@@ -77,6 +89,8 @@ bool IsWindowDragEnabled();
 bool IsWelcomeEnabled();
 bool IsFoldersEnabled();
 bool IsNewTabEnabled();
+bool AreManifestV2ExtensionsAllowed();
+bool IsBuiltInUBlockOriginEnabled();
 
 // Whether a click with these modifiers opens Glance: Glance is on and the
 // renderer's trigger modifier (koan/common/koan_glance_trigger.h, Alt by

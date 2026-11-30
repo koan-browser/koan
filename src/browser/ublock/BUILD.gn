@@ -1,0 +1,55 @@
+# Copyright 2026 The Koan Authors
+# Use of this source code is governed by the MIT license that can be
+# found in the LICENSE file.
+
+import("//koan/third_party/ublock/ublock.gni")
+
+# The built-in uBlock Origin's ID and key, and the IDs of the other builds an
+# import maps to it (#643, #645). Header-only.
+source_set("ids") {
+  sources = [ "koan_ublock_ids.h" ]
+}
+
+# When Koan installs or updates it in a profile (koan_ublock_logic.h). Pure
+# logic.
+source_set("logic") {
+  sources = [
+    "koan_ublock_logic.cc",
+    "koan_ublock_logic.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
+# Installs the bundled release into each profile (koan_ublock_installer.h),
+# called from chrome/browser/extensions/extension_service.cc, and which
+# extensions Safety Hub's off-store warning skips (koan_ublock_safety.h), called
+# from chrome/browser/extensions/extension_safety_check_utils.cc. Depends on
+# //extensions/browser, not on //chrome/browser/extensions, which depends on it.
+source_set("ublock") {
+  sources = [
+    "koan_ublock_installer.cc",
+    "koan_ublock_installer.h",
+    "koan_ublock_safety.cc",
+    "koan_ublock_safety.h",
+  ]
+  defines = [
+    "KOAN_UBLOCK_VERSION=\"$ublock_version\"",
+    "KOAN_UBLOCK_ZIP=\"$ublock_zip\"",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    ":ids",
+    ":logic",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//components/user_prefs",
+    "//content/public/browser",
+    "//extensions/browser",
+    "//extensions/browser:crx_installer",
+    "//extensions/common",
+    "//koan/browser:features",
+    "//koan/browser:prefs",
+    "//third_party/zlib/google:zip",
+  ]
+  data_deps = [ "//koan/third_party/ublock:ublock_files" ]
+}

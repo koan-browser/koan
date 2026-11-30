@@ -1557,6 +1557,26 @@ space around the card drags the window.
   Google Chrome builds, and nothing is fetched before you choose).
 - **Done**: "You're all set. Enjoy browsing." with **Start browsing**.
 
+## Ad blocking (uBlock Origin)
+
+Koan comes with **uBlock Origin**, on in every profile from the first start
+(and in existing profiles after the update that brought it), as Helium does.
+It is uBlock Origin's own release, unmodified, installed as an ordinary
+extension: it is in the extensions menu (Extensions in the site's panel),
+where you can pin it to the pill, open its dashboard (filter lists, your own
+filters, per-site switches) or turn it off. Turning it off or removing it is
+remembered for that profile; Koan never turns it back on or reinstalls it.
+Its filter lists update by themselves; a newer uBlock Origin comes with a Koan
+update, which keeps its settings and whether it is on. To use it in
+Incognito windows, allow it there in its details (Manage Extensions).
+
+**Manifest V2 extensions** still install and run in Koan, as in Helium: Load
+unpacked (Manage Extensions, Developer mode), a `.crx`, or ones an import or
+another Chromium browser's profile brings, with no "no longer supported"
+notice. Chromium's own deprecation turns them off; Koan keeps them on, and turns
+back on the ones Chrome turned off. The Chrome Web Store no longer offers MV2
+extensions, so there is nothing to install from there.
+
 ## Importing from another browser
 
 The welcome's import step, and **Import bookmarks and settings** in

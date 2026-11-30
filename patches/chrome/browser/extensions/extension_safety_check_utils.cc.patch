@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/extensions/extension_safety_check_utils.cc b/chrome/browser/extensions/extension_safety_check_utils.cc
+--- a/chrome/browser/extensions/extension_safety_check_utils.cc
++++ b/chrome/browser/extensions/extension_safety_check_utils.cc
+@@ -17,6 +17,7 @@
+ #include "extensions/browser/cws_info_service.h"
+ #include "extensions/browser/extension_prefs.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "koan/browser/ublock/koan_ublock_safety.h"
+ #include "ui/base/l10n/l10n_util.h"
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+@@ -122,6 +123,11 @@
+   if (extension.location() == mojom::ManifestLocation::kCommandLine) {
+     return false;
+   }
++  // Koan: not for Koan's uBlock Origin or an MV2 extension from the store,
++  // which serves none now (koan/browser/ublock/koan_ublock_safety.h, #643).
++  if (koan::ublock::SkipsOffStoreWarning(extension)) {
++    return false;
++  }
+   // Calculate if the extension triggers an off-store extension warning such as
+   // extensions that are no longer on the Chrome Web Store.
+   if (Manifest::IsUnpackedLocation(extension.location())) {
