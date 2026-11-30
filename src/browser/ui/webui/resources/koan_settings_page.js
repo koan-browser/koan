@@ -200,12 +200,23 @@ function renderRow(row) {
       });
       break;
     }
+    case 'button': {
+      // A command, e.g. Customize Chrome's toolbar editor (Row::command).
+      el = h('div', {class: 'row action'},
+             h('button', {
+               class: 'reset-button',
+               onclick: () => chrome.send('koanRunCommand', [row.command]),
+             }, row.label));
+      break;
+    }
     default:
       return null;
   }
   updaters.push(() => el.classList.toggle('disabled', disabled()));
   el.classList.toggle('indent', row.indent);
-  el.dataset.pref = row.pref;
+  if (row.pref) {
+    el.dataset.pref = row.pref;
+  }
   if (row.managed) {
     el.title = 'Set by your organization';
   }
@@ -213,7 +224,8 @@ function renderRow(row) {
     return el;
   }
   // Like Zen's warnings, e.g. zenTabsCycleByAttributeWarning.
-  const note = h('p', {class: 'description row-note', dataset: {note: row.pref}},
+  const note = h('p', {class: 'description row-note',
+                      dataset: {note: row.pref ?? `command-${row.command}`}},
                  row.note);
   updaters.push(() => {
     note.hidden = (row.notePref !== undefined &&

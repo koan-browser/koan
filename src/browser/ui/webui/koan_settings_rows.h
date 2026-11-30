@@ -48,6 +48,8 @@ enum class Control {
   kTextArea,
   // Zen's browser layout cards: one card per option, with a preview.
   kLayoutPicker,
+  // A button that runs `command` in the settings page's window; no pref.
+  kButton,
 };
 
 struct Option {
@@ -62,6 +64,7 @@ struct Row {
   // Group::id.
   const char* group;
   Control control;
+  // Null for kButton only.
   const char* pref;
   const char* label;
   // RAW_PTR_EXCLUSION: #global-scope (rows live in a constexpr table).
@@ -87,6 +90,8 @@ struct Row {
   // `note_pref` are both true; without, always.
   const char* note = nullptr;
   const char* note_pref = nullptr;
+  // For kButton: the IDC_ command it runs (chrome/app/chrome_command_ids.h).
+  int command = 0;
 };
 
 // The shortcut editor's pane; the page fills it from the shortcut table.
@@ -98,6 +103,9 @@ base::span<const Row> Rows();
 
 // Returns null if `pref` has no row.
 const Row* FindRow(std::string_view pref);
+
+// The kButton row that runs `command`, or null.
+const Row* FindButtonRow(int command);
 
 }  // namespace koan::settings
 

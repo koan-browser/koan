@@ -43,13 +43,32 @@ TEST(KoanSettingsRowsTest, NoMacWordsOffMac) {
     ExpectNoMacWords(group.description, group.id);
   }
   for (const Row& row : Rows()) {
-    ExpectNoMacWords(row.label, row.pref);
-    ExpectNoMacWords(row.note, row.pref);
+    const std::string_view where = row.pref ? row.pref : row.label;
+    ExpectNoMacWords(row.label, where);
+    ExpectNoMacWords(row.note, where);
     for (const Option& option : row.options) {
-      ExpectNoMacWords(option.label, row.pref);
+      ExpectNoMacWords(option.label, where);
     }
   }
 #endif
+}
+
+// A button runs a command and has no pref; every other row has a pref and
+// no command. FindRow() never returns a button, and FindButtonRow() finds
+// each one (the handler runs only a command some button has).
+TEST(KoanSettingsRowsTest, ButtonsHaveACommandAndNoPref) {
+  for (const Row& row : Rows()) {
+    if (row.control == Control::kButton) {
+      EXPECT_EQ(row.pref, nullptr) << row.label;
+      EXPECT_NE(row.command, 0) << row.label;
+      EXPECT_EQ(FindButtonRow(row.command), &row) << row.label;
+    } else {
+      ASSERT_NE(row.pref, nullptr) << row.label;
+      EXPECT_EQ(row.command, 0) << row.pref;
+      EXPECT_NE(FindRow(row.pref), nullptr) << row.pref;
+    }
+  }
+  EXPECT_EQ(FindButtonRow(0), nullptr);
 }
 
 }  // namespace

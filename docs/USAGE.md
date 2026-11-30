@@ -235,7 +235,9 @@ F11 or holding Esc leaves it.
 and after importing bookmarks. Turn it on in Koan's settings (Look and Feel
 > Appearance > Bookmarks bar) or with ⇧⌘B (View > Always Show Bookmarks Bar,
 whose check mark follows the setting; Ctrl+Shift+B on Linux); Chromium's own "Show bookmarks bar"
-setting doesn't change it. It then shows above every page, the new tab page
+setting doesn't change it. Below it, "Show tab groups in the bookmarks bar"
+(Chromium's, under Appearance before) shows the saved tab groups of an old
+Chrome profile there. It then shows above every page, the new tab page
 too: below the toolbar with Sidebar and Top Toolbar, and with Only Sidebar in
 Zen's top bar above the page (34 px, beside the sidebar), also in compact mode
 and in fullscreen. While the URL bar floats over the page the bar is out of
@@ -994,8 +996,8 @@ custom colour list of Zen's picker is off by default, as in Zen; turn it on
 with the pref `koan.theme.gradient.show_custom_colors`.
 
 With a Chrome Web Store theme installed, the theme keeps the window's look
-and Space themes are off until you remove it (Settings > Appearance >
-Reset to default).
+and Space themes are off until you remove it. (Chromium's Theme and Reset to
+default rows are hidden, #300: the look draws over such a theme.)
 
 ## Compact mode
 
@@ -1145,7 +1147,8 @@ every window):
 - **Mode** (shadcn only; Zen follows the system): Dark (default), Light, or Automatic (follow the system). The
   mode is the window's colour mode, so on macOS the title bar, scrollbars and
   native menus follow it. Websites keep their own colour scheme
-  (Chromium's Appearance setting), as in Zen. Private windows are always
+  (Chromium's colour scheme, which this row sets once you change it, as the
+  macOS View > Appearance menu does), as in Zen. Private windows are always
   dark.
 - **Base colour**: Black (default), Neutral, Zinc, Slate, Stone or Gray.
   Black is Koan's near-black Zinc: background and frame `#09090b`, cards and
@@ -1196,11 +1199,11 @@ about:preferences with Zen's panes added. ⌘,, the ⋮ menu's
 Settings and every link to a Chromium setting open it. Koan's panes come first
 in its menu (`chrome://settings/koan/looks`, `/koan/tabs`, `/koan/shortcuts`,
 `/koan/agents`), laid out like Zen's preferences, and Chromium's sections
-follow (Profile, Autofill, Privacy, Appearance, Search engine ...). In the
+follow (Profile, Autofill, Privacy, Fonts and zoom, Search engine ...). In the
 shadcn look Chromium's sections are drawn with shadcn's components too
 (cards, switches, drop-downs, buttons, fields, the menu); in the Zen look they
 keep Chromium's own. The rows Zen hides in Firefox aren't shown either: the
-AI section, Appearance's Theme row and Show home button (while the URL bar
+AI section, the Theme row and Show home button (while the URL bar
 replaces the new tab page), and the browser sign-in switch. A
 link to one of Chromium's sections (`chrome://settings/privacy`, page info's
 Site settings) opens that section in the same page, and ⌘, in a settings
@@ -1212,8 +1215,11 @@ shortcuts are listed first, then Chromium's sections with their matches
 highlighted; "No results" only when neither has any.
 
 - **Look and Feel**: the look (see "Look" above), the browser layout (Only
-  Sidebar / Sidebar and Top Toolbar), tabs on the right, compact mode, what
-  it hides and its flash popup.
+  Sidebar / Sidebar and Top Toolbar), the side panel's position (left or
+  right) and Customize the toolbar (Customize Chrome's toolbar editor; the
+  buttons show in the Sidebar and Top Toolbar layout), tabs on the right,
+  compact mode, what it hides and its flash popup, and on Linux desktops
+  that draw title bars (X11, KDE) the system title bar and borders.
 - **Tab Management**: whether windows show the active Space's theme,
   whether background tabs freeze (see "Memory and power"), and Zen's tab
   behaviours (Zen's defaults):
@@ -1223,10 +1229,13 @@ highlighted; "No results" only when neither has any.
     tab) closes it and returns to that tab (on; never for pinned tabs);
   - **⌃Tab** (and ⌃Page Up/Down) cycles within the Essentials or
     within the other tabs, whichever you are on (off), and can skip tabs
-    that haven't loaded yet (off). If "Cycle through the most recently used
-    tabs with ⌘Tab" is on in Chromium's settings (Appearance), ⌃Tab
+    that haven't loaded yet (off). With "Ctrl+Tab cycles through tabs in
+    recently used order" on (Chromium's, the row above them), ⌃Tab
     follows that instead, as the page notes; ⌃Page Up/Down still follow
     Koan's settings.
+  - **Browsing**: dragging a tab to the window's edge opens it in split
+    view (on), and on macOS warn before quitting with ⌘Q and Tab
+    highlighting links (Firefox keeps these in General > Tabs and Browsing).
 - **Keyboard Shortcuts**: Zen's shortcut editor. Click a shortcut, type
   the new keys and press **Esc** (or **Enter**) to save them; **Backspace** clears the
   shortcut, **Tab** leaves it unchanged. A key another shortcut already
@@ -1247,18 +1256,23 @@ border, link and accent colours; their layout and controls stay Chromium's
 centred at their right, like shadcn's Select: on a filled button in the Zen
 style, on a bordered field in shadcn.
 
-**Chromium's rows Koan replaces.** Rows that would do nothing in Koan are
-hidden: Appearance > Show bookmarks bar (Look and Feel > Bookmarks bar
-decides), Show tab search button (the sidebar has none), Automatically pin
-new tab groups (Spaces are never saved tab groups), the tab hover card rows
-(the sidebar shows no hover cards) and the tab strip position. In the shadcn
-style, Chromium's Appearance > Mode, Koan's Look and Feel > Mode and the
-macOS View > Appearance menu are one setting: changing one changes the
-others (and a switch to the Zen style keeps that mode). Until you change
-one, Chromium's row shows Device: Koan doesn't change it by itself, since
-websites follow it too. Not hidden yet: the Chromium rows Zen hides in Firefox (the AI page,
-ad privacy, the theme and home-button rows, sign-in), a follow-up (#300).
-Every row's audit: `docs/SETTINGS_AUDIT.md`.
+**Chromium's rows Koan replaces.** Chromium's Appearance section is gone
+(#685): Koan's Look and Feel is the one place for how Koan looks. Its rows
+that still do something are in Koan's panes (above) and write the same
+prefs, following changes made elsewhere and greyed out when your
+organisation sets them. What stays is Firefox's Fonts and Zoom: the section
+and its menu item are **Fonts and zoom** (font size, Customize fonts, page
+zoom; "Home button, fonts and zoom" while Show home button is offered).
+`chrome://settings/appearance` opens it and `chrome://settings/fonts` its
+Customize fonts subpage. Rows that would do nothing in Koan are hidden:
+Show bookmarks bar (Look and Feel > Bookmarks bar decides), Show tab search
+button (the sidebar has none), Automatically pin new tab groups (Spaces are
+never saved tab groups), the tab hover card rows (the sidebar shows no hover
+cards), the tab strip position, and Mode. In the shadcn style Koan's Look
+and Feel > Mode and the macOS View > Appearance menu are one setting:
+changing one changes the other (and a switch to the Zen style keeps that
+mode); in the Zen style the theme picker and the palette's "Switch to ...
+Appearance" set it, as in Zen. Every row's audit: `docs/SETTINGS_AUDIT.md`.
 
 ![Settings](screenshots/settings-look-and-feel.png)
 

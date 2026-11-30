@@ -12,8 +12,11 @@
 
 #include "base/feature_list.h"
 #include "build/build_config.h"
+#include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/ui/ui_features.h"
 #include "chrome/common/pref_names.h"
+#include "components/bookmarks/common/bookmark_pref_names.h"
 #include "components/performance_manager/public/features.h"
 #include "components/performance_manager/public/user_tuning/prefs.h"
 #include "components/prefs/pref_service.h"
@@ -22,6 +25,10 @@
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "ui/base/ui_base_features.h"
+
+#if BUILDFLAG(IS_LINUX)
+#include "ui/ozone/public/ozone_platform.h"
+#endif
 
 namespace koan::settings {
 
@@ -48,6 +55,25 @@ bool InstallsUpdates() {
 // then.
 bool IsWindowGlassSupported() {
   return ::features::IsGlassFrameEnabled();
+}
+
+// Chromium's "Switch between two most recently used tabs with Ctrl+Tab"
+// (on by default).
+bool IsCtrlTabMruAvailable() {
+  return base::FeatureList::IsEnabled(::features::kCtrlTabMru);
+}
+
+// Whether the desktop can draw the window's title bar and borders (X11, and
+// Wayland compositors with server-side decorations such as KDE's; not
+// GNOME's), as Chromium's settings ask before they offer it.
+bool SupportsSystemTitleBar() {
+#if BUILDFLAG(IS_LINUX)
+  return ui::OzonePlatform::GetInstance()
+      ->GetPlatformRuntimeProperties()
+      .supports_server_side_window_decorations;
+#else
+  return false;
+#endif
 }
 
 constexpr Pane kPanes[] = {
@@ -82,6 +108,11 @@ constexpr Group kGroups[] = {
 #endif
     {"layout", "looks", "Sidebar and tabs layout", "Browser Layout",
      "Choose the layout that suits you best"},
+    // Chromium's (it had them under Appearance, #685). Zen has neither: its
+    // sidebar is the tab list, and its toolbar is customised from its menu.
+    {"side-panel", "looks", "Sidebar and tabs layout", "Side panel and toolbar",
+     "Where the side panel opens (Reading list, Bookmarks, History ...), and "
+     "the top toolbar's buttons"},
     {"vertical-tabs", "looks", "Sidebar and tabs layout", "Vertical Tabs",
      "Manage your tabs in a vertical layout"},
     {"compact", "looks", "Theme Settings", "Show in compact view",
@@ -90,6 +121,9 @@ constexpr Group kGroups[] = {
      "Customize the dark theme to your liking"},
     {"window-material", "looks", "Theme Settings", "Window material",
      "Let the desktop show through the window, blurred"},
+    // Chromium's (under Appearance before #685), off macOS only.
+    {"window-frame", "looks", "Theme Settings", "Title bar",
+     "Use the desktop's title bar and window borders instead of Koan's"},
     {"window-drag", "looks", "Theme Settings", "Window dragging",
      "Move the window by dragging empty space at the top of websites, just "
      "like the titlebar."},
@@ -115,6 +149,10 @@ constexpr Group kGroups[] = {
      "With workspaces, you can have multiple browsing sessions at once!"},
     {"pinned-tabs", "tabs", "Pinned Tabs", "General settings for pinned tabs",
      "Manage additional behavior of pinned tabs"},
+    // Chromium's (under Appearance before #685): Firefox keeps the same
+    // switches in General > Tabs and Browsing.
+    {"browsing", "tabs", "Browsing", "Tabs, windows and pages",
+     "How split view, quitting and the keyboard behave"},
     // Koan's own: Zen has no setting for this.
     {"background-tabs", "tabs", "Performance", "Background tabs",
      "Save memory and battery with the tabs you aren't using. Memory Saver "
@@ -144,12 +182,11 @@ bool IsAgentControlAllowed() {
          local_state->GetBoolean(::prefs::kDevToolsRemoteDebuggingAllowed);
 }
 
-// Chromium's "Ctrl+Tab in recently used order" (::prefs::kCtrlTabMru,
-// chrome://settings > Appearance) takes Ctrl+Tab over Koan's settings.
+// Chromium's "Ctrl+Tab in recently used order" (::prefs::kCtrlTabMru, the
+// row above them) takes Ctrl+Tab over Koan's settings.
 constexpr char kCtrlTabMruNote[] =
-    "Ctrl+Tab will cycle by recently used order, as it is enabled in "
-    "Chromium's settings (Appearance); Ctrl+Page Up/Down still follow this "
-    "setting";
+    "Ctrl+Tab will cycle by recently used order, as it is enabled above; "
+    "Ctrl+Page Up/Down still follow this setting";
 
 // The infinite-tabs freezing that the freeze switch controls (on in Koan,
 // chrome://flags/#koan-freeze-background-tabs).
@@ -183,6 +220,18 @@ constexpr Option kCompactModeHides[] = {
     {prefs::kCompactModeHideSidebar, "Hide Tab bar"},
     {prefs::kCompactModeHideToolbar, "Hide Top bar"},
     {prefs::kCompactModeHideBoth, "Hide Both"},
+};
+
+// Chromium's side panel alignment (::prefs::kSidePanelHorizontalAlignment).
+constexpr Option kSidePanelSides[] = {
+    {"false", "Left"},
+    {"true", "Right"},
+};
+
+// Chromium's browser.custom_chrome_frame: true draws Koan's own.
+constexpr Option kWindowFrames[] = {
+    {"true", "Koan's own"},
+    {"false", "The desktop's title bar and borders"},
 };
 
 // Zen's dark theme styles (zen-preferences.ftl).
@@ -375,6 +424,17 @@ constexpr Row kRows[] = {
      .label = "Browser Layout",
      .options = kLayouts,
      .is_available = features::IsCompactModeEnabled},
+    {.group = "side-panel",
+     .control = Control::kMenu,
+     .pref = ::prefs::kSidePanelHorizontalAlignment,
+     .label = "Side panel position",
+     .options = kSidePanelSides},
+    {.group = "side-panel",
+     .control = Control::kButton,
+     .pref = nullptr,
+     .label = "Customize the toolbar",
+     .note = "Its buttons show in the Sidebar and Top Toolbar layout",
+     .command = IDC_SHOW_CUSTOMIZE_CHROME_TOOLBAR},
     {.group = "compact",
      .control = Control::kCheckbox,
      .pref = prefs::kCompactModeEnabled,
@@ -409,6 +469,14 @@ constexpr Row kRows[] = {
      // Also ⇧⌘B, View > Always Show Bookmarks Bar on macOS, Ctrl+Shift+B
      // elsewhere (koan_command_policy.cc).
      .label = "Show the bookmarks bar"},
+    // Chromium's: its saved tab groups, which only an old Chrome profile
+    // has (Koan's Spaces are never saved groups).
+    {.group = "bookmarks-bar",
+     .control = Control::kCheckbox,
+     .pref = bookmarks::prefs::kShowTabGroupsInBookmarkBar,
+     .label = "Show tab groups in the bookmarks bar",
+     .depends_on = prefs::kBookmarksBarShow,
+     .indent = true},
     {.group = "vertical-tabs",
      .control = Control::kCheckbox,
      .pref = prefs::kShowNewTabVertical,
@@ -439,6 +507,14 @@ constexpr Row kRows[] = {
      .note = "Off while macOS's Reduce Transparency is on"
 #endif
     },
+#if BUILDFLAG(IS_LINUX)
+    {.group = "window-frame",
+     .control = Control::kMenu,
+     .pref = ::prefs::kUseCustomChromeFrame,
+     .label = "Title bar and window borders",
+     .options = kWindowFrames,
+     .is_available = SupportsSystemTitleBar},
+#endif
     {.group = "window-drag",
      .control = Control::kCheckbox,
      .pref = prefs::kDragWindowFromContent,
@@ -571,6 +647,14 @@ constexpr Row kRows[] = {
      .pref = prefs::kCloseOnBackWithNoHistory,
      .label = "Close tab and switch to its owner tab (or most recently used "
               "tab) when going back with no history"},
+    // Chromium's (under Appearance before #685); Firefox's "Ctrl+Tab cycles
+    // through tabs in recently used order" (General > Tabs). Koan walks its
+    // own recently used list (koan_shortcuts.cc).
+    {.group = "workspaces",
+     .control = Control::kCheckbox,
+     .pref = ::prefs::kCtrlTabMru,
+     .label = "Ctrl+Tab cycles through tabs in recently used order",
+     .is_available = IsCtrlTabMruAvailable},
     {.group = "workspaces",
      .control = Control::kCheckbox,
      .pref = prefs::kCtrlTabSkipPending,
@@ -656,6 +740,23 @@ constexpr Row kRows[] = {
      .label = "Close Tab Shortcut Behavior",
      .options = kPinnedTabCloseBehaviors,
      .is_available = features::IsPinnedTabsEnabled},
+    // Chromium's (under Appearance before #685).
+    {.group = "browsing",
+     .control = Control::kCheckbox,
+     .pref = ::prefs::kSplitViewDragAndDropEnabled,
+     .label = "Allow dragging a tab to the edge of the window to open it in "
+              "split view"},
+#if BUILDFLAG(IS_MAC)
+    {.group = "browsing",
+     .control = Control::kCheckbox,
+     .pref = ::prefs::kConfirmToQuitEnabled,
+     .label = "Warn before quitting with \u2318Q"},
+    {.group = "browsing",
+     .control = Control::kCheckbox,
+     .pref = ::prefs::kWebkitTabsToLinks,
+     .label = "Pressing Tab on a webpage highlights links, as well as form "
+              "fields"},
+#endif
     {.group = "background-tabs",
      .control = Control::kCheckbox,
      .pref = performance_manager::user_tuning::prefs::kTabFreezingEnabled,
@@ -801,7 +902,16 @@ base::span<const Row> Rows() {
 
 const Row* FindRow(std::string_view pref) {
   for (const Row& row : kRows) {
-    if (pref == row.pref) {
+    if (row.pref && pref == row.pref) {
+      return &row;
+    }
+  }
+  return nullptr;
+}
+
+const Row* FindButtonRow(int command) {
+  for (const Row& row : kRows) {
+    if (row.control == Control::kButton && row.command == command) {
       return &row;
     }
   }

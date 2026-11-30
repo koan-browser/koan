@@ -23,8 +23,10 @@
 //   scrolling (a sideways wheel over the sidebar, not on macOS);
 // - Chromium's Appearance rows Koan overrides are hidden (bookmarks bar, tab
 //   search button, auto-pin new tab groups, hover cards, tab strip
-//   position), and its Mode menu and Koan's Look > Mode follow a change of
-//   the other (nothing is written at start: websites follow the scheme);
+//   position, and since #685 Mode), and Chromium's colour scheme (which the
+//   macOS View > Appearance menu writes; here the hidden Mode menu) and
+//   Koan's Look > Mode follow a change of the other (nothing is written at
+//   start: websites follow the scheme);
 // - Restore pinned tabs to their pinned URL: after a quit and a start, with
 //   the setting on and off.
 // Steps that can't be driven say SKIP with the reason. The test_helper
@@ -483,8 +485,9 @@ if (!pinned || !hasHelper) {
     skipped('A real Ctrl+PgDn / Ctrl+Tab follows the settings', realInputWhyNot());
   }
 
-  // Chromium's "Ctrl+Tab in recently used order" (chrome://settings >
-  // Appearance) wins for Ctrl+Tab, and Koan's rows say so (Zen's warning).
+  // Chromium's "Ctrl+Tab in recently used order" (Tab Management, above
+  // Koan's Ctrl+Tab rows since #685) wins for Ctrl+Tab, and Koan's rows say
+  // so (Zen's warning).
   await setChromePref('browser.ctrl_tab_mru', true);
   await front(anchor);
   await front(b);
@@ -733,8 +736,8 @@ const state = selector => evalIn(appearance, `(() => { ${DEEP}
   const el = find(document, ${J(selector)});
   return !el ? 'absent' : el.checkVisibility() ? 'shown' : 'hidden';
 })()`);
-check('Chromium\'s Appearance section draws',
-      await waitFor(async () => await state('#colorSchemeModeSelect') === 'shown', 8000));
+check('Chromium\'s Appearance section draws (as Fonts and zoom)',
+      await waitFor(async () => await state('#zoomLevel') === 'shown', 8000));
 for (const [selector, what] of [
     ['#showBookmarksBar', 'Show bookmarks bar (Koan\'s own row decides)'],
     ['#bookmarksBarVisibilityDropdown', 'Bookmarks bar visibility (Koan\'s own row decides)'],
@@ -743,15 +746,18 @@ for (const [selector, what] of [
     ['#autoPinNewTabGroups', 'Auto-pin new tab groups (Spaces are never saved groups)'],
     ['#hoverCardImagesToggle', 'Hover card previews (the sidebar shows no hover cards)'],
     ['#hoverCardMemoryUsageToggle', 'Hover card memory usage (no hover cards)'],
-    ['#tabStripPosition', 'Tab strip position (always the sidebar)']]) {
+    ['#tabStripPosition', 'Tab strip position (always the sidebar)'],
+    ['#colorSchemeModeSelect', 'Mode (Look and Feel > Mode is the one row)']]) {
   const s = await state(selector);
   check(`Chromium's Appearance: "${what}" is not shown`, s !== 'shown', s);
 }
 
-// Mode: a change of Chromium's menu or of Koan's Look > Mode becomes the
-// other's (the shadcn style, Koan's default; in the Zen style Chromium's
-// alone decides). Nothing is written at start: a fresh profile keeps
-// Chromium's scheme (Device), which web pages' prefers-color-scheme follows.
+// Mode: a change of Chromium's colour scheme (its Mode menu, hidden since
+// #685 but still there to drive; the macOS View > Appearance menu writes the
+// same pref) or of Koan's Look > Mode becomes the other's (the shadcn style,
+// Koan's default; in the Zen style Chromium's alone decides). Nothing is
+// written at start: a fresh profile keeps Chromium's scheme (Device), which
+// web pages' prefers-color-scheme follows.
 const SCHEME = 'browser.theme.color_scheme2';
 await openSettings();
 const [lookStyle, lookMode] = [await prefValue('koan.look.style'), await prefValue('koan.look.mode')];

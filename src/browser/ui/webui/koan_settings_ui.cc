@@ -267,8 +267,18 @@ void ExtendSettingsUI(content::WebUI& web_ui,
   // hides (its browser theme group); and no Show home button row while the
   // URL bar replaces the new tab page, the rule for Zen's Home pane
   // (zen-preferences.css).
-  source.AddBoolean("koanShowHomeButtonRow", !profile->GetPrefs()->GetBoolean(
-                                                 prefs::kUrlBarReplaceNewTab));
+  const bool home_button_row =
+      !profile->GetPrefs()->GetBoolean(prefs::kUrlBarReplaceNewTab);
+  source.AddBoolean("koanShowHomeButtonRow", home_button_row);
+  // The rest of Appearance is in Koan's panes (koan_settings_rows.cc, #685)
+  // or hidden (appearance_page.html.ts patch). What stays are Firefox's
+  // Fonts and Zoom (General > Language and Appearance), with the Customize
+  // fonts subpage (chrome://settings/fonts): the section, its menu item and
+  // its route are named after them, not "Appearance", which is Look and
+  // Feel's.
+  source.AddString("appearancePageTitle", home_button_row
+                                              ? "Home button, fonts and zoom"
+                                              : "Fonts and zoom");
   // The import dialog's Koan checkbox (Zen's migration-zen-spaces-option-
   // label).
   source.AddString("koanImportSpaces", "Spaces and pinned tabs");

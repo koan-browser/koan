@@ -117,6 +117,38 @@ check('...leaving the prefs unchanged',
       await readPref('koan.workspaces.tint_applied') === 0 &&
       await readPref('koan.single_toolbar') === true);
 
+// #685: Chromium's Appearance rows that moved into Koan's panes write the
+// same prefs as before, and show a change made elsewhere (here through
+// chrome.settingsPrivate, as Chromium's own rows wrote them).
+const chromiumSet = (pref, value) => evalIn(settings, `new Promise(r =>
+    chrome.settingsPrivate.setPref(${JSON.stringify(pref)}, ${JSON.stringify(value)}, '', r))`);
+const rowValue = pref => evalIn(settings, `(el => el && (el.type === 'checkbox' ?
+    el.checked : el.selectedIndex))(koanSettingsRoot.querySelector(
+        '[data-pref=${JSON.stringify(pref)}] input, [data-pref=${JSON.stringify(pref)}] select'))`);
+for (const [pane, pref, on, off, onShown, offShown] of [
+    ['looks', 'side_panel.is_right_aligned', false, true, 0, 1],
+    ['looks', 'bookmark_bar.show_tab_groups', true, false, true, false],
+    ['tabs', 'browser.ctrl_tab_mru', true, false, true, false],
+    ['tabs', 'browser.split_view_drag_and_drop_enabled', false, true, false, true]]) {
+  await evalIn(settings, showPane(pane));
+  check(`Koan's ${pane} pane has a row for Chromium's ${pref}`,
+        await waitFor(async () => await rowValue(pref) !== null, 5000));
+  check(`...which writes ${pref}`,
+        await settingsCall(settings, 'koanSetPref', pref, on) === true &&
+        await waitFor(async () => await readPref(pref) === on, 4000) &&
+        await waitFor(async () => await rowValue(pref) === onShown, 4000),
+        JSON.stringify(await readPref(pref)));
+  await chromiumSet(pref, off);
+  check('...and shows a change made elsewhere',
+        await waitFor(async () => await rowValue(pref) === offShown, 4000),
+        JSON.stringify(await rowValue(pref)));
+}
+await evalIn(settings, showPane('looks'));
+check('Look and Feel has Customize the toolbar (Chromium\'s Appearance had it)',
+      await waitFor(() => evalIn(settings, `[...koanSettingsRoot.querySelectorAll(
+          '#pane .row.action button')].some(b => b.textContent === 'Customize the toolbar')`),
+          5000));
+
 // Browser layout: the cards switch single / multiple toolbars live.
 const card = label => `[...koanSettingsRoot.querySelectorAll('.layout-card')]
     .find(c => c.textContent.includes('${label}'))`;
@@ -462,7 +494,7 @@ const sectionShown = id => evalIn(settings, `(() => {
 await browserCall('Target.activateTarget', { targetId: settings.id });
 await onPage(settings, c => c.send('Page.navigate',
     { url: 'chrome://settings/appearance' }));
-check('chrome://settings/appearance shows Chromium\'s Appearance in the page',
+check('chrome://settings/appearance shows Chromium\'s Fonts and zoom in the page',
       await waitFor(() => sectionShown('appearance')) && !await sectionShown('koan'));
 await front(other);
 await key(other, VK.COMMA, ACCEL, ',');
@@ -496,16 +528,47 @@ const goTo = async path => {
       `!!document.querySelector('settings-ui')?.shadowRoot?.querySelector('#main')`), 8000);
 };
 await goTo('/appearance');
-check('Chromium\'s Appearance draws (for the rows below)',
-      await waitFor(async () => await rowState('#colorSchemeModeSelect') === 'shown', 8000));
+check('Chromium\'s Appearance draws, as Fonts and zoom (for the rows below)',
+      await waitFor(async () => await rowState('#zoomLevel') === 'shown', 8000));
 for (const [selector, what] of [
     ['#openTheme', 'Theme (Chrome themes, Customize Chrome)'],
     ['#useDefault', 'Reset to default theme'],
     ['settings-toggle-button[pref-key="browser.show_home_button"]',
-     'Show home button (the URL bar replaces the new tab page)']]) {
+     'Show home button (the URL bar replaces the new tab page)'],
+    // #685: in Koan's panes, or Look and Feel's Mode.
+    ['#colorSchemeModeSelect', 'Mode (Look and Feel > Mode)'],
+    ['#customizeToolbar', 'Customize toolbar (Look and Feel)'],
+    ['#showSavedTabGroups', 'Show tab groups in bookmarks bar (Look and Feel)'],
+    ['#ctrlTabMru', 'Ctrl+Tab recently used (Tab Management)'],
+    ['#sidePanelPosition', 'Side panel position (Look and Feel)'],
+    ['#splitViewDragAndDrop', 'Split view drag and drop (Tab Management)'],
+    ['settings-toggle-button[pref-key="browser.confirm_to_quit"]',
+     'Warn before quitting (Tab Management)'],
+    ['settings-toggle-button[pref-key="browser.custom_chrome_frame"]',
+     'System title bar (Look and Feel)']]) {
   const s = await rowState(selector);
   check(`Chromium's Appearance: "${what}" is not shown`, s !== 'shown', s);
 }
+for (const [selector, what] of [
+    ['#defaultFontSize', 'Font size'],
+    ['#customize-fonts-subpage-trigger', 'Customize fonts'],
+    ['#zoomLevel', 'Page zoom']]) {
+  const s = await rowState(selector);
+  check(`..."${what}" stays there`, s === 'shown', s);
+}
+const appearanceItem = await evalIn(settings,
+    `${menu}.querySelector('a[href="/appearance"]')?.textContent.trim()`);
+check('...whose menu item says Fonts and zoom, not Appearance',
+      /^(Home button, f|F)onts and zoom$/.test(appearanceItem ?? ''),
+      JSON.stringify(appearanceItem));
+const menuLabels = await evalIn(settings, `[...${menu}.querySelectorAll('a')]
+    .filter(a => a.checkVisibility()).map(a => a.textContent.trim())`);
+check('...and no menu item says Appearance', Array.isArray(menuLabels) &&
+      !menuLabels.includes('Appearance'), JSON.stringify(menuLabels));
+await goTo('/fonts');
+check('chrome://settings/fonts opens the Customize fonts subpage',
+      await waitFor(async () =>
+          await rowState('settings-appearance-fonts-page') === 'shown', 8000));
 const aiItem = await evalIn(settings, `(() => {
   const item = ${menu}.querySelector('a[href="/ai"]');
   return !item ? 'absent' : item.checkVisibility() ? 'shown' : 'hidden';
@@ -554,6 +617,33 @@ for (const text of ['Gemini', 'ad privacy', 'Show home button']) {
             `${await evalIn(settings, 'document.visibilityState') ?? 'not answering'})`);
 }
 
+// #685: what Chromium's Appearance had is found where it went: Koan's rows,
+// or the Fonts and zoom section for fonts and zoom, and nothing in the rows
+// that section hides.
+const koanRowFound = pref => evalIn(settings,
+    `!!koanSettingsRoot.querySelector('#pane [data-pref=${JSON.stringify(pref)}]')`);
+for (const [text, pref, fontsSection] of [
+    ['dark', 'koan.look.mode', false],
+    ['font', null, true],
+    ['zoom', null, true],
+    ['side panel', 'side_panel.is_right_aligned', false],
+    ['quit', IS_MAC ? 'browser.confirm_to_quit' : null, false],
+    ['ctrl+tab', 'browser.ctrl_tab_mru', false],
+    ['split', 'browser.split_view_drag_and_drop_enabled', false]]) {
+  await evalIn(settings, searchSettings(text));
+  await sleep(1500);
+  if (pref) {
+    check(`A search for "${text}" finds Koan's row (${pref})`,
+          await waitFor(() => koanRowFound(pref), 5000));
+  }
+  const fonts = await waitFor(async () => await sectionFound('appearance') === fontsSection,
+                              5000);
+  check(fontsSection ?
+            `...and "${text}" finds Chromium's Fonts and zoom section` :
+            `...and "${text}" nothing in Chromium's Fonts and zoom section`,
+        fonts, String(await sectionFound('appearance')));
+}
+
 // ---- Chromium's sections in the shadcn look (#301; koan_chromium.css).
 // The default look is shadcn's. Each check reads the computed style of one
 // of Chromium's controls and compares it with the look's token, so it fails
@@ -564,7 +654,7 @@ const selectedItem = await waitFor(() => evalIn(settings,
 check('At chrome://settings/ (Look and Feel), its menu item is the selected one',
       selectedItem === 'koanLooks', selectedItem);
 await goTo('/appearance');
-await waitFor(async () => await rowState('#colorSchemeModeSelect') === 'shown', 8000);
+await waitFor(async () => await rowState('#zoomLevel') === 'shown', 8000);
 const restyle = () => evalIn(settings, `(() => { ${DEEP}
   // A token's value as the page resolves it.
   const token = (property, value) => {
@@ -599,7 +689,7 @@ const restyle = () => evalIn(settings, `(() => { ${DEEP}
     input: inputBox && [inputBox.borderTopWidth, inputBox.borderTopLeftRadius],
     select: (s => s && [s.height, s.borderTopLeftRadius,
                         s.backgroundImage.startsWith('url("data:image/svg+xml')])(
-        style(find(document, '#colorSchemeModeSelect'))),
+        style(find(document, '#zoomLevel'))),
     card: (s => s && [s.boxShadow, s.backgroundColor])(
         style(find(document, 'settings-section')?.shadowRoot?.querySelector('#card'))),
     menuItem: (s => s && [s.minHeight, s.borderTopLeftRadius])(
@@ -670,7 +760,7 @@ check('Zen look: Chromium\'s controls keep their own look (a 26 px cr-toggle)',
 await settingsCall(settings, 'koanSetPref', 'koan.look.style', 'shadcn');
 check('...and back in the shadcn look, shadcn\'s Switch again',
       await waitFor(async () => (await restyle())?.switchTrack?.[0] === '32px', 5000));
-await shot(settings, 'settings-chromium-appearance', 'dark');
+await shot(settings, 'settings-chromium-fonts-zoom', 'dark');
 
 // Koan's module runs inside Chromium's settings app: an error there stops the
 // whole page (2026-11-12: a second copy of cr-iconset).

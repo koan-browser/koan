@@ -53,6 +53,7 @@ class KoanSettingsHandler : public content::WebUIMessageHandler,
  private:
   void HandleGetSettings(const base::ListValue& args);
   void HandleSetPref(const base::ListValue& args);
+  void HandleRunCommand(const base::ListValue& args);
   void HandleSetShortcut(const base::ListValue& args);
   void HandleResetShortcuts(const base::ListValue& args);
   void HandleSetEditing(const base::ListValue& args);
