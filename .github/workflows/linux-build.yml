@@ -202,6 +202,24 @@ jobs:
       # browser (linux_build_slice.sh; issue #558). A failure fails the job,
       # names the tests in the job summary, and keeps a failing run from
       # becoming a base. Logs and JSON results: the koan-linux-logs artifact.
+      # Throwaway (#558): the warm cost of the test targets after a small
+      # Koan change, against the browser's own relink.
+      - name: Measure the test targets' incremental cost
+        if: steps.build.outputs.status == 'finished'
+        run: |
+          source scripts/ci/linux_env.sh
+          cd chromium/src
+          f=koan/browser/importer/koan_chromium_profile_reader.cc
+          touch "$f"
+          s=$(date +%s); autoninja -C out/Release -j "$JOBS" chrome koan/cli:koan koan/cli:koan-relay > /dev/null; b=$(($(date +%s) - s))
+          s=$(date +%s); autoninja -C out/Release -j "$JOBS" koan_unittests koan_browsertests > /dev/null; t=$(($(date +%s) - s))
+          touch "$f"
+          s=$(date +%s); autoninja -C out/Release -j "$JOBS" koan_unittests > /dev/null; u=$(($(date +%s) - s))
+          echo "### Incremental cost after touching $f" >> "$GITHUB_STEP_SUMMARY"
+          echo "- browser (chrome + cli): $b s; then koan_unittests + koan_browsertests: $t s; koan_unittests alone (touched again): $u s" | tee -a "$GITHUB_STEP_SUMMARY"
+          ls -la out/Release/chrome out/Release/koan_unittests out/Release/koan_browsertests
+          du -sh out/Release
+
       - name: Run the C++ tests
         if: steps.build.outputs.status == 'finished'
         run: scripts/ci/linux_run_tests.sh "$LOGS/tests"

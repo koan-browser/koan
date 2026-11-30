@@ -100,3 +100,8 @@ TEST(KoanLz4Test, ReadsMozLz4) {
 }
 
 }  // namespace koan::importer
+
+// Throwaway (#558): a deliberately broken test, to show it fails the check.
+TEST(KoanCiDemoTest, DeliberatelyBroken) {
+  EXPECT_EQ(1, 2) << "deliberately broken for #558; never merge";
+}
