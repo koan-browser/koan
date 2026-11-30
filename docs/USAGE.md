@@ -823,6 +823,12 @@ in their order. A link or URL that start was given opens in the Space you
 were in. If Koan crashes again within a minute of that, Chromium's "Restore
 pages?" bubble asks first.
 
+A tab whose page crashed, or was stopped for lack of memory, shows
+Chromium's crashed-tab page ("Aw, Snap!"). If the page crashes again on
+reload, its tips name Koan and its key for a private window (⌘⇧P, Ctrl+Shift+P
+on Linux, or the key you set in Settings > Keyboard Shortcuts), not Chrome's
+⇧⌘N, which is New Blank Window in Koan.
+
 **Every window has the same Spaces** (Zen's window sync,
 `koan.window_sync.enabled`): creating, renaming, re-icon'ing, re-theming,
 reordering or deleting a Space in one window does the same in the others.

@@ -22,6 +22,7 @@ test("koan_unittests") {
     "//koan/browser/koan_fuzzy_score_unittest.cc",
     "//koan/browser/koan_library_logic_unittest.cc",
     "//koan/browser/koan_prefs_unittest.cc",
+    "//koan/browser/koan_sad_tab_tip_unittest.cc",
     "//koan/browser/koan_space_title_unittest.cc",
     "//koan/browser/koan_tab_auto_close_unittest.cc",
     "//koan/browser/remote/koan_ssh_askpass_unittest.cc",
@@ -59,6 +60,8 @@ test("koan_unittests") {
     "//koan/browser:fuzzy_score",
     "//koan/browser:library_logic",
     "//koan/browser:prefs",
+    "//koan/browser:sad_tab_tip",
+    "//koan/browser:shortcut_table",
     "//koan/browser:space_title",
     "//koan/browser:tab_auto_close",
     "//koan/browser/importer:open_tabs",
@@ -83,6 +86,8 @@ test("koan_unittests") {
     "//testing/gmock",
     "//testing/gtest",
     "//ui/color:color_provider_key",
+    "//ui/events:event_constants",
+    "//ui/events:events_base",
     "//url",
   ]
   data = [ "//koan/browser/updates/koan_update_public_key.txt" ]
