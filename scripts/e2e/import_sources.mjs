@@ -9,7 +9,8 @@
 // - importing from Chrome brings its bookmarks, history and saved password
 //   (its Safe Storage key from the test root, never the keychain), and from
 //   Zen (Chromium's Firefox importer) its bookmarks and history;
-// - Arc with two profiles (#481) is listed first as "All profiles", whose
+// - Arc with two profiles (#481; macOS only, as Arc: skipped on Linux) is
+//   listed first as "All profiles", whose
 //   import makes the Work profile, puts each Space in its own, brings Arc's
 //   link rules as Space routes and says on the last step to sign in again;
 // - Helium with two profiles (#607, #631) is listed first as "All
@@ -25,7 +26,7 @@
 //   scripts/e2e/run.sh import_sources      (scripts/mac/suite.sh on the Mac)
 import fs from 'node:fs';
 import { CDP_PORT, IS_MAC, browserCall, check, evalIn, finish, pages, readPref, sleep, waitFor } from './lib/koan.mjs';
-import { ARC_PINNED, CHROME_BOOKMARK, HELIUM_BOOKMARK, HELIUM_LOGINS, HELIUM_SHARED, ZEN_BOOKMARK, ZEN_FOLDER_TAB, ZEN_PINNED, importRoot, statusFile }
+import { ARC_PINNED, CHROME_BOOKMARK, HAS_ARC, HELIUM_BOOKMARK, HELIUM_LOGINS, HELIUM_SHARED, ZEN_BOOKMARK, ZEN_FOLDER_TAB, ZEN_PINNED, importRoot, statusFile }
   from './lib/import_fixtures.mjs';
 import { skipped } from './lib/mac.mjs';
 
@@ -98,14 +99,16 @@ const choices = await js(`[...document.querySelectorAll('input[name=import]')].m
 console.log(`import step: ${JSON.stringify(choices)}`);
 const titles = choices.map(c => c.title);
 const indexOf = name => titles.indexOf(name);
-check('...lists Zen, Arc and Google Chrome',
-      ['Zen', 'Arc', 'Google Chrome'].every(name => titles.includes(name)), titles.join(', '));
+// Arc only where it runs (the Mac): Koan never lists it on Linux (#668).
+const KOAN_BROWSERS = HAS_ARC ? ['Zen', 'Arc', 'Google Chrome'] : ['Zen', 'Google Chrome'];
+check(`...lists ${KOAN_BROWSERS.join(', ')}`,
+      KOAN_BROWSERS.every(name => titles.includes(name)), titles.join(', '));
 const upstream = ['Safari', 'Firefox', 'Bookmarks HTML File'].map(indexOf).filter(i => i >= 0);
 check('...before Chromium\'s own sources',
-      upstream.every(i => i > Math.max(indexOf('Zen'), indexOf('Arc'), indexOf('Google Chrome'))),
+      upstream.every(i => i > Math.max(...KOAN_BROWSERS.map(indexOf))),
       titles.join(', '));
 check('...each with its app icon or initial',
-      ['Zen', 'Arc', 'Google Chrome'].every(name => {
+      KOAN_BROWSERS.every(name => {
         const icon = choices.find(c => c.title === name)?.icon;
         return icon === 'data:image/png;base64,' || icon === name[0];
       }), JSON.stringify(choices));
@@ -115,10 +118,14 @@ if (IS_MAC && indexOf('Safari') >= 0) {
         choices[indexOf('Safari')].icon);
 }
 
-check('Arc with two profiles is listed first as "All profiles", then each profile',
-      choices[indexOf('Arc')]?.detail?.startsWith('All profiles') &&
-      ['Work', 'Personal'].every(name => choices.some(c => c.title === 'Arc' && c.detail === name)),
-      JSON.stringify(choices.filter(c => c.title === 'Arc')));
+if (HAS_ARC) {
+  check('Arc with two profiles is listed first as "All profiles", then each profile',
+        choices[indexOf('Arc')]?.detail?.startsWith('All profiles') &&
+        ['Work', 'Personal'].every(name => choices.some(c => c.title === 'Arc' && c.detail === name)),
+        JSON.stringify(choices.filter(c => c.title === 'Arc')));
+} else {
+  skipped('Arc\'s checks', 'Arc runs on macOS only; Koan doesn\'t list it here');
+}
 
 check('Helium with two profiles is listed first as "All profiles", then each profile (#631)',
       choices[indexOf('Helium')]?.detail?.startsWith('All profiles') &&
@@ -136,7 +143,9 @@ const pick = async name => {
   })()`);
 };
 check('..."Spaces and pinned tabs" for Zen', await pick('Zen') === true);
-check('...and for Arc', await pick('Arc') === true);
+if (HAS_ARC) {
+  check('...and for Arc', await pick('Arc') === true);
+}
 check('...and for Helium\'s "All profiles" (a Space per profile)', await pick('Helium') === true);
 // Google Chrome last: the welcome's pick.
 check('...not for Google Chrome', await pick('Google Chrome') === false);
@@ -205,20 +214,24 @@ const pickInDialog = name => evalIn(dialog, `(() => {
   select.dispatchEvent(new Event('change'));
   return true;
 })()`);
-if (await pickInDialog('Arc')) {
+// The browser shown with its Spaces: Arc on the Mac, Helium's "All
+// profiles" elsewhere.
+const SPACES_BROWSER = HAS_ARC ? 'Arc' : 'Helium';
+if (await pickInDialog(SPACES_BROWSER)) {
   await sleep(500);
-  check('...and shown for Arc', (await spacesBox())?.hidden === false, JSON.stringify(await spacesBox()));
+  check(`...and shown for ${SPACES_BROWSER}`, (await spacesBox())?.hidden === false,
+        JSON.stringify(await spacesBox()));
 } else {
-  check('...and shown for Arc', false, 'Arc not in the dialog');
+  check(`...and shown for ${SPACES_BROWSER}`, false, `${SPACES_BROWSER} not in the dialog`);
 }
-check('The dialog offers Spaces for Zen and Arc, not for Chrome',
+check(`The dialog offers Spaces for Zen and ${SPACES_BROWSER}, not for Chrome`,
       profiles.find(p => p.name === 'Zen')?.koanSpaces === true &&
-      profiles.find(p => p.name === 'Arc')?.koanSpaces === true &&
+      profiles.find(p => p.name === SPACES_BROWSER)?.koanSpaces === true &&
       !profiles.find(p => p.name === 'Google Chrome')?.koanSpaces,
       JSON.stringify(profiles.map(p => [p.name, p.koanSpaces])));
-check('The dialog offers cookies and site data for Chrome and Arc, not for Zen (#644)',
+check(`The dialog offers cookies and site data for Chrome and ${SPACES_BROWSER}, not for Zen (#644)`,
       profiles.find(p => p.name === 'Google Chrome')?.koanCookies === true &&
-      profiles.find(p => p.name === 'Arc')?.koanCookies === true &&
+      profiles.find(p => p.name === SPACES_BROWSER)?.koanCookies === true &&
       !profiles.find(p => p.name === 'Zen')?.koanCookies,
       JSON.stringify(profiles.map(p => [p.name, p.koanCookies])));
 const chromeEntry = profiles.find(p => p.name === 'Google Chrome');
@@ -235,8 +248,11 @@ check('Importing Chrome\'s settings alone succeeds',
                                           settings: true }) === 'succeeded');
 if (zenOk) {
   const zenEntry = profiles.find(p => p.name === 'Zen');
-  check('Zen offers history and bookmarks, no passwords (Chromium\'s Firefox importer on macOS)',
-        zenEntry?.history && zenEntry?.favorites && !zenEntry?.passwords, JSON.stringify(zenEntry));
+  // Its passwords only where Chromium's Firefox importer can load NSS: not
+  // on macOS, on Linux yes.
+  check(`Zen offers history and bookmarks, ${IS_MAC ? 'no passwords (macOS)' : 'and passwords (Linux)'}`,
+        zenEntry?.history && zenEntry?.favorites && !zenEntry?.passwords === IS_MAC,
+        JSON.stringify(zenEntry));
   check('Importing from Zen (with its Spaces) succeeds',
         await importFrom('Zen', { history: true, bookmarks: true, passwords: false, spaces: true }) === 'succeeded');
 } else {
@@ -257,23 +273,25 @@ if (await pickInDialog('Helium')) {
   const cookiesNote = await evalIn(dialog, `window.__deepQuery('#koanCookiesNote')?.hidden ?? true`);
   check('...and where its cookies and site data went (#644)', cookiesNote === false, String(cookiesNote));
 }
-// Arc the dialog's pick again, for its last step's note below.
-await pickInDialog('Arc');
-await sleep(300);
+if (HAS_ARC) {
+  // Arc the dialog's pick again, for its last step's note below.
+  await pickInDialog('Arc');
+  await sleep(300);
 
-check('Arc\'s first entry in the dialog is "All profiles"',
-      profiles.find(p => p.name === 'Arc')?.profileName?.startsWith('All profiles'),
-      JSON.stringify(profiles.filter(p => p.name === 'Arc')));
-check('Importing every Arc profile\'s Spaces and pinned tabs alone succeeds',
-      await importFrom('Arc', { history: false, bookmarks: false, passwords: false, spaces: true }) === 'succeeded');
-// The last step says the Spaces keep their profiles (hook in
-// import_data_dialog.html.ts), Arc being the dialog's pick.
-const note = await evalIn(dialog, `(() => {
-  const note = window.__deepQuery('#koanSpaceProfilesNote');
-  return note ? { hidden: note.hidden, text: note.textContent.trim() } : null;
-})()`);
-check('...and its last step says its Spaces keep their profiles',
-      note?.hidden === false && note.text.includes('separate profiles'), JSON.stringify(note));
+  check('Arc\'s first entry in the dialog is "All profiles"',
+        profiles.find(p => p.name === 'Arc')?.profileName?.startsWith('All profiles'),
+        JSON.stringify(profiles.filter(p => p.name === 'Arc')));
+  check('Importing every Arc profile\'s Spaces and pinned tabs alone succeeds',
+        await importFrom('Arc', { history: false, bookmarks: false, passwords: false, spaces: true }) === 'succeeded');
+  // The last step says the Spaces keep their profiles (hook in
+  // import_data_dialog.html.ts), Arc being the dialog's pick.
+  const note = await evalIn(dialog, `(() => {
+    const note = window.__deepQuery('#koanSpaceProfilesNote');
+    return note ? { hidden: note.hidden, text: note.textContent.trim() } : null;
+  })()`);
+  check('...and its last step says its Spaces keep their profiles',
+        note?.hidden === false && note.text.includes('separate profiles'), JSON.stringify(note));
+}
 
 // --- What landed.
 // The Spaces, kept for a start that restores no session (their tabs never
@@ -281,17 +299,21 @@ check('...and its last step says its Spaces keep their profiles',
 const storedSpaces = async () => (await readPref('koan.workspaces.list')) ?? [];
 // A stored title is "<emoji> <name>" for a Space with an icon.
 const spaceIs = (title, name) => title === name || title?.endsWith(` ${name}`);
+const ARC_SPACES = HAS_ARC ? ['Home', 'Projects', 'Clients'] : [];
 const spacesLanded = await waitFor(async () => {
   const list = await storedSpaces();
   const titles = list.map(space => space.title);
-  return ['Home', 'Projects', 'Clients'].every(t => titles.some(title => spaceIs(title, t))) &&
+  return [...ARC_SPACES, 'Helium Personal', 'Helium Work'].every(
+             t => titles.some(title => spaceIs(title, t))) &&
          (!zenOk || titles.includes('Zen Work')) && list;
 }, 15000);
 const spaceTitles = (spacesLanded || []).map(space => space.title);
-check('Arc\'s and Zen\'s Spaces are Koan Spaces', !!spacesLanded, JSON.stringify(spaceTitles));
+check(`${HAS_ARC ? 'Arc\'s, ' : ''}Helium's and Zen's Spaces are Koan Spaces`, !!spacesLanded,
+      JSON.stringify(spaceTitles));
 const spaceNamed = name => (spacesLanded || []).find(space => spaceIs(space.title, name));
 const pinnedOf = name => spaceNamed(name)?.pinned?.map(tab => tab.url) ?? [];
-check('...with their pinned tabs (unloaded)', pinnedOf('Projects').includes(ARC_PINNED) &&
+check('...with their pinned tabs (unloaded)',
+      (!HAS_ARC || pinnedOf('Projects').includes(ARC_PINNED)) &&
       (!zenOk || pinnedOf('Zen Work').includes(ZEN_PINNED)), JSON.stringify(spacesLanded));
 if (zenOk) {
   const folders = (await readPref('koan.folders.list')) ?? [];
@@ -299,30 +321,34 @@ if (zenOk) {
         folders.some(folder => folder.name === 'Zen folder' && folder.tabs?.some(tab => tab.url === ZEN_FOLDER_TAB)),
         JSON.stringify(folders));
 }
-// Arc's profiles (#481): Work made (Personal is the Default), each Space in
-// its own; Arc's link rules as routes to the imported Spaces.
 const userContainers = (await readPref('koan.containers.user')) ?? [];
-const work = userContainers.find(c => c.name === 'Work');
-check('Arc\'s Work profile is a Koan profile (Personal is the Default)',
-      !!work && !userContainers.some(c => c.name === 'Personal'), JSON.stringify(userContainers));
 const containerOf = name => spaceNamed(name)?.container ?? '';
-check('...and its Spaces are in it, the Personal one in the Default',
-      !!work && containerOf('Projects').includes(work.id) && containerOf('Clients').includes(work.id) &&
-      !containerOf('Home'), JSON.stringify((spacesLanded || []).map(s => [s.title, s.container])));
+if (HAS_ARC) {
+  // Arc's profiles (#481): Work made (Personal is the Default), each Space
+  // in its own; Arc's link rules as routes to the imported Spaces.
+  const work = userContainers.find(c => c.name === 'Work');
+  check('Arc\'s Work profile is a Koan profile (Personal is the Default)',
+        !!work && !userContainers.some(c => c.name === 'Personal'), JSON.stringify(userContainers));
+  check('...and its Spaces are in it, the Personal one in the Default',
+        !!work && containerOf('Projects').includes(work.id) && containerOf('Clients').includes(work.id) &&
+        !containerOf('Home'), JSON.stringify((spacesLanded || []).map(s => [s.title, s.container])));
+}
 // Helium's profiles (#607): each a Koan profile with a Space of its name.
 check('Helium\'s profiles are Koan profiles, each with its Space',
       ['Helium Personal', 'Helium Work'].every(name => {
         const container = userContainers.find(c => c.name === name);
         return !!container && containerOf(name).includes(container.id);
       }), JSON.stringify([userContainers, (spacesLanded || []).map(s => [s.title, s.container])]));
-const routes = (await readPref('koan.space_routing.routes')) ?? [];
-check('Arc\'s link rules are Space routes (those Koan can take)',
-      routes.some(r => r.reference === 'git.example' && r.space === 'Projects') &&
-      routes.some(r => r.reference === 'mail.example/inbox' && r.space === 'Home') &&
-      !routes.some(r => ['meet.example', 'docs.example', 'chat.example'].includes(r.reference)),
-      JSON.stringify(routes));
-check('...and its default for links from other apps',
-      await readPref('koan.space_routing.external_default') === 'Home');
+if (HAS_ARC) {
+  const routes = (await readPref('koan.space_routing.routes')) ?? [];
+  check('Arc\'s link rules are Space routes (those Koan can take)',
+        routes.some(r => r.reference === 'git.example' && r.space === 'Projects') &&
+        routes.some(r => r.reference === 'mail.example/inbox' && r.space === 'Home') &&
+        !routes.some(r => ['meet.example', 'docs.example', 'chat.example'].includes(r.reference)),
+        JSON.stringify(routes));
+  check('...and its default for links from other apps',
+        await readPref('koan.space_routing.external_default') === 'Home');
+}
 
 const bookmarksPage = await open('chrome://bookmarks/');
 const bookmarked = url => evalIn(bookmarksPage,

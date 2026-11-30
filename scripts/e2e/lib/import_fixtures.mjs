@@ -1,7 +1,9 @@
 // The fixture profiles of import_sources.mjs (#348, #363, #481): a Zen (with
 // its Spaces in zen-sessions.jsonlz4), a Chrome, an Arc with two
-// profiles (src/test/data/arc_import: Spaces in each, link rules) and a
-// Helium with two (#607, #631), written
+// profiles (src/test/data/arc_import: Spaces in each, link rules; macOS only,
+// as Arc) and a Helium with two (#607, #631), in the platform's folders
+// (macOS: ~/Library/Application Support's; Linux: the home folder's, #493,
+// #668), written
 // under the test root that
 // import_sources.flags passes
 // (--koan-import-test-root={profile}/import-root) by
@@ -29,9 +31,23 @@ export const HELIUM_LOGINS = ['https://helium-personal.example/', 'https://heliu
 export const ZEN_PINNED = 'https://zen-pinned.example/';
 export const ZEN_ESSENTIAL = 'https://zen-essential.example/';
 export const ZEN_FOLDER_TAB = 'https://zen-folder.example/';
-// "hunter2" under the key of the Safe Storage secret "peanuts" (os_crypt's
-// macOS scheme; koan_chromium_profile_reader_unittest.cc).
-const HUNTER2 = '7218b8ec8774bcaad0e8305f7a6cf965';
+// Arc runs only on macOS (and Windows): Koan lists it on the Mac only.
+export const HAS_ARC = process.platform === 'darwin';
+const LINUX = process.platform === 'linux';
+// "hunter2" under the key of the Safe Storage secret "peanuts", as a saved
+// password's value: os_crypt's macOS scheme ("v10", 1003 rounds) or its
+// Linux keyring one ("v11", 1 round; the secret from the test root's
+// Keychain/<item>); koan_chromium_profile_reader_unittest.cc and
+// koan_import_browsertest.cc.
+const HUNTER2 = LINUX ? '76313158186cf88abd515a1cd36afe2d4d93ca'
+                      : '7631307218b8ec8774bcaad0e8305f7a6cf965';
+// The browsers' folders under the test root (koan_import_sources.cc's
+// table for the platform) and their Safe Storage items.
+const ZEN_DIR = LINUX ? '.zen' : 'zen';
+const CHROME_DIR = LINUX ? path.join('.config', 'google-chrome') : path.join('Google', 'Chrome');
+const HELIUM_DIR = LINUX ? path.join('.config', 'net.imput.helium') : 'net.imput.helium';
+// Helium on Linux keeps Chromium's keyring names.
+const HELIUM_SAFE_STORAGE = LINUX ? 'Chromium Safe Storage' : 'Helium Storage Key';
 
 // The test root of a run's profile, and the setup's record of what it wrote.
 export const importRoot = profile => path.join(profile, 'import-root');
@@ -82,8 +98,8 @@ export async function writeImportFixtures(root) {
   const nowChromium = (BigInt(Date.now()) + 11644473600000n) * 1000n;
 
   // --- The fixture profiles.
-  const zenProfile = path.join(ROOT, 'zen', 'Profiles', 'e2e.Default (release)');
-  write(path.join(ROOT, 'zen', 'profiles.ini'),
+  const zenProfile = path.join(ROOT, ZEN_DIR, 'Profiles', 'e2e.Default (release)');
+  write(path.join(ROOT, ZEN_DIR, 'profiles.ini'),
         '[Profile0]\nName=Default (release)\nIsRelative=1\n' +
         'Path=Profiles/e2e.Default (release)\nDefault=1\n');
   const zen = await sqlite(path.join(zenProfile, 'places.sqlite'), `
@@ -136,7 +152,7 @@ export async function writeImportFixtures(root) {
         entries: [{ url: ZEN_FOLDER_TAB, title: 'In a folder' }] }],
   })));
 
-  const chrome = path.join(ROOT, 'Google', 'Chrome');
+  const chrome = path.join(ROOT, CHROME_DIR);
   write(path.join(chrome, 'Local State'), JSON.stringify(
       { profile: { last_used: 'Default', info_cache: { Default: { name: 'Person 1' } } } }));
   write(path.join(chrome, 'Default', 'Bookmarks'), JSON.stringify({ version: 1, roots: {
@@ -155,14 +171,16 @@ export async function writeImportFixtures(root) {
       password_value BLOB, signon_realm VARCHAR NOT NULL,
       blacklisted_by_user INTEGER NOT NULL, scheme INTEGER NOT NULL);
     INSERT INTO logins VALUES ('${CHROME_LOGIN}', '${CHROME_LOGIN}', 'user', 'ana', 'pass',
-      X'763130${HUNTER2}', '${CHROME_LOGIN}', 0, 0);
+      X'${HUNTER2}', '${CHROME_LOGIN}', 0, 0);
   `);
   write(path.join(ROOT, 'Keychain', 'Chrome Safe Storage'), 'peanuts');
   // Arc: two profiles, their Spaces, pinned tabs, Favorites and link rules.
-  fs.cpSync(ARC_FIXTURE, path.join(ROOT, 'Arc'), { recursive: true });
+  if (HAS_ARC) {
+    fs.cpSync(ARC_FIXTURE, path.join(ROOT, 'Arc'), { recursive: true });
+  }
   // Helium (#607): two profiles, so "All profiles" first (#631), and its
-  // own Safe Storage item ("Helium Storage Key").
-  const helium = path.join(ROOT, 'net.imput.helium');
+  // own Safe Storage item ("Helium Storage Key"; Chromium's on Linux).
+  const helium = path.join(ROOT, HELIUM_DIR);
   write(path.join(helium, 'Local State'), JSON.stringify({ profile: { last_used: 'Default',
     info_cache: { Default: { name: 'Helium Personal' }, 'Profile 1': { name: 'Helium Work' } } } }));
   let heliumLogins = true;
@@ -177,10 +195,10 @@ export async function writeImportFixtures(root) {
         password_value BLOB, signon_realm VARCHAR NOT NULL,
         blacklisted_by_user INTEGER NOT NULL, scheme INTEGER NOT NULL);
       INSERT INTO logins VALUES ('${HELIUM_LOGINS[i]}', '${HELIUM_LOGINS[i]}', 'user', 'ana', 'pass',
-        X'763130${HUNTER2}', '${HELIUM_LOGINS[i]}', 0, 0);
+        X'${HUNTER2}', '${HELIUM_LOGINS[i]}', 0, 0);
     `) && heliumLogins;
   }
-  write(path.join(ROOT, 'Keychain', 'Helium Storage Key'), 'peanuts');
+  write(path.join(ROOT, 'Keychain', HELIUM_SAFE_STORAGE), 'peanuts');
   const status = { zen, chromeHistory, chromeLogin, heliumLogins };
   write(statusFile(root), JSON.stringify(status));
   return status;
