@@ -30,6 +30,7 @@ base::CommandLine WithSwitches() {
                                  "http://127.0.0.1:8000/Koan-99.0.0-arm64.dmg");
   command_line.AppendSwitchASCII(kCodeRequirementSwitch,
                                  "certificate leaf = H\"0123\"");
+  command_line.AppendSwitchASCII(kRepoWaitSwitch, "90");
   return command_line;
 }
 
@@ -50,6 +51,7 @@ TEST(KoanUpdateSourceTest, TrustsOnlyTheReleasesByDefault) {
   EXPECT_EQ(source.public_key, BuiltInPublicKey());
   EXPECT_TRUE(source.download_url.is_empty());
   EXPECT_EQ(source.code_requirement, ReleaseCodeRequirement());
+  EXPECT_FALSE(source.repo_wait);
   EXPECT_FALSE(source.overridden);
 }
 
@@ -61,6 +63,7 @@ TEST(KoanUpdateSourceTest, TestSwitchesNeedTheTestHooksBuild) {
     EXPECT_EQ(source.public_key, BuiltInPublicKey());
     EXPECT_TRUE(source.download_url.is_empty());
     EXPECT_EQ(source.code_requirement, ReleaseCodeRequirement());
+    EXPECT_FALSE(source.repo_wait);
     EXPECT_FALSE(source.overridden);
     return;
   }
@@ -70,6 +73,7 @@ TEST(KoanUpdateSourceTest, TestSwitchesNeedTheTestHooksBuild) {
   EXPECT_EQ(source.download_url.spec(),
             "http://127.0.0.1:8000/Koan-99.0.0-arm64.dmg");
   EXPECT_EQ(source.code_requirement, "=certificate leaf = H\"0123\"");
+  EXPECT_EQ(source.repo_wait, base::Seconds(90));
   EXPECT_TRUE(source.overridden);
 }
 
@@ -79,11 +83,13 @@ TEST(KoanUpdateSourceTest, BadTestSwitchesKeepTheReleases) {
   command_line.AppendSwitchASCII(kPublicKeySwitch, "AAAA");
   command_line.AppendSwitchASCII(kDownloadUrlSwitch, "ftp://127.0.0.1/x.dmg");
   command_line.AppendSwitchASCII(kCodeRequirementSwitch, "=anchor apple");
+  command_line.AppendSwitchASCII(kRepoWaitSwitch, "0");
   const UpdateSource source = GetUpdateSource(command_line);
   EXPECT_EQ(source.manifest_url, GURL(kManifestUrl));
   EXPECT_EQ(source.public_key, BuiltInPublicKey());
   EXPECT_TRUE(source.download_url.is_empty());
   EXPECT_EQ(source.code_requirement, ReleaseCodeRequirement());
+  EXPECT_FALSE(source.repo_wait);
   EXPECT_FALSE(source.overridden);
 }
 

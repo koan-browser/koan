@@ -49,6 +49,49 @@ enum class InstallNotice {
   kDownloadByHand,
 };
 
+// What koan_updates.cc drives: the Mac's UpdateInstaller below, or the Linux
+// Flatpak's FlatpakInstaller (koan_flatpak_installer.h). Both take the same
+// settings, share InstallFlow's decisions (koan_update_install_logic.h) and
+// ask for the same notices; only how a release gets installed differs.
+class Installer {
+ public:
+  using ShowNotice =
+      base::RepeatingCallback<void(const UpdateInfo&, InstallNotice)>;
+
+  virtual ~Installer() = default;
+
+  // Finds out what the last install left, then takes releases.
+  virtual void Start() = 0;
+  // A normal window is shown.
+  virtual void OnWindowShown() = 0;
+  // A release newer than this build whose manifest verified.
+  virtual void OnUpdateFound(const UpdateInfo& update) = 0;
+  // Update in "Update Available!".
+  virtual void Accept() = 0;
+  // Whether an update is installed or staged, waiting for a restart.
+  virtual bool IsReady() const = 0;
+  // Finds out whether another Koan would keep the restart from installing
+  // the update: `callback` gets whether one does.
+  virtual void CheckOtherInstances(base::OnceCallback<void(bool)> callback) = 0;
+  // Gets the restart ready to come back as the new version, just before
+  // Chromium's relaunch: `callback` gets whether it may go ahead.
+  virtual void PrepareRestart(base::OnceCallback<void(bool)> callback) = 0;
+  // "Check for updates" or "When a new version is out" changed.
+  virtual void OnSettingsChanged() = 0;
+};
+
+// The installer for this platform and install, or null where Koan only
+// tells about releases (a Flatpak-less Linux build, other platforms).
+std::unique_ptr<Installer> CreateInstaller(UpdateSource source,
+                                           Installer::ShowNotice show_notice);
+
+// The mode the settings say (prefs::kUpdatesAutoInstall).
+InstallMode CurrentInstallMode();
+
+// Chromium's own relaunch command line (upgrade_util), without the program:
+// the same switches, and --restart so the session is restored.
+std::vector<std::string> RelaunchArgs();
+
 // What Start() finds out on the file sequence.
 struct UpdateStartState {
   InstallLocation location;
@@ -107,11 +150,9 @@ class UpdatePartialFile {
 //   failing to start.
 //
 // One per browser process, from the first normal window to the end.
-class UpdateInstaller : public network::SimpleURLLoaderStreamConsumer {
+class UpdateInstaller : public Installer,
+                        public network::SimpleURLLoaderStreamConsumer {
  public:
-  using ShowNotice =
-      base::RepeatingCallback<void(const UpdateInfo&, InstallNotice)>;
-
   UpdateInstaller(std::unique_ptr<InstallPlatform> platform,
                   UpdateSource source,
                   ShowNotice show_notice);
@@ -119,22 +160,21 @@ class UpdateInstaller : public network::SimpleURLLoaderStreamConsumer {
   UpdateInstaller& operator=(const UpdateInstaller&) = delete;
   ~UpdateInstaller() override;
 
+  // Installer:
   // Finds out where Koan is and what the last install left (the marker):
   // confirms, rolls back or cleans up, then takes releases.
-  void Start();
-  // A normal window is shown: the new version's confirmation waits for one.
-  void OnWindowShown();
-  // A release newer than this build whose manifest verified.
-  void OnUpdateFound(const UpdateInfo& update);
-  // Update in "Update Available!".
-  void Accept();
-  // Whether an update is staged, waiting for a restart.
-  bool IsReady() const;
+  void Start() override;
+  // The new version's confirmation waits for a window.
+  void OnWindowShown() override;
+  void OnUpdateFound(const UpdateInfo& update) override;
+  void Accept() override;
+  bool IsReady() const override;
   // Finds out (off the UI thread) whether another Koan runs from the app,
-  // which the helper couldn't replace: `callback` gets whether one does.
-  void CheckOtherInstances(base::OnceCallback<void(bool)> callback);
-  // "Check for updates" or "When a new version is out" changed.
-  void OnSettingsChanged();
+  // which the helper couldn't replace.
+  void CheckOtherInstances(base::OnceCallback<void(bool)> callback) override;
+  // Nothing to do: the helper relaunches once it has swapped the apps.
+  void PrepareRestart(base::OnceCallback<void(bool)> callback) override;
+  void OnSettingsChanged() override;
 
  private:
   void OnStartState(UpdateStartState state);

@@ -27,10 +27,19 @@ namespace koan::settings {
 
 namespace {
 
-// Haptic feedback is macOS's (koan::PlayHapticFeedback()), and so is
-// installing updates (koan_update_installer.h).
+// Haptic feedback is macOS's (koan::PlayHapticFeedback()).
 bool IsMacOS() {
   return BUILDFLAG(IS_MAC);
+}
+
+// Where Koan installs updates itself (koan_update_installer.h): the Mac, and
+// the Linux Flatpak (#638).
+bool InstallsUpdates() {
+#if BUILDFLAG(IS_MAC)
+  return true;
+#else
+  return koan::agent::RunsInFlatpak();
+#endif
 }
 
 // Whether Koan can make windows translucent on this platform at all: macOS
@@ -544,7 +553,7 @@ constexpr Row kRows[] = {
      .label = "When a new version is out",
      .options = kUpdateInstallModes,
      .depends_on = prefs::kUpdatesCheckEnabled,
-     .is_available = IsMacOS,
+     .is_available = InstallsUpdates,
      .indent = true,
      .local_state = true},
     {.group = "updates",
