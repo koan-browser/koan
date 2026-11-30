@@ -735,11 +735,16 @@ TEST(KoanImportSourcesTest, SavedImportSource) {
 // gives it a label too.
 TEST(KoanImportSourcesTest, OneClickItems) {
   SourceProfile source;
-  source.services_supported = kChromiumData | kSpacesImportItem |
-                              kSpaceProfilesNote | user_data_importer::COOKIES;
+  // Every item, in no order, and the note that isn't one.
+  const uint16_t every_item =
+      user_data_importer::AUTOFILL_FORM_DATA | kSettingsImportItem |
+      user_data_importer::HISTORY | kExtensionsImportItem |
+      user_data_importer::SEARCH_ENGINES | kOpenTabsImportItem |
+      user_data_importer::FAVORITES | user_data_importer::COOKIES |
+      kSpacesImportItem | user_data_importer::PASSWORDS;
+  source.services_supported = every_item | kSpaceProfilesNote;
   const uint16_t items = OneClickItemsOf(source);
-  EXPECT_EQ(kChromiumData | kSpacesImportItem | user_data_importer::COOKIES,
-            items);
+  EXPECT_EQ(every_item, items);
   uint16_t listed = 0;
   std::vector<std::u16string> labels;
   for (const OneClickItem& item : ListItems(items)) {
@@ -747,12 +752,14 @@ TEST(KoanImportSourcesTest, OneClickItems) {
     labels.emplace_back(item.label);
   }
   EXPECT_EQ(items, listed);
-  EXPECT_EQ((std::vector<std::u16string>{
-                u"Bookmarks", u"History", u"Saved passwords",
-                u"Sign-ins and site data", u"Spaces and pinned tabs",
-                u"Settings and site permissions", u"Search engines",
-                u"Form entries"}),
-            labels);
+  // What the user cares about first; the browser's own setup last.
+  EXPECT_EQ(
+      (std::vector<std::u16string>{
+          u"Bookmarks", u"History", u"Saved passwords",
+          u"Sign-ins and site data", u"Open tabs", u"Spaces and pinned tabs",
+          u"Extensions and their settings", u"Settings and site permissions",
+          u"Search engines", u"Form entries"}),
+      labels);
   // Every item a detected browser offers is named.
   for (const KnownBrowser& browser : KnownBrowsers()) {
     SCOPED_TRACE(base::UTF16ToUTF8(browser.name));
