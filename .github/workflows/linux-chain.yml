@@ -106,6 +106,12 @@ jobs:
             echo "Full build: fresh Chromium checkout" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # The C++ tests' build needs Chromium's test fonts, which the pruning
+      # deletes (issue #558); a separate step so the pruning stays as the
+      # bases were made.
+      - name: Fetch the test fonts
+        run: python3 -I scripts/ci/fetch_test_fonts.py chromium/src
+
       - name: Pack the source
         run: |
           scripts/ci/linux_archive.sh pack-source "$KOAN_SCRATCH/koan-linux-source.tar.zst"

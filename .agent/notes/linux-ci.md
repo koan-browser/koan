@@ -111,6 +111,13 @@ mtimes; branding change exits 3.
 
 ## C++ tests (#558)
 
+The fetch job puts back `third_party/test_fonts/test_fonts`, which
+`//base/test:test_support` needs and `prune_chromium_source.py` deletes:
+`scripts/ci/fetch_test_fonts.py` takes the GCS object from Chromium's DEPS,
+checks its SHA-256 and unpacks it (nothing when the base's tree already has
+it). It is a separate script so the pruning, a full-build input, stays as
+the bases were made.
+
 `linux_build_slice.sh` builds `koan_unittests` and `koan_browsertests` in
 the same `autoninja` run as `chrome` (`scripts/build.sh chrome <more
 targets>`), so they share out/Release, the base's objects, the deadline and
