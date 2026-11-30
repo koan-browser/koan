@@ -132,7 +132,10 @@ packs its base:
 
 - all of `koan_unittests`;
 - `koan_browsertests` filtered to `KOAN_CI_BROWSER_TESTS` (default: the
-  importer's, `KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*`),
+  importer's, `KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*:KoanExtensionsImportBrowserTest.*`;
+  the last serves upstream's test CRXs from
+  `chrome/test/data/extensions/api_test/webstore_inline_install`, which
+  `restore_test_sources.py` puts back after the pruning),
   headless Ozone with `scripts/test_browser.sh`'s flags plus `--no-sandbox`
   (Ubuntu 24.04's AppArmor denies the sandbox's user namespaces).
 

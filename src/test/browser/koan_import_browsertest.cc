@@ -2095,8 +2095,12 @@ IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest, ImportsExtensions) {
     ASSERT_EQ(1u, pending.size());
     EXPECT_EQ(importer::kStoreUBlockOriginId,
               *pending[0].GetDict().FindString("id"));
-    EXPECT_EQ("example.com##.ad", *pending[0].GetDict().FindStringByDottedPath(
-                                      "ublock_backup.userFilters"));
+    // uBO's backup keeps the user filters as lines.
+    const base::ListValue* filters =
+        pending[0].GetDict().FindListByDottedPath("ublock_backup.userFilters");
+    ASSERT_TRUE(filters);
+    ASSERT_EQ(1u, filters->size());
+    EXPECT_EQ("example.com##.ad", (*filters)[0].GetString());
   }
 }
 
