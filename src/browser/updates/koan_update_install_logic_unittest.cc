@@ -47,7 +47,7 @@ InstallMarker Marker(MarkerState state) {
   marker.version = "0.0.4";
   marker.from_version = "0.0.3";
   marker.app = P("/Applications/Koan.app");
-  marker.staged = P("/Data/Koan/Updates/0.0.4/Koan.app");
+  marker.staged = P("/Data/Koan/Updates/0.0.4/Koan.app.noindex");
   return marker;
 }
 
@@ -79,23 +79,38 @@ TEST(KoanUpdateInstallTest, StagingDirIsOnTheAppsVolume) {
   const base::FilePath sibling = StagingDir(location, updates, "0.0.4");
   EXPECT_EQ(sibling, P("/Volumes/Fast/Apps/.Koan-update-0.0.4"));
 
+  // The copy isn't named as an app (LaunchServices would register it) and
+  // ends in ".noindex" (Spotlight skips it).
+  EXPECT_EQ(StagedAppName(location.app), "Koan.app.noindex");
+  EXPECT_EQ(StagedAppName(P("/Applications/Koan Dev.app")),
+            "Koan Dev.app.noindex");
+
   // Both are places the helper accepts; nothing else is.
-  EXPECT_TRUE(
-      IsStagedPathFor(location.app, sibling.Append("Koan.app"), updates));
+  EXPECT_TRUE(IsStagedPathFor(location.app, sibling.Append("Koan.app.noindex"),
+                              updates));
   EXPECT_TRUE(IsStagedPathFor(
-      location.app, updates.Append("0.0.4").Append("Koan.app"), updates));
+      location.app, updates.Append("0.0.4").Append("Koan.app.noindex"),
+      updates));
   EXPECT_FALSE(IsStagedPathFor(location.app, location.app, updates));
+  // A copy named as an app, as staged before.
   EXPECT_FALSE(IsStagedPathFor(
-      location.app, updates.Append("0.0.4").Append("Other.app"), updates));
+      location.app, updates.Append("0.0.4").Append("Koan.app"), updates));
   EXPECT_FALSE(IsStagedPathFor(
-      location.app, updates.Append("latest").Append("Koan.app"), updates));
+      location.app, updates.Append("0.0.4").Append("Other.app.noindex"),
+      updates));
+  EXPECT_FALSE(IsStagedPathFor(
+      location.app, updates.Append("latest").Append("Koan.app.noindex"),
+      updates));
   EXPECT_FALSE(
-      IsStagedPathFor(location.app, P("/tmp/0.0.4/Koan.app"), updates));
+      IsStagedPathFor(location.app, P("/tmp/0.0.4/Koan.app.noindex"), updates));
   EXPECT_FALSE(IsStagedPathFor(
-      location.app, P("/Volumes/Fast/Apps/.Koan-update-x/Koan.app"), updates));
+      location.app, P("/Volumes/Fast/Apps/.Koan-update-x/Koan.app.noindex"),
+      updates));
   EXPECT_FALSE(IsStagedPathFor(
-      location.app, updates.Append("0.0.4/../0.0.5/Koan.app"), updates));
-  EXPECT_FALSE(IsStagedPathFor(location.app, P("0.0.4/Koan.app"), updates));
+      location.app, updates.Append("0.0.4/../0.0.5/Koan.app.noindex"),
+      updates));
+  EXPECT_FALSE(
+      IsStagedPathFor(location.app, P("0.0.4/Koan.app.noindex"), updates));
 }
 
 TEST(KoanUpdateInstallTest, DownloadFileName) {
@@ -599,12 +614,12 @@ TEST(KoanUpdateInstallTest, HelperChecksTheMarker) {
             std::nullopt);
   InstallMarker other = Marker(MarkerState::kReady);
   other.app = P("/Applications/Other.app");
-  other.staged = P("/Data/Koan/Updates/0.0.4/Other.app");
+  other.staged = P("/Data/Koan/Updates/0.0.4/Other.app.noindex");
   EXPECT_NE(HelperRefusal(other, HelperTask::kInstall, app, updates),
             std::nullopt);
   // A copy where Koan doesn't stage one.
   InstallMarker elsewhere = Marker(MarkerState::kReady);
-  elsewhere.staged = P("/tmp/0.0.4/Koan.app");
+  elsewhere.staged = P("/tmp/0.0.4/Koan.app.noindex");
   EXPECT_NE(HelperRefusal(elsewhere, HelperTask::kInstall, app, updates),
             std::nullopt);
 }
@@ -727,7 +742,7 @@ TEST(KoanUpdateInstallTest, SweepsStaleStagingFolders) {
                                      "0.0.4", none));
   // The one the marker names stays, whatever its version.
   InstallMarker marked = Marker(MarkerState::kSwapped);
-  marked.staged = P("/Applications/.Koan-update-0.0.3/Koan.app");
+  marked.staged = P("/Applications/.Koan-update-0.0.3/Koan.app.noindex");
   EXPECT_FALSE(IsStaleSiblingStaging(app, P("/Applications/.Koan-update-0.0.3"),
                                      "0.0.4", marked));
   // Not a staging folder of this app's.

@@ -81,10 +81,22 @@ std::optional<Blocker> CheckLocation(const InstallLocation& location);
 // one volume: <updates_dir>/<version> when the Updates folder is on the
 // app's volume, else a hidden folder next to the app,
 // <app's folder>/.<app name>-update-<version>. The copy is
-// <folder>/<app's file name>.
+// <folder>/StagedAppName().
 base::FilePath StagingDir(const InstallLocation& location,
                           const base::FilePath& updates_dir,
                           std::string_view version);
+
+// Added to the app's file name for the staged copy's ("Koan.app.noindex").
+inline constexpr char kStagedAppSuffix[] = ".noindex";
+
+// The staged copy's file name: `app`'s, with kStagedAppSuffix. Without the
+// ".app" extension LaunchServices doesn't take the copy (nor the old app,
+// which is at that path after the swap) for an app, so Spotlight, Open With
+// and URL handlers never see a second Koan; and Spotlight doesn't index a
+// folder whose name ends in ".noindex", so the helper apps inside it aren't
+// found either. The swap (RENAME_SWAP) exchanges what the two paths hold,
+// not their names, so the installed app keeps its own.
+std::string StagedAppName(const base::FilePath& app);
 
 // Whether `staged` is a copy StagingDir() could have placed for `app` (the
 // helper checks the marker against this before it renames anything).

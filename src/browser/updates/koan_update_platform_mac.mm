@@ -265,7 +265,7 @@ class MacInstallPlatform : public InstallPlatform {
       result.detail = output;
       return result;
     }
-    result.staged_app = request.staging_dir.Append(request.app.BaseName());
+    result.staged_app = request.staging_dir.Append(StagedAppName(request.app));
     const base::FilePath source = FindApp(mount_point.GetPath());
     if (source.empty()) {
       result.error = PrepareError::kNoApp;

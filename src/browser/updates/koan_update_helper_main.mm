@@ -28,6 +28,8 @@
 //    a swap back checks the old copy against that requirement rather than
 //    the release certificate, so it also works for an old app signed
 //    otherwise (a development build), and is refused if none was read;
+//    after each swap LaunchServices is told which app is installed
+//    (RefreshLaunchServices());
 // 5. with --relaunch, opens the app again with Koan's arguments (Chromium's
 //    relaunch command line, so the session comes back), and watches the new
 //    version: if it exits before it has confirmed itself in the marker,
@@ -42,6 +44,7 @@
 // the swap.
 
 #import <AppKit/AppKit.h>
+#include <CoreServices/CoreServices.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -90,6 +93,11 @@ constexpr base::TimeDelta kPollInterval = base::Milliseconds(250);
 constexpr base::TimeDelta kOpenTimeout = base::Seconds(30);
 // How long the new version gets to print its version.
 constexpr base::TimeDelta kSmokeTestTimeout = base::Minutes(1);
+// What Chromium's installers run (chrome/installer/mac/keystone_install.sh).
+constexpr char kLsregister[] =
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+    "LaunchServices.framework/Support/lsregister";
+constexpr base::TimeDelta kLsregisterTimeout = base::Seconds(30);
 
 std::optional<InstallMarker> ReadMarker(const base::FilePath& path) {
   std::string json;
@@ -191,6 +199,22 @@ std::string CheckAndSwap(const InstallMarker& marker,
     return base::StrCat({"renamex_np: ", strerror(error)});
   }
   return std::string();
+}
+
+// After a swap: the app now at `marker.staged` was registered with
+// LaunchServices at `marker.app`, so its record is dropped (lsregister -u),
+// and the app now installed is registered (LSRegisterURL, as Chromium's
+// installers do with lsregister -f). Open With, the Dock and URL handlers
+// then know one Koan, the installed one. Best effort.
+void RefreshLaunchServices(const InstallMarker& marker) {
+  std::string output;
+  RunTool({kLsregister, "-u", marker.staged.value()}, kLsregisterTimeout,
+          &output);
+  const OSStatus status = LSRegisterURL(
+      base::apple::FilePathToCFURL(marker.app).get(), /*inUpdate=*/true);
+  if (status != noErr) {
+    LOG(WARNING) << "LSRegisterURL " << marker.app << ": " << status;
+  }
 }
 
 // The installed app's own designated requirement, or empty if it has none
@@ -375,6 +399,7 @@ bool SwapBack(InstallMarker marker,
   marker.state = MarkerState::kRolledBack;
   WriteMarker(marker_path, marker);
   LOG(INFO) << "Put " << marker.from_version << " back";
+  RefreshLaunchServices(marker);
   return true;
 }
 
@@ -464,6 +489,7 @@ int HelperMain() {
   LOG(INFO) << (roll_back ? "Rolled back to " : "Installed ")
             << (roll_back ? marker->from_version : marker->version);
   if (roll_back) {
+    RefreshLaunchServices(*marker);
     return 0;
   }
   if (!SmokeTest(app)) {
@@ -471,6 +497,7 @@ int HelperMain() {
                << marker->from_version << " back";
     return SwapBack(*marker, old_requirement, marker_path) ? 0 : 1;
   }
+  RefreshLaunchServices(*marker);
   if (!relaunch) {
     return 0;
   }

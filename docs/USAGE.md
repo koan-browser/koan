@@ -1646,6 +1646,10 @@ releases, not at your clone.
   - Before it swaps, the helper checks the new copy's signature again, and
     it only ever replaces the app it came with. If anything goes wrong on a
     restart, it still opens Koan again.
+  - The copy waiting in the Updates folder (and the old app after the swap)
+    is named `Koan.app.noindex`, so macOS doesn't take it for a second Koan:
+    Spotlight skips it, and it isn't in Open With or chosen for links. After
+    each swap the helper tells LaunchServices which Koan is installed.
   - **Rollback:** the old app stays (in the Updates folder) until the new
     version has started and had a window for 10 seconds, or quit normally.
     Right after the swap the helper runs the new `Koan --version`; if that

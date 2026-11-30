@@ -123,11 +123,15 @@ base::FilePath StagingDir(const InstallLocation& location,
       base::StrCat({SiblingStagingPrefix(location.app), version}));
 }
 
+std::string StagedAppName(const base::FilePath& app) {
+  return base::StrCat({app.BaseName().value(), kStagedAppSuffix});
+}
+
 bool IsStagedPathFor(const base::FilePath& app,
                      const base::FilePath& staged,
                      const base::FilePath& updates_dir) {
   if (!IsCleanAbsolutePath(app) || !IsCleanAbsolutePath(staged) ||
-      staged == app || staged.BaseName() != app.BaseName()) {
+      staged == app || staged.BaseName().value() != StagedAppName(app)) {
     return false;
   }
   const base::FilePath folder = staged.DirName();
