@@ -143,6 +143,33 @@ source_set("extensions") {
   ]
 }
 
+# Site storage staged by an import and swapped in at the next start (#661):
+# pure file IO, unit-tested in //koan/test:koan_unittests.
+source_set("staging") {
+  sources = [
+    "koan_site_storage_staging.cc",
+    "koan_site_storage_staging.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
+# The import's part of the browser's startup: swaps the staged site storage
+# in before the profile loads. Added to Chromium's main parts by the hook in
+# chrome/browser/chrome_browser_main.cc (//chrome/browser:core depends on it,
+# so it depends on nothing of //chrome/browser but the extra parts' header).
+source_set("main_parts") {
+  sources = [
+    "koan_import_main_parts.cc",
+    "koan_import_main_parts.h",
+  ]
+  deps = [
+    ":staging",
+    "//base",
+    "//chrome/browser:main_extra_parts",
+    "//chrome/common:constants",
+  ]
+}
+
 # The hooks' side: Koan's sources in Chromium's ImporterList (importer_list.cc),
 # the Chromium-format import and the Spaces (external_process_importer_host.cc),
 # each source profile into its Koan profile (koan_import_targets.h),
@@ -160,6 +187,8 @@ source_set("importer") {
     "koan_import_targets.h",
     "koan_site_data_import.cc",
     "koan_site_data_import.h",
+    "koan_site_storage_restart.cc",
+    "koan_site_storage_restart.h",
   ]
   public_deps = [
     ":sources",
@@ -171,12 +200,14 @@ source_set("importer") {
     ":open_tabs",
     ":reader",
     ":spaces",
+    ":staging",
     "//base/version_info",
     "//chrome/browser:browser_process",
     "//chrome/browser/autofill",
     "//chrome/browser/bookmarks",
     "//chrome/browser/content_settings:content_settings_factory",
     "//chrome/browser/importer",
+    "//chrome/browser/lifetime",
     "//chrome/browser/prefs:util",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/search_engines",

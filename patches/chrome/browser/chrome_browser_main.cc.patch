@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+index 9aa6f338c73e80ee878c068db1811230ee3e6339..c2a89211f0f5af1e8908458cffdc7546f1d694d7 100644
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -130,6 +130,7 @@
+ #include "content/public/browser/web_ui_controller_factory.h"
+ #include "content/public/common/content_features.h"
+ #include "content/public/common/content_switches.h"
++#include "koan/browser/importer/koan_import_main_parts.h"
+ #include "media/audio/audio_manager.h"
+ #include "media/base/localized_strings.h"
+ #include "net/base/data_url.h"
+@@ -809,6 +810,10 @@ std::unique_ptr<content::BrowserMainParts> ChromeBrowserMainParts::Create(
+     AddProfilesExtraParts(main_parts.get());
+   }
+ 
++  // Koan: site storage an import staged, swapped in before the profile loads
++  // (koan/browser/importer/koan_import_main_parts.h).
++  main_parts->AddParts(koan::importer::CreateImportMainParts());
++
+   // Construct additional browser parts. Stages are called in the order in
+   // which they are added.
+ #if defined(TOOLKIT_VIEWS)

@@ -26,6 +26,7 @@
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/containers/span.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
@@ -133,6 +134,8 @@
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_import_targets.h"
 #include "koan/browser/importer/koan_imported_extensions.h"
+#include "koan/browser/importer/koan_site_storage_restart.h"
+#include "koan/browser/importer/koan_site_storage_staging.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switches.h"
 #include "koan/browser/ublock/koan_ublock_ids.h"
@@ -2210,6 +2213,86 @@ IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
   ASSERT_TRUE(work);
   EXPECT_TRUE(containers::IsExtensionOffIn(list, *personal, kExtensionId));
   EXPECT_FALSE(containers::IsExtensionOffIn(list, *work, kExtensionId));
+}
+
+// Site storage into Koan's own, open profile (#661): staged by the import's
+// caller, swapped in at the next start before the profile loads, the
+// profile's own kept until the start after a good one.
+class KoanStagedSiteStorageBrowserTest : public KoanSiteDataImportBrowserTest {
+ protected:
+  // What a page on the fixture's origin in Koan's own profile reads.
+  std::string ReadInOwnProfile(const char* script) {
+    EXPECT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL(kOrigin)));
+    const content::EvalJsResult result = content::EvalJs(
+        browser()->tab_strip_model()->GetActiveWebContents(), script);
+    return result == base::Value() ? "null" : result.ExtractString();
+  }
+
+  // The profile's own Local Storage, kept beside the swapped-in one.
+  std::vector<base::FilePath> ReplacedLocalStorage() {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    std::vector<base::FilePath> found;
+    base::FileEnumerator replaced(
+        profile()->GetPath(), /*recursive=*/false,
+        base::FileEnumerator::DIRECTORIES,
+        FILE_PATH_LITERAL("Local Storage.replaced-*"));
+    for (base::FilePath path = replaced.Next(); !path.empty();
+         path = replaced.Next()) {
+      found.push_back(path);
+    }
+    return found;
+  }
+};
+
+// One Helium profile's storage is staged for Koan's own profile; until the
+// restart, the page doesn't see it.
+IN_PROC_BROWSER_TEST_F(KoanStagedSiteStorageBrowserTest,
+                       PRE_PRE_SwapsInStagedStorage) {
+  {
+    // A mark in the profile's own Local Storage folder, to find it later.
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    const base::FilePath own =
+        profile()->GetPath().AppendASCII("Local Storage");
+    ASSERT_TRUE(base::CreateDirectory(own));
+    ASSERT_TRUE(base::WriteFile(own.AppendASCII("koan-test-own"), "own"));
+  }
+  EXPECT_FALSE(importer::HasStagedSiteStorage(profile()));
+  base::test::TestFuture<bool> staged;
+  importer::StageSiteStorageForRestart(profile(), FindHelium(u"Personal"),
+                                       staged.GetCallback());
+  EXPECT_TRUE(staged.Get());
+  EXPECT_TRUE(importer::HasStagedSiteStorage(profile()));
+  EXPECT_EQ("null", ReadInOwnProfile("localStorage.getItem('koan-import')"));
+  // "All profiles" of a browser other than Arc stages nothing: each of its
+  // profiles has a Koan profile of its own.
+  base::test::TestFuture<bool> all;
+  importer::StageSiteStorageForRestart(
+      profile(), FindHelium(importer::kAllProfilesName), all.GetCallback());
+  EXPECT_FALSE(all.Get());
+}
+
+// Restarted: the page in Koan's own profile reads the Helium profile's
+// Local Storage and IndexedDB; the profile's own folder is kept beside them.
+IN_PROC_BROWSER_TEST_F(KoanStagedSiteStorageBrowserTest,
+                       PRE_SwapsInStagedStorage) {
+  EXPECT_EQ("fixture-local",
+            ReadInOwnProfile("localStorage.getItem('koan-import')"));
+  EXPECT_EQ("fixture-idb", ReadInOwnProfile(kReadIndexedDb));
+  EXPECT_FALSE(importer::HasStagedSiteStorage(profile()));
+  const std::vector<base::FilePath> replaced = ReplacedLocalStorage();
+  ASSERT_EQ(1u, replaced.size());
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  EXPECT_TRUE(base::PathExists(replaced[0].AppendASCII("koan-test-own")));
+  EXPECT_FALSE(base::PathExists(
+      profile()->GetPath().AppendASCII(importer::kSiteStorageStagingDir)));
+}
+
+// After a good start, the replaced folder goes; the swapped-in storage stays.
+IN_PROC_BROWSER_TEST_F(KoanStagedSiteStorageBrowserTest, SwapsInStagedStorage) {
+  EXPECT_TRUE(
+      base::test::RunUntil([&] { return ReplacedLocalStorage().empty(); }));
+  EXPECT_EQ("fixture-local",
+            ReadInOwnProfile("localStorage.getItem('koan-import')"));
 }
 
 }  // namespace koan
