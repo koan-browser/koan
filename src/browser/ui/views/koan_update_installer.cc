@@ -20,6 +20,7 @@
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/version.h"
+#include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/first_run/upgrade_util.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
@@ -41,6 +42,11 @@
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/fetch_api.mojom-shared.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
+
+#if BUILDFLAG(IS_LINUX)
+#include "koan/browser/ui/views/koan_flatpak_installer.h"
+#include "koan/browser/updates/koan_flatpak_portal.h"
+#endif
 
 namespace koan::updates {
 
@@ -238,9 +244,8 @@ void ConfirmOnFileThread(const InstallMarker& marker,
   WriteMarker(updates_dir.Append(kMarkerFileName), marker);
 }
 
-// Chromium's own relaunch command line (upgrade_util), for the helper to
-// open the new app with: the same switches, and --restart so the session is
-// restored.
+}  // namespace
+
 std::vector<std::string> RelaunchArgs() {
   std::vector<std::string> args =
       upgrade_util::GetRelaunchCommandLine(
@@ -251,7 +256,27 @@ std::vector<std::string> RelaunchArgs() {
   return args;
 }
 
-}  // namespace
+InstallMode CurrentInstallMode() {
+  return g_browser_process->local_state()->GetBoolean(
+             prefs::kUpdatesAutoInstall)
+             ? InstallMode::kAutomatic
+             : InstallMode::kAskFirst;
+}
+
+std::unique_ptr<Installer> CreateInstaller(UpdateSource source,
+                                           Installer::ShowNotice show_notice) {
+  if (std::unique_ptr<InstallPlatform> platform = CreateInstallPlatform()) {
+    return std::make_unique<UpdateInstaller>(
+        std::move(platform), std::move(source), std::move(show_notice));
+  }
+#if BUILDFLAG(IS_LINUX)
+  if (std::unique_ptr<FlatpakPortal> portal = CreateFlatpakPortal()) {
+    return std::make_unique<FlatpakInstaller>(
+        std::move(portal), std::move(source), std::move(show_notice));
+  }
+#endif
+  return nullptr;
+}
 
 UpdatePartialFile::UpdatePartialFile() = default;
 UpdatePartialFile::~UpdatePartialFile() = default;
@@ -436,10 +461,8 @@ void UpdateInstaller::TakeUpdate(const UpdateInfo& update) {
   if (!blocker && IsHeld(ReadHold(), update.version, base::Time::Now())) {
     blocker = Blocker::kHeld;
   }
-  const InstallMode mode = LocalState()->GetBoolean(prefs::kUpdatesAutoInstall)
-                               ? InstallMode::kAutomatic
-                               : InstallMode::kAskFirst;
-  const Step step = flow_.OnUpdateFound(update.version, mode, blocker);
+  const Step step =
+      flow_.OnUpdateFound(update.version, CurrentInstallMode(), blocker);
   if (step != Step::kNone) {
     update_ = update;
   }
@@ -471,9 +494,11 @@ void UpdateInstaller::OnSettingsChanged() {
     Run(flow_.OnChecksTurnedOff());
     return;
   }
-  Run(flow_.OnModeChanged(LocalState()->GetBoolean(prefs::kUpdatesAutoInstall)
-                              ? InstallMode::kAutomatic
-                              : InstallMode::kAskFirst));
+  Run(flow_.OnModeChanged(CurrentInstallMode()));
+}
+
+void UpdateInstaller::PrepareRestart(base::OnceCallback<void(bool)> callback) {
+  std::move(callback).Run(true);
 }
 
 void UpdateInstaller::CancelDownload() {

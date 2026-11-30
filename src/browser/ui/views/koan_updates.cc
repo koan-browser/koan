@@ -72,7 +72,9 @@ constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
           "At most every 12 hours Koan downloads the signed update manifest "
           "(koan-update.json, about 1 KB) of its latest release on GitHub, "
           "to tell the user when a newer version is out. On the Mac, a newer "
-          "release is then downloaded and installed (koan_update_download)."
+          "release is then downloaded and installed (koan_update_download); "
+          "in the Linux Flatpak, Flatpak's portal updates Koan from its "
+          "Flatpak repository (Flatpak's own requests, not Koan's)."
         trigger:
           "A minute after the first normal window opens, then at most every "
           "12 hours while one is open."
@@ -169,6 +171,16 @@ class Updater {
     installer_->CheckOtherInstances(std::move(callback));
   }
 
+  // Gets the restart ready to come back as the new version (`callback`:
+  // whether it may go ahead).
+  void PrepareRestart(base::OnceCallback<void(bool)> callback) {
+    if (!installer_) {
+      std::move(callback).Run(false);
+      return;
+    }
+    installer_->PrepareRestart(std::move(callback));
+  }
+
  private:
   PrefService* local_state() { return g_browser_process->local_state(); }
 
@@ -194,11 +206,10 @@ class Updater {
     platform_ = CurrentPlatform();
     source_ = GetUpdateSource(*base::CommandLine::ForCurrentProcess());
     if (platform_) {
-      if (std::unique_ptr<InstallPlatform> install = CreateInstallPlatform()) {
-        installer_ = std::make_unique<UpdateInstaller>(
-            std::move(install), source_,
-            base::BindRepeating(&Updater::ShowInstallNotice,
-                                base::Unretained(this)));
+      installer_ = CreateInstaller(
+          source_, base::BindRepeating(&Updater::ShowInstallNotice,
+                                       base::Unretained(this)));
+      if (installer_) {
         installer_->Start();
       }
     }
@@ -211,7 +222,7 @@ class Updater {
                                        base::Unretained(this)));
     if (installer_) {
       registrar_.Add(prefs::kUpdatesAutoInstall,
-                     base::BindRepeating(&UpdateInstaller::OnSettingsChanged,
+                     base::BindRepeating(&Installer::OnSettingsChanged,
                                          base::Unretained(installer_.get())));
     }
     ScheduleCheck();
@@ -302,7 +313,8 @@ class Updater {
               << static_cast<int>(update.error());
       return false;
     }
-    // The Mac installs it itself, and says what it does (ShowInstallNotice()).
+    // The Mac and the Flatpak install it themselves, and say what they do
+    // (ShowInstallNotice()).
     if (installer_) {
       if (CanCheck() &&
           IsNewerVersion(update->version, koan::version::Full())) {
@@ -405,7 +417,7 @@ class Updater {
           kKoanDownloadsIcon, u"Update",
           base::StrCat({u"Download Koan ", version,
                         u" and install it when Koan restarts"}),
-          base::BindOnce(&UpdateInstaller::Accept,
+          base::BindOnce(&Installer::Accept,
                          base::Unretained(installer_.get())));
       return ShowSidebarNotification(browser_view, std::move(params));
     }
@@ -438,8 +450,8 @@ class Updater {
   // The newer release to tell about, and how.
   std::optional<UpdateInfo> update_pending_;
   InstallNotice notice_pending_ = InstallNotice::kDownloadByHand;
-  // The Mac's (null elsewhere).
-  std::unique_ptr<UpdateInstaller> installer_;
+  // The Mac's or the Flatpak's (null elsewhere).
+  std::unique_ptr<Installer> installer_;
   PrefChangeRegistrar registrar_;
   base::OneShotTimer check_timer_;
   std::unique_ptr<network::SimpleURLLoader> loader_;
@@ -462,6 +474,28 @@ bool IsUpdateReadyToInstall() {
 
 namespace {
 
+// Once the installer is ready for it (the Flatpak's relauncher runs), the
+// restart Chromium's "Relaunch to update" does: the session comes back.
+void Relaunch(base::WeakPtr<BrowserView> browser_view) {
+  if (!IsUpdateReadyToInstall()) {
+    return;
+  }
+  GetUpdater().PrepareRestart(base::BindOnce(
+      [](base::WeakPtr<BrowserView> browser_view, bool ok) {
+        if (ok) {
+          chrome::AttemptRelaunch();
+          return;
+        }
+        chrome::ShowWarningMessageBoxAsync(
+            browser_view ? browser_view->GetNativeWindow()
+                         : gfx::NativeWindow(),
+            u"Koan couldn't restart",
+            u"The update is installed. Quit Koan and open it again to use "
+            u"the new version.");
+      },
+      browser_view));
+}
+
 void ContinueRestart(base::WeakPtr<BrowserView> browser_view,
                      bool other_instance_running) {
   const gfx::NativeWindow window =
@@ -483,15 +517,17 @@ void ContinueRestart(base::WeakPtr<BrowserView> browser_view,
       chrome::ShowQuestionMessageBoxAsync(
           window, u"Restart to update Koan?",
           u"An agent is using Koan. Restart anyway?",
-          base::BindOnce([](chrome::MessageBoxResult result) {
-            if (result == chrome::MESSAGE_BOX_RESULT_YES &&
-                IsUpdateReadyToInstall()) {
-              chrome::AttemptRelaunch();
-            }
-          }));
+          base::BindOnce(
+              [](base::WeakPtr<BrowserView> browser_view,
+                 chrome::MessageBoxResult result) {
+                if (result == chrome::MESSAGE_BOX_RESULT_YES) {
+                  Relaunch(browser_view);
+                }
+              },
+              browser_view));
       return;
     case RestartAction::kRestart:
-      chrome::AttemptRelaunch();
+      Relaunch(browser_view);
       return;
   }
 }

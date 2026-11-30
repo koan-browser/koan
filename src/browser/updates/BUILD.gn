@@ -102,6 +102,37 @@ source_set("install_platform") {
   }
 }
 
+# What the Linux Flatpak decides when it updates itself through Flatpak's
+# portal (#638): the signed commit against what the origin serves, the
+# update's progress and the relauncher (pure, unit-tested in
+# //koan/test:koan_unittests).
+source_set("flatpak_logic") {
+  sources = [
+    "koan_flatpak_update_logic.cc",
+    "koan_flatpak_update_logic.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
+if (is_linux) {
+  # The portal's D-Bus calls (org.freedesktop.portal.Flatpak), on Chromium's
+  # shared session bus.
+  source_set("flatpak_portal") {
+    sources = [
+      "koan_flatpak_portal.h",
+      "koan_flatpak_portal_linux.cc",
+    ]
+    public_deps = [
+      ":flatpak_logic",
+      "//base",
+    ]
+    deps = [
+      "//components/dbus",
+      "//dbus",
+    ]
+  }
+}
+
 if (is_mac) {
   # Swaps a staged update in once Koan has exited, and rolls it back
   # (koan_update_helper_main.mm). In Koan.app/Contents/Resources/bin, with

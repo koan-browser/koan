@@ -17,12 +17,16 @@ KOAN_UPDATE_SIGNING_KEY secret of the `release` environment.
       Writes the manifest (a second `make` into the same file, with the same
       version and Chromium, adds or replaces just its platform). The new
       signature is verified with the public key derived from --key-file
-      before anything is written.
+      before anything is written. For linux-x86_64, --flatpak-commit <hex>
+      also signs the release's OSTree commit in Koan's Flatpak repository
+      (scripts/ci/flatpak_repo.sh prints it).
 
   update_manifest.py verify --manifest koan-update.json --file Koan.dmg
       --platform mac-arm64 --public-key-file koan_update_public_key.txt
-      Recomputes the file's size and SHA-256 and checks the signature.
-      Exits non-zero, saying what differs, on any mismatch.
+      Recomputes the file's size and SHA-256 and checks the signature, and
+      the Flatpak commit's signature if the entry has one (with
+      --flatpak-commit, it must have that one). Exits non-zero, saying what
+      differs, on any mismatch.
 
   update_manifest.py check-release --manifest koan-update.json
       --version <v> --repo owner/name --tag v<v> --platform mac-arm64
@@ -36,6 +40,8 @@ KOAN_UPDATE_SIGNING_KEY secret of the `release` environment.
 
   update_manifest.py message --platform mac-arm64 --version <v>
       --sha256 <hex> --size <n>
+  update_manifest.py message --platform linux-x86_64 --version <v>
+      --flatpak-commit <hex>
       Prints the exact bytes that get signed (for the app's test vectors).
 
 Manifest (schema 1; JSON with sorted keys, 2-space indent):
@@ -53,6 +59,17 @@ with sha256 as 64 lowercase hex digits and size in decimal. The version is in
 the message so that nobody can serve an older, genuinely signed disk image
 labelled as a newer version: the signature would not match the label. The
 platform is in it so an image of one platform can't be served for another.
+
+The linux-x86_64 entry may also have "flatpak_commit" (the release's OSTree
+commit in Koan's Flatpak repository, 64 lowercase hex digits) and
+"flatpak_signature", the Ed25519 signature of
+
+  "koan-update-flatpak-v1\n" + platform + "\n" + version + "\n" + commit
+  + "\n"
+
+A Koan in the Flatpak updates itself through Flatpak's portal only when the
+repository serves that commit (koan_flatpak_update_logic.h). Older apps
+ignore both fields.
 
 Ed25519 is done by the `openssl` command (OpenSSL 3), so this stays standard
 library only. The raw 32-byte public key is wrapped in the Ed25519
@@ -77,6 +94,9 @@ import koan_version  # noqa: E402
 SCHEMA = 1
 PLATFORMS = ('mac-arm64', 'linux-x86_64')
 MESSAGE_PREFIX = 'koan-update-v1\n'
+FLATPAK_MESSAGE_PREFIX = 'koan-update-flatpak-v1\n'
+# Only the Flatpak has a commit to sign.
+FLATPAK_PLATFORMS = ('linux-x86_64',)
 # DER of an Ed25519 SubjectPublicKeyInfo up to the 32 raw key bytes.
 _SPKI_PREFIX = bytes.fromhex('302a300506032b6570032100')
 _SHA256 = re.compile(r'[0-9a-f]{64}')
@@ -144,6 +164,29 @@ def message(platform, version, sha256, size):
   check_size(size)
   return ('%s%s\n%s\n%s\n%d\n' % (MESSAGE_PREFIX, platform, version, sha256,
                                   size)).encode('utf-8')
+
+
+def check_flatpak_platform(platform):
+  if platform not in FLATPAK_PLATFORMS:
+    raise ManifestError('%s has no Flatpak commit (only %s)' %
+                        (platform, ', '.join(FLATPAK_PLATFORMS)))
+  return platform
+
+
+def check_commit(text):
+  if not isinstance(text, str) or not _SHA256.fullmatch(text):
+    raise ManifestError('%r is not an OSTree commit (64 lowercase hex)' %
+                        (text,))
+  return text
+
+
+def flatpak_message(platform, version, commit):
+  """The bytes signed for the Flatpak commit."""
+  check_flatpak_platform(platform)
+  check_version(version)
+  check_commit(commit)
+  return ('%s%s\n%s\n%s\n' % (FLATPAK_MESSAGE_PREFIX, platform, version,
+                               commit)).encode('utf-8')
 
 
 def file_digest(path):
@@ -246,20 +289,30 @@ def signature_is_valid(public_key, data, signature):
   return result.returncode == 0
 
 
-def entry(platform, file, url, version, key_file):
-  """The manifest entry of one platform's disk image, signed."""
-  size, sha256 = file_digest(file)
-  data = message(platform, version, sha256, size)
+def _signed(key_file, data):
   signature = sign(key_file, data)
   if not signature_is_valid(public_key_of(key_file), data, signature):
     raise ManifestError('the new signature does not verify with the public '
                         'key of %s' % key_file)
-  return {
+  return base64.b64encode(signature).decode('ascii')
+
+
+def entry(platform, file, url, version, key_file, flatpak_commit=None):
+  """The manifest entry of one platform's file, signed (and its Flatpak
+  commit, if there is one)."""
+  if flatpak_commit is not None:
+    data = flatpak_message(platform, version, flatpak_commit)
+  size, sha256 = file_digest(file)
+  new_entry = {
       'url': check_url(url),
       'size': size,
       'sha256': sha256,
-      'signature': base64.b64encode(signature).decode('ascii'),
+      'signature': _signed(key_file, message(platform, version, sha256, size)),
   }
+  if flatpak_commit is not None:
+    new_entry['flatpak_commit'] = flatpak_commit
+    new_entry['flatpak_signature'] = _signed(key_file, data)
+  return new_entry
 
 
 def merge(existing, version, chromium, notes_url, platform, new_entry):
@@ -287,7 +340,38 @@ def dump(manifest):
   return json.dumps(manifest, sort_keys=True, indent=2) + '\n'
 
 
-def verify(manifest_path, file, platform, public_key):
+def _decode_signature(text, what):
+  try:
+    signature = base64.b64decode(text if isinstance(text, str) else '',
+                                 validate=True)
+  except ValueError:
+    raise ManifestError('the %s is not base64' % what)
+  if len(signature) != 64:
+    raise ManifestError('the %s is %d bytes, not 64' % (what, len(signature)))
+  return signature
+
+
+def verify_flatpak_commit(item, platform, version, public_key, expected=None):
+  """Raises ManifestError unless the entry's Flatpak commit, if it has one,
+  is signed (and is `expected`, which it must then have)."""
+  if 'flatpak_commit' not in item and 'flatpak_signature' not in item:
+    if expected is not None:
+      raise ManifestError('the %s entry has no flatpak_commit' % platform)
+    return
+  commit = check_commit(item.get('flatpak_commit'))
+  signature = _decode_signature(item.get('flatpak_signature'),
+                                '%s flatpak_signature' % platform)
+  if expected is not None and commit != expected:
+    raise ManifestError('the Flatpak commit is %s, not %s' % (commit, expected))
+  if not signature_is_valid(public_key,
+                            flatpak_message(platform, version, commit),
+                            signature):
+    raise ManifestError('the Flatpak commit signature does not verify for %s '
+                        '%s %s with this public key' %
+                        (platform, version, commit))
+
+
+def verify(manifest_path, file, platform, public_key, flatpak_commit=None):
   """Raises ManifestError unless `file` is what the manifest signed."""
   check_platform(platform)
   try:
@@ -330,6 +414,7 @@ def verify(manifest_path, file, platform, public_key):
                             signature):
     raise ManifestError('the signature does not verify for %s %s %s with '
                         'this public key' % (platform, version, sha256))
+  verify_flatpak_commit(item, platform, version, public_key, flatpak_commit)
 
 
 def check_release(manifest_path, version, repo, tag, platforms):
@@ -376,7 +461,8 @@ def _make(args):
   version = check_version(args.version)
   chromium = check_chromium(args.chromium)
   check_url(args.notes_url)
-  new_entry = entry(platform, args.file, args.url, version, args.key_file)
+  new_entry = entry(platform, args.file, args.url, version, args.key_file,
+                    args.flatpak_commit)
   existing = None
   output = pathlib.Path(args.output)
   if output.exists():
@@ -403,11 +489,13 @@ def main(argv):
   p.add_argument('--notes-url', required=True)
   p.add_argument('--key-file', required=True)
   p.add_argument('--output', required=True)
+  p.add_argument('--flatpak-commit')
   p = sub.add_parser('verify')
   p.add_argument('--manifest', required=True)
   p.add_argument('--file', required=True)
   p.add_argument('--platform', required=True)
   p.add_argument('--public-key-file', required=True)
+  p.add_argument('--flatpak-commit')
   p = sub.add_parser('check-release')
   p.add_argument('--manifest', required=True)
   p.add_argument('--version', required=True)
@@ -417,8 +505,9 @@ def main(argv):
   p = sub.add_parser('message')
   p.add_argument('--platform', required=True)
   p.add_argument('--version', required=True)
-  p.add_argument('--sha256', required=True)
-  p.add_argument('--size', required=True, type=int)
+  p.add_argument('--sha256')
+  p.add_argument('--size', type=int)
+  p.add_argument('--flatpak-commit')
   args = parser.parse_args(argv)
 
   try:
@@ -426,7 +515,7 @@ def main(argv):
       _make(args)
     elif args.command == 'verify':
       verify(args.manifest, args.file, args.platform,
-             read_public_key(args.public_key_file))
+             read_public_key(args.public_key_file), args.flatpak_commit)
       print('%s: %s matches the manifest and its signature' %
             (args.file, args.platform))
     elif args.command == 'check-release':
@@ -434,7 +523,13 @@ def main(argv):
                     args.platform)
       print('%s: %s %s for %s' % (args.manifest, args.version,
                                   ', '.join(args.platform), args.tag))
+    elif args.flatpak_commit is not None:
+      sys.stdout.buffer.write(
+          flatpak_message(args.platform, args.version, args.flatpak_commit))
     else:
+      if args.sha256 is None or args.size is None:
+        raise ManifestError('message needs --sha256 and --size, or '
+                            '--flatpak-commit')
       sys.stdout.buffer.write(
           message(args.platform, args.version, args.sha256, args.size))
   except (ManifestError, OSError) as e:

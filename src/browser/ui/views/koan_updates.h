@@ -27,19 +27,25 @@ class BrowserView;
 //   first, if the user chose to decide), and once it is staged the sidebar
 //   says "Restart to update". Where Koan can't replace itself (a read-only
 //   or translocated copy, a folder it can't write, a failed download or
-//   check) the notice links the release page, as on Linux.
+//   check) the notice links the release page.
+// - Koan's Linux Flatpak updates itself through Flatpak's portal (#638,
+//   koan_flatpak_installer.h), from its Flatpak repository, once that serves
+//   the commit the release's manifest signs; then "Restart to update" too.
+//   Without that (no origin, outside a Flatpak) the notice links the release
+//   page and copies the Flatpak install command.
 namespace koan::updates {
 
 // From KoanBrowserViewController, once `browser_view` is in its widget.
 void OnBrowserWindowShown(BrowserView* browser_view);
 
-// Whether an update is downloaded, checked and staged, waiting for Koan to
-// restart (the Mac).
+// Whether an update is downloaded, checked and staged (the Mac) or installed
+// (the Flatpak), waiting for Koan to restart.
 bool IsUpdateReadyToInstall();
 
 // "Restart to update" (the sidebar's notice, the app menu's "Relaunch to
 // update", the menu bar's item): restarts Koan as Chromium's own relaunch
-// does, so the session comes back, and the update is swapped in on the way.
+// does, so the session comes back, and the update is swapped in on the way
+// (the Mac) or the new version starts (the Flatpak).
 // While an agent is using Koan it asks first. `browser_view` (may be null) is
 // the window to ask in.
 void RestartToUpdate(BrowserView* browser_view);

@@ -82,6 +82,39 @@ class MessageTest(unittest.TestCase):
         update_manifest.message(*bad)
 
 
+class FlatpakMessageTest(unittest.TestCase):
+
+  def test_fixed_vector(self):
+    data = update_manifest.flatpak_message('linux-x86_64', VERSION, 'cd' * 32)
+    self.assertEqual(
+        data,
+        b'koan-update-flatpak-v1\nlinux-x86_64\n0.0.3-alpha.1\n' + b'cd' * 32 +
+        b'\n')
+
+  def test_cli_prints_the_same_bytes(self):
+    result = subprocess.run([
+        sys.executable, '-I',
+        str(ROOT / 'scripts' / 'ci' / 'update_manifest.py'), 'message',
+        '--platform', 'linux-x86_64', '--version', '1.0.0',
+        '--flatpak-commit', '1' * 64
+    ], capture_output=True)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(
+        result.stdout,
+        b'koan-update-flatpak-v1\nlinux-x86_64\n1.0.0\n' + b'1' * 64 + b'\n')
+
+  def test_rejects_bad_fields(self):
+    good = ('linux-x86_64', VERSION, 'ab' * 32)
+    update_manifest.flatpak_message(*good)
+    # Only the Flatpak has a commit; versions and commits as above.
+    for index, value in ((0, 'mac-arm64'), (1, 'v0.0.3'), (2, 'AB' * 32),
+                         (2, 'ab' * 31), (2, None)):
+      bad = list(good)
+      bad[index] = value
+      with self.assertRaises(update_manifest.ManifestError, msg=bad):
+        update_manifest.flatpak_message(*bad)
+
+
 class PublicKeyTest(unittest.TestCase):
 
   def test_committed_key_is_32_bytes(self):
@@ -122,15 +155,18 @@ class ManifestTest(unittest.TestCase):
     self.manifest = self.path / 'koan-update.json'
 
   def make(self, platform='mac-arm64', file=None, version=VERSION,
-           chromium=CHROMIUM):
+           chromium=CHROMIUM, flatpak_commit=None, expect=0):
     file = file or self.dmg
-    code = run_main([
+    args = [
         'make', '--platform', platform, '--file', str(file), '--url',
         URL + file.name, '--version', version, '--chromium', chromium,
         '--notes-url', NOTES, '--key-file', str(self.key), '--output',
         str(self.manifest)
-    ])
-    self.assertEqual(code, 0)
+    ]
+    if flatpak_commit is not None:
+      args += ['--flatpak-commit', flatpak_commit]
+    code = run_main(args)
+    self.assertEqual(code, expect)
 
   def load(self):
     return json.loads(self.manifest.read_text())
@@ -250,6 +286,70 @@ class ManifestTest(unittest.TestCase):
   def test_wrong_public_key_fails(self):
     self.make()
     self.assert_fails(public=self.other_public)
+
+  def make_flatpak(self, commit='5e' * 32):
+    flatpak = self.path / FLATPAK
+    flatpak.write_bytes(b'a flatpak bundle' * 1000)
+    self.make(platform='linux-x86_64', file=flatpak, flatpak_commit=commit)
+    return flatpak
+
+  def test_signs_the_flatpak_commit(self):
+    flatpak = self.make_flatpak()
+    item = self.load()['platforms']['linux-x86_64']
+    self.assertEqual(item['flatpak_commit'], '5e' * 32)
+    self.assertTrue(
+        update_manifest.signature_is_valid(
+            self.public,
+            update_manifest.flatpak_message('linux-x86_64', VERSION,
+                                            '5e' * 32),
+            base64.b64decode(item['flatpak_signature'])))
+    update_manifest.verify(self.manifest, flatpak, 'linux-x86_64',
+                           self.public)
+    update_manifest.verify(self.manifest, flatpak, 'linux-x86_64', self.public,
+                           '5e' * 32)
+
+  def test_a_changed_or_unsigned_flatpak_commit_fails(self):
+    flatpak = self.make_flatpak()
+    manifest = self.load()
+    item = manifest['platforms']['linux-x86_64']
+    # Another commit than the one asked for.
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.verify(self.manifest, flatpak, 'linux-x86_64',
+                             self.public, '6f' * 32)
+    # Another commit under the signature.
+    item['flatpak_commit'] = '6f' * 32
+    self.save(manifest)
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.verify(self.manifest, flatpak, 'linux-x86_64',
+                             self.public)
+    # The file's signature in place of the commit's.
+    item['flatpak_commit'] = '5e' * 32
+    item['flatpak_signature'] = item['signature']
+    self.save(manifest)
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.verify(self.manifest, flatpak, 'linux-x86_64',
+                             self.public)
+    # A commit without its signature, and one that is required but absent.
+    del item['flatpak_signature']
+    self.save(manifest)
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.verify(self.manifest, flatpak, 'linux-x86_64',
+                             self.public)
+    del item['flatpak_commit']
+    self.save(manifest)
+    update_manifest.verify(self.manifest, flatpak, 'linux-x86_64', self.public)
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.verify(self.manifest, flatpak, 'linux-x86_64',
+                             self.public, '5e' * 32)
+
+  def test_flatpak_commit_only_for_the_flatpak_and_only_hex(self):
+    self.make(flatpak_commit='5e' * 32, expect=1)
+    self.make_flatpak()
+    self.manifest.unlink()
+    flatpak = self.path / FLATPAK
+    self.make(platform='linux-x86_64', file=flatpak, flatpak_commit='XY',
+              expect=1)
+    self.assertFalse(self.manifest.exists())
 
   def test_adds_a_second_platform_to_the_same_release(self):
     self.make()

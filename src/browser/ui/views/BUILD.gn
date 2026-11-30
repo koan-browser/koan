@@ -953,6 +953,16 @@ source_set("impl") {
       "//ui/platform_window/wm",
     ]
 
+    # The Flatpak updates itself through Flatpak's portal (#638).
+    sources += [
+      "koan_flatpak_installer.cc",
+      "koan_flatpak_installer.h",
+    ]
+    deps += [
+      "//koan/browser/updates:flatpak_logic",
+      "//koan/browser/updates:flatpak_portal",
+    ]
+
     # KoanAppMenuButton.
     deps += [ "//chrome/browser/ui/views/frame:app_menu_button" ]
   }

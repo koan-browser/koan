@@ -5,7 +5,10 @@
 #ifndef KOAN_BROWSER_UPDATES_KOAN_UPDATE_SOURCE_H_
 #define KOAN_BROWSER_UPDATES_KOAN_UPDATE_SOURCE_H_
 
+#include <optional>
 #include <string>
+
+#include "base/time/time.h"
 
 #include "koan/browser/updates/koan_update_logic.h"
 #include "url/gurl.h"
@@ -30,6 +33,9 @@ class CommandLine;
 //       staged copy's signature (codesign -R) instead of the release
 //       certificate, e.g. a local signing identity's `certificate leaf =
 //       H"<sha1>"`
+//   --koan-update-repo-wait=<seconds>          in the Linux Flatpak, give up
+//       on the origin serving the signed commit after this long instead of
+//       kRepoWait (koan_flatpak_update_logic.h)
 //
 // Without that arg the switches aren't compiled in. Either way the release
 // URL checks (IsReleaseDownloadUrl(), IsReleasesPageUrl()) stay as they are,
@@ -40,6 +46,7 @@ inline constexpr char kManifestUrlSwitch[] = "koan-update-manifest-url";
 inline constexpr char kPublicKeySwitch[] = "koan-update-public-key";
 inline constexpr char kDownloadUrlSwitch[] = "koan-update-download-url";
 inline constexpr char kCodeRequirementSwitch[] = "koan-update-code-requirement";
+inline constexpr char kRepoWaitSwitch[] = "koan-update-repo-wait";
 
 struct UpdateSource {
   GURL manifest_url;
@@ -50,6 +57,9 @@ struct UpdateSource {
   // What codesign must find in a staged copy's signature (codesign -R):
   // ReleaseCodeRequirement() unless overridden.
   std::string code_requirement;
+  // How long the Flatpak waits for its origin to serve the signed commit;
+  // unset: kRepoWait.
+  std::optional<base::TimeDelta> repo_wait;
   // Whether a switch changed any of these (test hook builds only).
   bool overridden = false;
 };

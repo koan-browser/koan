@@ -240,6 +240,13 @@ std::string SignedMessage(std::string_view platform,
                        sha256, "\n", base::NumberToString(size), "\n"});
 }
 
+std::string FlatpakSignedMessage(std::string_view platform,
+                                 std::string_view version,
+                                 std::string_view commit) {
+  return base::StrCat({kFlatpakSignedMessagePrefix, platform, "\n", version,
+                       "\n", commit, "\n"});
+}
+
 bool IsReleaseDownloadUrl(const GURL& url) {
   if (!IsUnder(url, kDownloadUrlPrefix)) {
     return false;
@@ -315,6 +322,24 @@ base::expected<UpdateInfo, ManifestError> ParseManifest(
   update.sha256 = *sha256;
   if (chromium) {
     update.chromium = chromium->GetString();
+  }
+  // The Flatpak's commit has its own signature, which builds before 0.0.4
+  // don't know about: one that is missing or doesn't verify leaves the
+  // release as it was (the notice, not an update through the portal).
+  const std::string* commit = entry.FindString("flatpak_commit");
+  const std::string* commit_signature_base64 =
+      entry.FindString("flatpak_signature");
+  if (commit && commit_signature_base64 && IsSha256Hex(*commit)) {
+    const std::optional<std::vector<uint8_t>> commit_signature =
+        base::Base64Decode(*commit_signature_base64);
+    const std::string commit_message =
+        FlatpakSignedMessage(platform, *version, *commit);
+    if (commit_signature && commit_signature->size() == kSignatureSize &&
+        ED25519_verify(reinterpret_cast<const uint8_t*>(commit_message.data()),
+                       commit_message.size(), commit_signature->data(),
+                       public_key.data()) == 1) {
+      update.flatpak_commit = *commit;
+    }
   }
   return update;
 }

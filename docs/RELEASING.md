@@ -72,9 +72,9 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
 1. **Bump `VERSION`** on `develop` in a pull request, e.g. `0.0.2-alpha.1`.
    After the release, bump it to the next version, so nightlies never claim
    to be a release that's out.
-2. **Write `docs/releases/<version>.md`.** Copy the sections of the last one
-   (Download/Installing, What's new, Known issues, Build), or start from the
-   skeleton the previous release left. `@DMG@` and `@SHA256@` are filled in
+2. **Write `docs/releases/<version>.md`.** Start from
+   [`docs/releases/TEMPLATE.md`](releases/TEMPLATE.md) (Download/Installing,
+   What's new, Known issues, Build), or copy the sections of the last one. `@DMG@` and `@SHA256@` are filled in
    by the workflow, and so are `@FLATPAK@` and `@FLATPAK_SHA256@` (the Linux
    Flatpak; notes without them get a short Linux section added). Remove every `TODO(release)`: the workflow refuses to
    publish while one is left. House rules: say what Koan does and how; **no
@@ -97,19 +97,36 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
    when it is the first build after a full-build input changed: see
    [How releases are built](#how-releases-are-built)) and, in parallel, the
    Linux Flatpak (`linux-chain.yml`, see [The Linux build](#the-linux-build)),
-   then publishes the release: the title, the notes followed by GitHub's
-   generated notes since the previous release tag, the `.dmg`, the
-   `Koan-<version>-x86_64.flatpak`, their `.sha256` files and
-   `koan-update.json` (see [Signing and updates](#signing-and-updates)).
-   Publishing needs both builds: if one fails, nothing is published.
-   Publishing waits for the owner's approval in the `release` environment
-   (the run's page shows **Review deployments**); the environment only
-   accepts `v*` tags and `develop`.
-6. **Check the release:** download the `.dmg`, compare its SHA-256, install
+   then adds the Flatpak to Koan's Flatpak repository (`flatpak-repo`, see
+   [Koan's Flatpak repository](#koans-flatpak-repository)) and publishes the
+   release: the title, the notes followed by GitHub's generated notes since
+   the previous release tag, the `.dmg`, the
+   `Koan-<version>-x86_64.flatpak`, their `.sha256` files,
+   `koan-update.json` (see [Signing and updates](#signing-and-updates)) and
+   `koan-flatpak-repo.tar`. Publishing needs both builds and the repository:
+   if one fails, nothing is published. Both signing jobs wait for the
+   owner's approval in the `release` environment (the run's page shows
+   **Review deployments**, first for `flatpak-repo`, minutes later for
+   `publish`); the environment only accepts `v*` tags and `develop`.
+   **Approving only `flatpak-repo` publishes nothing:** it signs the
+   Flatpak and its repository into the run's artifacts. Nothing is public
+   until `publish` is approved too, and a `publish` that is rejected leaves
+   only that unused artifact (kept 3 days).
+6. **The repository goes live** by itself after `publish`: the `pages` job
+   (`flatpak-pages.yml`) deploys the release's `koan-flatpak-repo.tar` to
+   this repository's GitHub Pages. Within about 10 minutes
+   `https://koan-browser.github.io/koan/release.txt` says the new tag, and
+   installed Flatpaks start updating at their next poll (30 minutes). A
+   draft (`-f draft=true`) isn't deployed: after publishing it, run
+   `gh workflow run flatpak-pages.yml`. Neither is a release that isn't
+   the latest (a fix on a `release/*` branch): the repository serves only
+   what `releases/latest` does.
+7. **Check the release:** download the `.dmg`, compare its SHA-256, install
    it, and look at About Koan (`0.0.2 (Alpha) · Chromium …`). Do the same
    with the Flatpak (`flatpak install --user ./Koan-*.flatpak`, then
-   `flatpak run dev.koan.Koan`). Then bump `VERSION` for the next one
-   (step 1).
+   `flatpak run dev.koan.Koan`; `flatpak info --user dev.koan.Koan` shows the
+   repository as its origin, and `flatpak update --user` finds nothing
+   newer). Then bump `VERSION` for the next one (step 1).
 
 To redo a release, delete it (and any leftover draft of it) on GitHub first;
 the workflow refuses a tag that already has one. Never move a published tag.
@@ -170,13 +187,88 @@ it's a full build in up to 8 chained jobs (about 8 to 11 hours, less than
 the Mac's). [.agent/notes/linux-ci.md](../.agent/notes/linux-ci.md) has the
 details.
 
-The Flatpak isn't code-signed, but `koan-update.json` has a signed
-`linux-x86_64` entry for it, made in the same step and with the same key as
-the Mac's (see [Signing and updates](#signing-and-updates)). A Linux Koan
-that finds a newer release says "Update Available!"; its Download button
-opens the release page and copies
+The build's Flatpak isn't what users get: `flatpak-repo` commits it into
+Koan's Flatpak repository, GPG-signed, and makes the release's `.flatpak`
+from that commit (next section). `koan-update.json` has a signed
+`linux-x86_64` entry for that file and its commit, made in the same step and
+with the same key as the Mac's (see [Signing and updates](#signing-and-updates)).
+A Linux Koan in the Flatpak that finds a newer release updates itself
+through Flatpak's portal once the repository serves that commit
+(docs/USAGE.md, "Updates"). One that can't (installed from a 0.0.3 or
+nightly file, run outside a Flatpak) says "Update Available!"; its Download
+button opens the release page and copies
 `flatpak install --user --reinstall ~/Downloads/Koan-<version>-x86_64.flatpak`
 (the Downloads folder the user set) to run once the file is there.
+
+### Koan's Flatpak repository
+
+An OSTree repository on this repository's GitHub Pages,
+`https://koan-browser.github.io/koan/repo/`, with
+`koan.flatpakrepo`, `dev.koan.Koan.flatpakref`, the public key and a short
+`index.html` next to it (#638).
+
+- **What a release adds** (`scripts/ci/flatpak_repo.sh`, the `flatpak-repo`
+  job): the latest release's `koan-flatpak-repo.tar` is the starting point
+  (none before 0.0.4: the repository starts with that release). The build's
+  bundle is imported, and `flatpak build-commit-from` commits it on top of
+  the previous release (its parent, `--timestamp=NOW`, since Flatpak refuses
+  an update older than what is installed), signed with the repository key.
+  `flatpak build-update-repo --generate-static-deltas --prune
+  --prune-depth=1` adds a delta from the previous release, keeps that one
+  release before the new one, and signs the summary. `flatpak build-bundle
+  --repo-url=<repository> --gpg-keys=<key>` makes the release's `.flatpak`
+  from the new commit, so installing the file makes the repository Koan's
+  origin. The new commit goes into `koan-update.json`
+  (`update_manifest.py make --flatpak-commit`), signed with the update key,
+  and the whole site goes into the release as `koan-flatpak-repo.tar`.
+- **Size:** GitHub Pages allows 1 GB per site and about 100 GB of downloads
+  a month. One release is about 140 MB of objects, plus its static deltas
+  (from nothing, and from the previous release), so two releases are well
+  under the limit; `flatpak_repo.sh` fails above 950 MB (keep fewer with
+  `KOAN_FLATPAK_KEEP`). Each update downloads roughly the changed files,
+  compressed (often most of the 140 MB, since `chrome` changes every
+  release): about 700 updates a month.
+- **Serving it:** [`flatpak-pages.yml`](../.github/workflows/flatpak-pages.yml),
+  which `release.yml`'s `pages` job calls after `publish`, deploys the
+  latest release's `koan-flatpak-repo.tar` as it is with
+  `actions/upload-pages-artifact` and `actions/deploy-pages` (the
+  `github-pages` environment). It deploys only what `releases/latest`
+  serves, needs no secret or token beyond its own, and signs nothing:
+  everything it serves was signed in the `release` environment. No
+  schedule: the site changes only with a release. The release keeps the
+  tar as an asset, since the next release builds on it.
+- **Trust:** Flatpak installs only commits signed with the repository key,
+  checks the summary's signature, and refuses a commit older than the
+  installed one. Koan asks for an update only while the repository serves
+  the commit the release's manifest signs (`koan_flatpak_update_logic.h`),
+  so a stolen GPG key alone can't push an update through Koan (`flatpak
+  update` would still take one: guard the key like the others).
+- **The key:** `scripts/ci/flatpak_repo_key.asc` is the public key, in the
+  bundles, the `.flatpakrepo` and the `.flatpakref`. The private key is the
+  `KOAN_FLATPAK_GPG_KEY` secret; `flatpak_repo.sh` fails unless it is the
+  committed key's. **Losing it** means a new key, and every installed Flatpak
+  keeps the old one: users would have to reinstall from a file (or
+  `flatpak remote-modify --gpg-import`). Keep an offline backup.
+- **Setting it up** (once, the owner): see the PR that added it (#638) for
+  the exact commands: make the key, add the secret, commit the public key,
+  turn on this repository's Pages with "Source: GitHub Actions" (`gh api -X
+  POST repos/koan-browser/koan/pages -f build_type=workflow`), and let the
+  `github-pages` environment deploy from `v*` tags (its deployment branch
+  and tag rules) if they are restricted to the default branch.
+- **Testing it** without a release: `flatpak_repo.sh` with a throwaway key
+  (`GNUPGHOME`, `KOAN_FLATPAK_GPG_KEY_ID`, `KOAN_FLATPAK_PUBLIC_KEY`) and
+  `KOAN_FLATPAK_REPO_URL=http://127.0.0.1:<port>/repo/`, served with
+  `python3 -m http.server`, and a test build's
+  `--koan-update-manifest-url`, `--koan-update-public-key` and
+  `--koan-update-repo-wait` (docs/USAGE.md, "Updates").
+- **Limits:** the restart runs the new version with the runtime the old one
+  runs on (the portal's `Spawn` keeps the runtime branch). A release that
+  moves to a new runtime (`runtime-version` in `flatpak/dev.koan.Koan.yml`)
+  should say in its notes to quit and start Koan once more (the
+  template's `TODO(release)` under "Updating" has the words). The portal
+  doesn't update a version that asks for new permissions (`finish-args`);
+  such a release needs `flatpak update` by hand, also in its notes (the
+  same placeholder).
 
 ## Signing and updates
 
@@ -198,9 +290,10 @@ into the app
 ([`src/browser/updates/koan_update_public_key.txt`](../src/browser/updates/koan_update_public_key.txt),
 a raw Ed25519 key in base64): it then says "Update Available!" (#549). On
 the Mac it downloads the disk image it names and installs it on the next
-restart (#550, docs/USAGE.md "Updates"); on Linux it opens the release page
-and copies the `flatpak install --user --reinstall` command for the
-`.flatpak` it names.
+restart (#550, docs/USAGE.md "Updates"); the Linux Flatpak updates itself
+from Koan's Flatpak repository when that serves the commit the Linux entry
+signs (#638), and otherwise opens the release page and copies the `flatpak
+install --user --reinstall` command for the `.flatpak` it names.
 Only a test build (CI makes one for a pull request, never for a release or a
 nightly: `koan_update_test_hooks`, `src/browser/updates/BUILD.gn`) can be
 pointed at another manifest and key; a release or nightly build that has the
@@ -221,7 +314,9 @@ hooks fails before it is packaged (`scripts/ci/check_update_test_hooks.sh`).
       "sha256": "<64 hex digits>",
       "signature": "<base64, 64 bytes>",
       "size": 234567890,
-      "url": "https://github.com/koan-browser/koan/releases/download/v0.0.3-alpha.1/Koan-0.0.3-alpha.1-x86_64.flatpak"
+      "url": "https://github.com/koan-browser/koan/releases/download/v0.0.3-alpha.1/Koan-0.0.3-alpha.1-x86_64.flatpak",
+      "flatpak_commit": "<64 hex digits, from 0.0.4 on>",
+      "flatpak_signature": "<base64, 64 bytes>"
     }
   },
   "schema": 1,
@@ -232,7 +327,11 @@ hooks fails before it is packaged (`scripts/ci/check_update_test_hooks.sh`).
 The signature covers the UTF-8 bytes of
 `"koan-update-v1\n" + platform + "\n" + version + "\n" + sha256 + "\n" + size + "\n"`
 (`update_manifest.py message` prints them). The version is part of it, so an
-older, genuinely signed disk image can't be served as a newer version.
+older, genuinely signed disk image can't be served as a newer version. The
+Linux entry's `flatpak_signature` covers
+`"koan-update-flatpak-v1\n" + platform + "\n" + version + "\n" + commit + "\n"`
+the same way (`update_manifest.py message --flatpak-commit`); builds before
+0.0.4 ignore both fields.
 The platform is part of it too, so one platform's file can't be served as
 another's. `update_manifest.py verify` checks a manifest against a file and
 a public key; `release.yml` verifies both entries with the committed public
@@ -294,8 +393,9 @@ the packaging agree on these.
 | `KOAN_CODESIGN_P12` | The "Koan Release Signing" certificate and its private key, as a base64 `.p12` |
 | `KOAN_CODESIGN_P12_PASSWORD` | The password of that `.p12` |
 | `KOAN_UPDATE_SIGNING_KEY` | The Ed25519 private key (PEM) that signs `koan-update.json` |
+| `KOAN_FLATPAK_GPG_KEY` | The GPG private key (ASCII-armored, no passphrase) that signs Koan's Flatpak repository; its public key is `scripts/ci/flatpak_repo_key.asc` |
 
-The maintainer keeps an offline backup of all three. The app only trusts the
+The maintainer keeps an offline backup of all four. The app only trusts the
 public key it shipped with, so **losing `KOAN_UPDATE_SIGNING_KEY` means every
 user has to reinstall by hand**: never rotate it casually. Never commit a
 private key or a `.p12`, or paste one into a log, an issue or a pull request.
@@ -306,9 +406,10 @@ private key or a `.p12`, or paste one into a log, an issue or a pull request.
   migration.
 - Chromium's security fixes are taken on a best-effort basis, not on
   Chrome's schedule.
-- Updates: until the in-app updater ships, testers install new versions by
-  hand. It will only ever install releases signed with Koan's update key
-  (see [Signing and updates](#signing-and-updates)).
+- Updates: Koan updates itself on the Mac and in the Linux Flatpak (from
+  0.0.3 and 0.0.4 on), and only ever to releases signed with Koan's update
+  key (see [Signing and updates](#signing-and-updates)). Older versions
+  install the next one by hand once.
 - The known issues are listed in every release's notes.
 
 ## Branches

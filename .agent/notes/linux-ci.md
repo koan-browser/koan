@@ -152,6 +152,26 @@ notes, or adds a Linux section when the notes don't have them.
   update test hooks are off for both `release` and `keep_base`.
 - Nothing here ran against a real tag yet.
 
+**Koan's Flatpak repository (#638).** Between `build-linux` and `publish`, a
+`flatpak-repo` job (ubuntu-24.04, the `release` environment, so a second
+approval) runs `scripts/ci/flatpak_repo.sh`: Ubuntu's `flatpak` and `ostree`
+from the archive (`linux_apt_sources.sh`), the latest release's
+`koan-flatpak-repo.tar` (none before 0.0.4), `flatpak build-import-bundle` of
+the chain's bundle into a scratch repo, `flatpak build-commit-from
+--timestamp=NOW` on top of the previous release (the parent), GPG-signed
+with `KOAN_FLATPAK_GPG_KEY` (it must be `scripts/ci/flatpak_repo_key.asc`'s
+key), `build-update-repo --generate-static-deltas --prune --prune-depth=1`
+with a signed summary, and `build-bundle --repo-url --gpg-keys` from the new
+commit. `publish` downloads that bundle (not the chain's) and the site tar,
+signs the commit into the manifest (`--flatpak-commit`) and uploads both.
+Then `pages` (`flatpak-pages.yml`, a reusable workflow also run by hand)
+deploys the latest release's tar to this repository's GitHub Pages
+(`https://koan-browser.github.io/koan/repo/`, the `github-pages`
+environment); it signs nothing and needs no secret. Locally (2026-11-30,
+the `nightly-linux` bundle of 0.0.2-alpha.1, a throwaway key): one release
+is a 213 MB site, `build-bundle` takes about 3 minutes (single-threaded
+compression).
+
 ## Runner
 
 `ubuntu-24.04`, 4 cores, 16 GB, `JOBS=4`. `linux_runner_setup.sh` deletes

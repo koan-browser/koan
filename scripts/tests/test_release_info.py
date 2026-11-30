@@ -363,8 +363,35 @@ class ReleaseWorkflowTest(unittest.TestCase):
     self.assertNotIn('environment', _job(self.text, 'build-linux'))
 
   def test_publish_needs_both_builds(self):
-    self.assertIn('needs: [prepare, build, build-linux]',
+    self.assertIn('needs: [prepare, build, build-linux, flatpak-repo]',
                   _job(self.text, 'publish'))
+
+  def test_the_flatpak_is_signed_into_its_repository(self):
+    job = _job(self.text, 'flatpak-repo')
+    self.assertIn('needs: [prepare, build-linux]', job)
+    self.assertIn('environment: release', job)
+    self.assertIn('runs-on: ubuntu-', job)
+    step = _step(job, 'Sign the release into the repository')
+    self.assertIn('scripts/ci/flatpak_repo.sh', step)
+    self.assertIn(
+        'KOAN_FLATPAK_REPO_URL=https://koan-browser.github.io/koan/repo/',
+        step)
+    # The key, only in that step, and its keyring removed afterwards.
+    self.assertEqual(self.text.count('secrets.KOAN_FLATPAK_GPG_KEY'), 1)
+    self.assertIn('KOAN_FLATPAK_GPG_KEY: ${{ secrets.KOAN_FLATPAK_GPG_KEY }}',
+                  step)
+    self.assertNotIn('GH_TOKEN', step)
+    self.assertIn('rm -rf "$RUNNER_TEMP/flatpak-gnupg"',
+                  _step(job, 'Remove the keyring'))
+    # The manifest signs the commit the job made, in the file it made.
+    publish = _job(self.text, 'publish')
+    self.assertIn('FLATPAK_COMMIT: ${{ needs.flatpak-repo.outputs.commit }}',
+                  publish)
+    self.assertIn('name: koan-flatpak-release',
+                  _step(publish, 'Download the Flatpak'))
+    manifest = _step(publish, 'Make the update manifest')
+    self.assertEqual(
+        manifest.count('commit=(--flatpak-commit "$FLATPAK_COMMIT")'), 2)
 
   def test_the_manifest_signs_both_platforms(self):
     publish = _job(self.text, 'publish')
@@ -393,10 +420,33 @@ class ReleaseWorkflowTest(unittest.TestCase):
         step)
     self.assertNotIn('GH_TOKEN', step)
 
+  def test_the_published_release_deploys_the_flatpak_repository(self):
+    job = _job(self.text, 'pages')
+    self.assertIn('needs: [prepare, publish]', job)
+    # Only what releases/latest serves: not a draft, not an older branch.
+    self.assertIn(
+        "if: needs.prepare.outputs.latest == 'true' && !inputs.draft", job)
+    self.assertIn('uses: ./.github/workflows/flatpak-pages.yml', job)
+    for permission in ('contents: read', 'pages: write', 'id-token: write'):
+      self.assertIn(permission, job)
+    self.assertNotIn('secrets', job)
+    pages = (WORKFLOW.parent / 'flatpak-pages.yml').read_text()
+    self.assertIn('workflow_call:', pages)
+    self.assertNotIn('schedule:', pages)
+    self.assertNotIn('secrets.', pages)
+    self.assertIn('name: github-pages', pages)
+    self.assertIn('releases/latest', pages)
+    self.assertIn('koan-flatpak-repo.tar', pages)
+    # Pinned by SHA, as every action in the workflows.
+    for action in ('actions/upload-pages-artifact@', 'actions/deploy-pages@'):
+      line = next(l for l in pages.splitlines() if action in l)
+      self.assertRegex(line, action + r'[0-9a-f]{40} # v')
+
   def test_the_release_has_the_flatpak_and_the_manifest(self):
     step = _step(_job(self.text, 'publish'), 'Publish')
     for asset in ('"dist/$DMG"', '"dist/$DMG.sha256"', '"dist/$FLATPAK"',
-                  '"dist/$FLATPAK.sha256"', 'dist/koan-update.json'):
+                  '"dist/$FLATPAK.sha256"', 'dist/koan-update.json',
+                  'dist/koan-flatpak-repo.tar'):
       self.assertIn(asset, step)
 
 

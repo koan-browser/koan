@@ -10,6 +10,7 @@
 
 #include "base/command_line.h"
 #include "base/logging.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "koan/browser/updates/buildflags.h"
 #include "koan/browser/updates/koan_update_install_logic.h"
@@ -73,6 +74,18 @@ UpdateSource GetUpdateSource(const base::CommandLine& command_line) {
     } else {
       LOG(ERROR) << "--" << kCodeRequirementSwitch
                  << ": not a requirement's text";
+    }
+  }
+  if (command_line.HasSwitch(kRepoWaitSwitch)) {
+    int seconds = 0;
+    if (base::StringToInt(command_line.GetSwitchValueASCII(kRepoWaitSwitch),
+                          &seconds) &&
+        seconds > 0 && seconds <= 24 * 60 * 60) {
+      source.repo_wait = base::Seconds(seconds);
+      overrides.push_back("waiting " + base::NumberToString(seconds) +
+                          " s for the Flatpak repository");
+    } else {
+      LOG(ERROR) << "--" << kRepoWaitSwitch << ": not 1 to 86400 seconds";
     }
   }
   source.overridden = !overrides.empty();
