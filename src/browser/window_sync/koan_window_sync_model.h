@@ -175,7 +175,9 @@ class WindowSyncModel {
   // in Spaces that are gone are dropped (their tabs closed with the Space).
   bool SetSpaces(std::vector<SpaceRecord> spaces);
   // A folder needs its Space, and its parent before it in the same Space
-  // (else it is dropped, with what is inside it); a window reports its
+  // (else it is dropped, with what is inside it). At most
+  // folder_tree::kMaxFolders are kept, nested at most folder_tree::kMaxDepth
+  // deep (a deeper folder moves up, as the UI puts it); a window reports its
   // folders after its Spaces and before its items. A folder's collapsed state
   // is saved but doesn't count as a change (false if nothing else changed).
   bool SetFolders(std::vector<FolderRecord> folders);
@@ -225,6 +227,9 @@ class WindowSyncModel {
   // takes items out of folders that are gone, and forgets pages of items
   // that are gone.
   void DropOrphans();
+  // Keeps the first folder_tree::kMaxFolders folders, and moves folders
+  // nested deeper than folder_tree::kMaxDepth up (folder_tree::Repair()).
+  void LimitFolders();
   // Takes `items` out of folders the model doesn't have in their Space.
   void ClearUnknownFolders(std::vector<ItemRecord>& items) const;
 

@@ -4,9 +4,12 @@
 
 #include "koan/browser/window_sync/koan_window_sync_model.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
+#include "base/strings/string_number_conversions.h"
+#include "koan/browser/koan_folder_tree.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -231,6 +234,77 @@ TEST(WindowSyncModelTest, FoldersNeedTheirSpaceAndParent) {
   // Deleting the Space deletes its folders.
   model.SetSpaces({Space("b")});
   EXPECT_THAT(model.folders(), IsEmpty());
+}
+
+// #675: a saved state with a chain of 100 000 folders (a damaged or
+// hand-edited Preferences file) crashed Koan at every start. The model keeps
+// what a window can show: kMaxFolders, nested at most kMaxDepth deep, the
+// deeper ones next to the deepest level, in order.
+TEST(WindowSyncModelTest, DeepFolderChainFromPrefsIsLimited) {
+  base::ListValue chain;
+  for (int i = 0; i < 100000; ++i) {
+    chain.Append(
+        base::DictValue()
+            .Set("id", "w" + base::NumberToString(i))
+            .Set("name", "W")
+            .Set("space", "a")
+            .Set("parent", i ? "w" + base::NumberToString(i - 1) : ""));
+  }
+  WindowSyncModel model;
+  model.FromValue(
+      base::DictValue()
+          .Set("spaces",
+               base::ListValue().Append(base::DictValue().Set("id", "a")))
+          .Set("folders", std::move(chain))
+          .Set("items",
+               base::ListValue().Append(base::DictValue()
+                                            .Set("id", "p")
+                                            .Set("kind", "pinned")
+                                            .Set("space", "a")
+                                            .Set("folder", "w99999"))));
+  const std::vector<FolderRecord>& folders = model.folders();
+  ASSERT_EQ(folder_tree::kMaxFolders, folders.size());
+  for (size_t i = 0; i < folders.size(); ++i) {
+    EXPECT_EQ("w" + base::NumberToString(i), folders[i].id);
+    const size_t parent = std::min<size_t>(i, folder_tree::kMaxDepth - 1);
+    EXPECT_EQ(i ? "w" + base::NumberToString(parent - 1) : "",
+              folders[i].parent_id)
+        << i;
+  }
+  // A tab in a folder that was dropped leaves it.
+  ASSERT_EQ(1u, model.items().size());
+  EXPECT_EQ("", model.items()[0].folder_id);
+  // What is left is stable: a window reporting it back changes nothing.
+  EXPECT_FALSE(model.SetFolders(folders));
+}
+
+TEST(WindowSyncModelTest, TenThousandFlatFoldersAreLimited) {
+  WindowSyncModel model;
+  model.SetSpaces({Space("a")});
+  std::vector<FolderRecord> folders;
+  for (int i = 0; i < 10000; ++i) {
+    folders.push_back(Folder("f" + base::NumberToString(i), "a"));
+  }
+  EXPECT_TRUE(model.SetFolders(folders));
+  folders.resize(folder_tree::kMaxFolders);
+  EXPECT_EQ(folders, model.folders());
+}
+
+// Folders the UI makes, five levels at most, stay exactly as they are.
+TEST(WindowSyncModelTest, NormalFoldersAreKept) {
+  WindowSyncModel model;
+  model.SetSpaces({Space("a")});
+  const std::vector<FolderRecord> folders = {
+      Folder("1", "a"),      Folder("2", "a", "1"), Folder("3", "a", "2"),
+      Folder("4", "a", "3"), Folder("5", "a", "4"), Folder("6", "a", "1"),
+      Folder("7", "a")};
+  EXPECT_TRUE(model.SetFolders(folders));
+  EXPECT_EQ(folders, model.folders());
+  // One level too deep moves up next to its parent.
+  std::vector<FolderRecord> deeper = folders;
+  deeper.push_back(Folder("8", "a", "5"));
+  EXPECT_TRUE(model.SetFolders(deeper));
+  EXPECT_EQ("4", model.folders().back().parent_id);
 }
 
 TEST(WindowSyncModelTest, TabsLeaveFoldersThatAreGone) {

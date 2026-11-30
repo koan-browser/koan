@@ -665,6 +665,9 @@ source_set("impl") {
   public_deps = [
     ":space_theme",
     ":split_rearrange",
+
+    # koan_folder_controller.h
+    "//koan/browser:folder_tree",
   ]
   deps = [
     ":bookmark_spaces_rule",

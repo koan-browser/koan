@@ -21,6 +21,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/tab_groups/tab_group_id.h"
 #include "components/tabs/public/tab_interface.h"
+#include "koan/browser/koan_folder_tree.h"
 #include "ui/base/interaction/element_identifier.h"
 #include "ui/base/mojom/menu_source_type.mojom-forward.h"
 #include "ui/gfx/geometry/point.h"
@@ -96,11 +97,11 @@ class KoanFolderController : public TabStripModelObserver,
                              public views::WidgetObserver {
  public:
   // zen.folders.max-subfolders: folders nest at most this deep.
-  static constexpr int kMaxDepth = 5;
-  struct Entry {
-    int id;
-    int depth;
-  };
+  static constexpr int kMaxDepth = folder_tree::kMaxDepth;
+  // A window has at most this many folders (more are refused, and dropped
+  // from what is loaded: #675).
+  static constexpr size_t kMaxFolders = folder_tree::kMaxFolders;
+  using Entry = folder_tree::Entry;
 
   explicit KoanFolderController(BrowserView* browser_view);
   KoanFolderController(const KoanFolderController&) = delete;
@@ -124,9 +125,11 @@ class KoanFolderController : public TabStripModelObserver,
 
   const KoanFolder* GetFolder(int id) const;
   // The folders of `space` in display order: each folder, then its tabs,
-  // then its subfolders.
+  // then its subfolders. O(F log F), for the layout too.
   std::vector<Entry> GetFolders(
       const std::optional<tab_groups::TabGroupId>& space) const;
+  // Each tab in a folder, with its folder, in one pass (for the layout).
+  std::map<const tabs::TabInterface*, int> GetFolderOfTabs() const;
   // The folder holding `tab`, or 0.
   int GetFolderOf(const tabs::TabInterface* tab) const;
   int GetDepth(int id) const;
@@ -283,6 +286,15 @@ class KoanFolderController : public TabStripModelObserver,
  private:
   KoanFolder* GetMutableFolder(int id);
   std::vector<int> GetSubfolders(int id) const;
+  // `parent`, or the parent of it that a new subfolder may go in without
+  // nesting deeper than kMaxDepth (deeper requests go next to the parent).
+  int NestableParent(int parent) const;
+  // Makes folders that came from outside the UI (session data, prefs::
+  // kFolderList, window sync; a hand edit or a damaged file can hold
+  // anything) a tree the UI can show: at most kMaxFolders, parents that are
+  // there and in the same Space, no cycles, no deeper than kMaxDepth
+  // (folder_tree::Repair()). A valid tree stays as it is.
+  void RepairFolders();
   // The tabs the open tab menu is for.
   std::vector<tabs::TabInterface*> GetMenuTabs() const;
   // Adds `tab_list` to `id`, taking them out of other folders, the Essentials,
