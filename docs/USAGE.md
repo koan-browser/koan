@@ -823,6 +823,10 @@ in their order. A link or URL that start was given opens in the Space you
 were in. If Koan crashes again within a minute of that, Chromium's "Restore
 pages?" bubble asks first.
 
+Closing many tabs at once (Clear, closing a Space) adds only a few bytes per
+tab to the session, so the session stays small and the next start quick,
+even after Clear of thousands of tabs.
+
 **Every window has the same Spaces** (Zen's window sync,
 `koan.window_sync.enabled`): creating, renaming, re-icon'ing, re-theming,
 reordering or deleting a Space in one window does the same in the others.

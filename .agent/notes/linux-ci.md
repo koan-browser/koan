@@ -132,7 +132,8 @@ packs its base:
 
 - all of `koan_unittests`;
 - `koan_browsertests` filtered to `KOAN_CI_BROWSER_TESTS` (default: the
-  importer's, `KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*`),
+  importer's, `KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*`,
+  and the session's bulk-close bound, `KoanSessionBulkCloseBrowserTest.*`),
   headless Ozone with `scripts/test_browser.sh`'s flags plus `--no-sandbox`
   (Ubuntu 24.04's AppArmor denies the sandbox's user namespaces).
 

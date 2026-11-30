@@ -141,6 +141,7 @@ source_set("browsertests_impl") {
     "browser/koan_import_browsertest.cc",
     "browser/koan_playing_page_adoption_browsertest.cc",
     "browser/koan_quick_window_browsertest.cc",
+    "browser/koan_session_bulk_close_browsertest.cc",
     "browser/koan_session_data_browsertest.cc",
     "browser/koan_session_restore_browsertest.cc",
     "browser/koan_sidebar_top_row_browsertest.cc",

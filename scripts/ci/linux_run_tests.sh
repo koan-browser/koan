@@ -4,8 +4,9 @@
 #
 #   - koan_unittests, all of them;
 #   - koan_browsertests, only the ones in KOAN_CI_BROWSER_TESTS (a gtest
-#     filter; by default the importer's, koan_import_browsertest.cc), off
-#     screen with headless Ozone as scripts/test_browser.sh runs them.
+#     filter; by default the importer's, koan_import_browsertest.cc, and
+#     the session's bulk-close bound, koan_session_bulk_close_browsertest.cc),
+#     off screen with headless Ozone as scripts/test_browser.sh runs them.
 #
 #   scripts/ci/linux_run_tests.sh <log dir>
 #
@@ -19,7 +20,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOGS="${1:?usage: $0 <log dir>}"
 OUT="${KOAN_CI_OUT:-$ROOT/chromium/src/out/Release}"
-BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*}"
+BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*:KoanSessionBulkCloseBrowserTest.*}"
 mkdir -p "$LOGS"
 cd "$ROOT/chromium/src" || exit 1
 

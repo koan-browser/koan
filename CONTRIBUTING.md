@@ -314,7 +314,9 @@ pull request. It checks that:
 CI builds Chromium on Linux only for the nightly Flatpak and for a pull
 request a maintainer labels `linux-build`. Those builds also build
 `koan_unittests` and `koan_browsertests` and run all the unit tests and the
-importer's browser tests (`koan_import_browsertest.cc`) headless; a failure
+importer's and the session's bulk-close browser tests
+(`koan_import_browsertest.cc`, `koan_session_bulk_close_browsertest.cc`)
+headless; a failure
 fails the run and is named in the job summary
 ([`.agent/notes/linux-ci.md`](.agent/notes/linux-ci.md), "C++ tests"). The
 other browser tests still run on your build.

@@ -1,0 +1,57 @@
+diff --git a/chrome/browser/ui/sessions/session_service_browser_helper.cc b/chrome/browser/ui/sessions/session_service_browser_helper.cc
+--- a/chrome/browser/ui/sessions/session_service_browser_helper.cc
++++ b/chrome/browser/ui/sessions/session_service_browser_helper.cc
+@@ -4,7 +4,11 @@
+ 
+ #include "chrome/browser/ui/sessions/session_service_browser_helper.h"
+ 
++#include <algorithm>
++
+ #include "base/check_deref.h"
++#include "base/functional/bind.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/sessions/app_session_service.h"
+@@ -121,7 +125,10 @@
+             service_existing->SetSelectedTabInWindow(
+                 session_id_, tab_strip_model->active_index());
+           }
+-          SyncHistoryWithTabs(0);
++          // Koan: only the tabs after the removed one change, and closing N
++          // tabs one at a time (Clear) syncs them once, not N times: that
++          // wrote O(N^2) commands to the session file (#670).
++          ScheduleSyncHistoryWithTabs(contents.index);
+         }
+       }
+       break;
+@@ -280,7 +287,29 @@
+   }
+ }
+ 
++void SessionServiceBrowserHelper::ScheduleSyncHistoryWithTabs(int index) {
++  if (!pending_sync_index_) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(
++            [](base::WeakPtr<SessionServiceBrowserHelper> helper) {
++              if (helper && helper->pending_sync_index_) {
++                helper->SyncHistoryWithTabs(*helper->pending_sync_index_);
++              }
++            },
++            weak_factory_.GetWeakPtr()));
++  }
++  pending_sync_index_ = std::min(index, pending_sync_index_.value_or(index));
++}
++
+ void SessionServiceBrowserHelper::SyncHistoryWithTabs(int index) {
++  // Koan: also the tabs a removal left to sync (#670), so none keeps a stale
++  // index next to a newer one.
++  if (pending_sync_index_) {
++    index = std::min(index, *pending_sync_index_);
++    pending_sync_index_.reset();
++  }
++
+   SessionServiceBase* service = GetSessionService();
+ 
+   SessionService* session_service =
