@@ -41,6 +41,20 @@ void KoanTrafficLightsController::OnBrowserViewLayout() {
     applied_height_.reset();
     on_changed_.Run();
   }
+#if BUILDFLAG(IS_MAC)
+  // Zen's mono window controls, in the toolbox's text colour. Not in
+  // fullscreen (Koan doesn't own the title bar there): AppKit moves the title
+  // bar, dots and all, into the strip that slides in with the menu bar, lays
+  // the buttons out there at its own height and shows them, so the dots would
+  // only be a grey ghost of each light peeking out from under it (#609).
+  const ui::ColorProvider* colors = browser_view_->GetColorProvider();
+  SetMonoTrafficLights(
+      browser_view_,
+      colors && browser_view_->GetWidget() && OwnsTitlebar(browser_view_)
+          ? std::optional<SkColor>(
+                MonoTrafficLightColor(colors->GetColor(kColorKoanToolboxText)))
+          : std::nullopt);
+#endif
   if (fullscreen) {
 #if BUILDFLAG(IS_MAC)
     // AppKit's title bar slides in with the menu bar, with the lights.
@@ -54,14 +68,6 @@ void KoanTrafficLightsController::OnBrowserViewLayout() {
     titlebar_cleared_ = true;
     ClearTitlebar(browser_view_);
   }
-  // Zen's mono window controls, in the toolbox's text colour.
-  const ui::ColorProvider* colors = browser_view_->GetColorProvider();
-  SetMonoTrafficLights(
-      browser_view_,
-      colors && browser_view_->GetWidget() && OwnsTitlebar(browser_view_)
-          ? std::optional<SkColor>(
-                MonoTrafficLightColor(colors->GetColor(kColorKoanToolboxText)))
-          : std::nullopt);
 #endif
   if (update_pending_ ||
       (applied_height_ && *applied_height_ == GetTrafficLightsTitlebarHeight(
