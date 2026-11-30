@@ -69,9 +69,10 @@ struct PreferencesSettings {
   // An absolute path; ReadBrowserSettings() keeps it only if it exists here.
   std::optional<base::FilePath> download_directory;
   std::optional<bool> prompt_for_download;
-  // "Continue where you left off" (1), "Open specific pages" (4, with
-  // startup_urls) or both (6); not "New Tab page" (5), which would turn off
-  // the session restore Koan keeps on by default (as Zen).
+  // "Continue where you left off" (1), or it and the startup_urls (6), which
+  // is also what "Open specific pages" (4) becomes; never 4 or "New Tab
+  // page" (5), which would turn off the session restore Koan keeps on by
+  // default (as Zen) and its Spaces rely on.
   std::optional<int> restore_on_startup;
   std::vector<std::string> startup_urls;
   // The user's languages, in order (intl.selected_languages, else the

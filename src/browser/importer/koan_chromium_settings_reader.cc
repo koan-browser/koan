@@ -266,13 +266,16 @@ PreferencesSettings ParsePreferences(std::string_view json) {
       }
     }
   }
-  // SessionStartupPref's kPrefValueLast, kPrefValueURLs and
-  // kPrefValueLastAndURLs (the writer checks them); pages only with pages.
+  // SessionStartupPref's kPrefValueLast (1), kPrefValueURLs (4) and
+  // kPrefValueLastAndURLs (6) (the writer checks them); pages only with
+  // pages. "Open specific pages" alone comes as both: Koan keeps restoring
+  // the session (its default, which its Spaces rely on) and opens them too.
   const std::optional<int> startup =
       prefs->FindIntByDottedPath(::prefs::kRestoreOnStartup);
-  if (startup == 1 ||
-      ((startup == 4 || startup == 6) && !settings.startup_urls.empty())) {
-    settings.restore_on_startup = startup;
+  if (startup == 1) {
+    settings.restore_on_startup = 1;
+  } else if ((startup == 4 || startup == 6) && !settings.startup_urls.empty()) {
+    settings.restore_on_startup = 6;
   }
   // The user's list (language::prefs::kSelectedLanguages); accept-languages
   // is derived from it (and policy's), so only a fallback.

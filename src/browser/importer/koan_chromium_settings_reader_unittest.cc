@@ -134,7 +134,8 @@ TEST(KoanChromiumSettingsReaderTest, Preferences) {
 
   EXPECT_EQ(base::FilePath("/home/ana/Downloads"), settings.download_directory);
   EXPECT_EQ(true, settings.prompt_for_download);
-  EXPECT_EQ(4, settings.restore_on_startup);
+  // "Open specific pages" (4) as Koan's "Continue and open pages" (6).
+  EXPECT_EQ(6, settings.restore_on_startup);
   EXPECT_EQ(std::vector<std::string>{"https://start.example/"},
             settings.startup_urls);
   // The user's list, not the accept-languages derived from it.
@@ -181,6 +182,10 @@ TEST(KoanChromiumSettingsReaderTest, PreferencesDefaultsAndBadValues) {
   EXPECT_EQ(1, ParsePreferences(R"({"session": {"restore_on_startup": 1}})")
                    .restore_on_startup);
   EXPECT_FALSE(ParsePreferences(R"({"session": {"restore_on_startup": 4}})")
+                   .restore_on_startup);
+  // Both, as they are.
+  EXPECT_EQ(6, ParsePreferences(R"({"session": {"restore_on_startup": 6,
+                                    "startup_urls": ["https://a.example/"]}})")
                    .restore_on_startup);
 }
 

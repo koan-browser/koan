@@ -1601,8 +1601,8 @@ shares anyway. Pick what to bring in the dialog, then Import.
   answer covers both; its security code stays behind) and IBANs, the
   downloads folder (if it exists on this computer) and "Ask where to save
   each file", "Continue where you left off" or the pages to open on
-  startup (not "Open the New Tab page": Koan keeps your session by
-  default), and the languages and translate settings. With All profiles,
+  startup (opened as well as your session, which Koan keeps by default; not
+  "Open the New Tab page"), and the languages and translate settings. With All profiles,
   the settings of the last-used profile, and every profile's site
   exceptions, zoom levels, addresses and cards (once each). Not its sync
   and account settings, nor its look.
