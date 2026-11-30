@@ -12,6 +12,24 @@
 
 namespace koan {
 
+// What the welcome is shown for.
+enum class KoanWelcomeMode {
+  // Chromium's first run: every step.
+  kFirstRun,
+  // Settings' "Run setup again" (#655): every step, again.
+  kSetupAgain,
+  // Settings' "Replace with <browser>'s data" or the one-time card (#655):
+  // the confirmation for the remembered browser (koan.import.source), then
+  // the replace, which restarts Koan.
+  kReplace,
+  // Settings' "Choose another browser…" (#655): the browsers found, then
+  // the confirmation for the one picked.
+  kReplaceChoose,
+  // After a replace's restart (koan.import.replace_pending): the import from
+  // the remembered browser, by itself, then its summary.
+  kReplaceImport,
+};
+
 // What chrome://koan-welcome asks of the window it is shown over: the
 // welcome screen (KoanWelcome) attaches this to the page's WebContents. A
 // page opened any other way (typed into a tab) has none: it shows nothing and
@@ -49,6 +67,8 @@ class KoanWelcomeHost : public content::WebContentsUserData<KoanWelcomeHost> {
     base::RepeatingClosure window_drag_end;
     // Skip setup, Esc: close the screen, applying nothing more.
     base::RepeatingClosure skip;
+    // What the screen is shown for.
+    KoanWelcomeMode mode = KoanWelcomeMode::kFirstRun;
   };
 
   KoanWelcomeHost(const KoanWelcomeHost&) = delete;

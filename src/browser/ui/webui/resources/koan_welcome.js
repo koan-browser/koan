@@ -33,13 +33,15 @@ function icon(name) {
 }
 
 // `busy`: disabled, with a spinner (the import step while it works).
-function button(label, {primary = false, outline = false, iconBefore, iconAfter,
-                        busy = false, disabled = false, onClick}) {
+// `destructive`: shadcn's destructive button (the replace's confirmation).
+function button(label, {primary = false, outline = false, destructive = false,
+                        iconBefore, iconAfter, busy = false, disabled = false,
+                        onClick}) {
   const element = el(
       'button', {
         type: 'button',
-        className:
-            `button ${primary ? 'primary' : outline ? 'outline' : 'ghost'}`,
+        className: `button ${primary ? 'primary' : outline ? 'outline' : 'ghost'}${
+            destructive ? ' destructive' : ''}`,
         disabled: busy || disabled,
       },
       busy ? spinner() : iconBefore ? icon(iconBefore) : null,
@@ -123,7 +125,11 @@ function preselectImportSource(data) {
   if (gChoices.importPicked || gImport) {
     return;
   }
-  const index = data.importSources.findIndex(source => source.chromium);
+  // A replace (#655) is for the browser Koan remembers.
+  const saved = data.importSources.findIndex(source => source.saved);
+  const index = saved >= 0 && data.mode !== 'firstRun' ?
+      saved :
+      data.importSources.findIndex(source => source.chromium);
   gChoices.importSource = index >= 0 ? String(index) : 'none';
 }
 
@@ -232,6 +238,7 @@ function importStep(data) {
       'p', {className: 'step-note'},
       `macOS will ask once for ${name()}'s key, so your passwords and ` +
           'sign-ins come with you.');
+  let autoStarted = false;
   const startImport = () => {
     chrome.send('startImport', [
       Number.parseInt(gChoices.importSource, 10),
@@ -276,6 +283,13 @@ function importStep(data) {
           'one click.';
     },
     render(body, card, welcome) {
+      // After a replace's restart (#655): the remembered browser's import,
+      // by itself, with everything.
+      if (data.mode === 'replaceImport' && !gImport && !autoStarted &&
+          picked()?.saved) {
+        autoStarted = true;
+        startImport();
+      }
       if (gImport) {
         renderImport(body);
         return;
@@ -485,6 +499,7 @@ function importStep(data) {
 function defaultBrowserStep(data) {
   let setting = false;
   return {
+    // (Not after a replace: Koan was the user's browser before it.)
     id: 'default-browser',
     icon: 'globe',
     title: 'Make Koan your default browser',
@@ -492,7 +507,8 @@ function defaultBrowserStep(data) {
         'Links you open in other apps open in Koan. macOS asks you to ' +
             'confirm.' :
         'Links you open in other apps open in Koan.',
-    skip: () => !gImport?.succeeded || data.defaultBrowser !== 'other',
+    skip: () => !gImport?.succeeded || data.defaultBrowser !== 'other' ||
+        data.mode === 'replaceImport',
     foot(welcome) {
       return [
         button('Back', {iconBefore: 'arrow-left', onClick: () => welcome.back()}),
@@ -511,6 +527,178 @@ function defaultBrowserStep(data) {
           },
         }),
       ];
+    },
+  };
+}
+
+// "Replace with <browser>'s data" (#655), from Settings or the one-time
+// card: re-importing replaces Koan's data, it doesn't merge. The browser
+// Koan remembers, or ("Choose another browser…") one picked from the list,
+// then a confirmation of what is replaced, Cancel focused. Once confirmed
+// and the browser has quit, Koan stages the replace and restarts; the fresh
+// profile then imports the rest (the import step, "replaceImport").
+let gReplace = null;  // 'checking' | 'waiting' | 'staging' | 'restarting' | 'failed'
+function replaceStep(data) {
+  let confirming = data.mode === 'replace';
+  const picked = () =>
+      data.importSources[Number.parseInt(gChoices.importSource, 10)] ?? null;
+  const name = () => picked()?.name ?? '';
+  // The remembered browser is gone (its folder deleted): the list instead.
+  const choosing = () => !confirming || !picked();
+  const replaced = [
+    'Bookmarks', 'History', 'Passwords saved in Koan', 'Spaces and pinned tabs',
+    'Extensions and their settings', 'Sign-ins and site data', 'Open tabs',
+    'Settings and site permissions',
+  ];
+  return {
+    id: 'replace',
+    icon: 'hard-drive-download',
+    get title() {
+      switch (gReplace) {
+        case 'waiting':
+          return `Quit ${name()} to continue`;
+        case 'checking':
+        case 'staging':
+          return `Getting ${name()}'s data ready`;
+        case 'restarting':
+          return 'Koan is restarting';
+        case 'failed':
+          return 'Nothing was replaced';
+      }
+      return choosing() ? 'Replace Koan\'s data' :
+                          `Replace with ${name()}'s data?`;
+    },
+    get description() {
+      switch (gReplace) {
+        case 'waiting':
+          return `${name()} is still open. Quit it, and Koan goes on by ` +
+              'itself. Koan won\'t close it for you.';
+        case 'checking':
+        case 'staging':
+          return 'This takes a moment.';
+        case 'restarting':
+          return `When it is back, it brings the rest from ${name()}.`;
+        case 'failed':
+          return `Koan couldn't get ${name()}'s data ready. Your data in ` +
+              'Koan is as it was.';
+      }
+      return choosing() ?
+          'Pick the browser whose data replaces what is in Koan now.' :
+          `Everything you did in Koan since switching is replaced by what ` +
+              `${name()} has now. This can't be undone.`;
+    },
+    render(body, card, welcome) {
+      if (gReplace) {
+        if (gReplace === 'waiting') {
+          body.append(el(
+              'div', {className: 'import-wait', role: 'status'},
+              picked() ? browserTile(picked()) : initialTile(name()),
+              el('span', {className: 'choice-text'},
+                 el('span', {className: 'choice-title'},
+                    `Waiting for ${name()} to quit…`),
+                 el('span', {className: 'choice-detail'},
+                    'Quit it from its menu, or close all its windows.')),
+              spinner()));
+        }
+        return;
+      }
+      if (choosing()) {
+        const list = el('div', {
+          className: 'choice-list',
+          role: 'radiogroup',
+          'aria-label': 'Replace with',
+        });
+        data.importSources.forEach((source, index) => {
+          if (source.dialog) {
+            return;
+          }
+          list.appendChild(choice({
+            group: 'import',
+            value: String(index),
+            checked: gChoices.importSource === String(index),
+            title: source.name,
+            detail: source.profile || null,
+            mark: browserTile(source),
+          }));
+        });
+        list.addEventListener('change', event => {
+          gChoices.importSource = event.target.value;
+          gChoices.importPicked = true;
+          welcome.refresh('replace');
+        });
+        body.append(list);
+        return;
+      }
+      const list = el('ul', {className: 'import-progress replace-list'});
+      for (const label of replaced) {
+        list.append(el('li', {}, icon('x'), el('span', {}, label)));
+      }
+      body.append(
+          el('p', {className: 'step-note'}, 'What is replaced:'), list,
+          el('p', {className: 'step-note'},
+             'Koan\'s own look and layout stay. Koan restarts to finish.'));
+    },
+    foot(welcome) {
+      const cancel = button('Cancel', {
+        outline: true,
+        onClick: () => {
+          if (gReplace === 'waiting' || gReplace === 'checking') {
+            chrome.send('cancelReplace');
+            gReplace = null;
+            welcome.refresh('replace');
+            return;
+          }
+          welcome.skip();
+        },
+      });
+      cancel.dataset.cancel = '';
+      const spacer = el('span', {className: 'spacer'});
+      switch (gReplace) {
+        case 'checking':
+        case 'waiting':
+        case 'staging':
+          return [
+            ...(gReplace === 'staging' ? [] : [cancel]),
+            spacer,
+            button('Replace and restart', {primary: true, busy: true}),
+          ];
+        case 'restarting':
+          return [spacer, button('Restarting…', {primary: true, busy: true})];
+        case 'failed':
+          return [cancel, spacer, button('Try again', {
+                    primary: true,
+                    onClick: () => {
+                      gReplace = null;
+                      welcome.refresh('replace');
+                    },
+                  })];
+      }
+      if (choosing()) {
+        return [cancel, spacer, button(
+            picked() ? `Replace with ${picked().name}'s data` : 'Replace',
+            {
+              primary: true,
+              disabled: !picked(),
+              onClick: () => {
+                confirming = true;
+                welcome.refresh('replace');
+              },
+            })];
+      }
+      return [
+        cancel, spacer, button('Replace and restart', {
+          primary: true,
+          destructive: true,
+          onClick: () => chrome.send(
+              'replaceWith', [Number.parseInt(gChoices.importSource, 10)]),
+        }),
+      ];
+    },
+    // The confirmation's default is Cancel.
+    focus(card) {
+      return !gReplace && !choosing() ?
+          card.querySelector('.step-foot [data-cancel]') :
+          null;
     },
   };
 }
@@ -614,6 +802,24 @@ function searchStep(data) {
 }
 
 function getSteps(data) {
+  if (data.mode === 'replace' || data.mode === 'replaceChoose') {
+    return [replaceStep(data)];
+  }
+  if (data.mode === 'replaceImport') {
+    return [
+      importStep(data),
+      {
+        id: 'done',
+        icon: 'circle-check-big',
+        title: 'Koan is like new',
+        get description() {
+          return gImport?.succeeded ?
+              `Everything is from ${gImport.browser} now.` :
+              'Enjoy browsing.';
+        },
+      },
+    ];
+  }
   return [
     {
       id: 'welcome',
@@ -770,8 +976,9 @@ class Welcome {
     }
     card.replaceChildren(head, ...(body.childElementCount ? [body] : []), foot);
     card.setAttribute('aria-labelledby', 'welcome-title');
-    // The keyboard starts on the step's choice, else its main button.
-    (card.querySelector('input:checked') ??
+    // The keyboard starts on the step's own choice (step.focus), its choice,
+    // else its main button.
+    (step.focus?.(card) ?? card.querySelector('input:checked') ??
      card.querySelector('.step-foot .button.primary'))
         ?.focus({preventScroll: true});
   }
@@ -890,7 +1097,16 @@ async function start() {
   }
   gChoices.engine = data.defaultEngine;
   preselectImportSource(data);
+  if (data.mode === 'replace' || data.mode === 'replaceChoose') {
+    // Leaving changes nothing: Cancel.
+    document.querySelector('#welcome-skip span:last-child').textContent =
+        'Cancel';
+  }
   gWelcome = new Welcome(getSteps(data));
+  addWebUiListener('replace-changed', state => {
+    gReplace = state;
+    gWelcome.refresh('replace');
+  });
   // The page is answered within a few seconds with what is ready; the rest
   // comes when it is (koan_welcome_handler.h).
   addWebUiListener('import-sources-changed', sources => {

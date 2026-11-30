@@ -1879,6 +1879,36 @@ Flatpak installed, else its initial.
   profile path outside its folder, Chromium's Snap) isn't found: import its
   bookmarks from an exported HTML file.
 
+### Replacing Koan's data with your old browser's (#655)
+
+Settings > Look and Feel > **Switch to Koan** remembers the browser you
+imported from (from the welcome or from Settings) and offers:
+
+- **Replace with Helium's data** (the remembered browser's name; hidden
+  once its folder is gone). Koan shows a confirmation over the window listing
+  what is replaced: bookmarks, history, passwords saved in Koan, Spaces and
+  pinned tabs, extensions and their settings, sign-ins and site data, open
+  tabs, and settings and site permissions. **Cancel** is the default. Koan's
+  own look and layout stay. **Replace and restart** waits for Helium to quit
+  if it is open ("Quit Helium to continue"), gets its data ready and
+  restarts Koan. When Koan is back, it brings everything from Helium by
+  itself, with each item's progress and a summary. Re-importing replaces;
+  it never merges: what you added in Koan since switching (a bookmark, a
+  saved password) is gone afterwards.
+- **Choose another browser…**: the browsers Koan finds, then the same
+  confirmation.
+- **Run setup again**: the welcome, from its first step.
+
+The old profile folder is kept as `<profile>.replaced-<date>` in Koan's
+user data folder until the import after the restart has succeeded and
+Koan has started once more; then it is deleted. If the swap at the restart
+fails, Koan's data stays as it was.
+
+Users who switched before Koan brought extensions, sign-ins, tabs and
+settings see a card once: "Bring the rest from Helium: extensions,
+sign-ins, tabs and settings", whose button opens the same confirmation.
+Settings keeps the button.
+
 ## Updates
 
 Koan checks its [GitHub releases](https://github.com/koan-browser/koan/releases)

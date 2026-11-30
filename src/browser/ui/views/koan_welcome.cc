@@ -9,8 +9,10 @@
 
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool.h"
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/first_run/first_run.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_commands.h"
@@ -20,13 +22,17 @@
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "koan/browser/importer/koan_import_sources.h"
+#include "koan/browser/importer/koan_profile_replace.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_welcome_state.h"
 #include "koan/browser/ui/color/koan_look.h"
 #include "koan/browser/ui/color/koan_tokens.h"
+#include "koan/browser/ui/vector_icons/vector_icons.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_theme_controller.h"
+#include "koan/browser/ui/views/koan_toast.h"
 #include "koan/browser/ui/views/koan_vertical_tabs_policy.h"
 #include "koan/browser/ui/views/koan_zen_window_drag.h"
 #include "koan/browser/ui/webui/koan_welcome_host.h"
@@ -49,6 +55,10 @@ namespace {
 // How long the page may take to load and ask for its data before the welcome
 // gives up (a hung or broken page would otherwise sit over the window).
 constexpr base::TimeDelta kLoadTimeout = base::Seconds(10);
+
+// How long the one-time card offering the rest from the old browser stays
+// (#655): long enough to read and decide.
+constexpr base::TimeDelta kRestOfferTimeout = base::Seconds(12);
 
 // Shown at most once per browser session, in the first window.
 bool g_shown_this_session = false;
@@ -78,9 +88,13 @@ KoanWelcome::KoanWelcome(BrowserView* browser_view)
 KoanWelcome::~KoanWelcome() = default;
 
 void KoanWelcome::OnAddedToWidget() {
-  if (!ShouldShow()) {
+  MaybeReportReplaceFailure();
+  const std::optional<KoanWelcomeMode> mode = ModeToShow();
+  if (!mode) {
+    MaybeOfferRest();
     return;
   }
+  mode_ = *mode;
   // Pending from now: Chromium's search engine choice dialog, which the
   // startup tab's first load could open, waits for it.
   SetPending(true);
@@ -111,16 +125,139 @@ void KoanWelcome::SetPending(bool pending) {
   }
 }
 
-bool KoanWelcome::ShouldShow() const {
+std::optional<KoanWelcomeMode> KoanWelcome::ModeToShow() const {
   Profile* profile = browser_view_->GetProfile();
   // (Not while another window has it pending: the first window gets it.)
-  return !g_shown_this_session && !IsWelcomePending() &&
-         features::IsWelcomeEnabled() && browser_view_->GetWidget() &&
-         !profile->IsOffTheRecord() &&
-         browser_view_->browser()->GetType() ==
-             BrowserWindowInterface::TYPE_NORMAL &&
-         !profile->GetPrefs()->GetBoolean(prefs::kWelcomeScreenSeen) &&
-         first_run::IsChromeFirstRun();
+  if (g_shown_this_session || IsWelcomePending() ||
+      !features::IsWelcomeEnabled() || !browser_view_->GetWidget() ||
+      profile->IsOffTheRecord() ||
+      browser_view_->browser()->GetType() !=
+          BrowserWindowInterface::TYPE_NORMAL) {
+    return std::nullopt;
+  }
+  // A replace's fresh profile imports by itself (#655).
+  if (profile->GetPrefs()->GetBoolean(prefs::kImportReplacePending)) {
+    return KoanWelcomeMode::kReplaceImport;
+  }
+  if (!profile->GetPrefs()->GetBoolean(prefs::kWelcomeScreenSeen) &&
+      first_run::IsChromeFirstRun()) {
+    return KoanWelcomeMode::kFirstRun;
+  }
+  return std::nullopt;
+}
+
+void KoanWelcome::ShowNow(KoanWelcomeMode mode) {
+  if (web_view_ || pending_ || !browser_view_->GetWidget() ||
+      IsWindowClosing() || browser_view_->GetProfile()->IsOffTheRecord()) {
+    return;
+  }
+  mode_ = mode;
+  g_shown_this_session = true;
+  SetPending(true);
+  Show();
+}
+
+void KoanWelcome::MaybeReportReplaceFailure() {
+  static bool checked_this_session = false;
+  if (checked_this_session || browser_view_->GetProfile()->IsOffTheRecord()) {
+    return;
+  }
+  checked_this_session = true;
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE,
+      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
+       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
+      base::BindOnce(&importer::TakeProfileReplaceFailure,
+                     browser_view_->GetProfile()->GetPath().DirName()),
+      base::BindOnce(
+          [](base::WeakPtr<KoanWelcome> welcome, bool failed) {
+            KoanBrowserViewController* controller =
+                welcome
+                    ? KoanBrowserViewController::From(welcome->browser_view_)
+                    : nullptr;
+            if (failed && controller && controller->toast()) {
+              controller->toast()->Show(
+                  u"Koan couldn't replace its data. Nothing changed.",
+                  std::u16string(), std::u16string(), std::u16string(),
+                  kRestOfferTimeout);
+            }
+          },
+          weak_factory_.GetWeakPtr()));
+}
+
+void KoanWelcome::MaybeOfferRest() {
+  // Once per run, in the first window that doesn't show the welcome.
+  static bool offered_this_session = false;
+  Profile* profile = browser_view_->GetProfile();
+  PrefService* prefs = profile->GetPrefs();
+  if (offered_this_session || g_shown_this_session || IsWelcomePending() ||
+      profile->IsOffTheRecord() ||
+      browser_view_->browser()->GetType() !=
+          BrowserWindowInterface::TYPE_NORMAL ||
+      prefs->GetBoolean(prefs::kImportRestOffered) ||
+      prefs->GetBoolean(prefs::kImportReplacePending) ||
+      !prefs->GetBoolean(prefs::kWelcomeScreenSeen)) {
+    return;
+  }
+  offered_this_session = true;
+  // The remembered browser if its folder is still there; else, for those
+  // who switched before Koan remembered it, any Chromium-based browser
+  // found. Looked for on the thread pool.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE,
+      {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
+       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
+      base::BindOnce(
+          [](base::DictValue saved, std::string locale)
+              -> std::optional<std::pair<std::u16string, bool>> {
+            const std::vector<user_data_importer::SourceProfile> sources =
+                importer::DetectSourceProfiles(importer::SearchRoot(), locale);
+            if (const std::optional<size_t> index =
+                    importer::FindSavedImportSource(saved, sources)) {
+              return std::make_pair(sources[*index].importer_name, true);
+            }
+            if (!saved.empty()) {
+              return std::nullopt;
+            }
+            for (const user_data_importer::SourceProfile& source : sources) {
+              if (importer::IsChromiumProfileSource(source)) {
+                return std::make_pair(std::u16string(), false);
+              }
+            }
+            return std::nullopt;
+          },
+          prefs->GetDict(prefs::kImportSource).Clone(),
+          g_browser_process->GetApplicationLocale()),
+      base::BindOnce(
+          [](base::WeakPtr<KoanWelcome> welcome,
+             std::optional<std::pair<std::u16string, bool>> offer) {
+            if (welcome && offer) {
+              welcome->OfferRest(std::move(offer->first), offer->second);
+            }
+          },
+          weak_factory_.GetWeakPtr()));
+}
+
+void KoanWelcome::OfferRest(std::u16string browser, bool saved) {
+  KoanBrowserViewController* controller =
+      KoanBrowserViewController::From(browser_view_);
+  if (!controller || !controller->toast() || IsWindowClosing() || web_view_) {
+    return;
+  }
+  browser_view_->GetProfile()->GetPrefs()->SetBoolean(prefs::kImportRestOffered,
+                                                      true);
+  // Shown once; Settings keeps the button.
+  controller->toast()->ShowWithAction(
+      saved ? u"Bring the rest from " + browser +
+                  u": extensions, sign-ins, tabs and settings"
+            : u"Bring the rest from your old browser: extensions, sign-ins, "
+              u"tabs and settings",
+      kKoanArrowRightIcon,
+      saved ? u"Replace with " + browser + u"'s data" : u"Choose a browser",
+      base::BindOnce(
+          &KoanWelcome::ShowNow, weak_factory_.GetWeakPtr(),
+          saved ? KoanWelcomeMode::kReplace : KoanWelcomeMode::kReplaceChoose),
+      kRestOfferTimeout);
 }
 
 void KoanWelcome::MaybeShow() {
@@ -131,7 +268,7 @@ void KoanWelcome::MaybeShow() {
   }
   // Set only now that it shows. If the window that had it pending closed
   // before this, a window opened after the close can still take it; one
-  // opened while it was pending skipped it (ShouldShow) and never gets it,
+  // opened while it was pending skipped it (ModeToShow) and never gets it,
   // and the next launch is no longer a first run, so it is lost. That needs
   // two first-run windows within one task of each other.
   g_shown_this_session = true;
@@ -150,6 +287,7 @@ void KoanWelcome::Show() {
     return base::BindRepeating(method, weak_factory_.GetWeakPtr());
   };
   KoanWelcomeHost::Callbacks callbacks;
+  callbacks.mode = mode_;
   callbacks.import = base::BindRepeating(
       [](base::WeakPtr<KoanWelcome> welcome, bool import) {
         if (welcome) {

@@ -6,12 +6,14 @@
 #define KOAN_BROWSER_UI_VIEWS_KOAN_WELCOME_H_
 
 #include <optional>
+#include <string>
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "base/timer/timer.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "koan/browser/ui/webui/koan_welcome_host.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
@@ -74,6 +76,11 @@ class KoanWelcome : public content::WebContentsObserver,
   // coordinates (BrowserView::NonClientHitTest()).
   bool CoversPoint(const gfx::Point& point) const;
 
+  // Shows the screen now, over this window, for `mode` (Settings' "Run
+  // setup again", "Replace with <browser>'s data" and "Choose another
+  // browser…", #655); nothing if it shows already or the window is closing.
+  void ShowNow(KoanWelcomeMode mode);
+
   // Called by KoanBrowserViewController.
   void OnAddedToWidget();
   void OnBrowserViewLayout();
@@ -132,10 +139,19 @@ class KoanWelcome : public content::WebContentsObserver,
   void PlaceThemePicker();
   void CloseThemePicker();
 
-  // Whether this window shows the welcome: the first normal window of a
-  // regular profile on Chromium's first run, if it hasn't been seen and no
-  // other window has it pending.
-  bool ShouldShow() const;
+  // What this window shows the welcome for, if it does: the first normal
+  // window of a regular profile, if no other window has it pending, on
+  // Chromium's first run if it hasn't been seen (kFirstRun), or after a
+  // replace's restart (kReplaceImport).
+  std::optional<KoanWelcomeMode> ModeToShow() const;
+  // Once per run, in the first window of a profile that switched before
+  // #642's parts came: the one-time card offering the rest from the old
+  // browser (#655), which opens the replace's confirmation.
+  void MaybeOfferRest();
+  // Once per run, in the first window: says so if the last start couldn't
+  // swap in a replace (#655), which left Koan's data as it was.
+  void MaybeReportReplaceFailure();
+  void OfferRest(std::u16string browser, bool saved);
   // The welcome is pending or showing in this window (koan_welcome_state.h).
   void SetPending(bool pending);
   void MaybeShow();
@@ -167,6 +183,7 @@ class KoanWelcome : public content::WebContentsObserver,
   // Where Esc is registered while the screen shows.
   raw_ptr<views::FocusManager> focus_manager_ = nullptr;
   bool pending_ = false;
+  KoanWelcomeMode mode_ = KoanWelcomeMode::kFirstRun;
   // The import step asked for Chromium's import dialog after the screen.
   bool import_ = false;
   // Finish() ran: it applies once.

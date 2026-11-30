@@ -16,6 +16,7 @@
 #include "base/numerics/safe_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/importer/importer_list.h"
@@ -34,6 +35,7 @@
 #include "koan/browser/importer/koan_import_platform.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_one_click_import.h"
+#include "koan/browser/importer/koan_replace_import.h"
 #include "koan/browser/importer/koan_site_storage_restart.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_welcome_shortcuts.h"
@@ -111,6 +113,26 @@ const KoanWelcomeHost* GetHost(content::WebUI* web_ui) {
 
 // The items of an import, for the page: [{bit, label}], with each one's
 // progress when `import` runs.
+std::string_view ModeName(KoanWelcomeMode mode) {
+  switch (mode) {
+    case KoanWelcomeMode::kFirstRun:
+      return "firstRun";
+    case KoanWelcomeMode::kSetupAgain:
+      return "setupAgain";
+    case KoanWelcomeMode::kReplace:
+      return "replace";
+    case KoanWelcomeMode::kReplaceChoose:
+      return "replaceChoose";
+    case KoanWelcomeMode::kReplaceImport:
+      return "replaceImport";
+  }
+}
+
+bool IsReplaceMode(KoanWelcomeMode mode) {
+  return mode == KoanWelcomeMode::kReplace ||
+         mode == KoanWelcomeMode::kReplaceChoose;
+}
+
 base::ListValue ItemRows(uint16_t items,
                          const importer::OneClickImport* import = nullptr) {
   base::ListValue rows;
@@ -162,6 +184,7 @@ void KoanWelcomeHandler::OnJavascriptDisallowed() {
   // A wait for the browser to quit ends; an import already running finishes
   // on its own.
   one_click_.reset();
+  replace_waiter_.reset();
 }
 
 void KoanWelcomeHandler::RegisterMessages() {
@@ -176,6 +199,8 @@ void KoanWelcomeHandler::RegisterMessages() {
   add("cancelImport", &KoanWelcomeHandler::HandleCancelImport);
   add("getDefaultBrowser", &KoanWelcomeHandler::HandleGetDefaultBrowser);
   add("setDefaultBrowser", &KoanWelcomeHandler::HandleSetDefaultBrowser);
+  add("replaceWith", &KoanWelcomeHandler::HandleReplaceWith);
+  add("cancelReplace", &KoanWelcomeHandler::HandleCancelReplace);
   add("setSearchEngine", &KoanWelcomeHandler::HandleSetSearchEngine);
   add("finish", &KoanWelcomeHandler::HandleFinish);
   add("skip", &KoanWelcomeHandler::HandleSkip);
@@ -288,6 +313,13 @@ base::ListValue KoanWelcomeHandler::ImportSourceRows() {
     import_sources_.push_back(source);
   }
   importer_list_.reset();
+  // The browser Koan remembers (koan.import.source): Settings' "Replace with
+  // <browser>'s data" and a replace's import are for it (#655).
+  if (const std::optional<size_t> saved = importer::FindSavedImportSource(
+          profile_->GetPrefs()->GetDict(prefs::kImportSource),
+          import_sources_)) {
+    sources[*saved].GetDict().Set("saved", true);
+  }
   return sources;
 }
 
@@ -348,6 +380,7 @@ void KoanWelcomeHandler::ResolveWelcomeData() {
   ResolveJavascriptCallback(
       callback_id, EngineData()
                        .Set("isMac", static_cast<bool>(BUILDFLAG(IS_MAC)))
+                       .Set("mode", ModeName(Mode()))
                        .Set("shortcutRows", std::move(rows))
                        .Set("importSources", ImportSourceRows())
                        .Set("themePicker", std::move(theme_picker)));
@@ -474,8 +507,10 @@ void KoanWelcomeHandler::HandleStartImport(const base::ListValue& args) {
       profile_, source, items,
       web_ui()->GetWebContents()->GetTopLevelNativeWindow(),
       // The first run's welcome: Koan's own storage holds nothing of the
-      // user's yet, so its site storage comes too, at a restart (#661).
-      /*stage_site_storage=*/true,
+      // user's yet, so its site storage comes too, at a restart (#661). (A
+      // replace's import has it already, staged with the profile, #655; a
+      // setup run again is into a profile the user has been using.)
+      /*stage_site_storage=*/Mode() == KoanWelcomeMode::kFirstRun,
       base::BindRepeating(&KoanWelcomeHandler::OnImportChanged,
                           base::Unretained(this)));
   one_click_->Start();
@@ -492,6 +527,13 @@ void KoanWelcomeHandler::HandleCancelImport(const base::ListValue& args) {
 }
 
 void KoanWelcomeHandler::OnImportChanged() {
+  // A replace's import (#655): once it has succeeded, the replace is done
+  // and the folder it replaced may go at the next start.
+  if (Mode() == KoanWelcomeMode::kReplaceImport && !replace_finished_ &&
+      one_click_->succeeded()) {
+    replace_finished_ = true;
+    importer::FinishProfileReplace(profile_);
+  }
   if (IsJavascriptAllowed()) {
     FireWebUIListener("import-changed", ImportState());
   }
@@ -580,6 +622,67 @@ void KoanWelcomeHandler::ResolveDefaultBrowser(
     result = "other";
   }
   ResolveJavascriptCallback(callback_id, base::Value(result));
+}
+
+KoanWelcomeMode KoanWelcomeHandler::Mode() {
+  const KoanWelcomeHost* host = GetHost(web_ui());
+  return host ? host->callbacks().mode : KoanWelcomeMode::kFirstRun;
+}
+
+void KoanWelcomeHandler::HandleReplaceWith(const base::ListValue& args) {
+  // [the browser's index in the list], after the page's confirmation.
+  if (!IsReplaceMode(Mode()) || args.empty() || !args[0].is_int() ||
+      args[0].GetInt() < 0 ||
+      static_cast<size_t>(args[0].GetInt()) >= import_sources_.size() ||
+      replace_source_) {
+    return;
+  }
+  replace_source_ = import_sources_[static_cast<size_t>(args[0].GetInt())];
+  FireReplaceState("checking");
+  // Its site storage is copied now: the browser must have quit, as for the
+  // import ("Quit Helium to continue").
+  replace_waiter_ = std::make_unique<importer::SourceQuitWaiter>(
+      *replace_source_,
+      base::BindOnce(&KoanWelcomeHandler::FireReplaceState,
+                     base::Unretained(this), "waiting"),
+      base::BindOnce(&KoanWelcomeHandler::StageReplace,
+                     base::Unretained(this)));
+}
+
+void KoanWelcomeHandler::HandleCancelReplace(const base::ListValue& args) {
+  // Only while it waits: once staging, it goes on to the restart.
+  if (replace_waiter_) {
+    replace_waiter_.reset();
+    replace_source_.reset();
+  }
+}
+
+void KoanWelcomeHandler::StageReplace() {
+  // (From the waiter's own callback: it goes once that returns.)
+  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
+      FROM_HERE, std::move(replace_waiter_));
+  FireReplaceState("staging");
+  importer::StageProfileReplace(
+      profile_, *replace_source_,
+      base::BindOnce(&KoanWelcomeHandler::OnReplaceStaged,
+                     weak_factory_.GetWeakPtr()));
+}
+
+void KoanWelcomeHandler::OnReplaceStaged(bool staged) {
+  if (!staged) {
+    replace_source_.reset();
+    FireReplaceState("failed");
+    return;
+  }
+  FireReplaceState("restarting");
+  // The next start swaps the staged profile in, then imports the rest.
+  importer::RestartToFinishImport();
+}
+
+void KoanWelcomeHandler::FireReplaceState(std::string_view state) {
+  if (IsJavascriptAllowed()) {
+    FireWebUIListener("replace-changed", base::Value(state));
+  }
 }
 
 void KoanWelcomeHandler::HandleSetSearchEngine(const base::ListValue& args) {

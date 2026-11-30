@@ -42,6 +42,41 @@ bool NeedsRestartToFinishImport(Profile* profile) {
   return HasStagedSiteStorage(profile);
 }
 
+SourceQuitWaiter::SourceQuitWaiter(user_data_importer::SourceProfile source,
+                                   base::OnceClosure on_waiting,
+                                   base::OnceClosure on_quit)
+    : source_(std::move(source)),
+      on_waiting_(std::move(on_waiting)),
+      on_quit_(std::move(on_quit)) {
+  Check();
+}
+
+SourceQuitWaiter::~SourceQuitWaiter() = default;
+
+void SourceQuitWaiter::Check() {
+  // Reading another browser's folder never blocks shutdown.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE,
+      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
+       base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN},
+      base::BindOnce(&IsSourceRunning, source_),
+      base::BindOnce(&SourceQuitWaiter::OnChecked, weak_factory_.GetWeakPtr()));
+}
+
+void SourceQuitWaiter::OnChecked(bool running) {
+  if (!running) {
+    // (May delete this.)
+    std::move(on_quit_).Run();
+    return;
+  }
+  if (on_waiting_) {
+    std::move(on_waiting_).Run();
+  }
+  poll_timer_.Start(
+      FROM_HERE, kPollInterval,
+      base::BindOnce(&SourceQuitWaiter::Check, weak_factory_.GetWeakPtr()));
+}
+
 OneClickImport::OneClickImport(Profile* profile,
                                user_data_importer::SourceProfile source,
                                uint16_t items,
@@ -64,33 +99,16 @@ OneClickImport::~OneClickImport() {
 }
 
 void OneClickImport::Start() {
-  CheckSource();
-}
-
-void OneClickImport::CheckSource() {
-  // Reading another browser's folder never blocks shutdown.
-  base::ThreadPool::PostTaskAndReplyWithResult(
-      FROM_HERE,
-      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
-       base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN},
-      base::BindOnce(&IsSourceRunning, source_),
-      base::BindOnce(&OneClickImport::OnSourceChecked,
-                     weak_factory_.GetWeakPtr()));
-}
-
-void OneClickImport::OnSourceChecked(bool running) {
-  if (!running) {
-    StartImport();
-    return;
-  }
   // "Quit Helium to continue": the import starts by itself once it has.
-  SetState(State::kWaitingForQuit);
-  poll_timer_.Start(
-      FROM_HERE, kPollInterval,
-      base::BindOnce(&OneClickImport::CheckSource, weak_factory_.GetWeakPtr()));
+  waiter_ = std::make_unique<SourceQuitWaiter>(
+      source_,
+      base::BindOnce(&OneClickImport::SetState, base::Unretained(this),
+                     State::kWaitingForQuit),
+      base::BindOnce(&OneClickImport::StartImport, base::Unretained(this)));
 }
 
 void OneClickImport::StartImport() {
+  waiter_.reset();
   SetState(State::kImporting);
   // As Chromium's import dialog starts one (ImportDataHandler).
   host_ = new ExternalProcessImporterHost();

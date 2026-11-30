@@ -16,6 +16,7 @@
 #include "base/time/time.h"
 #include "chrome/browser/chrome_browser_main_extra_parts.h"
 #include "chrome/common/chrome_paths.h"
+#include "koan/browser/importer/koan_replace_import.h"
 #include "koan/browser/importer/koan_site_storage_staging.h"
 
 namespace koan::importer {
@@ -64,6 +65,12 @@ class ImportMainParts : public ChromeBrowserMainExtraParts {
     // thread may still block (BrowserMainLoop disallows it only after the
     // main parts' PreMainMessageLoopRun(), which creates the profile).
     std::vector<base::FilePath> replaced;
+    // A replace (#655) swaps a whole profile folder first, so the loop below
+    // sees the profile as it now is.
+    base::FilePath user_data_dir;
+    if (base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir)) {
+      replaced = ApplyProfileReplaceAtStartup(user_data_dir);
+    }
     for (const base::FilePath& folder : ProfileFolders()) {
       for (base::FilePath& path : TakeReplacedAfterGoodStart(folder)) {
         replaced.push_back(std::move(path));

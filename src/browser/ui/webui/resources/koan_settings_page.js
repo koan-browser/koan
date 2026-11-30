@@ -51,6 +51,9 @@ let profilesStatus = {text: '', error: false};
 // Settings > Agent Control > Set up agents on this Mac
 // (KoanAgentSetupHandler); null where agent control isn't built.
 let agentSetup = null;
+// The browser Koan remembers (#655): {name, profile, found}, null if none,
+// undefined until known.
+let importSource;
 // Functions that bring the controls on screen up to date with the prefs.
 let updaters = [];
 
@@ -608,6 +611,46 @@ function renderAgentSetup(query) {
   ];
 }
 
+// "Switch to Koan" (#655): the browser the user came from, its data again
+// (replacing Koan's, after a confirmation in the window), another browser's,
+// or the setup again. Each opens the welcome over this window.
+function renderSwitch(query) {
+  if (importSource === undefined ||
+      (query && !matches(query, 'switch to koan', 'replace', 'import',
+                         'run setup again', 'choose another browser',
+                         importSource?.name ?? ''))) {
+    return [];
+  }
+  const source = importSource?.found ? importSource : null;
+  return [
+    h('section', {class: 'group', id: 'group-switch'},
+      h('h2', {}, 'Switch to Koan'),
+      h('p', {class: 'description'},
+        source ?
+            `You came from ${source.name}${
+                source.profile ? ` (${source.profile})` : ''}. Replace ` +
+                `what is in Koan with what ${source.name} has now: ` +
+                'bookmarks, history, passwords, Spaces, extensions, ' +
+                'sign-ins, open tabs and settings. Koan asks you first.' :
+            'Bring everything from another browser, replacing what is in ' +
+                'Koan. Koan asks you first.'),
+      h('div', {class: 'row theme-paste'},
+        h('div', {class: 'theme-actions'},
+          source ? h('button', {
+            id: 'switch-replace',
+            onclick: () => chrome.send('koanReplaceData'),
+          }, `Replace with ${source.name}'s data`) : null,
+          h('button', {
+            id: 'switch-choose',
+            onclick: () => chrome.send('koanChooseBrowser'),
+          }, 'Choose another browser…'),
+          h('button', {
+            id: 'switch-setup',
+            onclick: () => chrome.send('koanRunSetupAgain'),
+          }, 'Run setup again')))),
+  ];
+}
+
 // Koan's Flatpak: the same setup, as a command the user runs once on the
 // host (the sandbox has no way to write ~/.local/bin or the agents' folders,
 // and a permission that let it would let a compromised browser out).
@@ -1055,6 +1098,9 @@ function renderPane(pane, query) {
   if (pane.id === 'tabs') {
     return withProfiles(groups, query);
   }
+  if (pane.id === 'looks') {
+    return [...groups, ...renderSwitch(query)];
+  }
   return pane.id === 'agents' ?
       [...groups, ...renderAgentSetup(query), ...renderAgentContainers(query)] :
       groups;
@@ -1122,6 +1168,10 @@ const ready = (async () => {
   });
   sendWithPromise('koanGetAgentSetup').then(setup => {
     agentSetup = setup;
+    render();
+  });
+  sendWithPromise('koanGetImportSource').then(source => {
+    importSource = source;
     render();
   });
   addWebUiListener('koan-pref-changed', (pref, value) => {

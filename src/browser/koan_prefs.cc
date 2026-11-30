@@ -100,6 +100,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kImportDialogExtensions, true);
   registry->RegisterListPref(kImportPendingExtensions);
   registry->RegisterDictionaryPref(kImportSource);
+  registry->RegisterBooleanPref(kImportReplacePending, false);
+  registry->RegisterBooleanPref(kImportRestOffered, false);
   registry->RegisterIntegerPref(kResumedCrashes, 0);
   registry->RegisterTimePref(kLastResumedTime, base::Time());
   registry->RegisterDictionaryPref(kAgentSavedContainers);
