@@ -210,12 +210,13 @@ jobs:
           source scripts/ci/linux_env.sh
           cd chromium/src
           f=koan/browser/importer/koan_chromium_profile_reader.cc
-          touch "$f"
+          # siso compares contents, not mtimes: change the file.
+          echo "// cost probe 1" >> "$f"
           s=$(date +%s); autoninja -C out/Release -j "$JOBS" chrome koan/cli:koan koan/cli:koan-relay > /dev/null; b=$(($(date +%s) - s))
           s=$(date +%s); autoninja -C out/Release -j "$JOBS" koan_unittests koan_browsertests > /dev/null; t=$(($(date +%s) - s))
-          touch "$f"
+          echo "// cost probe 2" >> "$f"
           s=$(date +%s); autoninja -C out/Release -j "$JOBS" koan_unittests > /dev/null; u=$(($(date +%s) - s))
-          echo "### Incremental cost after touching $f" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Incremental cost after changing $f" >> "$GITHUB_STEP_SUMMARY"
           echo "- browser (chrome + cli): $b s; then koan_unittests + koan_browsertests: $t s; koan_unittests alone (touched again): $u s" | tee -a "$GITHUB_STEP_SUMMARY"
           ls -la out/Release/chrome out/Release/koan_unittests out/Release/koan_browsertests
           du -sh out/Release
