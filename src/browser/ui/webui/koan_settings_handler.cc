@@ -14,6 +14,9 @@
 #include "base/strings/string_number_conversions.h"
 #include "build/build_config.h"
 #include "chrome/browser/ui/accelerator_table.h"
+#include "chrome/browser/ui/browser_commands.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "content/public/browser/web_contents.h"
@@ -45,6 +48,8 @@ const char* ControlName(Control control) {
       return "layout";
     case Control::kTextArea:
       return "textarea";
+    case Control::kButton:
+      return "button";
   }
   NOTREACHED();
 }
@@ -105,6 +110,10 @@ void KoanSettingsHandler::RegisterMessages() {
   web_ui()->RegisterMessageCallback(
       "koanSetPref", base::BindRepeating(&KoanSettingsHandler::HandleSetPref,
                                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "koanRunCommand",
+      base::BindRepeating(&KoanSettingsHandler::HandleRunCommand,
+                          base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
       "koanSetShortcut",
       base::BindRepeating(&KoanSettingsHandler::HandleSetShortcut,
@@ -200,6 +209,23 @@ void KoanSettingsHandler::HandleSetPref(const base::ListValue& args) {
   ResolveJavascriptCallback(args[0], ok);
 }
 
+// A button row's command (Row::command), in the window of the settings
+// tab, e.g. Customize the toolbar.
+void KoanSettingsHandler::HandleRunCommand(const base::ListValue& args) {
+  CHECK_EQ(args.size(), 1u);
+  const std::optional<int> command = args[0].GetIfInt();
+  const Row* row = command ? settings::FindButtonRow(*command) : nullptr;
+  if (!row || !IsAvailable(*row)) {
+    return;
+  }
+  BrowserWindowInterface* browser =
+      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
+          web_ui()->GetWebContents());
+  if (browser) {
+    chrome::ExecuteCommand(browser, row->command);
+  }
+}
+
 void KoanSettingsHandler::HandleSetShortcut(const base::ListValue& args) {
   CHECK_EQ(args.size(), 3u);
   AllowJavascript();
@@ -284,6 +310,22 @@ base::DictValue KoanSettingsHandler::Settings() const {
   base::ListValue rows;
   base::DictValue values;
   for (const Row& row : settings::Rows()) {
+    if (row.control == Control::kButton) {
+      if (IsAvailable(row)) {
+        base::DictValue entry = base::DictValue()
+                                    .Set("group", row.group)
+                                    .Set("control", ControlName(row.control))
+                                    .Set("label", row.label)
+                                    .Set("command", row.command)
+                                    .Set("options", base::ListValue())
+                                    .Set("indent", row.indent);
+        if (row.note) {
+          entry.Set("note", row.note);
+        }
+        rows.Append(std::move(entry));
+      }
+      continue;
+    }
     const PrefService::Preference* pref =
         PrefsFor(row.pref).FindPreference(row.pref);
     if (!pref || !IsAvailable(row)) {

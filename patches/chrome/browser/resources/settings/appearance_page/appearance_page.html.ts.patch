@@ -1,99 +1,63 @@
 diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 --- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-@@ -124,14 +124,15 @@
+@@ -49,7 +49,8 @@
+       </div>
+ </if>
+     </div>
+-    <div id="toolbarRow" class="settings-row">
++    <!-- Koan: in Look and Feel (koan_settings_rows.cc). -->
++    <div id="toolbarRow" class="settings-row" hidden>
+       <cr-link-row id="customizeToolbar" label="$i18n{customizeToolbar}"
+           @click="${this.onCustomizeToolbarClick_}" external>
+       </cr-link-row>
+@@ -62,8 +63,8 @@
+         </cr-button>
+       ` : ''}
+     </div>
+-    <div id="colorSchemeModeRow" class="cr-row"
+-        ?hidden="${!this.showColorSchemeMode_()}">
++    <!-- Koan: Look and Feel > Mode is the one Mode row. -->
++    <div id="colorSchemeModeRow" class="cr-row" hidden>
+       <div id="colorSchemeModeLabel" class="flex cr-padded-text"
+           aria-hidden="true">
+         $i18n{colorSchemeMode}
+@@ -123,6 +124,9 @@
+             this.pageVisibility_.homeButton,
              this.pageVisibility_.bookmarksBar)}">
      </div>
++    <!-- Koan: up to Font size, in Koan's panes or hidden (SETTINGS_AUDIT.md).
++    -->
++    <div hidden>
      ${!this.ntpSimplificationBookmarksBarEnabled_ ? html`
--      <settings-toggle-button id="showBookmarksBar"
--          ?hidden="${!this.pageVisibility_.bookmarksBar}"
-+      <!-- Koan: its own Show the bookmarks bar setting decides. -->
-+      <settings-toggle-button id="showBookmarksBar" hidden
-           pref-key="bookmark_bar.show_on_all_tabs"
-           label="$i18n{showBookmarksBar}">
-       </settings-toggle-button>
-     ` : ''}
-     ${this.ntpSimplificationBookmarksBarEnabled_ ? html`
--      <div class="cr-row" ?hidden="${!this.pageVisibility_.bookmarksBar}">
-+      <!-- Koan: its own Show the bookmarks bar setting decides. -->
-+      <div class="cr-row" hidden>
-         <div class="flex cr-padded-text" aria-hidden="true">
-           $i18n{bookmarksBar}
-         </div>
-@@ -161,7 +162,8 @@
+       <settings-toggle-button id="showBookmarksBar"
+           ?hidden="${!this.pageVisibility_.bookmarksBar}"
+@@ -302,6 +306,7 @@
+         label="$i18n{showWindowDecorations}" inverted>
+     </settings-toggle-button>
  </if>
- 
- 
--    <div class="cr-row">
-+    <!-- Koan: Zen has no horizontal tabs. -->
-+    <div class="cr-row" hidden>
++    </div>
+     <div class="cr-row">
        <div class="flex cr-padded-text" aria-hidden="true">
-         $i18n{tabStripPosition}
-       </div>
-@@ -171,8 +173,8 @@
-               this.onTabStripPositionSettingsControlChange_}">
-       </settings-dropdown-menu>
+         $i18n{fontSize}
+@@ -330,15 +335,19 @@
+       </select>
      </div>
--    <div class="list-frame indented-toggles"
--        ?hidden="${!this.verticalTabsEnabledPref_?.value}">
-+    <!-- Koan: nor its expand-on-hover and tab strip toggles. -->
-+    <div class="list-frame indented-toggles" hidden>
-       ${this.showVerticalTabsExpandOnHoverSetting_() ? html`
-         <settings-toggle-button id="showVerticalTabsExpandOnHover"
-             pref-key="vertical_tabs.expand_on_hover"
-@@ -200,13 +202,15 @@
-     ` : ''}
- 
-     ${this.showOrganizerPanelEnabled_ ? html`
--      <settings-toggle-button id="showOrganizerPanelButton"
-+      <!-- Koan: Zen's sidebar has no tab search button. -->
-+      <settings-toggle-button id="showOrganizerPanelButton" hidden
-           pref-key="tab_search.pinned_to_tabstrip"
-           label="$i18n{showTabSearchButton}"
-           @change="${this.onShowOrganizerPanelButtonChange_}">
-       </settings-toggle-button>
-     ` : html`
--      <settings-toggle-button id="showTabSearchButton" class="hr"
-+      <!-- Koan: Zen's sidebar has no tab search button. -->
-+      <settings-toggle-button id="showTabSearchButton" class="hr" hidden
-           pref-key="tab_search.pinned_to_tabstrip"
-           label="$i18n{showTabSearchButton}"
-           @change="${this.onShowTabSearchButtonChange_}">
-@@ -220,9 +224,9 @@
-         ?hidden="${this.showOrganizerPanelEnabled_}">
+ <if expr="is_macosx">
++    <!-- Koan: in Tab Management. -->
++    <div hidden>
+     <settings-toggle-button class="hr" pref-key="webkit.webprefs.tabs_to_links"
+         label="$i18n{tabsToLinks}">
      </settings-toggle-button>
- 
--    <settings-toggle-button class="hr" id="autoPinNewTabGroups"
--        pref-key="auto_pin_new_tab_groups" label="$i18n{autoPinNewTabGroups}"
--        ?hidden="${this.showOrganizerPanelEnabled_}">
-+    <!-- Koan: Spaces are never saved tab groups, so none is new. -->
-+    <settings-toggle-button class="hr" id="autoPinNewTabGroups" hidden
-+        pref-key="auto_pin_new_tab_groups" label="$i18n{autoPinNewTabGroups}">
+     <settings-toggle-button class="hr" pref-key="browser.confirm_to_quit"
+         label="$i18n{warnBeforeQuitting}">
      </settings-toggle-button>
- 
-     ${this.showCtrlTabMru_ ? html`
-@@ -265,19 +269,19 @@
-         </settings-dropdown-menu>
-       </div>
-     </div>
-+    <!-- Koan: Zen's sidebar shows no tab hover cards (nor rows for them). -->
-     ${!this.showHoverCardImagesOption_ ? html`
--      <div class="hr" ?hidden="${!this.pageVisibility_.hoverCard}"></div>
--      <settings-toggle-button id="hoverCardMemoryUsageToggle"
--          ?hidden="${!this.pageVisibility_.hoverCard}"
-+      <div class="hr" hidden></div>
-+      <settings-toggle-button id="hoverCardMemoryUsageToggle" hidden
-           pref-key="browser.hovercard.memory_usage_enabled"
-           label="$i18n{showHoverCardMemoryUsageStandalone}">
-       </settings-toggle-button>
-     ` : ''}
-     ${this.showHoverCardImagesOption_ ? html`
--      <div class="cr-row" ?hidden="${!this.pageVisibility_.hoverCard}">
-+      <div class="cr-row" hidden>
-         $i18n{hoverCardTitle}
-       </div>
--      <div class="list-frame indented-toggles">
-+      <div class="list-frame indented-toggles" hidden>
-         <settings-toggle-button id="hoverCardImagesToggle"
-             ?hidden="${!this.pageVisibility_.hoverCard}"
-             @settings-boolean-control-change="${
++    </div>
+ </if>
+   </div>
+-  <settings-toggle-button class="hr" id="splitViewDragAndDrop"
++  <!-- Koan: in Tab Management. -->
++  <settings-toggle-button class="hr" id="splitViewDragAndDrop" hidden
+       pref-key="browser.split_view_drag_and_drop_enabled"
+       label="${this.i18n(
+           this.splitViewHorizontalEnabled_ ?

@@ -33,6 +33,7 @@ source_set("webui") {
     ":welcome_resources",
     "//base",
     "//base:i18n",
+    "//chrome/app:command_ids",
     "//chrome/browser:browser_process",
     "//chrome/browser:shell_integration",
     "//chrome/browser/importer",
@@ -41,6 +42,8 @@ source_set("webui") {
     "//chrome/browser/search_engines",
     "//chrome/browser/themes",
     "//chrome/browser/ui:accelerator_table",
+    "//chrome/browser/ui:browser_commands",
+    "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/color:color_headers",
     "//chrome/browser/ui/tabs",
 
@@ -107,8 +110,11 @@ source_set("settings_rows") {
   ]
   deps = [
     "//base",
+    "//chrome/app:command_ids",
     "//chrome/browser:browser_process",
+    "//chrome/browser/ui:ui_features",
     "//chrome/common:constants",
+    "//components/bookmarks/common",
     "//components/performance_manager",
     "//components/prefs",
     "//koan/browser:features",
@@ -117,6 +123,10 @@ source_set("settings_rows") {
     "//koan/browser/containers:access_prefs",
     "//ui/base:features",
   ]
+  if (is_linux) {
+    # Whether the desktop draws title bars (SupportsSystemTitleBar()).
+    deps += [ "//ui/ozone" ]
+  }
 }
 
 # chrome://koan-settings, the old page, as an alias of the panes (pure, unit
