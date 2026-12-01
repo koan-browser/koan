@@ -170,7 +170,7 @@ give `ok: ...` or `error: No tab with id`.
 | SE6 | Switch back to Bank (its tab active). | The button leaves the pill again. |
 | SE7 | Open the side panel of the extension from a plain tab (Alt+Shift+K, or click its pill button), then switch to the Bank tab. | The side panel closes. Alt+Shift+K, or clicking the extension in the extensions menu, while the Bank tab is active does nothing. |
 | SE8 | In Bank's tab, run `await chrome.tabs.captureVisibleTab()` in the extension's console (with the Bank window in front). | It throws "The extension is turned off in this tab's profile." From a plain tab it gives a data: URL. |
-| SE9 | Right-click the URL pill's Extensions button (the last button, hover the sidebar to see it) in Bank. | A menu with "Extensions in This Space…", which opens the same dialog for Bank. A plain click still opens Chromium's extensions menu. |
+| SE9 | Right-click the URL pill's sliders button (the last button, hover the sidebar to see it) in Bank. | A menu with "Extensions in This Space…", which opens the same dialog for Bank. A plain click opens the site panel (#701), whose Extensions row opens Chromium's extensions menu. |
 | SE10 | In that dialog, turn the switch on and press Done. | Bank's tabs flash (they reload in new processes) and the red bar is now on Bank's page; Block gives `"blocked"`. Tabs in other Spaces don't reload. |
 | SE11 | Turn it off again, Done. | Bank's tabs reload, without the bar. |
 | SE12 | Drag the Bank tab to the plain Space (or Move To). | It keeps Bank's colour line and stays without the bar after a reload (the profile's list follows the tab). |

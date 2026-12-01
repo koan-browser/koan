@@ -45,8 +45,8 @@ struct ContainerId;
 void ShowSpaceExtensions(KoanWorkspaceController* controller,
                          const tab_groups::TabGroupId& space);
 
-// The context menu of the URL pill's Extensions button: "Extensions in This
-// Space...", the same dialog for the active Space.
+// The context menu of the URL pill's site data button (the sliders):
+// "Extensions in This Space...", the same dialog for the active Space.
 class KoanSpaceExtensionsContextMenu : public views::ContextMenuController,
                                        public ui::SimpleMenuModel::Delegate {
  public:

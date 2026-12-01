@@ -10,17 +10,24 @@
 // VerticalTabStripRegionView::IsPositionInWindowCaption() asking
 // koan::IsSidebarClientArea() before its top row's own test.
 
+#include <memory>
 #include <string>
 
+#include "base/functional/bind.h"
 #include "base/strings/strcat.h"
 #include "base/test/run_until.h"
 #include "build/build_config.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/page_info/page_info_bubble_view.h"
+#include "chrome/browser/ui/views/page_info/page_info_view_factory.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "content/public/test/browser_test.h"
 #include "koan/browser/ui/views/koan_sidebar_nav_view.h"
+#include "net/test/embedded_test_server/embedded_test_server.h"
+#include "net/test/embedded_test_server/http_request.h"
+#include "net/test/embedded_test_server/http_response.h"
 #include "ui/base/hit_test.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/views/accessibility/view_accessibility.h"
@@ -82,6 +89,22 @@ std::string Describe(const views::View* view) {
 
 bool IsOnScreen(const views::View* view) {
   return view && view->IsDrawn() && !view->GetVisibleBounds().IsEmpty();
+}
+
+// A web page, for page info's full panel (Chromium's own pages get its
+// one-line InternalPageInfoBubbleView).
+std::unique_ptr<net::test_server::HttpResponse> ServePage(
+    const net::test_server::HttpRequest& request) {
+  auto response = std::make_unique<net::test_server::BasicHttpResponse>();
+  response->set_content_type("text/html");
+  response->set_content("<title>Page</title>");
+  return response;
+}
+
+bool IsSitePanel(views::Widget* bubble) {
+  return bubble && bubble->widget_delegate() &&
+         views::IsViewClass<PageInfoBubbleView>(
+             bubble->widget_delegate()->GetContentsView());
 }
 
 class KoanSidebarTopRowBrowserTest : public InProcessBrowserTest {
@@ -148,20 +171,67 @@ IN_PROC_BROWSER_TEST_F(KoanSidebarTopRowBrowserTest, NavButtonsAreClientArea) {
   }
 }
 
-// Zen's Extensions button is in the pill on a page; pressing it opens
-// Chromium's extensions menu at it, and pressing it again closes the menu.
-IN_PROC_BROWSER_TEST_F(KoanSidebarTopRowBrowserTest, ExtensionsButtonToggles) {
-  ASSERT_TRUE(
-      ui_test_utils::NavigateToURL(browser(), GURL("chrome://version/")));
+// Zen's site data button (the sliders) is in the pill on a page; pressing it
+// opens the site panel (page info) at it, and pressing it again closes the
+// panel, as Zen's toggles its site data panel (#701). The panel's Extensions
+// row (there whether or not an extension can reach the site) opens
+// Chromium's extensions menu at the button, which the button closes too.
+IN_PROC_BROWSER_TEST_F(KoanSidebarTopRowBrowserTest,
+                       SiteDataButtonTogglesSitePanel) {
+  embedded_test_server()->RegisterRequestHandler(
+      base::BindRepeating(&ServePage));
+  ASSERT_TRUE(embedded_test_server()->Start());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(
+      browser(), embedded_test_server()->GetURL("/page")));
   KoanSidebarNavView* nav = WaitForView<KoanSidebarNavView>();
   ASSERT_TRUE(nav);
-  views::Button* button = nav->extensions_button();
+  views::Button* button = nav->site_data_button();
   ASSERT_TRUE(button);
   ASSERT_TRUE(base::test::RunUntil([&] { return IsOnScreen(button); }));
 
   views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
-  ASSERT_TRUE(base::test::RunUntil([&] { return !!BubbleAt(button); }));
+  ASSERT_TRUE(
+      base::test::RunUntil([&] { return IsSitePanel(BubbleAt(button)); }));
+  views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
+  ASSERT_TRUE(base::test::RunUntil([&] { return !BubbleAt(button); }));
 
+  views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
+  views::Widget* panel = nullptr;
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    panel = BubbleAt(button);
+    return IsSitePanel(panel);
+  }));
+  views::Button* extensions_row = views::AsViewClass<
+      views::Button>(panel->GetRootView()->GetViewByID(
+      PageInfoViewFactory::VIEW_ID_PAGE_INFO_LINK_OR_BUTTON_SEE_EXTENSIONS));
+  ASSERT_TRUE(extensions_row);
+  views::test::ButtonTestApi(extensions_row).NotifyDefaultMouseClick();
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    views::Widget* bubble = BubbleAt(button);
+    return bubble && !IsSitePanel(bubble);
+  }));
+
+  views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
+  EXPECT_TRUE(base::test::RunUntil([&] { return !BubbleAt(button); }));
+}
+
+// On Chromium's own pages page info has no site panel (one line, no
+// Extensions row): the site data button opens the extensions menu there.
+IN_PROC_BROWSER_TEST_F(KoanSidebarTopRowBrowserTest,
+                       SiteDataButtonOpensExtensionsMenuOnInternalPages) {
+  ASSERT_TRUE(
+      ui_test_utils::NavigateToURL(browser(), GURL("chrome://version/")));
+  KoanSidebarNavView* nav = WaitForView<KoanSidebarNavView>();
+  ASSERT_TRUE(nav);
+  views::Button* button = nav->site_data_button();
+  ASSERT_TRUE(button);
+  ASSERT_TRUE(base::test::RunUntil([&] { return IsOnScreen(button); }));
+
+  views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    views::Widget* bubble = BubbleAt(button);
+    return bubble && !IsSitePanel(bubble);
+  }));
   views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
   EXPECT_TRUE(base::test::RunUntil([&] { return !BubbleAt(button); }));
 }

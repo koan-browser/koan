@@ -9,8 +9,8 @@ namespace koan {
 
 // Zen's rules for the buttons at the trailing end of the sidebar's URL pill
 // (zen-omnibox.css, icons.css): the copy-URL button (#zen-copy-url-button,
-// a .urlbar-page-action) and the Extensions button (#zen-site-data-icon-button,
-// an .identity-box-button). Pure, for koan_views_unittests.
+// a .urlbar-page-action) and the site data button (#zen-site-data-icon-button,
+// an .identity-box-button; `extensions` below). Pure, for koan_views_unittests.
 struct UrlPillButtonsState {
   // The pill shows a page, not an empty tab (Zen's zen-has-empty-tab).
   bool has_page = false;
@@ -24,7 +24,8 @@ struct UrlPillButtonsState {
   bool pill_hovered = false;
   // One of the buttons has the keyboard focus (Koan: Tab still reaches them).
   bool button_focused = false;
-  // The Extensions button's panel is open (Zen's [open]).
+  // The site data button's panel (or the extensions menu opened from it) is
+  // open (Zen's [open]).
   bool menu_open = false;
 };
 

@@ -83,12 +83,9 @@ class KoanSidebarExtensionsView : public views::View,
   views::View* GetButtonForAction(std::string_view action_id) const;
 
   // Chromium's extensions menu (the puzzle button's: the extensions and
-  // their access to the site, Manage Extensions) at the pill's site icon:
-  // Zen's site panel's Extensions section, from the site panel's Extensions
-  // row.
-  void ShowExtensionsMenu();
-  // The same menu at `anchor` (the pill's Extensions button). Returns its
-  // widget, or null if it couldn't show.
+  // their access to the site, Manage Extensions) at `anchor`: Zen's site
+  // panel's Extensions section, from the site panel's Extensions row.
+  // Returns its widget, or null if it couldn't show.
   views::Widget* ShowExtensionsMenuAt(views::View* anchor);
 
   // Whether the pointer is over the sidebar (Zen's zen-has-implicit-hover),

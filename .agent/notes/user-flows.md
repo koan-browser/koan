@@ -103,10 +103,10 @@ compresses).
 | ID | The person | Expected | Covered by | Needs |
 |---|---|---|---|---|
 | UF-TOP-1 | Clicks Back, Forward and Reload in the sidebar's top row | Each navigates; the window does not move (they were caption: a real click dragged the window) | UF-TOP-1 (real clicks); `sidebar_top_row.mjs` "Back (a real click) goes back to page A" etc.; browser test `KoanSidebarTopRowBrowserTest.NavButtonsAreClientArea` | real |
-| UF-TOP-2 | Moves the pointer over the sidebar | Copy URL, the pinned extension and Extensions fade in (the pill's trailing pixels change) | UF-TOP-2 (pixels); unit `KoanUrlPillButtonsTest` | real, rec |
+| UF-TOP-2 | Moves the pointer over the sidebar | Copy URL, the pinned extension and the sliders fade in (the pill's trailing pixels change) | UF-TOP-2 (pixels); unit `KoanUrlPillButtonsTest` | real, rec |
 | UF-TOP-3 | Clicks the pinned extension (badge "135") | Its popup opens | UF-TOP-3; `sidebar_top_row.mjs` "A click (a real click) on it opens the extension's popup" | real |
 | UF-TOP-4 | Clicks Copy URL | Toast "Copied current URL!", the address on the clipboard | UF-TOP-4; `sidebar_top_row.mjs` "Copy URL (a real click) shows Zen's toast" | real |
-| UF-TOP-5 | Clicks Extensions, then again | Chromium's extensions menu opens, then closes; the window doesn't move | UF-TOP-5; `sidebar_top_row.mjs` "Extensions (a real click) opens the extensions menu"; browser test `ExtensionsButtonToggles` | real |
+| UF-TOP-5 | Clicks the sliders, then again | The site panel (page info under Zen's header row) opens, then closes; its Extensions row opens Chromium's extensions menu; the window doesn't move | UF-TOP-5; `sidebar_top_row.mjs` "The sliders (a real click) open the site panel"; browser tests `SiteDataButtonTogglesSitePanel`, `SiteDataButtonOpensExtensionsMenuOnInternalPages` | real |
 | UF-TOP-6 | Clicks the pill to edit the address | No Copy URL or Extensions while editing | UF-TOP-6 | real |
 | UF-TOP-7 | Opens an empty tab and hovers the sidebar | No Copy URL or Extensions there | UF-TOP-7 | real |
 | UF-TOP-8 | A real uBlock badge; trackpad; compact mode; tabs on the right; dragging the row's empty part moves the window | As Zen | manual: `scripts/mac/steps/sidebar_top_row.md` | manual |

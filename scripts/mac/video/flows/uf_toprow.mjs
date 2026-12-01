@@ -3,10 +3,10 @@
 // with REAL clicks (they were window caption on the Mac: a real click
 // dragged the window and never reached them, while UI DevTools clicks
 // passed), the window not moving; Copy URL, the pinned extension's button
-// and the Extensions button fading in on the sidebar's hover (pixels), the
-// extension's popup, Copy URL's toast and clipboard, Chromium's extensions
-// menu; and none of the extras on an empty tab or while the address is
-// edited. run_flows.sh loads scripts/e2e/extensions/action_popup (badge
+// and the sliders (Zen's site data button) fading in on the sidebar's hover
+// (pixels), the extension's popup, Copy URL's toast and clipboard, the site
+// panel the sliders toggle (#701); and none of the extras on an empty tab or
+// while the address is edited. run_flows.sh loads scripts/e2e/extensions/action_popup (badge
 // "135") and pins it (scripts/e2e/prefs/sidebar_top_row.json).
 import { execSync } from 'node:child_process';
 import { CDP_PORT, evalIn, onPage } from '../../../e2e/lib/koan.mjs';
@@ -26,6 +26,7 @@ await parkPointer();
 
 const navButtons = vs => vs.filter(v => v.shown && v.path.at(-1) === 'KoanSidebarNavButtons').sort((a, b) => a.ax - b.ax);
 const pillButton = (vs, tip) => vs.find(v => v.shown && v.path.includes('KoanUrlPill') && v.props?.TooltipText === tip);
+const SITE_DATA = 'Site information and extensions';
 const extensionButton = vs => vs.find(v => v.shown && v.path.at(-1) === 'KoanSidebarExtensionsView');
 const same = (a, b) => a && b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 
@@ -79,9 +80,9 @@ await step('UF-TOP-2', 'The pill\'s extras fade in while the sidebar is hovered 
     t.check('screenshots', false, rest.error ?? hovered.error);
   }
   const vs = await viewTree();
-  t.check('the pinned extension\'s button, Copy URL and Extensions are in the pill',
-          !!extensionButton(vs) && !!pillButton(vs, 'Copy URL') && !!pillButton(vs, 'Extensions'),
-          `extension ${!!extensionButton(vs)}, copy ${!!pillButton(vs, 'Copy URL')}, extensions ${!!pillButton(vs, 'Extensions')}`);
+  t.check('the pinned extension\'s button, Copy URL and the sliders are in the pill',
+          !!extensionButton(vs) && !!pillButton(vs, 'Copy URL') && !!pillButton(vs, SITE_DATA),
+          `extension ${!!extensionButton(vs)}, copy ${!!pillButton(vs, 'Copy URL')}, sliders ${!!pillButton(vs, SITE_DATA)}`);
 }, { needs: ['real input', 'screen recording'] });
 
 await step('UF-TOP-3', 'The pinned extension\'s button (badge "135") opens its popup', async t => {
@@ -117,20 +118,20 @@ await step('UF-TOP-4', 'Copy URL: the address on the clipboard and Zen\'s toast'
   t.check('the clipboard has the page\'s address', text === B, JSON.stringify(text));
 }, { needs: ['real input'] });
 
-await step('UF-TOP-5', 'The Extensions button opens Chromium\'s extensions menu; a second click closes it', async t => {
-  const menuShown = async () => (await viewTree()).some(v => v.shown && /^ExtensionsMenu(MainPage)?View$/.test(v.cls));
+await step('UF-TOP-5', 'The sliders open the site panel; a second click closes it', async t => {
+  const panelShown = async () => (await viewTree()).some(v => v.shown && v.cls === 'PageInfoBubbleView');
   let vs = await viewTree();
-  const ext = pillButton(vs, 'Extensions');
-  t.check('the Extensions button is in the pill', !!ext);
+  const ext = pillButton(vs, SITE_DATA);
+  t.check('the sliders are in the pill', !!ext);
   if (!ext) return;
   const w0 = await windowBounds();
   await hoverView(ext, vs);
   let c = await clickView(ext, vs, 900);
-  t.check('a real click opens the extensions menu', c.ok && !!(await waitFor(menuShown, 4000)), c.why ?? '');
-  await t.shot('menu');
+  t.check('a real click opens the site panel', c.ok && !!(await waitFor(panelShown, 4000)), c.why ?? '');
+  await t.shot('panel');
   vs = await viewTree();
-  c = await clickView(pillButton(vs, 'Extensions') ?? ext, vs, 900);
-  t.check('a second real click closes it', c.ok && !!(await waitFor(async () => !(await menuShown()), 4000)));
+  c = await clickView(pillButton(vs, SITE_DATA) ?? ext, vs, 900);
+  t.check('a second real click closes it', c.ok && !!(await waitFor(async () => !(await panelShown()), 4000)));
   t.check('the window did not move', same(w0, await windowBounds()));
 }, { needs: ['real input'] });
 
@@ -140,8 +141,8 @@ await step('UF-TOP-6', 'While the address is edited, the extras are gone', async
   const c = await clickView(p.pill, p.vs, 700);
   t.check('a real click on the pill edits the address', c.ok, c.why);
   const vs = await viewTree();
-  t.check('no Copy URL and no Extensions button while editing',
-          !pillButton(vs, 'Copy URL') && !pillButton(vs, 'Extensions'));
+  t.check('no Copy URL and no sliders while editing',
+          !pillButton(vs, 'Copy URL') && !pillButton(vs, SITE_DATA));
   await t.shot('editing');
   await keyPress('Escape', '', 600);
 }, { needs: ['real input'] });
@@ -156,8 +157,8 @@ await step('UF-TOP-7', 'On an empty tab the extras are gone, even with the sideb
     await sleep(600);
   }
   const vs = await viewTree();
-  t.check('no Copy URL and no Extensions button on the empty tab',
-          !pillButton(vs, 'Copy URL') && !pillButton(vs, 'Extensions'));
+  t.check('no Copy URL and no sliders on the empty tab',
+          !pillButton(vs, 'Copy URL') && !pillButton(vs, SITE_DATA));
   await t.shot('empty-tab');
   await browserCall('Target.closeTarget', { targetId: id }).catch(() => {});
   await show(anchor.id);
