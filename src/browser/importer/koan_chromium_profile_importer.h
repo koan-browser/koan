@@ -41,10 +41,11 @@ namespace koan::importer {
 //   session, koan_imported_tabs.h) are read with the rest and made as those
 //   Spaces' tabs: each profile's in its Space for "All profiles", else in
 //   one Space named after the profile.
-// Nothing is written once `host` is gone (the import cancelled), but for
-// Zen's Spaces next to Chromium's own import, which ends on its own. Returns
-// whether the import is Koan's (the host then starts nothing); false for
-// any other source, `items` unchanged.
+// Every import from a browser is remembered in koan.import.source
+// (SavedImportSource(), #648). Nothing is written once `host` is gone (the
+// import cancelled), but for Zen's Spaces next to Chromium's own import, which
+// ends on its own. Returns whether the import is Koan's (the host then starts
+// nothing); false for any other source, `items` unchanged.
 bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
                           uint16_t& items,
                           Profile* profile,

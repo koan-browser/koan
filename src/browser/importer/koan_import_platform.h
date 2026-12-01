@@ -22,6 +22,9 @@ namespace koan::importer {
 // it. Blocks: macOS asks the user whether Koan may read another app's item.
 std::optional<std::string> ReadKeychainSecret(std::string_view service,
                                               std::string_view account);
+// Whether an app with bundle id `bundle_id` is running (the one-click
+// import waits for the browser it imports from to quit, #648).
+bool IsAppRunning(std::string_view bundle_id);
 #else
 // The secret another Chromium-based browser keeps its Safe Storage key in:
 // its Secret Service item (os_crypt's schema, "application" `application`),

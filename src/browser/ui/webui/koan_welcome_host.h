@@ -24,9 +24,10 @@ class KoanWelcomeHost : public content::WebContentsUserData<KoanWelcomeHost> {
     Callbacks& operator=(Callbacks&&);
     ~Callbacks();
 
-    // The import step's choice on Next: a browser (Chromium's import dialog
-    // opens once the screen has closed; over it, it would be hidden), or
-    // "Start fresh" (nothing opens, whatever was picked before).
+    // The import step's choice: Chromium's import dialog after the screen
+    // (a bookmarks file, or no browser found: it opens once the screen has
+    // closed; over it, it would be hidden), or not (a browser imported on
+    // the step itself, #648; "Start fresh"), whatever was picked before.
     base::RepeatingCallback<void(bool import)> import;
     // The colours step (Zen's "colors" page): the theme picker's size, empty
     // where it can't open (the shadcn look, Space themes off), and the step

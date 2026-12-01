@@ -31,12 +31,6 @@ inline constexpr char kTestWindowGlass[] = "koan-test-window-glass";
 // Keychain/ folder, never from the keychain.
 inline constexpr char kImportTestRoot[] = "koan-import-test-root";
 
-// For testing the site storage swapped in at restart (#661) before the
-// welcome's one-click import (#648) asks for it: after an import of cookies
-// and site data from a Chromium-based browser, its storage for Koan's own
-// profile is staged and Koan restarts (koan_site_storage_restart.h).
-inline constexpr char kImportRestartTest[] = "koan-import-restart-test";
-
 // For testing "Close tabs I haven't used for" (koan_tab_auto_close.h): tabs
 // close after this many seconds unused instead of the setting's hours, and
 // windows check more often. Only while the setting isn't Never.

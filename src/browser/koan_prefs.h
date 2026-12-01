@@ -438,6 +438,10 @@ inline constexpr char kImportDialogOpenTabs[] = "koan.import_dialog.open_tabs";
 // Its "Cookies and site data (stay signed in)" checkbox (#644; upstream's
 // COOKIES item), the same way.
 inline constexpr char kImportDialogCookies[] = "koan.import_dialog.cookies";
+// The browser the last import was from (#648; koan_import_sources.h,
+// SavedImportSource()): written by every import from a browser, for #655's
+// "Replace with <browser>'s data". Not synced.
+inline constexpr char kImportSource[] = "koan.import.source";
 
 // Settings > Import's "Extensions and their settings" checkbox (#645), as
 // kImportDialogSpaces. Named in the hook patch to import_data_dialog.html.ts.

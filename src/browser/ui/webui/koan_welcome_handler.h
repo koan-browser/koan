@@ -15,6 +15,7 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
+#include "chrome/browser/shell_integration.h"
 #include "components/user_data_importer/common/importer_data_types.h"
 #include "content/public/browser/web_ui_message_handler.h"
 
@@ -23,6 +24,10 @@ class Profile;
 class TemplateURLService;
 
 namespace koan {
+
+namespace importer {
+class OneClickImport;
+}  // namespace importer
 
 // chrome://koan-welcome's messages (onboarding v2, #181):
 // - getWelcomeData: the shortcut rows with the user's side of each, the
@@ -34,6 +39,11 @@ namespace koan {
 //   page); what comes later is sent as "import-sources-changed" or
 //   "engines-changed".
 // - setShortcuts, import, setSearchEngine: a step's choice, on its Next.
+// - startImport, cancelImport: the one-click import from the picked browser
+//   (#648; koan_one_click_import.h), right on the import step: it waits
+//   while the browser is open, then imports; each step is sent as
+//   "import-changed". getDefaultBrowser, setDefaultBrowser: the offer to
+//   make Koan the default browser after it.
 // - finish, skip: close the screen (KoanWelcomeHost).
 // - startWindowDrag, endWindowDrag: the window around the page.
 // Only for the first-run screen (a page with a KoanWelcomeHost): the page
@@ -69,6 +79,15 @@ class KoanWelcomeHandler : public content::WebUIMessageHandler {
   bool EnginesReady() const;
   void HandleSetShortcuts(const base::ListValue& args);
   void HandleImport(const base::ListValue& args);
+  void HandleStartImport(const base::ListValue& args);
+  void HandleCancelImport(const base::ListValue& args);
+  // The one-click import's state, for the page.
+  void OnImportChanged();
+  base::DictValue ImportState() const;
+  void HandleGetDefaultBrowser(const base::ListValue& args);
+  void HandleSetDefaultBrowser(const base::ListValue& args);
+  void ResolveDefaultBrowser(base::Value callback_id,
+                             shell_integration::DefaultWebClientState state);
   void HandleSetSearchEngine(const base::ListValue& args);
   void HandleFinish(const base::ListValue& args);
   void HandleSkip(const base::ListValue& args);
@@ -95,6 +114,8 @@ class KoanWelcomeHandler : public content::WebUIMessageHandler {
   // index).
   std::vector<user_data_importer::SourceProfile> import_sources_;
   bool import_sources_loaded_ = false;
+  // The import step's one-click import, from its Import button on.
+  std::unique_ptr<importer::OneClickImport> one_click_;
   // Waits for the search engines to load (first run: maybe not yet).
   base::CallbackListSubscription engines_loaded_;
   // The page's getWelcomeData request, until it is answered.

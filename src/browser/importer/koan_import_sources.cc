@@ -19,6 +19,7 @@
 #include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
+#include "base/json/values_util.h"
 #include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/path_service.h"
@@ -803,6 +804,40 @@ void MovePreferredSourceFirst(std::vector<SourceProfile>& profiles) {
   if (it != profiles.end()) {
     std::rotate(profiles.begin(), it, it + 1);
   }
+}
+
+base::DictValue SavedImportSource(const SourceProfile& source) {
+  const KnownBrowser* browser = FindBrowser(SearchRoot(), source.source_path);
+  const std::string_view engine = IsChromiumProfileSource(source) ? "chromium"
+                                  : browser && browser->engine == Engine::kGecko
+                                      ? "gecko"
+                                      : "other";
+  return base::DictValue()
+      .Set("engine", engine)
+      .Set("importer_type", static_cast<int>(source.importer_type))
+      .Set("path", base::FilePathToValue(source.source_path))
+      .Set("all_profiles", IsChromiumProfileSource(source) &&
+                               IsAllProfilesPath(source.source_path))
+      .Set("name", source.importer_name)
+      .Set("profile", source.profile);
+}
+
+std::optional<size_t> FindSavedImportSource(
+    const base::DictValue& saved,
+    base::span<const SourceProfile> sources) {
+  const std::optional<int> type = saved.FindInt("importer_type");
+  const std::optional<base::FilePath> path =
+      base::ValueToFilePath(saved.Find("path"));
+  if (!type || !path || path->empty()) {
+    return std::nullopt;
+  }
+  for (size_t i = 0; i < sources.size(); ++i) {
+    if (static_cast<int>(sources[i].importer_type) == *type &&
+        sources[i].source_path == *path) {
+      return i;
+    }
+  }
+  return std::nullopt;
 }
 
 }  // namespace koan::importer

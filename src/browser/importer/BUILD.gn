@@ -44,10 +44,12 @@ source_set("open_tabs") {
   ]
 }
 
-# Which browsers and profiles there are (pure, unit-tested in
-# //koan/test:koan_unittests).
+# Which browsers and profiles there are, and the one-click import's items
+# (pure, unit-tested in //koan/test:koan_unittests).
 source_set("sources") {
   sources = [
+    "koan_import_items.cc",
+    "koan_import_items.h",
     "koan_import_sources.cc",
     "koan_import_sources.h",
   ]
@@ -64,6 +66,13 @@ source_set("sources") {
   if (is_linux) {
     # The browsers' icons (koan_import_icons_linux.cc).
     sources += [ "koan_import_icons_linux.cc" ]
+  }
+  if (is_posix) {
+    # Whether a Chromium-based browser has its folder open (#648).
+    sources += [
+      "koan_source_in_use.cc",
+      "koan_source_in_use.h",
+    ]
   }
 }
 
@@ -173,8 +182,9 @@ source_set("main_parts") {
 
 # The hooks' side: Koan's sources in Chromium's ImporterList (importer_list.cc),
 # the Chromium-format import and the Spaces (external_process_importer_host.cc),
-# each source profile into its Koan profile (koan_import_targets.h),
-# and the keychain and app icons on macOS, the keyring on Linux. Linked through
+# each source profile into its Koan profile (koan_import_targets.h), the
+# one-click import (#648), and the keychain and app icons on macOS, the
+# keyring on Linux. Linked through
 # //chrome/browser/importer:impl; the Spaces are made by
 # //koan/browser/ui/views:impl (koan_space_import.h).
 source_set("importer") {
@@ -186,6 +196,8 @@ source_set("importer") {
     "koan_import_platform.h",
     "koan_import_targets.cc",
     "koan_import_targets.h",
+    "koan_one_click_import.cc",
+    "koan_one_click_import.h",
     "koan_site_data_import.cc",
     "koan_site_data_import.h",
     "koan_site_storage_restart.cc",
@@ -235,6 +247,7 @@ source_set("importer") {
     "//mojo/public/cpp/bindings",
     "//net",
     "//services/network/public/mojom",
+    "//ui/gfx:native_ui_types",
     "//url",
   ]
   if (is_mac) {

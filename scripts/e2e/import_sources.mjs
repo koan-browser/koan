@@ -5,7 +5,13 @@
 // - the welcome's import step lists Zen, Arc and Google Chrome, before
 //   Chromium's own sources, each with its app icon (or its initial when the
 //   app isn't installed);
-// - picking Google Chrome there opens Chromium's import dialog on it;
+// - a Chromium-based browser is picked for the user, and its button reads
+//   "Import from <browser>"; "Choose what to bring" lists its items, all
+//   ticked (#648);
+// - with Google Chrome still open (its SingletonLock, and a lock held on its
+//   History as SQLite's), Import says "Quit Google Chrome to continue" and
+//   waits; once the lock goes the import starts by itself and ends with a
+//   summary, all on the step (#648); Settings > Import opens on it after;
 // - importing from Chrome brings its bookmarks, history and saved password
 //   (its Safe Storage key from the test root, never the keychain), and from
 //   Zen (Chromium's Firefox importer) its bookmarks and history;
@@ -28,9 +34,11 @@
 // The C++ side is koan_import_browsertest.cc; this checks the pages.
 //
 //   scripts/e2e/run.sh import_sources      (scripts/mac/suite.sh on the Mac)
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { CDP_PORT, IS_MAC, browserCall, check, evalIn, finish, pages, readPref, sleep, waitFor } from './lib/koan.mjs';
-import { ARC_PINNED, CHROME_BOOKMARK, HAS_ARC, HELIUM_BOOKMARK, HELIUM_LOGINS, HELIUM_SHARED, ZEN_BOOKMARK, ZEN_FOLDER_TAB, ZEN_PINNED, importRoot, statusFile }
+import { ARC_PINNED, CHROME_BOOKMARK, CHROME_DIR, HAS_ARC, HELIUM_BOOKMARK, HELIUM_LOGINS, HELIUM_SHARED, ZEN_BOOKMARK, ZEN_FOLDER_TAB, ZEN_PINNED, importRoot, statusFile }
   from './lib/import_fixtures.mjs';
 import { skipped } from './lib/mac.mjs';
 
@@ -137,14 +145,25 @@ check('Helium with two profiles is listed first as "All profiles", then each pro
           choices.some(c => c.title === 'Helium' && c.detail === name)),
       JSON.stringify(choices.filter(c => c.title === 'Helium')));
 
-// "Spaces and pinned tabs" shows for the browsers that have them.
+// A Chromium-based browser is picked for the user, its button "Import from
+// <browser>" (#648).
+const primaryLabel = () => js(`document.querySelector('#welcome-card .step-foot .button.primary')?.textContent.trim()`);
+const preselected = await js(`document.querySelector('input[name=import]:checked')?.closest('label')
+    ?.querySelector('.choice-title')?.textContent`);
+check('A Chromium-based browser is picked for the user',
+      ['Helium', 'Arc', 'Google Chrome'].includes(preselected), String(preselected));
+check('...and the button imports from it', await primaryLabel() === `Import from ${preselected}`,
+      await primaryLabel());
+
+// "Choose what to bring": the picked browser's items, all ticked; "Spaces
+// and pinned tabs" for the browsers that have them.
+const items = () => js(`[...document.querySelectorAll('input[name=import-item]')].map(input => ({
+  label: input.closest('label').textContent.trim(), checked: input.checked }))`);
 const pick = async name => {
   await js(`document.querySelector('input[name=import][value="${choices[indexOf(name)]?.value}"]')?.click()`);
   await sleep(300);
-  return js(`(() => {
-    const option = document.querySelector('input[name=import-spaces]')?.closest('label');
-    return option ? !option.hidden : null;
-  })()`);
+  const listed = await items() ?? [];
+  return listed.length ? listed.some(item => item.label === 'Spaces and pinned tabs') : null;
 };
 check('..."Spaces and pinned tabs" for Zen', await pick('Zen') === true);
 if (HAS_ARC) {
@@ -153,25 +172,74 @@ if (HAS_ARC) {
 check('...and for Helium\'s "All profiles" (a Space per profile)', await pick('Helium') === true);
 // Google Chrome last: the welcome's pick.
 check('...not for Google Chrome', await pick('Google Chrome') === false);
+const chromeItems = await items() ?? [];
+check('...whose items are all ticked',
+      ['Bookmarks', 'History', 'Saved passwords'].every(label => chromeItems.some(item => item.label === label)) &&
+      chromeItems.every(item => item.checked), JSON.stringify(chromeItems));
+check('...and its button reads "Import from Google Chrome"', await primaryLabel() === 'Import from Google Chrome',
+      await primaryLabel());
 
-// Pick Google Chrome, then finish the setup: the import dialog opens on it.
+// One click, with Google Chrome still open: its SingletonLock, and a lock on
+// its History as SQLite holds one (another process's, as Chrome's would
+// be). Koan waits, never touching it, and goes on by itself once it is gone.
+const chromeDir = path.join(importRoot(process.env.KOAN_PROFILE ?? ''), CHROME_DIR);
+const chromeHistory = path.join(chromeDir, 'Default', 'History');
+let holder = null;
+if (fs.existsSync(chromeHistory)) {
+  fs.symlinkSync('e2e-host-1', path.join(chromeDir, 'SingletonLock'));
+  holder = spawn('python3', ['-I', '-c',
+      'import fcntl, sys, time\n' +
+      'f = open(sys.argv[1], "rb+")\n' +
+      'fcntl.lockf(f, fcntl.LOCK_EX)\n' +
+      'print("locked", flush=True)\n' +
+      'time.sleep(60)', chromeHistory], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise(resolve => holder.stdout.once('data', resolve));
+}
+const title = () => js(`document.getElementById('welcome-title')?.textContent`);
+await js(`document.querySelector('#welcome-card .step-foot .button.primary')?.click()`);
+if (holder) {
+  const waiting = await waitFor(async () => await title() === 'Quit Google Chrome to continue', 8000);
+  check('Import with Google Chrome open: "Quit Google Chrome to continue"', !!waiting, await title());
+  check('...waiting, with its button busy', await js(
+      `document.querySelector('#welcome-card .step-foot .button.primary')?.disabled`) === true);
+  await sleep(2500);
+  check('...still waiting while it stays open', await title() === 'Quit Google Chrome to continue', await title());
+  holder.kill();
+} else {
+  check('Google Chrome\'s fixture has a History to hold open', false, 'no sqlite3 for the fixture: wait not tested');
+}
+const done = await waitFor(async () => await title() === 'Everything from Google Chrome is here', 20000);
+check('...once it has quit, the import runs by itself and sums up', !!done, await title());
+const progress = await js(`[...document.querySelectorAll('.import-progress li')].map(li =>
+    li.textContent.trim() + ':' + li.dataset.state)`) ?? [];
+check('...every item done', progress.length > 0 && progress.every(item => item.endsWith(':done')),
+      JSON.stringify(progress));
+if (holder) {
+  fs.rmSync(path.join(chromeDir, 'SingletonLock'), { force: true });
+}
+check('...and Koan remembers the source (koan.import.source, #655)',
+      (await readPref('koan.import.source'))?.name === 'Google Chrome',
+      JSON.stringify(await readPref('koan.import.source')));
+
+// Then finish the setup: no import dialog opens (the import is done).
 const next = () => js(`document.querySelector('#welcome-card .step-foot .button.primary')?.click()`);
-for (let i = 0; i < 3 && await step() !== 'done'; ++i) {
-  await next();
+for (let i = 0; i < 5 && await step() !== 'done'; ++i) {
+  // (The default browser offer: Not now.)
+  if (await step() === 'default-browser') {
+    await js(`[...document.querySelectorAll('#welcome-card .step-foot .button')]
+        .find(b => b.textContent.trim() === 'Not now')?.click()`);
+  } else {
+    await next();
+  }
   await sleep(700);
 }
 check('...then the last step', await step() === 'done', await step());
 // "Start browsing" closes the page: nothing is asked of it after this.
 await next();
-const settings = await waitFor(async () => (await pages()).find(p => p.url.startsWith('chrome://settings/importData')), 8000);
-check('"Start browsing" opens the import dialog', !!settings);
-let dialog = settings;
-if (!dialog) {
-  dialog = await open('chrome://settings/importData');
-} else {
-  await sleep(1500);
-  await evalIn(dialog, DEEP);
-}
+await sleep(2000);
+check('"Start browsing" opens no import dialog',
+      !(await pages()).some(p => p.url.startsWith('chrome://settings/importData')));
+const dialog = await open('chrome://settings/importData');
 const selected = await waitFor(() => evalIn(dialog,
     `window.__deepQuery('#browserSelect')?.selectedOptions?.[0]?.textContent?.trim()`), 6000);
 check('...on Google Chrome, the welcome\'s pick', selected === 'Google Chrome', selected);
