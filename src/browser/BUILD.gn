@@ -202,6 +202,38 @@ source_set("space_title") {
 
 # Which window shows the welcome screen, for upstream hooks (the search
 # engine choice dialog waits for it). No dependencies.
+# The crashed-tab page's private-window tip: which key, and its text. Pure
+# logic, for koan_unittests.
+source_set("sad_tab_tip") {
+  sources = [
+    "koan_sad_tab_tip.cc",
+    "koan_sad_tab_tip.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/base",
+  ]
+  deps = [ ":shortcut_table" ]
+}
+
+# Puts the tip on the crashed-tab page, called from
+# chrome/browser/ui/sad_tab_controller.cc (koan_sad_tab.h).
+source_set("sad_tab") {
+  sources = [
+    "koan_sad_tab.cc",
+    "koan_sad_tab.h",
+  ]
+  deps = [
+    ":prefs",
+    ":sad_tab_tip",
+    "//components/prefs",
+    "//components/strings:components_strings_grit",
+    "//components/user_prefs",
+    "//content/public/browser",
+    "//ui/base",
+  ]
+}
+
 source_set("welcome_state") {
   sources = [
     "koan_welcome_state.cc",

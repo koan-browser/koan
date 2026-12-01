@@ -54,6 +54,10 @@ STRING_FILES = [
     'chrome/app/chromium_strings.grd',
     'chrome/app/settings_chromium_strings.grdp',
     'components/components_chromium_strings.grd',
+    # Not a *_chromium_strings file, but it has Chromium-only messages under
+    # `not _google_chrome`: the crashed-tab page's "Restart Chromium" and the
+    # Incognito new tab page's "Chromium won't save" (issue #677).
+    'components/new_or_sad_tab_strings.grdp',
 ]
 
 # WebUI icon set: cr:chrome-product (Settings menu "About", etc.).

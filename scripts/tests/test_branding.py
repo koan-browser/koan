@@ -61,6 +61,17 @@ class RebrandMessagesTest(unittest.TestCase):
         branding.rebrand_messages(message('\n  Chromium is\n  ready\n')),
         message('\n  Koan is\n  ready\n'))
 
+  def test_brands_crashed_tab_strings(self):
+    # The crashed-tab page's strings sit in a shared file, not a
+    # *_chromium_strings one (issue #677).
+    self.assertIn('components/new_or_sad_tab_strings.grdp',
+                  branding.STRING_FILES)
+    text = ('<if expr="not _google_chrome">\n' + message(
+        '\n  Restart Chromium\n', name='IDS_SAD_TAB_RELOAD_RESTART_BROWSER') +
+            '\n</if>')
+    self.assertEqual(branding.rebrand_messages(text),
+                     text.replace('Restart Chromium', 'Restart Koan'))
+
   def test_idempotent(self):
     once = branding.rebrand_messages(message('Chromium and Chromium'))
     self.assertEqual(branding.rebrand_messages(once), once)
