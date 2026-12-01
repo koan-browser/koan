@@ -5,6 +5,9 @@
 #ifndef KOAN_BROWSER_UI_VIEWS_KOAN_UPDATES_H_
 #define KOAN_BROWSER_UI_VIEWS_KOAN_UPDATES_H_
 
+#include "base/callback_list.h"
+#include "base/functional/callback_forward.h"
+
 class BrowserView;
 
 // Updates from Koan's tagged GitHub releases (issues #84, #549;
@@ -33,7 +36,12 @@ class BrowserView;
 //   the commit the release's manifest signs; then "Restart to update" too.
 //   Without that (no origin, outside a Flatpak) the notice links the release
 //   page and copies the Flatpak install command.
+// - Settings > About Koan (chrome://settings/help) shows the same state
+//   (#684, koan_version_updater.cc), and opening it checks now, with the same
+//   request and rules (ShouldCheckForAbout()).
 namespace koan::updates {
+
+struct AboutState;  // koan_about_status.h
 
 // From KoanBrowserViewController, once `browser_view` is in its widget.
 void OnBrowserWindowShown(BrowserView* browser_view);
@@ -49,6 +57,18 @@ bool IsUpdateReadyToInstall();
 // While an agent is using Koan it asks first. `browser_view` (may be null) is
 // the window to ask in.
 void RestartToUpdate(BrowserView* browser_view);
+
+// The About page (#684): where the updater stands.
+AboutState GetAboutState();
+
+// The About page was opened: the update check runs now, unless
+// ShouldCheckForAbout() says it would tell nothing new. Nothing before the
+// first normal window has started the updater.
+void CheckForAbout();
+
+// `callback` runs whenever GetAboutState() may have changed.
+[[nodiscard]] base::CallbackListSubscription AddAboutObserver(
+    base::RepeatingClosure callback);
 
 }  // namespace koan::updates
 

@@ -41,6 +41,7 @@
 #include "koan/browser/ui/views/koan_toast.h"
 #include "koan/browser/ui/views/koan_update_installer.h"
 #include "koan/browser/ui/views/koan_zen_sidebar_notification.h"
+#include "koan/browser/updates/koan_about_status.h"
 #include "koan/browser/updates/koan_update_install_logic.h"
 #include "koan/browser/updates/koan_update_logic.h"
 #include "koan/browser/updates/koan_update_platform.h"
@@ -181,6 +182,39 @@ class Updater {
     installer_->PrepareRestart(std::move(callback));
   }
 
+  // The About page (#684).
+  AboutState GetAboutState() {
+    AboutState state;
+    state.supported = platform_.has_value();
+    state.checks_enabled =
+        local_state()->GetBoolean(prefs::kUpdatesCheckEnabled);
+    state.checking = !!loader_;
+    state.check_failed = check_failed_;
+    state.running_version = koan::version::Full();
+    state.latest_version = latest_version_;
+    if (installer_) {
+      state.install = installer_->GetStatus();
+    }
+    state.ready = IsReadyToInstall();
+    return state;
+  }
+
+  void CheckForAbout() {
+    if (!started_ || g_browser_process->IsShuttingDown() ||
+        !ShouldCheckForAbout(GetAboutState(), last_success_,
+                             base::Time::Now())) {
+      return;
+    }
+    // The timed check's request; the next timed one is 12 hours after it.
+    check_timer_.Stop();
+    Check();
+  }
+
+  base::CallbackListSubscription AddAboutObserver(
+      base::RepeatingClosure callback) {
+    return about_observers_.Add(std::move(callback));
+  }
+
  private:
   PrefService* local_state() { return g_browser_process->local_state(); }
 
@@ -210,6 +244,8 @@ class Updater {
           source_, base::BindRepeating(&Updater::ShowInstallNotice,
                                        base::Unretained(this)));
       if (installer_) {
+        installer_->SetStatusCallback(
+            base::BindRepeating(&Updater::NotifyAbout, base::Unretained(this)));
         installer_->Start();
       }
     }
@@ -226,6 +262,8 @@ class Updater {
                                          base::Unretained(installer_.get())));
     }
     ScheduleCheck();
+    // An About page opened before this (a restored tab) learns the platform.
+    NotifyAbout();
   }
 
   // "Check for updates" changed: the installer stops a download when it is
@@ -233,13 +271,13 @@ class Updater {
   // on (rather than at the next check, up to 12 hours later).
   void OnCheckSettingChanged() {
     ScheduleCheck();
-    if (!installer_) {
-      return;
+    if (installer_) {
+      installer_->OnSettingsChanged();
+      if (CanCheck()) {
+        ReadManifest(local_state()->GetString(prefs::kUpdatesLatestManifest));
+      }
     }
-    installer_->OnSettingsChanged();
-    if (CanCheck()) {
-      ReadManifest(local_state()->GetString(prefs::kUpdatesLatestManifest));
-    }
+    NotifyAbout();
   }
 
   bool CanCheck() {
@@ -282,6 +320,7 @@ class Updater {
         g_browser_process->shared_url_loader_factory().get(),
         base::BindOnce(&Updater::OnResponse, base::Unretained(this)),
         kMaxManifestSize);
+    NotifyAbout();
   }
 
   void OnResponse(std::optional<std::string> body) {
@@ -290,14 +329,19 @@ class Updater {
       return;
     }
     // A manifest that doesn't verify changes nothing (not even the one kept).
-    if (body && ReadManifest(*body)) {
+    check_failed_ = !body || !ReadManifest(*body);
+    if (!check_failed_) {
+      last_success_ = base::Time::Now();
       local_state()->SetString(prefs::kUpdatesLatestManifest, *body);
       if (update_pending_) {
         ShowPending();
       }
     }
     ScheduleCheck();
+    NotifyAbout();
   }
+
+  void NotifyAbout() { about_observers_.Notify(); }
 
   // Whether `json` is a manifest for this platform that verifies. If it is,
   // the release is what "Update Available!" will tell about, once per newer
@@ -313,6 +357,7 @@ class Updater {
               << static_cast<int>(update.error());
       return false;
     }
+    latest_version_ = update->version;
     // The Mac and the Flatpak install it themselves, and say what they do
     // (ShowInstallNotice()).
     if (installer_) {
@@ -455,6 +500,12 @@ class Updater {
   PrefChangeRegistrar registrar_;
   base::OneShotTimer check_timer_;
   std::unique_ptr<network::SimpleURLLoader> loader_;
+  // For the About page: whether this launch's last check failed, the newest
+  // release that verified, and this launch's last check that did.
+  bool check_failed_ = false;
+  std::string latest_version_;
+  base::Time last_success_;
+  base::RepeatingClosureList about_observers_;
 };
 
 Updater& GetUpdater() {
@@ -470,6 +521,19 @@ void OnBrowserWindowShown(BrowserView* browser_view) {
 
 bool IsUpdateReadyToInstall() {
   return GetUpdater().IsReadyToInstall();
+}
+
+AboutState GetAboutState() {
+  return GetUpdater().GetAboutState();
+}
+
+void CheckForAbout() {
+  GetUpdater().CheckForAbout();
+}
+
+base::CallbackListSubscription AddAboutObserver(
+    base::RepeatingClosure callback) {
+  return GetUpdater().AddAboutObserver(std::move(callback));
 }
 
 namespace {

@@ -20,6 +20,7 @@
 #include "base/threading/sequence_bound.h"
 #include "base/timer/timer.h"
 #include "base/timer/wall_clock_timer.h"
+#include "koan/browser/updates/koan_about_status.h"
 #include "koan/browser/updates/koan_update_install_logic.h"
 #include "koan/browser/updates/koan_update_logic.h"
 #include "koan/browser/updates/koan_update_platform.h"
@@ -58,7 +59,8 @@ class Installer {
   using ShowNotice =
       base::RepeatingCallback<void(const UpdateInfo&, InstallNotice)>;
 
-  virtual ~Installer() = default;
+  Installer();
+  virtual ~Installer();
 
   // Finds out what the last install left, then takes releases.
   virtual void Start() = 0;
@@ -78,6 +80,18 @@ class Installer {
   virtual void PrepareRestart(base::OnceCallback<void(bool)> callback) = 0;
   // "Check for updates" or "When a new version is out" changed.
   virtual void OnSettingsChanged() = 0;
+  // Where it stands with the newest release, for the About page (#684,
+  // koan_about_status.h).
+  virtual InstallStatus GetStatus() const = 0;
+
+  // `callback` runs when GetStatus() may have changed.
+  void SetStatusCallback(base::RepeatingClosure callback);
+
+ protected:
+  void NotifyStatus() const;
+
+ private:
+  base::RepeatingClosure status_changed_;
 };
 
 // The installer for this platform and install, or null where Koan only
@@ -175,6 +189,7 @@ class UpdateInstaller : public Installer,
   // Nothing to do: the helper relaunches once it has swapped the apps.
   void PrepareRestart(base::OnceCallback<void(bool)> callback) override;
   void OnSettingsChanged() override;
+  InstallStatus GetStatus() const override;
 
  private:
   void OnStartState(UpdateStartState state);
@@ -234,6 +249,9 @@ class UpdateInstaller : public Installer,
 
   InstallFlow flow_;
   UpdateInfo update_;
+  // Why Koan can't install update_ itself, if that is why the release page
+  // is offered.
+  std::optional<Blocker> blocker_;
   // A copy staged before the restart, offered again when its release is
   // found again.
   std::optional<InstallMarker> resume_;
@@ -253,6 +271,8 @@ class UpdateInstaller : public Installer,
   int64_t partial_ = 0;
   int64_t offset_ = 0;
   int64_t received_ = 0;
+  // The download's progress the About page was last told about.
+  int notified_percent_ = -1;
   base::OneShotTimer retry_timer_;
 
   // Wall-clock: the reminder survives the Mac sleeping.

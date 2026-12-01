@@ -2014,6 +2014,19 @@ releases, not at your clone.
   that aren't older than the installed one. Koan asks for an update only
   while the repository serves the signed commit, so it takes both
   signatures.
+- **About Koan** (Settings > About Koan, `chrome://settings/help`) shows
+  the same updater, as Zen's About dialog does. Opening it checks for updates
+  now (the same request as the timed check, so with the same rules; not again
+  if a check is running or one succeeded in the last 10 minutes), and its
+  status line follows along: **Checking for updates**, **Koan is up to date**,
+  **Updating Koan** while the release downloads (Mac) or the portal installs
+  it (Linux Flatpak), with a percentage when it is known, and **Nearly up to
+  date! Relaunch Koan to finish updating** with **Relaunch**, which is
+  **Restart to update** (an agent using Koan is asked first). When Koan can't
+  install a release itself, or waits for you to click **Update**, it says why
+  in a sentence with a link to the release page. With **Check for updates**
+  off it says so, links the setting and doesn't check. It never shows a
+  Chromium or Google Update error code (Koan has no Chromium updater).
 - **Update Complete!** After you start a build whose Koan or Chromium
   version differs from the last one you started, the sidebar shows Zen's
   notification for 15 seconds (it waits while you point at it). **What's new

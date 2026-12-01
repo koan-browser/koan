@@ -46,6 +46,7 @@ source_set("views") {
     "koan_tab_menu.h",
     "koan_tab_strip_batch.h",
     "koan_traffic_lights.h",
+    "koan_update_hooks.h",
     "koan_url_bar.h",
     "koan_window_background.h",
     "koan_window_corners.h",
@@ -621,6 +622,7 @@ source_set("impl") {
     "koan_update_installer.h",
     "koan_updates.cc",
     "koan_updates.h",
+    "koan_version_updater.cc",
     "koan_url_bar_controller.cc",
     "koan_url_bar_controller.h",
     "koan_vertical_tabs_policy.cc",
@@ -782,6 +784,10 @@ source_set("impl") {
     "//chrome/browser/ui/views/tabs/shared",
     "//chrome/browser/ui/views/tabs/tab",
     "//chrome/browser/ui/views/toolbar",
+
+    # VersionUpdater (koan_version_updater.cc), which help/BUILD.gn.patch
+    # leaves to Koan on the Mac and Linux.
+    "//chrome/browser/ui/webui/help",
     "//chrome/browser/upgrade_detector",
     "//chrome/common",
     "//chrome/common/extensions/api",
@@ -852,6 +858,7 @@ source_set("impl") {
     "//koan/browser/ui/fonts",
     "//koan/browser/ui/vector_icons",
     "//koan/browser/ui/webui",
+    "//koan/browser/updates:about_status",
     "//koan/browser/updates:install_logic",
     "//koan/browser/updates:install_platform",
     "//koan/browser/updates:update_logic",
