@@ -4,10 +4,14 @@
 # found in the LICENSE file.
 """Tests for scripts/branding.py (the product-name and icon rewrites)."""
 
+import contextlib
+import io
 import json
+import os
 import pathlib
 import plistlib
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -460,6 +464,84 @@ class InfoPlistTest(unittest.TestCase):
 
   def test_owned_by_branding(self):
     self.assertIn(branding.INFO_PLIST_FILE, branding.BRANDED_FILES)
+
+
+class ApplyTest(unittest.TestCase):
+  """apply() on a fake chromium/src: a re-run, as CI's incremental build
+  does on the base's branded tree (scripts/ci/incremental.sh), writes only
+  what changes, so the other files keep their mtimes."""
+
+  OLD = 1_000_000_000
+
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    root = pathlib.Path(tmp.name)
+    self.src = root / 'chromium' / 'src'
+    art = root / 'branding' / 'out'
+    for name, value in (('ROOT', root), ('SRC', self.src), ('ART', art),
+                        ('PRISTINE', root / '.branding-pristine')):
+      patcher = mock.patch.object(branding, name, value)
+      patcher.start()
+      self.addCleanup(patcher.stop)
+    (root / 'branding').mkdir()
+    (root / 'branding' / 'logo.svg').write_text('<svg>Koan</svg>\n')
+    for platform in branding.PLATFORMS:
+      for art_name in branding.logos_for(platform).values():
+        path = art / art_name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        size = branding.expected_png_size(path.name)
+        path.write_bytes(self.png(*size) if size else path.name.encode())
+    files = {rel: message('Chromium does things') + '\n'
+             for rel in branding.STRING_FILES}
+    files['extra_strings.grd'] = message('Restart Chromium') + '\n'
+    files[branding.CR_ICONS_FILE] = \
+        '<g id="chrome-product"><path d="M0 0"></path></g>\n'
+    files[branding.BRANDING_FILE] = 'PRODUCT_FULLNAME=Chromium\n'
+    files[branding.INFO_PLIST_FILE] = '<string>Chromium Extension</string>\n'
+    for rel in {**branding.LOGOS, **branding.LINUX_LOGOS,
+                **branding.MAC_LOGOS, **branding.SVG_LOGOS}:
+      files[rel] = 'Chromium logo\n'
+    for rel, text in files.items():
+      (self.src / rel).parent.mkdir(parents=True, exist_ok=True)
+      (self.src / rel).write_text(text)
+
+  @staticmethod
+  def png(width, height):
+    return (b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' +
+            struct.pack('>II', width, height))
+
+  def apply(self, platform):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+      branding.apply(platform)
+    return out.getvalue()
+
+  def age_tree(self):
+    for path in self.src.rglob('*'):
+      os.utime(path, (self.OLD, self.OLD))
+
+  def touched(self):
+    return sorted(str(p.relative_to(self.src)) for p in self.src.rglob('*')
+                  if p.is_file() and p.stat().st_mtime != self.OLD)
+
+  def test_a_rerun_writes_nothing(self):
+    for platform in branding.PLATFORMS:
+      with self.subTest(platform=platform):
+        self.assertIn('file(s) changed', self.apply(platform))
+        self.age_tree()
+        self.assertIn('already branded', self.apply(platform))
+        self.assertEqual(self.touched(), [])
+
+  def test_a_rerun_with_an_added_file_writes_only_that_file(self):
+    self.apply('linux')
+    self.age_tree()
+    with mock.patch.object(branding, 'STRING_FILES',
+                           branding.STRING_FILES + ['extra_strings.grd']):
+      self.assertIn('1 file(s) changed', self.apply('linux'))
+    self.assertEqual(self.touched(), ['extra_strings.grd'])
+    self.assertIn('Restart Koan',
+                  (self.src / 'extra_strings.grd').read_text())
 
 
 class MacEnvTest(unittest.TestCase):
