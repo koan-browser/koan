@@ -4,8 +4,9 @@
 # found in the LICENSE file.
 """Tests for scripts/ci/incremental.sh, on a throwaway repository.
 
-The repository holds a copy of the script, a patches/ directory and a fake
-chromium/src. A base archive is made from it as scripts/ci/mac_archive.sh
+The repository holds a copy of the script, a patches/ directory, a small
+branding script (scripts/branding.py, run by scripts/apply_branding.sh as the
+real one is) and a fake chromium/src. A base archive is made from it as scripts/ci/mac_archive.sh
 pack-source does (GNU tar, POSIX format, zstd), then the repository moves on
 to a second commit and the script turns the unpacked base into that commit.
 Skipped when git, bash, zstd or GNU tar is missing.
@@ -26,14 +27,50 @@ SCRIPT = ROOT / 'scripts' / 'ci' / 'incremental.sh'
 OLD = 1_000_000_000  # The base's mtimes: far from "now".
 TOOLCHAIN = 'Xcode 27.0, SDK 27.0'
 INPUTS = ('CHROMIUM_VERSION branding scripts/branding.py '
-          'scripts/ci/mac_fetch.sh')
+          'scripts/apply_branding.sh scripts/ci/mac_fetch.sh')
+
+# A stand-in for scripts/branding.py: renames the product in STRING_FILES
+# and copies branding/ files over LOGOS, writing only what changes, as the
+# real one does. Takes the tree to brand (default: the repo's chromium/src).
+BRANDING_PY = '''\
+import pathlib
+import sys
+
+STRING_FILES = [
+    'strings/a.grd',
+]
+
+LOGOS = {
+    'logo.svg': 'logo.svg',
+}
+
+root = pathlib.Path(__file__).resolve().parents[1]
+src = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / 'chromium/src'
+for rel in STRING_FILES:
+  old = (src / rel).read_text()
+  new = old.replace('Chromium', 'Koan')
+  if new != old:
+    (src / rel).write_text(new)
+    print('rebranded', rel)
+for rel, art in LOGOS.items():
+  data = (root / 'branding' / art).read_bytes()
+  if not (src / rel).exists() or (src / rel).read_bytes() != data:
+    (src / rel).write_bytes(data)
+    print('logo', rel)
+'''
+APPLY_BRANDING_SH = '''\
+#!/usr/bin/env bash
+set -euo pipefail
+python3 -I "$(dirname "$0")/branding.py"
+'''
 
 TRACKED = {
     '.gitignore': '/chromium\n/depot_tools\n/.cache/\n',
     'CHROMIUM_VERSION': '158.0.8127.18\n',
     'branding/logo.svg': '<svg/>\n',
     'branding/mac/icon.txt': 'icon\n',
-    'scripts/branding.py': 'print("branding")\n',
+    'scripts/branding.py': BRANDING_PY,
+    'scripts/apply_branding.sh': APPLY_BRANDING_SH,
     'scripts/ci/mac_fetch.sh': '# fetch v1\n',
     'src/foo.cc': 'foo\n',
     'src/bar.cc': 'bar\n',
@@ -44,6 +81,8 @@ PRISTINE = {
     'f2.txt': 'red\ngreen\nblue\n',
     'f3.txt': 'a\nb\nc\n',
     'dir/f4.txt': 'x\ny\nz\n',
+    'strings/a.grd': '<message>Chromium A</message>\n',
+    'strings/b.grd': '<message>Chromium B</message>\n',
 }
 # patch path (under patches/) -> (file in chromium/src, its new content)
 PATCHES = {
@@ -101,6 +140,7 @@ class IncrementalTest(unittest.TestCase):
     shutil.copy(SCRIPT, self.repo / 'scripts/ci/incremental.sh')
     for name, text in TRACKED.items():
       self.write(name, text)
+    (self.repo / 'scripts/apply_branding.sh').chmod(0o755)
     for name, (target, new) in PATCHES.items():
       self.write(f'patches/{name}', make_patch(target, PRISTINE[target], new))
     self.commit('base')
@@ -131,6 +171,11 @@ class IncrementalTest(unittest.TestCase):
       subprocess.run(['git', '-C', str(src), 'apply', str(patch)],
                      env=self.env, check=True, capture_output=True)
 
+  def brand(self, src):
+    """Brands `src` with this commit's branding script."""
+    subprocess.run(['python3', '-I', str(self.repo / 'scripts/branding.py'),
+                    str(src)], env=self.env, check=True, capture_output=True)
+
   def write_pristine(self, path):
     for name, text in PRISTINE.items():
       (path / name).parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +186,7 @@ class IncrementalTest(unittest.TestCase):
     src = self.repo / 'chromium/src'
     self.write_pristine(src)
     self.apply_patches(src, self.repo / 'patches')
+    self.brand(src)
     (self.repo / '.cache').mkdir()
     (self.repo / '.cache/ci-toolchain').write_text(TOOLCHAIN + '\n')
     for path in self.repo.rglob('*'):
@@ -192,10 +238,12 @@ class IncrementalTest(unittest.TestCase):
                          f'{name} kept the base mtime')
 
   def assert_src_is_pristine_plus_patches(self):
-    """chromium/src equals the pristine sources with this commit's patches."""
+    """chromium/src equals the pristine sources with this commit's patches
+    and branding: what a full fetch would make."""
     expected = self.tmp / 'expected'
     shutil.copytree(self.tmp / 'pristine', expected)
     self.apply_patches(expected, self.repo / 'patches')
+    self.brand(expected)
 
     def walk(top):
       return sorted(str(p.relative_to(top)) for p in top.rglob('*')
@@ -315,9 +363,6 @@ class IncrementalTest(unittest.TestCase):
   def test_changed_branding_file(self):
     self.full_build_after('branding/logo.svg', '<svg id="2"/>\n')
 
-  def test_added_branding_file(self):
-    self.full_build_after('branding/mac/new.txt', 'new\n')
-
   def test_removed_branding_file(self):
     self.full_build_after('branding/mac/icon.txt')
 
@@ -326,6 +371,105 @@ class IncrementalTest(unittest.TestCase):
 
   def test_changed_branding_script(self):
     self.full_build_after('scripts/branding.py', 'print(2)\n')
+
+  # --- branding that only grew is re-applied --------------------------------
+
+  def edit_branding(self, old, new):
+    """Replaces `old` with `new` in this commit's branding script."""
+    path = self.repo / 'scripts/branding.py'
+    text = path.read_text()
+    self.assertIn(old, text)
+    path.write_text(text.replace(old, new, 1))
+
+  def test_added_branded_file_stays_incremental(self):
+    # As #678 did: a file added to STRING_FILES, with a comment.
+    self.edit_branding("    'strings/a.grd',\n",
+                       "    'strings/a.grd',\n"
+                       "    # Not a *_chromium_strings file.\n"
+                       "    'strings/b.grd',\n")
+    self.commit('branding')
+    result = self.run_script()
+    self.assert_ok(result)
+    self.assertIn('re-applying', result.stdout)
+    self.assertEqual((self.repo / 'chromium/src/strings/b.grd').read_text(),
+                     '<message>Koan B</message>\n')
+    self.assert_new('chromium/src/strings/b.grd')
+    self.assert_tree_is_head()
+    self.assert_src_is_pristine_plus_patches()
+
+  def test_rebranding_keeps_the_unchanged_files_mtimes(self):
+    self.edit_branding("    'strings/a.grd',\n",
+                       "    'strings/a.grd',\n    'strings/b.grd',\n")
+    self.commit('branding')
+    self.assert_ok(self.run_script())
+    # Already branded or never branded: re-running wrote none of them.
+    self.assert_kept('chromium/src/strings/a.grd', 'chromium/src/logo.svg',
+                     'chromium/src/f1.txt', 'chromium/src/f2.txt',
+                     'chromium/src/f3.txt', 'chromium/src/dir/f4.txt',
+                     'src/foo.cc', 'patches/a.patch', '.cache/ci-toolchain')
+
+  def test_added_branding_asset_stays_incremental(self):
+    self.write('branding/logo_dark.svg', '<svg id="dark"/>\n')
+    self.edit_branding("    'logo.svg': 'logo.svg',\n",
+                       "    'logo.svg': 'logo.svg',\n"
+                       "    'logo_dark.svg': 'logo_dark.svg',\n")
+    self.commit('branding')
+    self.assert_ok(self.run_script())
+    self.assertEqual((self.repo / 'chromium/src/logo_dark.svg').read_text(),
+                     '<svg id="dark"/>\n')
+    self.assert_kept('chromium/src/logo.svg', 'chromium/src/strings/a.grd')
+    self.assert_src_is_pristine_plus_patches()
+
+  def test_added_branding_file_alone_stays_incremental(self):
+    self.write('branding/mac/new.txt', 'new\n')
+    self.commit('branding')
+    self.assert_ok(self.run_script())
+    self.assert_tree_is_head()
+    self.assert_kept('chromium/src/strings/a.grd', 'chromium/src/logo.svg')
+
+  def test_added_lines_in_apply_branding_stay_incremental(self):
+    self.write('scripts/apply_branding.sh',
+               APPLY_BRANDING_SH + 'echo "branded"\n')
+    self.commit('branding')
+    result = self.run_script()
+    self.assert_ok(result)
+    self.assertIn('branded', result.stdout)
+    self.assertTrue(os.access(self.repo / 'scripts/apply_branding.sh',
+                              os.X_OK))
+
+  def test_removed_branded_file_is_a_full_build(self):
+    # Re-running can't unbrand strings/a.grd.
+    result = self.full_build_after_branding("    'strings/a.grd',\n", '')
+    self.assertIn('scripts/branding.py', result.stderr)
+
+  def test_changed_replacement_is_a_full_build(self):
+    self.full_build_after_branding("replace('Chromium', 'Koan')",
+                                   "replace('Chromium', 'Kōan')")
+
+  def test_changed_branding_asset_with_added_lines_is_a_full_build(self):
+    self.write('branding/logo.svg', '<svg id="2"/>\n')
+    self.full_build_after_branding("    'strings/a.grd',\n",
+                                   "    'strings/a.grd',\n"
+                                   "    'strings/b.grd',\n")
+
+  def test_branding_with_another_input_is_a_full_build(self):
+    self.write('scripts/ci/mac_fetch.sh', '# fetch v2\n')
+    self.full_build_after_branding("    'strings/a.grd',\n",
+                                   "    'strings/a.grd',\n"
+                                   "    'strings/b.grd',\n")
+
+  def test_failing_branding_is_a_full_build(self):
+    # Only additions, but the branding fails on the tree.
+    self.full_build_after_branding("    'strings/a.grd',\n",
+                                   "    'strings/a.grd',\n"
+                                   "    'strings/missing.grd',\n")
+
+  def full_build_after_branding(self, old, new):
+    self.edit_branding(old, new)
+    self.commit('branding')
+    result = self.run_script()
+    self.assert_full_build(result)
+    return result
 
   def test_a_changed_file_outside_the_inputs_is_not(self):
     self.write('scripts/other.sh', '# not an input\n')

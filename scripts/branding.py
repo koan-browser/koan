@@ -9,6 +9,12 @@ they live here instead of in patches/: the script is idempotent and re-runs
 cleanly after a Chromium rebase. Files it touches are listed in
 BRANDED_FILES so apply_patches.sh export leaves them out of patches/.
 
+CI's incremental builds re-run the branding on the base run's branded tree
+when the branding changed by additions alone, lines here or files in
+branding/ (scripts/ci/incremental.sh). A re-run can't take branding away, so
+a change that only adds lines yet unbrands something (a new exception in
+PRODUCT_NAME) must also change or delete a line, for a full build.
+
 Linux and macOS share the strings, BRANDING and the in-browser logos. Linux
 adds its desktop icons; macOS adds the app icon: app.icns (iconutil) and the
 asset catalog Assets.car (actool), which Chromium checks in pre-compiled
