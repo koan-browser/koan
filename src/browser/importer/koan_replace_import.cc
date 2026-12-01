@@ -86,8 +86,24 @@ void StageProfileReplace(Profile* profile,
       std::move(done));
 }
 
+void StageProfileRestore(Profile* profile,
+                         base::OnceCallback<void(bool staged)> done) {
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE,
+      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
+       base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+      base::BindOnce(
+          [](base::FilePath user_data_dir, std::string profile) {
+            return WriteProfileRestoreManifest(user_data_dir, profile);
+          },
+          profile->GetPath().DirName(),
+          profile->GetPath().BaseName().AsUTF8Unsafe()),
+      std::move(done));
+}
+
 void FinishProfileReplace(Profile* profile) {
   profile->GetPrefs()->SetBoolean(prefs::kImportReplacePending, false);
+  profile->GetPrefs()->SetBoolean(prefs::kImportReplaceStarted, false);
   base::ThreadPool::PostTask(
       FROM_HERE,
       {base::MayBlock(), base::TaskPriority::BEST_EFFORT,

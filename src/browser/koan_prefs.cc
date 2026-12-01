@@ -101,6 +101,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterListPref(kImportPendingExtensions);
   registry->RegisterDictionaryPref(kImportSource);
   registry->RegisterBooleanPref(kImportReplacePending, false);
+  registry->RegisterBooleanPref(kImportReplaceStarted, false);
   registry->RegisterBooleanPref(kImportRestOffered, false);
   registry->RegisterIntegerPref(kResumedCrashes, 0);
   registry->RegisterTimePref(kLastResumedTime, base::Time());

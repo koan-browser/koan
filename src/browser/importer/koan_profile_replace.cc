@@ -37,6 +37,7 @@ constexpr std::string_view kDataPrefs[] = {
     "folders",
     "import.pending_extensions",
     "import.replace_pending",
+    "import.replace_started",
     "session",
     "space_routing.external_default",
     "space_routing.routes",
@@ -101,6 +102,16 @@ bool WriteDictFile(const base::FilePath& path, const base::DictValue& dict) {
 }
 
 // "<profile>.replaced-<UTC date and time>", unused.
+// Whether `path` is a folder a replace of `profile` kept: in "User Data",
+// named "<profile>.replaced-...".
+bool IsReplacedFolderOf(const base::FilePath& user_data_dir,
+                        const base::FilePath& path,
+                        std::string_view profile) {
+  return path.DirName() == user_data_dir &&
+         path.BaseName().value().starts_with(
+             base::StrCat({profile, ".replaced-"}));
+}
+
 base::FilePath ReplacedDir(const base::FilePath& user_data_dir,
                            std::string_view profile,
                            base::Time now) {
@@ -164,6 +175,29 @@ bool WriteProfileReplaceManifest(const base::FilePath& user_data_dir,
                        base::DictValue().Set("profile", profile));
 }
 
+bool WriteProfileRestoreManifest(const base::FilePath& user_data_dir,
+                                 std::string_view profile) {
+  if (!IsPlainName(profile)) {
+    return false;
+  }
+  std::optional<base::FilePath> restorable;
+  for (const base::Value& entry : ReadRecord(user_data_dir)) {
+    const base::DictValue* dict = entry.GetIfDict();
+    std::optional<base::FilePath> path =
+        dict ? base::ValueToFilePath(dict->Find("path")) : std::nullopt;
+    if (path && !dict->FindBool("done").value_or(false) &&
+        IsReplacedFolderOf(user_data_dir, *path, profile)) {
+      restorable = std::move(path);
+    }
+  }
+  return restorable && base::DirectoryExists(*restorable) &&
+         WriteDictFile(
+             user_data_dir.AppendASCII(kManifestFile),
+             base::DictValue()
+                 .Set("profile", profile)
+                 .Set("restore", restorable->BaseName().AsUTF8Unsafe()));
+}
+
 bool HasProfileReplaceManifest(const base::FilePath& user_data_dir) {
   return base::PathExists(user_data_dir.AppendASCII(kManifestFile));
 }
@@ -197,8 +231,19 @@ ApplyReplaceResult ApplyStagedProfileReplace(
     return fail();
   }
   const base::FilePath profile_dir = user_data_dir.AppendASCII(*profile);
-  const base::FilePath staged = StagedProfileDir(user_data_dir, *profile);
-  if (!base::DirectoryExists(staged) || !base::DirectoryExists(profile_dir)) {
+  // A restore brings back a folder an earlier replace kept.
+  const std::string* restore = manifest->FindString("restore");
+  const base::FilePath staged = restore
+                                    ? user_data_dir.AppendASCII(*restore)
+                                    : StagedProfileDir(user_data_dir, *profile);
+  if ((restore && (!IsPlainName(*restore) ||
+                   !IsReplacedFolderOf(user_data_dir, staged, *profile))) ||
+      !base::DirectoryExists(staged) || !base::DirectoryExists(profile_dir)) {
+    // (Never removes a restore's folder: that is the user's data.)
+    if (restore) {
+      base::WriteFile(user_data_dir.AppendASCII(kFailureFile), "");
+      return ApplyReplaceResult::kFailed;
+    }
     return fail();
   }
   const base::FilePath replaced = ReplacedDir(user_data_dir, *profile, now);
@@ -210,12 +255,27 @@ ApplyReplaceResult ApplyStagedProfileReplace(
     if (!base::Move(replaced, profile_dir)) {
       LOG(ERROR) << "Koan replace: can't move the profile back";
     }
+    if (restore) {
+      base::WriteFile(user_data_dir.AppendASCII(kFailureFile), "");
+      return ApplyReplaceResult::kFailed;
+    }
     return fail();
   }
   base::ListValue record = ReadRecord(user_data_dir);
+  if (restore) {
+    // The restored folder is the profile again: no longer kept.
+    record.EraseIf([&](const base::Value& entry) {
+      const base::DictValue* dict = entry.GetIfDict();
+      std::optional<base::FilePath> path =
+          dict ? base::ValueToFilePath(dict->Find("path")) : std::nullopt;
+      return path && *path == staged;
+    });
+  }
+  // A restore's fresh profile goes at the next start; a replace's own
+  // folder once its import is done.
   record.Append(base::DictValue()
                     .Set("path", base::FilePathToValue(replaced))
-                    .Set("done", false));
+                    .Set("done", restore != nullptr));
   WriteRecord(user_data_dir, std::move(record));
   return ApplyReplaceResult::kApplied;
 }

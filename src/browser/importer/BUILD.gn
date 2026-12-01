@@ -148,6 +148,7 @@ source_set("extensions") {
   ]
   deps = [
     "//chrome/browser/profiles:profile",
+    "//chrome/common:constants",
     "//components/prefs",
     "//components/update_client",
     "//content/public/browser",
@@ -155,6 +156,7 @@ source_set("extensions") {
     "//extensions/browser:crx_installer",
     "//extensions/browser/api/storage",
     "//extensions/common",
+    "//koan/browser:features",
     "//koan/browser:prefs",
     "//net",
     "//net/traffic_annotation",

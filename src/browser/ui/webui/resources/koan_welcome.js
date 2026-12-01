@@ -119,6 +119,10 @@ const gChoices = {
 // searchImported, restart, notes}.
 let gImport = null;
 
+// After a replace (#655) whose import failed or didn't finish, "Restore my
+// previous Koan data": null, 'restoring', 'restarting' or 'failed'.
+let gRestore = null;
+
 // A Chromium-based browser found is picked for the user (the most recently
 // used, its "All profiles" when it has several), until they pick themselves.
 function preselectImportSource(data) {
@@ -239,6 +243,21 @@ function importStep(data) {
       `macOS will ask once for ${name()}'s key, so your passwords and ` +
           'sign-ins come with you.');
   let autoStarted = false;
+  // After a replace: its import didn't finish at an earlier start, or the
+  // remembered browser is gone; the user chose to pick another instead.
+  let choosingAnother = false;
+  const replaceProblem = () => data.mode === 'replaceImport' && !gImport &&
+      !choosingAnother && (data.replaceRetry || !picked()?.saved);
+  const savedName = () => data.savedSourceName || 'your old browser';
+  const restoreButton = () => button('Restore my previous Koan data', {
+    outline: true,
+    busy: gRestore === 'restoring' || gRestore === 'restarting',
+    onClick: () => {
+      gRestore = 'restoring';
+      chrome.send('restorePrevious');
+      gWelcome.refresh('import');
+    },
+  });
   const startImport = () => {
     chrome.send('startImport', [
       Number.parseInt(gChoices.importSource, 10),
@@ -249,6 +268,17 @@ function importStep(data) {
     id: 'import',
     icon: 'hard-drive-download',
     get title() {
+      if (gRestore === 'restarting') {
+        return 'Koan is restarting';
+      }
+      if (gRestore === 'failed') {
+        return 'Koan couldn\'t restore your data';
+      }
+      if (replaceProblem()) {
+        return data.replaceRetry ?
+            `The import from ${savedName()} didn't finish` :
+            `${savedName()}'s data isn't there any more`;
+      }
       switch (gImport?.state) {
         case 'waiting':
           return `Quit ${name()} to continue`;
@@ -264,6 +294,22 @@ function importStep(data) {
       return 'Bring your stuff along';
     },
     get description() {
+      if (gRestore === 'restarting') {
+        return 'It comes back with your Koan data as it was before.';
+      }
+      if (gRestore === 'failed') {
+        return 'Nothing changed. Try the import again, or pick a browser.';
+      }
+      if (replaceProblem()) {
+        return 'Your previous Koan data is kept. Restore it, or ' +
+            (picked()?.saved ? 'try the import again.' :
+                               'pick a browser to import from.');
+      }
+      if (data.mode === 'replaceImport' && gImport?.state === 'done' &&
+          !gImport.succeeded) {
+        return `Nothing came along from ${name()}. Your previous Koan ` +
+            'data is kept: restore it, or try again.';
+      }
       switch (gImport?.state) {
         case 'waiting':
           return `${name()} is still open. Quit it, and the import starts ` +
@@ -285,6 +331,9 @@ function importStep(data) {
     render(body, card, welcome) {
       // After a replace's restart (#655): the remembered browser's import,
       // by itself, with everything.
+      if (replaceProblem() || gRestore) {
+        return;
+      }
       if (data.mode === 'replaceImport' && !gImport && !autoStarted &&
           picked()?.saved) {
         autoStarted = true;
@@ -377,6 +426,30 @@ function importStep(data) {
       }
     },
     foot(welcome) {
+      if (gRestore === 'restoring' || gRestore === 'restarting') {
+        return [restoreButton()];
+      }
+      if (replaceProblem()) {
+        return [
+          restoreButton(),
+          el('span', {className: 'spacer'}),
+          picked()?.saved ?
+              button('Try again', {
+                primary: true,
+                onClick: () => {
+                  choosingAnother = true;
+                  startImport();
+                },
+              }) :
+              button('Choose a browser', {
+                primary: true,
+                onClick: () => {
+                  choosingAnother = true;
+                  welcome.refresh('import');
+                },
+              }),
+        ];
+      }
       const back = button(
           'Back', {iconBefore: 'arrow-left', onClick: () => welcome.back()});
       const spacer = el('span', {className: 'spacer'});
@@ -410,7 +483,7 @@ function importStep(data) {
             return [back, spacer, next('Next')];
           }
           return [
-            back,
+            data.mode === 'replaceImport' ? restoreButton() : back,
             spacer,
             skip,
             button('Try again', {
@@ -1103,6 +1176,10 @@ async function start() {
         'Cancel';
   }
   gWelcome = new Welcome(getSteps(data));
+  addWebUiListener('restore-changed', state => {
+    gRestore = state;
+    gWelcome.refresh('import');
+  });
   addWebUiListener('replace-changed', state => {
     gReplace = state;
     gWelcome.refresh('replace');

@@ -1904,6 +1904,17 @@ user data folder until the import after the restart has succeeded and
 Koan has started once more; then it is deleted. If the swap at the restart
 fails, Koan's data stays as it was.
 
+If the import after the restart fails, or hasn't finished by the next
+start (Koan quit or crashed meanwhile, or Helium's folder is gone), the
+welcome says so and offers **Restore my previous Koan data**: Koan restarts
+and swaps the kept folder back, all or nothing, as if the replace never
+happened. **Try again** (or **Choose a browser** when Helium's data isn't
+there any more) imports again instead.
+
+Koan's own uBlock Origin is installed as a fresh profile starts; the import
+waits for it (up to 30 seconds) before it restores the source's uBlock Origin
+filters and settings into it, so they come along at once.
+
 Users who switched before Koan brought extensions, sign-ins, tabs and
 settings see a card once: "Bring the rest from Helium: extensions,
 sign-ins, tabs and settings", whose button opens the same confirmation.

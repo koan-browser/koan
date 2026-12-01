@@ -50,6 +50,9 @@ class SourceQuitWaiter;
 // - replaceWith, cancelReplace: "Replace with <browser>'s data" (#655), in
 //   the replace modes (KoanWelcomeMode): once the browser has quit, stages
 //   the replace and restarts Koan; each step is sent as "replace-changed".
+// - restorePrevious: after a replace (kReplaceImport) whose import failed or
+//   didn't finish, "Restore my previous Koan data": stages the folder the
+//   replace kept and restarts Koan; sent as "restore-changed".
 // - finish, skip: close the screen (KoanWelcomeHost).
 // - startWindowDrag, endWindowDrag: the window around the page.
 // Only for the first-run screen (a page with a KoanWelcomeHost): the page
@@ -95,6 +98,8 @@ class KoanWelcomeHandler : public content::WebUIMessageHandler {
   void ResolveDefaultBrowser(base::Value callback_id,
                              shell_integration::DefaultWebClientState state);
   void HandleReplaceWith(const base::ListValue& args);
+  void HandleRestorePrevious(const base::ListValue& args);
+  void OnRestoreStaged(bool staged);
   void HandleCancelReplace(const base::ListValue& args);
   void StageReplace();
   void OnReplaceStaged(bool staged);
@@ -135,6 +140,8 @@ class KoanWelcomeHandler : public content::WebUIMessageHandler {
   std::unique_ptr<importer::SourceQuitWaiter> replace_waiter_;
   // The replace's import ended well: the replace is finished (once).
   bool replace_finished_ = false;
+  // "Restore my previous Koan data" was asked for.
+  bool restoring_ = false;
   // Waits for the search engines to load (first run: maybe not yet).
   base::CallbackListSubscription engines_loaded_;
   // The page's getWelcomeData request, until it is answered.

@@ -154,4 +154,74 @@ TEST(KoanProfileReplaceTest, OnlyPlainProfileNames) {
             ApplyStagedProfileReplace(user_data, Noon()));
 }
 
+// "Restore my previous Koan data": the import after a replace failed, so the
+// replaced folder comes back, all or nothing; the fresh profile is kept,
+// done, and goes at the next start.
+TEST(KoanProfileReplaceTest, RestoresThePreviousProfile) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath user_data = temp.GetPath();
+  // Nothing replaced: nothing to restore.
+  EXPECT_FALSE(WriteProfileRestoreManifest(user_data, "Default"));
+  Write(user_data.AppendASCII("Default/Bookmarks"), "koan's");
+  Write(StagedProfileDir(user_data, "Default").AppendASCII("Preferences"),
+        "fresh");
+  ASSERT_TRUE(WriteProfileReplaceManifest(user_data, "Default"));
+  ASSERT_EQ(ApplyReplaceResult::kApplied,
+            ApplyStagedProfileReplace(user_data, Noon()));
+  const base::FilePath replaced =
+      user_data.AppendASCII("Default.replaced-20261201-120000");
+
+  // The restore, staged, then applied at a later start.
+  ASSERT_TRUE(WriteProfileRestoreManifest(user_data, "Default"));
+  EXPECT_TRUE(HasProfileReplaceManifest(user_data));
+  base::Time later;
+  ASSERT_TRUE(base::Time::FromUTCString("1 Dec 2026 12:05:00", &later));
+  EXPECT_EQ(ApplyReplaceResult::kApplied,
+            ApplyStagedProfileReplace(user_data, later));
+  EXPECT_EQ("koan's", Read(user_data.AppendASCII("Default/Bookmarks")));
+  EXPECT_FALSE(base::PathExists(replaced));
+  const base::FilePath fresh =
+      user_data.AppendASCII("Default.replaced-20261201-120500");
+  EXPECT_EQ("fresh", Read(fresh.AppendASCII("Preferences")));
+  EXPECT_FALSE(TakeProfileReplaceFailure(user_data));
+  // The fresh profile goes at the next start; nothing left to restore.
+  EXPECT_EQ(std::vector<base::FilePath>{fresh},
+            TakeReplacedProfilesToDelete(user_data));
+  EXPECT_FALSE(WriteProfileRestoreManifest(user_data, "Default"));
+}
+
+// A restore whose folder is gone (deleted by hand) changes nothing, says so,
+// and never removes anything; a replace that is done can't be restored.
+TEST(KoanProfileReplaceTest, RestoreFailureLeavesTheProfileAsItWas) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath user_data = temp.GetPath();
+  Write(user_data.AppendASCII("Default/Bookmarks"), "koan's");
+  Write(StagedProfileDir(user_data, "Default").AppendASCII("Preferences"),
+        "fresh");
+  ASSERT_TRUE(WriteProfileReplaceManifest(user_data, "Default"));
+  ASSERT_EQ(ApplyReplaceResult::kApplied,
+            ApplyStagedProfileReplace(user_data, Noon()));
+  const base::FilePath replaced =
+      user_data.AppendASCII("Default.replaced-20261201-120000");
+  ASSERT_TRUE(WriteProfileRestoreManifest(user_data, "Default"));
+  ASSERT_TRUE(base::DeletePathRecursively(replaced));
+  EXPECT_EQ(ApplyReplaceResult::kFailed,
+            ApplyStagedProfileReplace(user_data, Noon()));
+  EXPECT_EQ("fresh", Read(user_data.AppendASCII("Default/Preferences")));
+  EXPECT_TRUE(TakeProfileReplaceFailure(user_data));
+
+  // Another replace, then done: its folder is no longer offered.
+  Write(StagedProfileDir(user_data, "Default").AppendASCII("Preferences"),
+        "fresher");
+  ASSERT_TRUE(WriteProfileReplaceManifest(user_data, "Default"));
+  base::Time later;
+  ASSERT_TRUE(base::Time::FromUTCString("1 Dec 2026 12:10:00", &later));
+  ASSERT_EQ(ApplyReplaceResult::kApplied,
+            ApplyStagedProfileReplace(user_data, later));
+  MarkProfileReplaceDone(user_data);
+  EXPECT_FALSE(WriteProfileRestoreManifest(user_data, "Default"));
+}
+
 }  // namespace koan::importer

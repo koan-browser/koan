@@ -2461,6 +2461,7 @@ IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
   open_as("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
   base::RunLoop().RunUntilIdle();
   EXPECT_TRUE(closer->closed().empty());
+}
 
 // "Replace with Helium's data" (#655): the whole profile folder is staged and
 // swapped in at the next start; Koan's own settings stay, its data goes, the

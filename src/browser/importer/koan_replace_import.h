@@ -38,6 +38,13 @@ void StageProfileReplace(Profile* profile,
 // longer waits for it, and the folder it replaced may go at the next start.
 void FinishProfileReplace(Profile* profile);
 
+// On the UI thread, when the replace's import failed or didn't finish:
+// "Restore my previous Koan data" stages the folder the replace kept to come
+// back at the next start (koan_profile_replace.h), then runs `done` with
+// whether it could. The caller restarts Koan.
+void StageProfileRestore(Profile* profile,
+                         base::OnceCallback<void(bool staged)> done);
+
 // At startup, before any profile loads (blocking; koan_import_main_parts.h):
 // swaps in a staged replace, and returns the folders of replaces that are
 // done, for the caller to delete in the background.

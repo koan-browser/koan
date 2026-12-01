@@ -50,7 +50,16 @@ base::DictValue KeptPreferences(const base::DictValue& prefs);
 bool WriteProfileReplaceManifest(const base::FilePath& user_data_dir,
                                  std::string_view profile);
 
-// Whether a replace is staged (a manifest).
+// "Restore my previous Koan data" (#655): when the import after a replace
+// fails or doesn't finish, the folder it replaced comes back at the next
+// start, with the same all-or-nothing swap; the fresh profile is kept beside
+// it, done, and goes at the start after. Writes the manifest for `profile`'s
+// last replaced folder that isn't done; false if there is none (or it is
+// gone), or the manifest can't be written.
+bool WriteProfileRestoreManifest(const base::FilePath& user_data_dir,
+                                 std::string_view profile);
+
+// Whether a replace or a restore is staged (a manifest).
 bool HasProfileReplaceManifest(const base::FilePath& user_data_dir);
 
 // Removes a staged replace of `profile`, manifest and all.
@@ -69,8 +78,9 @@ enum class ApplyReplaceResult {
 
 // At startup, before any profile loads: swaps in a staged replace, keeping
 // the profile's own folder as "<profile>.replaced-<date of `now`>"
-// (recorded). The manifest is removed either way, so a failure isn't tried
-// at every start.
+// (recorded); or, for a staged restore, swaps the replaced folder back,
+// keeping the fresh profile the same way, as done. The manifest is removed
+// either way, so a failure isn't tried at every start.
 ApplyReplaceResult ApplyStagedProfileReplace(
     const base::FilePath& user_data_dir,
     base::Time now);

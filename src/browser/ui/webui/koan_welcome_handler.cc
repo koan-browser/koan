@@ -201,6 +201,7 @@ void KoanWelcomeHandler::RegisterMessages() {
   add("setDefaultBrowser", &KoanWelcomeHandler::HandleSetDefaultBrowser);
   add("replaceWith", &KoanWelcomeHandler::HandleReplaceWith);
   add("cancelReplace", &KoanWelcomeHandler::HandleCancelReplace);
+  add("restorePrevious", &KoanWelcomeHandler::HandleRestorePrevious);
   add("setSearchEngine", &KoanWelcomeHandler::HandleSetSearchEngine);
   add("finish", &KoanWelcomeHandler::HandleFinish);
   add("skip", &KoanWelcomeHandler::HandleSkip);
@@ -346,6 +347,20 @@ void KoanWelcomeHandler::ResolveWelcomeData() {
   const base::Value callback_id = std::move(*callback_id_);
   callback_id_.reset();
 
+  // After a replace (#655): if its import was shown at an earlier start and
+  // is still pending, it didn't finish, and the page offers to restore the
+  // previous data.
+  // (A copy: setting a pref below may move the source's dictionary.)
+  const std::string* saved =
+      profile_->GetPrefs()->GetDict(prefs::kImportSource).FindString("name");
+  const std::string saved_name = saved ? *saved : std::string();
+  bool replace_retry = false;
+  if (Mode() == KoanWelcomeMode::kReplaceImport) {
+    PrefService* prefs = profile_->GetPrefs();
+    replace_retry = prefs->GetBoolean(prefs::kImportReplaceStarted);
+    prefs->SetBoolean(prefs::kImportReplaceStarted, true);
+  }
+
   base::ListValue rows;
   const base::DictValue& overrides =
       profile_->GetPrefs()->GetDict(prefs::kShortcuts);
@@ -381,6 +396,9 @@ void KoanWelcomeHandler::ResolveWelcomeData() {
       callback_id, EngineData()
                        .Set("isMac", static_cast<bool>(BUILDFLAG(IS_MAC)))
                        .Set("mode", ModeName(Mode()))
+                       .Set("replaceRetry", replace_retry)
+                       // The remembered browser's name, found or not.
+                       .Set("savedSourceName", saved_name)
                        .Set("shortcutRows", std::move(rows))
                        .Set("importSources", ImportSourceRows())
                        .Set("themePicker", std::move(theme_picker)));
@@ -652,6 +670,37 @@ void KoanWelcomeHandler::HandleReplaceWith(const base::ListValue& args) {
                      base::Unretained(this), "waiting"),
       base::BindOnce(&KoanWelcomeHandler::StageReplace,
                      base::Unretained(this)));
+}
+
+void KoanWelcomeHandler::HandleRestorePrevious(const base::ListValue& args) {
+  // Only after a replace, and never while its import runs.
+  if (Mode() != KoanWelcomeMode::kReplaceImport || replace_finished_ ||
+      (one_click_ &&
+       one_click_->state() != importer::OneClickImport::State::kDone)) {
+    return;
+  }
+  // (Once: the page shows it restoring.)
+  if (std::exchange(restoring_, true)) {
+    return;
+  }
+  if (IsJavascriptAllowed()) {
+    FireWebUIListener("restore-changed", base::Value("restoring"));
+  }
+  importer::StageProfileRestore(
+      profile_, base::BindOnce(&KoanWelcomeHandler::OnRestoreStaged,
+                               weak_factory_.GetWeakPtr()));
+}
+
+void KoanWelcomeHandler::OnRestoreStaged(bool staged) {
+  restoring_ = staged;
+  if (IsJavascriptAllowed()) {
+    FireWebUIListener("restore-changed",
+                      base::Value(staged ? "restarting" : "failed"));
+  }
+  if (staged) {
+    // The next start swaps the previous profile back in.
+    importer::RestartToFinishImport();
+  }
 }
 
 void KoanWelcomeHandler::HandleCancelReplace(const base::ListValue& args) {
