@@ -249,15 +249,19 @@ function importStep(data) {
   const replaceProblem = () => data.mode === 'replaceImport' && !gImport &&
       !choosingAnother && (data.replaceRetry || !picked()?.saved);
   const savedName = () => data.savedSourceName || 'your old browser';
-  const restoreButton = () => button('Restore my previous Koan data', {
-    outline: true,
-    busy: gRestore === 'restoring' || gRestore === 'restarting',
-    onClick: () => {
-      gRestore = 'restoring';
-      chrome.send('restorePrevious');
-      gWelcome.refresh('import');
-    },
-  });
+  const restoreButton = () => {
+    const element = button('Restore my previous Koan data', {
+      outline: true,
+      busy: gRestore === 'restoring' || gRestore === 'restarting',
+      onClick: () => {
+        gRestore = 'restoring';
+        chrome.send('restorePrevious');
+        gWelcome.refresh('import');
+      },
+    });
+    element.dataset.restore = '';
+    return element;
+  };
   const startImport = () => {
     chrome.send('startImport', [
       Number.parseInt(gChoices.importSource, 10),
@@ -424,6 +428,12 @@ function importStep(data) {
       if (source.keychainNote) {
         body.append(keychainNote());
       }
+    },
+    // After a replace whose import can't run: Restore, which brings back
+    // what the user had, has the keyboard.
+    focus(card) {
+      return replaceProblem() ? card.querySelector('.step-foot [data-restore]') :
+                                null;
     },
     foot(welcome) {
       if (gRestore === 'restoring' || gRestore === 'restarting') {

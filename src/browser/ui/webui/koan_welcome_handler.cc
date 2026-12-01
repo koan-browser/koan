@@ -356,9 +356,16 @@ void KoanWelcomeHandler::ResolveWelcomeData() {
   const std::string saved_name = saved ? *saved : std::string();
   bool replace_retry = false;
   if (Mode() == KoanWelcomeMode::kReplaceImport) {
-    PrefService* prefs = profile_->GetPrefs();
-    replace_retry = prefs->GetBoolean(prefs::kImportReplaceStarted);
-    prefs->SetBoolean(prefs::kImportReplaceStarted, true);
+    // Read and set once per run: a reload of the page (or a second request)
+    // in the same run is still the import's first try.
+    static bool read_this_run = false;
+    static bool retry_this_run = false;
+    if (!std::exchange(read_this_run, true)) {
+      PrefService* prefs = profile_->GetPrefs();
+      retry_this_run = prefs->GetBoolean(prefs::kImportReplaceStarted);
+      prefs->SetBoolean(prefs::kImportReplaceStarted, true);
+    }
+    replace_retry = retry_this_run;
   }
 
   base::ListValue rows;
