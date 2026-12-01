@@ -2497,7 +2497,8 @@ IN_PROC_BROWSER_TEST_F(KoanProfileReplaceBrowserTest,
                        PRE_PRE_ReplacesTheProfile) {
   Bookmarks()->AddURL(Bookmarks()->bookmark_bar_node(), 0, u"Koan only",
                       GURL("https://koan-only.example/"));
-  profile()->GetPrefs()->SetString(prefs::kLookMode, "light");
+  profile()->GetPrefs()->SetString(prefs::kNewTabPage,
+                                   prefs::kNewTabPageChromium);
   base::test::TestFuture<bool> staged;
   importer::StageProfileReplace(profile(), FindHelium(u"Personal"),
                                 staged.GetCallback());
@@ -2512,7 +2513,8 @@ IN_PROC_BROWSER_TEST_F(KoanProfileReplaceBrowserTest,
 IN_PROC_BROWSER_TEST_F(KoanProfileReplaceBrowserTest, PRE_ReplacesTheProfile) {
   EXPECT_TRUE(
       Bookmarks()->GetNodesByURL(GURL("https://koan-only.example/")).empty());
-  EXPECT_EQ("light", profile()->GetPrefs()->GetString(prefs::kLookMode));
+  EXPECT_EQ(prefs::kNewTabPageChromium,
+            profile()->GetPrefs()->GetString(prefs::kNewTabPage));
   EXPECT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kImportReplacePending));
   EXPECT_EQ("fixture-local",
             ReadInOwnProfile("localStorage.getItem('koan-import')"));
