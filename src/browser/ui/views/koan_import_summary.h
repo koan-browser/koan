@@ -40,7 +40,8 @@ class ExtensionTabCloser {
   virtual ~ExtensionTabCloser() = default;
   // The names of the extensions whose tabs it closed, each once, in order.
   virtual std::vector<std::string> closed() const = 0;
-  // Runs `on_closed` each time it closes one.
+  // Runs `on_closed` each time it closes one, on a posted task, and only
+  // while the closer lives: never once it is destroyed.
   virtual void SetOnClosed(base::RepeatingClosure on_closed) = 0;
 };
 

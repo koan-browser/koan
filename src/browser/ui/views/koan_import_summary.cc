@@ -143,9 +143,16 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
           FROM_HERE,
           base::BindOnce(&CloseTab, inserted.contents->GetWeakPtr()));
     }
+    // Through a weak pointer: the closer may be gone by then (its grace
+    // ended, the profile went), and with it what `on_closed_` points at.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ExtensionTabCloserImpl::RunOnClosed,
+                                  weak_factory_.GetWeakPtr()));
+  }
+
+  void RunOnClosed() {
     if (on_closed_) {
-      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
-                                                               on_closed_);
+      on_closed_.Run();
     }
   }
   void OnTabStripModelDestroyed(TabStripModel* model) override {
@@ -159,6 +166,7 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
       browsers_{this};
   base::ScopedObservation<Profile, ProfileObserver> profile_{this};
   std::set<raw_ptr<TabStripModel, SetExperimental>> watched_;
+  base::WeakPtrFactory<ExtensionTabCloserImpl> weak_factory_{this};
 };
 
 }  // namespace
@@ -191,7 +199,8 @@ void ShowExtensionImportSummary(Profile* profile,
   if (show_now) {
     ShowExtensionImportSummary(profile, summary->result);
   }
-  // Unretained: `summary` owns the closer, which runs it.
+  // Unretained: `summary` owns the closer, which runs it only while it lives
+  // (posted through its own weak pointer).
   closer->SetOnClosed(base::BindRepeating(
       [](SummaryWithCloser* summary) {
         summary->result.welcome_closed = summary->closer->closed();

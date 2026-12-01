@@ -62,6 +62,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -2421,6 +2422,43 @@ IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
                u"Closed the tabs Welcome Test opened on install.") !=
            std::u16string::npos;
   })) << LastExtensionImportSummaryForTesting();
+}
+
+// The closer's callback after a close runs on a posted task, only while the
+// closer lives: one destroyed first (its grace ended, its profile went) never
+// runs it, which owns what it would touch (#700's review).
+IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
+                       TabCloserCallbackNeedsTheCloser) {
+  int runs = 0;
+  const auto open_as = [&](std::string_view id) {
+    containers::ScopedExtensionCall call(id);
+    chrome::AddTabAt(browser(), GURL("about:blank#opened-on-install"), -1,
+                     /*foreground=*/false);
+  };
+  const int tabs = browser()->GetTabStripModel()->count();
+
+  // Alive: the tab goes, the callback runs.
+  std::unique_ptr<ExtensionTabCloser> closer = CloseTabsOpenedOnInstall(
+      browser()->GetProfile(), {{kExtensionId, "Test"}});
+  closer->SetOnClosed(base::BindLambdaForTesting([&] { ++runs; }));
+  open_as(kExtensionId);
+  EXPECT_TRUE(base::test::RunUntil([&] { return runs == 1; }));
+  EXPECT_TRUE(base::test::RunUntil(
+      [&] { return browser()->GetTabStripModel()->count() == tabs; }));
+  EXPECT_EQ(std::vector<std::string>{"Test"}, closer->closed());
+
+  // Destroyed before its posted callback: it never runs.
+  open_as(kExtensionId);
+  closer.reset();
+  base::RunLoop().RunUntilIdle();
+  EXPECT_EQ(1, runs);
+
+  // Another extension's tab is left alone.
+  closer = CloseTabsOpenedOnInstall(browser()->GetProfile(),
+                                    {{kExtensionId, "Test"}});
+  open_as("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+  base::RunLoop().RunUntilIdle();
+  EXPECT_TRUE(closer->closed().empty());
 }
 
 }  // namespace koan
