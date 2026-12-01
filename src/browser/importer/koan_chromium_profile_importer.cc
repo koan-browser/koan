@@ -44,6 +44,7 @@
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
+#include "extensions/browser/extension_registry.h"
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
 #include "koan/browser/importer/koan_chromium_settings_reader.h"
 #include "koan/browser/importer/koan_chromium_settings_writer.h"
@@ -649,13 +650,14 @@ struct ExtensionsWrite {
   bool as_item = false;
   // Each source profile's store extensions (ids), in order.
   std::vector<std::set<std::string>> source_ids;
+  // Closes the pages they open on install (#697).
+  std::unique_ptr<ExtensionTabCloser> tab_closer;
   ExtensionImportResult result;
 };
 
 void WriteNextExtensions(std::unique_ptr<ExtensionsWrite> write,
                          ExtensionImportResult written) {
   ExtensionImportResult& result = write->result;
-  result.brought += written.brought;
   // A name once (an extension in several source profiles).
   const auto add = [](std::vector<std::string>& from,
                       std::vector<std::string>& into) {
@@ -668,6 +670,10 @@ void WriteNextExtensions(std::unique_ptr<ExtensionsWrite> write,
   add(written.pending, result.pending);
   add(written.not_in_store, result.not_in_store);
   add(written.not_brought, result.not_brought);
+  // An extension in several source profiles is brought for each: counted
+  // once (#696).
+  add(written.brought_ids, result.brought_ids);
+  add(written.welcome_closed, result.welcome_closed);
   add(written.installed_ids, result.installed_ids);
   ImportRun& run = *write->run;
   Profile* profile = run.profile.get();
@@ -693,7 +699,9 @@ void WriteNextExtensions(std::unique_ptr<ExtensionsWrite> write,
       }
     }
     TurnOffMissingExtensions(profile, run.targets, installed);
-    ShowExtensionImportSummary(profile, result);
+    // Shown again if a page opened a moment after its install is closed.
+    ShowExtensionImportSummary(profile, std::move(result),
+                               std::move(write->tab_closer));
   }
   if (run.host) {
     if (write->as_item) {
@@ -723,16 +731,25 @@ void WriteExtensionsThenEnd(std::unique_ptr<ImportRun> run) {
   // uBlock Origin is shared too: one restore, the first source profile's
   // (Local State's order: the last used first).
   bool ublock = false;
+  // The pages of those the import installs (not those Koan has) are closed.
+  std::map<std::string, std::string> installing;
+  const extensions::ExtensionRegistry* registry =
+      extensions::ExtensionRegistry::Get(run->profile.get());
   for (SourceProfileData& source : run->data.profiles) {
     std::set<std::string>& ids = write->source_ids.emplace_back();
     for (const ImportedExtension& extension : source.extensions.store) {
       ids.insert(extension.id);
+      if (!registry->GetInstalledExtension(extension.id)) {
+        installing.emplace(extension.id, extension.name);
+      }
     }
     if (ublock) {
       source.extensions.ublock.reset();
     }
     ublock = ublock || source.extensions.ublock.has_value();
   }
+  write->tab_closer =
+      CloseTabsOpenedOnInstall(run->profile.get(), std::move(installing));
   write->run = std::move(run);
   WriteNextExtensions(std::move(write), ExtensionImportResult());
 }

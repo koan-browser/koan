@@ -190,12 +190,14 @@ std::optional<ImportedExtension> PendingExtensionFromDict(
 
 // The summary of an extension import: how many came, which are still to
 // come (Koan tries again at its next start), which aren't in the Chrome Web
-// Store, and which didn't come for another reason (each "Name (why)").
+// Store, which didn't come for another reason (each "Name (why)"), and
+// whose tabs opened on install were closed (#697).
 std::u16string ExtensionImportSummary(
     size_t brought,
     base::span<const std::string> pending,
     base::span<const std::string> not_in_store,
-    base::span<const std::string> not_brought);
+    base::span<const std::string> not_brought,
+    base::span<const std::string> welcome_closed = {});
 
 // --- Blocking ---
 

@@ -225,6 +225,7 @@ source_set("importer") {
     "//components/search_engines",
     "//components/translate/core/browser:translate_pref_names",
     "//content/public/browser",
+    "//extensions/browser",
     "//koan/browser:features",
     "//koan/browser:prefs",
     "//koan/browser/containers:partition",

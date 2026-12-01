@@ -46,8 +46,9 @@ struct ExtensionImportResult {
   ExtensionImportResult& operator=(ExtensionImportResult&&);
   ~ExtensionImportResult();
 
-  // Installed now, or already in Koan.
-  size_t brought = 0;
+  // The ids brought: installed now, already in Koan, or Koan's uBlock Origin
+  // given the source's settings. Each once: the summary counts them (#696).
+  std::vector<std::string> brought_ids;
   // The ids this import installed (not those Koan had): what
   // TurnOffMissingExtensions() may turn off in a Koan profile.
   std::vector<std::string> installed_ids;
@@ -59,6 +60,8 @@ struct ExtensionImportResult {
   // Koan's uBlock Origin was removed or has the user's own settings, kept
   // for later too long).
   std::vector<std::string> not_brought;
+  // Names: those whose tabs opened on install were closed (#697).
+  std::vector<std::string> welcome_closed;
 };
 
 using ExtensionImportDone = base::OnceCallback<void(ExtensionImportResult)>;
