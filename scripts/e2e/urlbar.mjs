@@ -380,16 +380,20 @@ if (closeInfo) await click(closeInfo);
 // Zen's site data button (the sliders) toggles the same site panel, Zen's
 // header row on top (#701).
 vs = await views();
-await click(pillButton(SITE_DATA));
-vs = await views();
-check('The sliders button opens the site panel, with Zen\'s header row',
-      shown(vs, 'PageInfoBubbleView') && shown(vs, 'KoanSitePanelActionsView'));
-check('...whose Extensions row is there',
-      vs.some(v => v.shown && v.path.includes('PageInfoMainView') &&
-          v.p.TooltipText === 'Extensions'));
-await click(pillButton(SITE_DATA));
-vs = await views();
-check('...and a second click closes it', !shown(vs, 'PageInfoBubbleView'));
+if (pillButton(SITE_DATA)) {
+  await click(pillButton(SITE_DATA));
+  vs = await views();
+  check('The sliders button opens the site panel, with Zen\'s header row',
+        shown(vs, 'PageInfoBubbleView') && shown(vs, 'KoanSitePanelActionsView'));
+  check('...whose Extensions row is there',
+        vs.some(v => v.shown && v.path.includes('PageInfoMainView') &&
+            v.p.TooltipText === 'Extensions'));
+  await click(pillButton(SITE_DATA));
+  vs = await views();
+  check('...and a second click closes it', !shown(vs, 'PageInfoBubbleView'));
+} else {
+  check('The pill has the sliders button', false);
+}
 
 // --- Editing (the behaviour setting) ------------------------------------------
 vs = await views();
