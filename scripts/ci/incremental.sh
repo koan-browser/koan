@@ -28,7 +28,9 @@
 #    Xcode and SDK; stored in .cache/ci-toolchain by the fetch) does: the
 #    tree has no .git to undo branding or the fetch's steps with, and a new
 #    Chromium or SDK is a full build anyway. Except branding that only grew
-#    (see below);
+#    (see below). KOAN_TOOLCHAIN=any skips the toolchain check, for a caller
+#    that compiles only a few files (mac_compile_changed.sh): there another
+#    SDK costs minutes, not hours;
 # 3. lets git restore what differs from this commit (git status against
 #    the checkout's index), so only those files get a new mtime, and
 #    deletes the base's files this commit doesn't have;
@@ -132,7 +134,7 @@ if [[ -n $changed_inputs ]]; then
     exit 3
   fi
 fi
-if [[ "$(cat .cache/ci-toolchain 2>/dev/null)" != "$KOAN_TOOLCHAIN" ]]; then
+if [[ $KOAN_TOOLCHAIN != any && "$(cat .cache/ci-toolchain 2>/dev/null)" != "$KOAN_TOOLCHAIN" ]]; then
   echo "run $BASE built with '$(cat .cache/ci-toolchain 2>/dev/null)', not '$KOAN_TOOLCHAIN': a full build" >&2
   exit 3
 fi

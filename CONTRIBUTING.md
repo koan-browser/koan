@@ -207,7 +207,8 @@ Mac, so it catches Mac-only build errors.
 
   Pull requests from forks are never built automatically. On every pull
   request, `ci.yml` lints the workflows (actionlint) and scripts
-  (shellcheck), which is the cheap check for changes to the Mac build.
+  (shellcheck), which is the cheap check for changes to the Mac build, and
+  `mac-compile.yml` compiles the C++ files it changes for the Mac (below).
 - The nightly is skipped when nothing that goes into the app (`src/`,
   `patches/`, `branding/`, `build/`, `scripts/`, `CHROMIUM_VERSION`, the
   macOS workflows) changed since the commit the `nightly` release was built
@@ -310,6 +311,17 @@ pull request. It checks that:
 - every patch applies to the Chromium revision in `CHROMIUM_VERSION`;
 - the Python unit tests (the branding rules) pass;
 - clang-format, shellcheck and `node --check` find no problems.
+
+When a pull request changes C++ in `src/` or a patch, "Mac compile (changed
+files)" ([`mac-compile.yml`](.github/workflows/mac-compile.yml)) compiles
+the changed files on a macOS runner with the Mac build's own flags, on top
+of the newest nightly's tree and `out/Koan` (11-16 minutes). It catches
+code that only the Mac rejects, such as a helper used only under
+`BUILDFLAG(IS_LINUX)` that is unused or unreachable on the Mac under
+`-Werror` (#598, #705). It doesn't link, and it compiles at most 60 files:
+the changed sources, a changed header's own `.cc`/`.mm` and its direct
+includers in `src/`, and the upstream files changed patches touch
+([`.agent/notes/macos-ci.md`](.agent/notes/macos-ci.md), "Mac compile check").
 
 CI builds Chromium on Linux only for the nightly Flatpak and for a pull
 request a maintainer labels `linux-build`. Those builds also build
