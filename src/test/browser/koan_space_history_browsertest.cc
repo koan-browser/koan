@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "base/memory/raw_ptr.h"
 #include "base/run_loop.h"
@@ -233,6 +234,70 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
   EXPECT_TRUE(Suggests(u"work.ex", "work.example"));
   spaces_->SwitchTo(work_space_);
   EXPECT_TRUE(Suggests(u"home.ex", "home.example"));
+}
+
+// The URL bar suggests the root of a host whose pages match what is typed
+// even when the root was never visited (HistoryURLProvider's shorter
+// suggestion): it shows where the host's pages do, until it is visited
+// itself (#724: work.example's root was suggested in the first Space).
+IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
+                       AHostsRootShowsWhereItsPagesDo) {
+  ASSERT_NO_FATAL_FAILURE(VisitInTwoProfiles());
+  SpaceHistoryIndex* index = SpaceHistoryIndex::For(profile());
+  const GURL work_root = work_url_.GetWithEmptyPath();
+  const GURL home_root = home_url_.GetWithEmptyPath();
+  EXPECT_TRUE(index->ShowsPage(work_root, work_));
+  EXPECT_FALSE(index->ShowsPage(work_root, ""));
+  EXPECT_TRUE(index->ShowsPage(home_root, ""));
+  EXPECT_FALSE(index->ShowsPage(home_root, work_));
+
+  spaces_->SwitchTo(first_);
+  EXPECT_FALSE(Suggests(u"work.ex", "work.example"));
+
+  // Visited without a profile, the root is the default profile's own page.
+  history::HistoryAddPageArgs args;
+  args.url = work_root;
+  args.time = base::Time::Now();
+  args.redirects = {work_root};
+  args.transition = ui::PAGE_TRANSITION_TYPED;
+  history()->AddPage(args);
+  EXPECT_TRUE(
+      base::test::RunUntil([&] { return index->ShowsPage(work_root, ""); }));
+  EXPECT_FALSE(index->ShowsPage(work_root, work_));
+  EXPECT_FALSE(index->ShowsPage(work_url_, ""));
+}
+
+// The index read at start keeps a root the default profile visited in
+// another address variant (www., https) than the profile's pages: the key
+// merges them.
+IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
+                       PRE_ARootVariantVisitedWithoutAProfileStays) {
+  const std::string work = AddProfile(u"Work");
+  ASSERT_FALSE(work.empty());
+  for (const auto& [url, app_id] :
+       {std::pair{GURL("https://variant.example/a"),
+                  containers::HistoryAppIdForProfile(work)},
+        std::pair{GURL("https://www.variant.example/"), std::string()}}) {
+    history::HistoryAddPageArgs args;
+    args.url = url;
+    args.time = base::Time::Now();
+    args.redirects = {url};
+    args.transition = ui::PAGE_TRANSITION_TYPED;
+    args.app_id = app_id;
+    history()->AddPage(args);
+  }
+  EXPECT_TRUE(
+      base::test::RunUntil([&] { return Pages(std::nullopt).size() >= 2u; }));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
+                       ARootVariantVisitedWithoutAProfileStays) {
+  SpaceHistoryIndex* index = SpaceHistoryIndex::For(profile());
+  ASSERT_TRUE(index);
+  ASSERT_TRUE(base::test::RunUntil([&] { return index->loaded(); }));
+  EXPECT_FALSE(index->ShowsPage(GURL("https://variant.example/a"), ""));
+  EXPECT_TRUE(index->ShowsPage(GURL("https://www.variant.example/"), ""));
+  EXPECT_TRUE(index->ShowsPage(GURL("https://variant.example/"), ""));
 }
 
 // Switch to Tab offers the tabs of the profile being typed in only.

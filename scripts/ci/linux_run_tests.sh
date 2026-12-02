@@ -37,7 +37,6 @@ EXCLUDED=(
   'KoanSpaceExtensionsBrowserTest.NavigationsTabsAndMenusOnlyOutsideTheProfile'
   'KoanSpaceExtensionsBrowserTest.SharedStoresLeaveOutTheProfile'
   'KoanSpaceExtensionsBrowserTest.SharedStoresWithNoExtension'
-  'KoanSpaceHistoryBrowserTest.SuggestionsComeFromTheSpacesProfile'
   'KoanSpaceNotificationsBrowserTest.ClickShowsTheTabInItsSpace'
   'KoanSpaceNotificationsBrowserTest.DefaultTabStillNotifiesAndSharesTheAnswer'
   'KoanSpaceNotificationsBrowserTest.PageInSpaceProfileAsksAndNotifies'
