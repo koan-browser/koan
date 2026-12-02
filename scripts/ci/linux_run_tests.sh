@@ -41,7 +41,6 @@ EXCLUDED=(
   'KoanSpaceNotificationsBrowserTest.DefaultTabStillNotifiesAndSharesTheAnswer'
   'KoanSpaceNotificationsBrowserTest.PageInSpaceProfileAsksAndNotifies'
   'KoanSpaceNotificationsBrowserTest.PushStaysRefused'
-  'KoanSpaceProfilesBrowserTest.*CrashKeptVisitsGoAtTheNextStart'
   'KoanSpaceProfilesBrowserTest.DeleteClosesItsNotifications'
   # Failing or flaky elsewhere: #719.
   'KoanAgentAutofillBrowserTest.ACardToVerify'

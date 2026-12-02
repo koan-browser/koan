@@ -220,6 +220,13 @@ class KoanSpaceProfilesBrowserTest : public InProcessBrowserTest {
     return embedded_test_server()->GetURL(host, "/title1.html");
   }
 
+  // A page on `host` with no port, for visits added straight to history: the
+  // same URL in every PRE_ step of a test, where Page()'s port changes with
+  // each start's test server.
+  static GURL FixedPage(const std::string& host) {
+    return GURL("http://" + host + "/title1.html");
+  }
+
   history::HistoryService* history() {
     return HistoryServiceFactory::GetForProfile(
         profile(), ServiceAccessType::EXPLICIT_ACCESS);
@@ -804,8 +811,8 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfilesBrowserTest,
   ui_test_utils::WaitForHistoryToLoad(history());
   const std::string ghost = AddProfile(u"Ghost");
   const std::string home = AddProfile(u"Home");
-  AddVisit(Page("g.test"), ghost);
-  AddVisit(Page("h.test"), home);
+  AddVisit(FixedPage("g.test"), ghost);
+  AddVisit(FixedPage("h.test"), home);
   ASSERT_TRUE(base::test::RunUntil(
       [&] { return !Pages(ghost).empty() && !Pages(home).empty(); }));
   // As a crash leaves it: out of the list, marked, its visits still there.
@@ -830,7 +837,7 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfilesBrowserTest,
   ASSERT_NE(home, marked[0]);
   const std::string ghost = marked[0];
   EXPECT_TRUE(base::test::RunUntil([&] { return Pages(ghost).empty(); }));
-  EXPECT_EQ(std::set<GURL>{Page("h.test")}, Pages(home));
+  EXPECT_EQ(std::set<GURL>{FixedPage("h.test")}, Pages(home));
   // Its visits were there this time: still marked.
   EXPECT_EQ(std::vector<std::string>{ghost}, DeletedHistory());
 }
@@ -840,7 +847,7 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfilesBrowserTest,
   ui_test_utils::WaitForHistoryToLoad(history());
   EXPECT_TRUE(base::test::RunUntil([&] { return DeletedHistory().empty(); }));
   const std::string home = GetSpaceProfiles(profile()).at(0).id;
-  EXPECT_EQ(std::set<GURL>{Page("h.test")}, Pages(home));
+  EXPECT_EQ(std::set<GURL>{FixedPage("h.test")}, Pages(home));
 }
 
 }  // namespace koan
