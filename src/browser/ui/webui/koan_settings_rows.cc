@@ -64,7 +64,7 @@ bool IsCtrlTabMruAvailable() {
 }
 
 #if BUILDFLAG(IS_LINUX)
-// Whether the desktop can draw the window's title bar and borders (X11, and
+// (test #707) Whether the desktop can draw the window's title bar and borders (X11, and
 // Wayland compositors with server-side decorations such as KDE's; not
 // GNOME's), as Chromium's settings ask before they offer it.
 bool SupportsSystemTitleBar() {
