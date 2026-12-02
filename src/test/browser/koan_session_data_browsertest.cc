@@ -15,6 +15,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "koan/browser/ui/views/koan_session_data.h"
+#include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "url/gurl.h"
@@ -37,11 +38,13 @@ std::map<std::string, std::string> TestKeys(content::WebContents* contents) {
 }
 
 // The same for a window's data: window sync keeps its Space ids there
-// (koan.window_sync.spaces) once the window joins.
+// (koan.window_sync.spaces) once the window joins, and Spaces the shown
+// Space (kShownSpaceSessionKey, #566).
 std::map<std::string, std::string> TestKeys(BrowserWindowInterface* browser) {
   std::map<std::string, std::string> data = GetWindowSessionData(browser);
   std::erase_if(data, [](const auto& entry) {
-    return entry.first.starts_with("koan.window_sync.");
+    return entry.first.starts_with("koan.window_sync.") ||
+           entry.first == kShownSpaceSessionKey;
   });
   return data;
 }
