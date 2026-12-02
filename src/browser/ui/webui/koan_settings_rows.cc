@@ -63,16 +63,18 @@ bool IsCtrlTabMruAvailable() {
   return base::FeatureList::IsEnabled(::features::kCtrlTabMru);
 }
 
-#if BUILDFLAG(IS_LINUX)
 // Whether the desktop can draw the window's title bar and borders (X11, and
 // Wayland compositors with server-side decorations such as KDE's; not
 // GNOME's), as Chromium's settings ask before they offer it.
 bool SupportsSystemTitleBar() {
+#if BUILDFLAG(IS_LINUX)
   return ui::OzonePlatform::GetInstance()
       ->GetPlatformRuntimeProperties()
       .supports_server_side_window_decorations;
-}
+#else
+  return false;
 #endif
+}
 
 constexpr Pane kPanes[] = {
     {"looks", "Look and Feel"},
@@ -231,13 +233,11 @@ constexpr Option kSidePanelSides[] = {
     {"true", "Right"},
 };
 
-#if BUILDFLAG(IS_LINUX)
 // Chromium's browser.custom_chrome_frame: true draws Koan's own.
 constexpr Option kWindowFrames[] = {
     {"true", "Koan's own"},
     {"false", "The desktop's title bar and borders"},
 };
-#endif
 
 // Zen's dark theme styles (zen-preferences.ftl).
 constexpr Option kDarkThemeStyles[] = {
