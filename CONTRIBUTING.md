@@ -315,7 +315,7 @@ pull request. It checks that:
 When a pull request changes C++ in `src/` or a patch, "Mac compile (changed
 files)" ([`mac-compile.yml`](.github/workflows/mac-compile.yml)) compiles
 the changed files on a macOS runner with the Mac build's own flags, on top
-of the newest nightly's tree and `out/Koan` (15-20 minutes). It catches
+of the newest nightly's tree and `out/Koan` (11-16 minutes). It catches
 code that only the Mac rejects, such as a helper used only under
 `BUILDFLAG(IS_LINUX)` that is unused or unreachable on the Mac under
 `-Werror` (#598, #705). It doesn't link, and it compiles at most 60 files:

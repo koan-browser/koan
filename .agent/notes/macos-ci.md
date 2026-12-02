@@ -271,9 +271,15 @@ until someone noticed.
   headers, and their errors would hide the very warnings (next section).
   The ubuntu runner also has no Linux out dir to compile against without
   the same 7 GB of nightly artifacts.
-- **Cost:** a macOS runner for 15-20 min per push that changes C++
-  (runner setup ~3 min, base source ~7 min, out/Koan ~2.5 min, the
-  compiles). Concurrency `mac-compile-<PR>`, cancelled by the next push.
+- **Cost:** a macOS runner for 11-16 min per push that changes C++
+  (measured 2026-12-02 on #712-#714: runner setup ~3 min, base source
+  download and unpack 4.5-8 min, out/Koan ~1.5 min, gn gen ~30 s, SDK
+  mtimes ~30 s, one or two objects ~35 s). Concurrency `mac-compile-<PR>`,
+  cancelled by the next push.
+- The script runs under macOS's `/bin/bash` 3.2 (no `mapfile`, no empty
+  `"${a[@]}"` under `set -u`), and the workflow's steps use `shell: bash`
+  for pipefail: the first proof run passed with an empty list because
+  `mapfile` failed in front of a `tee`.
 
 ### Why the Linux syntax check missed #705
 
