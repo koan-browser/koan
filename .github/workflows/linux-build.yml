@@ -198,9 +198,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # koan_unittests and the importer's and folder limits' browser tests
-      # (linux_run_tests.sh), built with the browser (linux_build_slice.sh;
-      # issue #558). A failure fails the job, names the tests in the job
+      # koan_unittests and the Koan browser tests but those it leaves out
+      # (linux_run_tests.sh; #708), built with the browser
+      # (linux_build_slice.sh; issue #558). A failure fails the job, names the tests in the job
       # summary, and keeps a failing run from becoming a base. Logs and JSON
       # results: the koan-linux-logs artifact.
       - name: Run the C++ tests

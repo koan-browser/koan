@@ -131,13 +131,17 @@ after it. The job that finishes the build runs `scripts/ci/linux_run_tests.sh`
 packs its base:
 
 - all of `koan_unittests`;
-- `koan_browsertests` filtered to `KOAN_CI_BROWSER_TESTS` (default: the
-  importer's, `KoanImportBrowserTest.*:KoanArcProfilesImportBrowserTest.*:KoanExtensionsImportBrowserTest.*`;
-  the last serves upstream's test CRXs from
-  `chrome/test/data/extensions/api_test/webstore_inline_install`, which
-  `restore_test_sources.py` puts back after the pruning; and the folder
-  limits' of #675, `KoanFolderLimits*`),
-  headless Ozone with `scripts/test_browser.sh`'s flags plus `--no-sandbox`
+- `koan_browsertests`: every `Koan*` suite but the tests in the script's
+  `EXCLUDED` list, each with its follow-up issue (#708: #717 needs a real
+  window frame, #718 Space profiles, #719 the rest), or only
+  `KOAN_CI_BROWSER_TESTS` when set. A new test runs in CI as soon as it is
+  written. The pages they load come from `chrome/test/data` and
+  `content/test/data/media/session`, which the pruning deletes:
+  `restore_test_sources.py` puts back the folders and single files the tests
+  serve (`RESTORE`, `RESTORE_FILES`). Without them the test server answers
+  404 and the tests get Chrome's error page (net error -379, cookies
+  denied). That was 21 of the 47 failures of the first run of all suites.
+  They run with headless Ozone, with `scripts/test_browser.sh`'s flags plus `--no-sandbox`
   (Ubuntu 24.04's AppArmor denies the sandbox's user namespaces).
 
 `scripts/ci/test_results.py` turns each launcher's

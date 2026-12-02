@@ -4,8 +4,10 @@
 # found in the LICENSE file.
 """Tests for scripts/ci/restore_test_sources.py (issue #558)."""
 
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -60,6 +62,30 @@ class GcsObjectTest(unittest.TestCase):
     self.assertEqual(len(name), 40)
     self.assertEqual(len(sha), 64)
     self.assertGreater(size, 0)
+
+
+class WriteIfChangedTest(unittest.TestCase):
+
+  def test_writes_a_missing_file_and_its_folders(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      path = os.path.join(tmp, 'a', 'b.html')
+      self.assertTrue(restore_test_sources.write_if_changed(path, b'x'))
+      self.assertEqual(pathlib.Path(path).read_bytes(), b'x')
+
+  def test_leaves_the_same_file_and_its_mtime(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      path = os.path.join(tmp, 'b.html')
+      pathlib.Path(path).write_bytes(b'x')
+      os.utime(path, (1000, 1000))
+      self.assertFalse(restore_test_sources.write_if_changed(path, b'x'))
+      self.assertEqual(os.path.getmtime(path), 1000)
+
+  def test_replaces_a_different_file(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      path = os.path.join(tmp, 'b.html')
+      pathlib.Path(path).write_bytes(b'old')
+      self.assertTrue(restore_test_sources.write_if_changed(path, b'new'))
+      self.assertEqual(pathlib.Path(path).read_bytes(), b'new')
 
 
 if __name__ == '__main__':
