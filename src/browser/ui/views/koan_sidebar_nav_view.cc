@@ -396,8 +396,9 @@ KoanSidebarNavView::KoanSidebarNavView(BrowserView* browser_view)
     return url_pill_->AddChildView(std::move(button));
   };
   // Zen's identity box at the start of the pill: the site's favicon, which
-  // opens the site panel at itself; a magnifier on an empty tab. The image is
-  // set in UpdateUrl().
+  // toggles the site panel at itself, as Firefox's identity popup closes when
+  // its icon is clicked again; a magnifier on an empty tab. The image, and
+  // when a click acts (on the press for the favicon), are set in UpdateUrl().
   auto site_button = std::make_unique<KoanSiteButton>(base::BindRepeating(
       &KoanSidebarNavView::OnSiteButtonPressed, base::Unretained(this)));
   site_button->SetPreferredSize(
@@ -514,6 +515,7 @@ void KoanSidebarNavView::OnViewIsDeleting(views::View* observed_view) {
 
 void KoanSidebarNavView::OnWidgetDestroying(views::Widget* widget) {
   panel_observation_.Reset();
+  panel_opener_ = nullptr;
   UpdatePillButtons();
 }
 
@@ -583,7 +585,10 @@ void KoanSidebarNavView::UpdatePillButtons() {
   state.pill_hovered = hovered_;
   state.button_focused =
       copy_button_->HasFocus() || site_data_button_->HasFocus();
-  state.menu_open = panel_observation_.IsObserving();
+  // Zen's [open] is the site data button's: the favicon's panel leaves the
+  // buttons to the hover.
+  state.menu_open =
+      panel_observation_.IsObserving() && panel_opener_ == site_data_button_;
   const UrlPillButtons buttons = GetUrlPillButtons(state);
   copy_button_->SetVisible(buttons.copy_url);
   site_data_button_->SetVisible(buttons.extensions);
@@ -592,11 +597,23 @@ void KoanSidebarNavView::UpdatePillButtons() {
   }
 }
 
+bool KoanSidebarNavView::ClosePanelOpenedBy(views::Button* opener) {
+  if (!panel_observation_.IsObserving()) {
+    return false;
+  }
+  const bool same = panel_opener_ == opener;
+  views::Widget* panel = panel_observation_.GetSource();
+  panel_observation_.Reset();
+  panel_opener_ = nullptr;
+  panel->Close();
+  UpdatePillButtons();
+  return same;
+}
+
 void KoanSidebarNavView::OnSiteDataButtonPressed() {
   // A second press closes the panel (or the extensions menu opened from its
   // Extensions row), as Zen's button toggles its panel.
-  if (panel_observation_.IsObserving()) {
-    panel_observation_.GetSource()->Close();
+  if (ClosePanelOpenedBy(site_data_button_)) {
     return;
   }
   views::Widget* panel =
@@ -608,25 +625,32 @@ void KoanSidebarNavView::OnSiteDataButtonPressed() {
   if (!panel) {
     panel = extensions_->ShowExtensionsMenuAt(site_data_button_.get());
   }
+  ObservePanel(panel, site_data_button_);
+}
+
+void KoanSidebarNavView::ObservePanel(views::Widget* panel,
+                                      views::Button* opener) {
   if (panel) {
     panel_observation_.Observe(panel);
+    panel_opener_ = opener;
   }
   UpdatePillButtons();
 }
 
-void KoanSidebarNavView::OnSitePanelExtensionsClicked(
-    bool from_site_data_button) {
-  views::View* anchor = from_site_data_button && site_data_button_->IsDrawn()
-                            ? static_cast<views::View*>(site_data_button_.get())
-                            : bubble_anchor();
+void KoanSidebarNavView::OnSitePanelExtensionsClicked(views::Button* opener) {
+  views::View* anchor =
+      opener->IsDrawn() ? static_cast<views::View*>(opener) : bubble_anchor();
   views::Widget* menu = extensions_->ShowExtensionsMenuAt(anchor);
-  // Opened from the site data button's panel, the menu takes the panel's
-  // place: the button stays shown, and a press closes the menu.
-  if (from_site_data_button && menu) {
+  // The menu takes the panel's place: the site data button stays shown, and
+  // a press on the button that opened the panel closes the menu.
+  if (menu) {
     panel_observation_.Reset();
-    panel_observation_.Observe(menu);
-    UpdatePillButtons();
+    ObservePanel(menu, opener);
   }
+}
+
+views::Button* KoanSidebarNavView::site_button() const {
+  return site_button_;
 }
 
 views::View* KoanSidebarNavView::bubble_anchor() const {
@@ -708,6 +732,14 @@ void KoanSidebarNavView::UpdateUrl() {
     }
   }
   site_button_->SetIcon(favicon);
+  // The favicon acts on the press, as the site data button: a press while its
+  // panel is open closes it, before the panel's own close on deactivation
+  // (posted) has run and the release would open it again. The magnifier
+  // keeps the release, as the pill: it moves the focus to the URL bar, which
+  // hides the button.
+  site_button_->button_controller()->set_notify_action(
+      has_page_ ? views::ButtonController::NotifyAction::kOnPress
+                : views::ButtonController::NotifyAction::kOnRelease);
   const std::u16string site_name =
       has_page ? u"Site information" : u"Search or enter address";
   site_button_->SetTooltipText(site_name);
@@ -720,7 +752,15 @@ void KoanSidebarNavView::OnSiteButtonPressed() {
     FocusOmnibox();
     return;
   }
-  ShowSitePanel(site_button_.get(), /*site_pages_only=*/false);
+  // A second press closes the panel (or the extensions menu opened from its
+  // Extensions row), as Firefox's identity popup closes on its icon. A press
+  // while the site data button's panel is open closes that one and opens
+  // this one.
+  if (ClosePanelOpenedBy(site_button_)) {
+    return;
+  }
+  ObservePanel(ShowSitePanel(site_button_.get(), /*site_pages_only=*/false),
+               site_button_);
 }
 
 void KoanSidebarNavView::FocusOmnibox() {
@@ -730,7 +770,7 @@ void KoanSidebarNavView::FocusOmnibox() {
   }
 }
 
-views::Widget* KoanSidebarNavView::ShowSitePanel(views::View* anchor,
+views::Widget* KoanSidebarNavView::ShowSitePanel(views::Button* anchor,
                                                  bool site_pages_only) {
   content::WebContents* contents =
       browser_view_->browser()->GetTabStripModel()->GetActiveWebContents();
@@ -755,7 +795,7 @@ views::Widget* KoanSidebarNavView::ShowSitePanel(views::View* anchor,
   // menu is always one click away.
   builder.SetOnExtensionsClickedCallback(base::BindRepeating(
       &KoanSidebarNavView::OnSitePanelExtensionsClicked,
-      weak_factory_.GetWeakPtr(), anchor == site_data_button_.get()));
+      weak_factory_.GetWeakPtr(), base::Unretained(anchor)));
   views::BubbleDialogDelegateView* bubble =
       PageInfoBubbleView::CreatePageInfoBubble(builder.Build());
   // Page info for an internal page, a file or an extension page is

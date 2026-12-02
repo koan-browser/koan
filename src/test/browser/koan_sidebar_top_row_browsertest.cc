@@ -19,8 +19,11 @@
 #include "build/build_config.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/location_bar/location_bar_view.h"
+#include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
 #include "chrome/browser/ui/views/page_info/page_info_bubble_view.h"
 #include "chrome/browser/ui/views/page_info/page_info_view_factory.h"
+#include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "content/public/test/browser_test.h"
@@ -213,6 +216,85 @@ IN_PROC_BROWSER_TEST_F(KoanSidebarTopRowBrowserTest,
 
   views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
   EXPECT_TRUE(base::test::RunUntil([&] { return !BubbleAt(button); }));
+}
+
+// Zen's identity box (the favicon) toggles the site panel too, as Firefox's
+// identity popup closes when its icon is clicked again (#706). One panel at a
+// time: a press on the other pill button closes the open panel and opens
+// that button's. The Extensions row's menu takes the favicon panel's place,
+// and the favicon closes it.
+IN_PROC_BROWSER_TEST_F(KoanSidebarTopRowBrowserTest,
+                       SiteButtonTogglesSitePanel) {
+  embedded_test_server()->RegisterRequestHandler(
+      base::BindRepeating(&ServePage));
+  ASSERT_TRUE(embedded_test_server()->Start());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(
+      browser(), embedded_test_server()->GetURL("/page")));
+  KoanSidebarNavView* nav = WaitForView<KoanSidebarNavView>();
+  ASSERT_TRUE(nav);
+  views::Button* site = nav->site_button();
+  views::Button* sliders = nav->site_data_button();
+  ASSERT_TRUE(site);
+  ASSERT_TRUE(sliders);
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return IsOnScreen(site) && IsOnScreen(sliders); }));
+
+  // A second press closes the panel.
+  views::test::ButtonTestApi(site).NotifyDefaultMouseClick();
+  ASSERT_TRUE(
+      base::test::RunUntil([&] { return IsSitePanel(BubbleAt(site)); }));
+  views::test::ButtonTestApi(site).NotifyDefaultMouseClick();
+  ASSERT_TRUE(base::test::RunUntil([&] { return !BubbleAt(site); }));
+
+  // The favicon's panel, then the sliders: the sliders' panel replaces it,
+  // and the reverse.
+  views::test::ButtonTestApi(site).NotifyDefaultMouseClick();
+  ASSERT_TRUE(
+      base::test::RunUntil([&] { return IsSitePanel(BubbleAt(site)); }));
+  views::test::ButtonTestApi(sliders).NotifyDefaultMouseClick();
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return !BubbleAt(site) && IsSitePanel(BubbleAt(sliders)); }));
+  views::test::ButtonTestApi(site).NotifyDefaultMouseClick();
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return IsSitePanel(BubbleAt(site)) && !BubbleAt(sliders); }));
+
+  // The Extensions row's menu, at the favicon; a press on it closes the
+  // menu.
+  views::Widget* panel = BubbleAt(site);
+  ASSERT_TRUE(panel);
+  views::Button* extensions_row = views::AsViewClass<
+      views::Button>(panel->GetRootView()->GetViewByID(
+      PageInfoViewFactory::VIEW_ID_PAGE_INFO_LINK_OR_BUTTON_SEE_EXTENSIONS));
+  ASSERT_TRUE(extensions_row);
+  views::test::ButtonTestApi(extensions_row).NotifyDefaultMouseClick();
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    views::Widget* bubble = BubbleAt(site);
+    return bubble && !IsSitePanel(bubble);
+  }));
+  views::test::ButtonTestApi(site).NotifyDefaultMouseClick();
+  EXPECT_TRUE(base::test::RunUntil([&] { return !BubbleAt(site); }));
+}
+
+// On an empty tab the identity box is the magnifier: a click edits the
+// address (on the release, as the pill) and opens no panel.
+IN_PROC_BROWSER_TEST_F(KoanSidebarTopRowBrowserTest,
+                       SiteButtonOnEmptyTabFocusesAddress) {
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL("about:blank")));
+  KoanSidebarNavView* nav = WaitForView<KoanSidebarNavView>();
+  ASSERT_TRUE(nav);
+  views::Button* site = nav->site_button();
+  ASSERT_TRUE(site);
+  ASSERT_TRUE(base::test::RunUntil([&] { return IsOnScreen(site); }));
+
+  OmniboxViewViews* omnibox = BrowserView::GetBrowserViewForBrowser(browser())
+                                  ->toolbar()
+                                  ->location_bar_view()
+                                  ->omnibox_view();
+  ASSERT_TRUE(omnibox);
+  ASSERT_FALSE(omnibox->HasFocus());
+  views::test::ButtonTestApi(site).NotifyDefaultMouseClick();
+  EXPECT_TRUE(base::test::RunUntil([&] { return omnibox->HasFocus(); }));
+  EXPECT_FALSE(BubbleAt(site));
 }
 
 // On Chromium's own pages page info has no site panel (one line, no

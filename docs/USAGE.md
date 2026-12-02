@@ -160,7 +160,9 @@ the **sliders** button, which opens the site panel, as the site's icon does:
 the site's security, permissions, **Cookies and site data** and site
 settings, with Share, Screenshot, Reader Mode and Bookmark on top, and an
 **Extensions** row for the extensions menu (to manage them or their access to
-the site). Click the sliders again to close it. On Chromium's own pages
+the site). Click the sliders (or the site's icon, for the panel it opened)
+again to close it; clicking the other one while a panel is open swaps it for
+that one's. On Chromium's own pages
 (`chrome://`), files and extension pages, which have no site panel, the
 sliders open the extensions menu instead; on an empty tab they aren't there.
 
