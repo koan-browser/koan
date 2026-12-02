@@ -487,6 +487,13 @@ class IncrementalTest(unittest.TestCase):
   def test_other_toolchain_is_a_full_build(self):
     self.assert_full_build(self.run_script(toolchain='Xcode 28.0, SDK 28.0'))
 
+  def test_any_toolchain_takes_the_base(self):
+    # mac_compile_changed.sh: a few objects, so another SDK only costs time.
+    self.write('src/foo.cc', 'foo, changed\n')
+    self.commit('src')
+    self.assert_ok(self.run_script(toolchain='any'))
+    self.assert_tree_is_head()
+
   def test_missing_inputs_variable_is_an_error(self):
     result = self.run_script(inputs=None)
     self.assertNotIn(result.returncode, (0, 3), result.stdout + result.stderr)

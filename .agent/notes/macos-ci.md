@@ -229,6 +229,82 @@ push. The release job also has its own `macos-nightly-release` group.
 
 Review of PR #70: [reviews/pr70-review.md](https://github.com/Chaitanya045/koan/blob/ac644383c4884c21aaa7a2a7fc23694e5a5859e0/.agent/notes/reviews/pr70-review.md).
 
+## Mac compile check on every pull request (#707)
+
+`mac-compile.yml`, job "Mac compile (changed files)". #598
+(`-Wunreachable-code`) and #705 (`-Wunused-function`,
+`-Wunused-const-variable`) merged C++ that compiled on Linux but broke the
+macOS build under `-Werror`, both helpers used only under
+`BUILDFLAG(IS_LINUX)`; ci.yml compiled no C++ for the Mac, and this chain
+runs only nightly or on the label, so develop's Mac build stayed broken
+until someone noticed.
+
+- **plan** (ubuntu, seconds): `scripts/ci/mac_compile_changed.sh sources
+  HEAD^1` on the merge commit lists what to compile; nothing (no C++ in
+  `src/` or `patches/` changed) skips the macOS job, which then counts as
+  passed.
+- **compile** (`xcode-27`): `mac_runner_setup.sh`, `find_base.sh macos.yml
+  koan-mac` (the same trusted base as the nightly), `incremental.sh` with
+  `KOAN_TOOLCHAIN=any KOAN_FULL_BUILD_INPUTS=CHROMIUM_VERSION` (only a new
+  Chromium makes the base unusable here), the base's
+  `koan-mac-out-final.tar.zst`, then `mac_compile_changed.sh compile`:
+  `build.sh --gen` with the base's args (`KOAN_CI_UPDATE_TEST_HOOKS=0`), the
+  SDK mtimes as in `mac_build_slice.sh`, and `autoninja` on the object
+  files of the listed sources (found in `out/Koan/obj/**/*.ninja`), which
+  also builds whatever generated headers they need. Compiler errors become
+  annotations on the PR. Nothing is uploaded but the log on failure, so a
+  PR's objects are never a base.
+- **Which files** (at most `MAX_FILES`, 60): changed Koan `.cc`/`.mm`/`.cpp`,
+  then upstream sources changed patches touch, then a changed header's own
+  `.cc`/`.mm` (Koan's or a patched upstream one), then the Koan files that
+  include a changed Koan header directly.
+- **Not covered:** linking (an undefined symbol only on the Mac still
+  shows in the nightly), files past the first 60, indirect includers of a
+  changed header, Koan files the Mac doesn't build (skipped, listed in the
+  summary; Linux CI builds them), and a pull request that moves
+  `CHROMIUM_VERSION` (no base: a warning, the job passes; build it with the
+  label). With no trusted base at all (all expired) it warns and passes too.
+- **Why not ubuntu:** the Mac's flags need the Mac SDK, which an ubuntu
+  runner doesn't have, so `IS_MAC` can't be set there, and `.mm` files and
+  Mac-only includes can't be compiled. Forcing `IS_LINUX` to 0 in a Linux
+  `-fsyntax-only` pass also compiles the Mac branches against Linux
+  headers, and their errors would hide the very warnings (next section).
+  The ubuntu runner also has no Linux out dir to compile against without
+  the same 7 GB of nightly artifacts.
+- **Cost:** a macOS runner for 15-20 min per push that changes C++
+  (runner setup ~3 min, base source ~7 min, out/Koan ~2.5 min, the
+  compiles). Concurrency `mac-compile-<PR>`, cancelled by the next push.
+
+### Why the Linux syntax check missed #705
+
+`~/work/koan/.cache/syn-check.sh` (agent-brief.md, "Compile in your head,
+then statically") passed develop's old `koan_settings_rows.cc` even with
+`BUILDFLAG(IS_LINUX)` replaced by 0, while a bare probe file showed the
+warnings. The cause is Chromium's `unsafe-buffers` clang plugin: it drops
+`-Wunsafe-buffer-usage` diagnostics from paths outside
+`build/config/unsafe_buffers_paths.txt`, such as absl's `memcpy` in
+`absl/base/internal/unaligned_access.h` (reached through
+`components/prefs/pref_service.h` -> `absl/container/flat_hash_map.h`), but
+clang has already counted each one as an error under `-Werror`. Sema skips
+all unused-declaration warnings (`-Wunused-function`,
+`-Wunused-const-variable`, `-Wunused-variable` at file scope) at the end of
+a translation unit once any error was counted, so they vanished with no
+error shown. Signs: the default `-ferror-limit` prints only `fatal error:
+too many errors emitted` with "1 error generated"; `-Wno-error` brings the
+warnings back. `-Wunreachable-code` (#598) is not affected: syn-check reported
+#598's error on the old `koan_shortcuts.cc` (clang skips that analysis only
+after a real, non-warning error). The real Mac build did report #705, most
+likely because it compiles with clang modules, which `syn-check.sh` strips
+(not checked further).
+
+syn-check.sh now passes `-Wno-error=unsafe-buffer-usage` (and still fails
+on any unsafe-buffers warning the plugin prints, i.e. in Koan's own
+files), so with `IS_LINUX` forced to 0 it reports #705's two errors at the
+Mac's lines. Any other error in the file, including the stale `kKoan*Icon`
+ones it ignores, still hides them; it says so in a note. To check a
+Linux-guarded change for the Mac locally, run it on a copy with
+`BUILDFLAG(IS_LINUX)` replaced by `0`; the PR check is the real one.
+
 ## Resuming
 
 A job resumes the previous one's siso state (out/Koan with `.siso_fs_state`
