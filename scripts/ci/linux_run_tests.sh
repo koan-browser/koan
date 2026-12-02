@@ -3,11 +3,10 @@
 # browser by linux_build_slice.sh (issue #558):
 #
 #   - koan_unittests, all of them;
-#   - koan_browsertests, only the ones in KOAN_CI_BROWSER_TESTS (a gtest
-#     filter; by default the importer's, koan_import_browsertest.cc, and the
-#     background-Space guards of #691 in koan_spaces_browsertest.cc, and the
-#     folder limits' of #675, koan_folder_limits_browsertest.cc), off screen
-#     with headless Ozone as scripts/test_browser.sh runs them.
+#   - koan_browsertests, every Koan* suite but the tests in EXCLUDED (issue
+#     #708), or only the ones in KOAN_CI_BROWSER_TESTS (a gtest filter) when
+#     set, off screen with headless Ozone as scripts/test_browser.sh runs
+#     them.
 #
 #   scripts/ci/linux_run_tests.sh <log dir>
 #
@@ -21,14 +20,40 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOGS="${1:?usage: $0 <log dir>}"
 OUT="${KOAN_CI_OUT:-$ROOT/chromium/src/out/Release}"
-# Every fixture of koan_import_browsertest.cc (Koan*ImportBrowserTest: the
-# importer's, Arc's, Helium's profiles, open tabs, cookies and site data,
-# extensions; KoanStagedSiteStorageBrowserTest: the storage swapped in at
-# restart, #661, and KoanProfileReplaceBrowserTest: the profile replaced at
-# restart, #655, whose PRE_ steps the launcher runs with them), and the
-# background-Space guards of #691 (koan_spaces_browsertest.cc), and the folder
-# limits of #675 (koan_folder_limits_browsertest.cc).
-BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-Koan*ImportBrowserTest.*:KoanStagedSiteStorageBrowserTest.*:KoanProfileReplaceBrowserTest.*:KoanSpacesBrowserTest.AgentTaskSpaceKeepsActiveTabAndShownSpace:KoanSpacesBrowserTest.BackgroundSpaceKeepsActiveEssentialAndShownSpace:KoanFolderLimits*}"
+# Browser tests that fail under headless Ozone or in CI, each with its
+# follow-up issue. A new test runs as soon as it is written; leave one out
+# here only with an issue that brings it back. "Suite.*Name" also leaves out
+# the test's PRE_ steps.
+EXCLUDED=(
+  # No real window frame headless (caption buttons, window hit test, window
+  # fullscreen): #717.
+  'KoanCaptionButtonsBrowserTest.*'
+  'KoanFullscreenBrowserTest.PageFullscreenInsideWindowFullscreenHidesAll'
+  'KoanSplitViewBrowserTest.TheHeaderIsClientAreaInTheWindowsHitTest'
+  'KoanTopEdgeHitTestBrowserTest.AboveTheWindowIsNotClientWithToolbarAway'
+  # Space profiles: push CHECK crash, notifications, extensions, history: #718.
+  'KoanContainerPushBrowserTest.*'
+  'KoanQuickWindowBrowserTest.TakesTheSpacesProfile'
+  'KoanSpaceExtensionsBrowserTest.ChangeRestartsTheProfilesTabs'
+  'KoanSpaceExtensionsBrowserTest.NavigationsTabsAndMenusOnlyOutsideTheProfile'
+  'KoanSpaceExtensionsBrowserTest.SharedStoresLeaveOutTheProfile'
+  'KoanSpaceExtensionsBrowserTest.SharedStoresWithNoExtension'
+  'KoanSpaceHistoryBrowserTest.SuggestionsComeFromTheSpacesProfile'
+  'KoanSpaceNotificationsBrowserTest.ClickShowsTheTabInItsSpace'
+  'KoanSpaceNotificationsBrowserTest.DefaultTabStillNotifiesAndSharesTheAnswer'
+  'KoanSpaceNotificationsBrowserTest.PageInSpaceProfileAsksAndNotifies'
+  'KoanSpaceNotificationsBrowserTest.PushStaysRefused'
+  'KoanSpaceProfilesBrowserTest.*CrashKeptVisitsGoAtTheNextStart'
+  'KoanSpaceProfilesBrowserTest.DeleteClosesItsNotifications'
+  # Failing or flaky elsewhere: #719.
+  'KoanAgentAutofillBrowserTest.ACardToVerify'
+  'KoanBookmarkBarOverflowBrowserTest.RemoveBarBookmarksAfterOverflowMenuShown'
+  'KoanCrashRestoreHttpUrlBrowserTest.*CrashSelectsTheLaunchUrl'
+  'KoanGlanceSettingsBrowserTest.TriggerChangeReachesAnOpenPage'
+  'KoanSidebarTransitionsBrowserTest.EmptySpaceIsWhereNoRowIsWhateverGetsThePress'
+  'KoanSplitViewBrowserTest.APaneDroppedOnTheSidebarLeavesTheSplitThere'
+)
+BROWSER_TESTS="${KOAN_CI_BROWSER_TESTS:-Koan*:-$(IFS=:; echo "${EXCLUDED[*]}")}"
 mkdir -p "$LOGS"
 cd "$ROOT/chromium/src" || exit 1
 
@@ -63,7 +88,8 @@ run "C++ unit tests (koan_unittests)" koan_unittests \
 # --no-sandbox: Ubuntu 24.04's AppArmor denies the unprivileged user
 # namespaces Chromium's sandbox needs on this runner (the headless check of
 # linux-build.yml passes it too). The rest is scripts/test_browser.sh's.
-run "Browser tests (koan_browsertests: $BROWSER_TESTS)" koan_browsertests \
+run "Browser tests (koan_browsertests: ${KOAN_CI_BROWSER_TESTS:-Koan* but ${#EXCLUDED[@]} left out})" \
+  koan_browsertests \
   --gtest_filter="$BROWSER_TESTS" --test-launcher-jobs=2 \
   --no-sandbox --ozone-platform=headless --in-process-gpu --disable-gpu \
   --password-store=basic --window-size=1280,800 \
