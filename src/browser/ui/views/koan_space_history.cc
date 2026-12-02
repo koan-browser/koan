@@ -10,7 +10,9 @@
 
 #include <memory>
 #include <set>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
@@ -39,6 +41,8 @@
 #include "koan/browser/ui/views/koan_history_matches.h"
 #include "koan/browser/ui/views/koan_space_history_index.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace koan {
 
@@ -70,6 +74,27 @@ Profile* OmniboxProfileWithPrefs(const PrefService* prefs) {
 // HistoryURLProvider's shorter suggestion makes it (GetWithEmptyPath()).
 bool IsHostRoot(const GURL& url) {
   return url.is_valid() && url.IsStandard() && url == url.GetWithEmptyPath();
+}
+
+// `root` and the roots HistoryPageKey() takes for the same page: http and
+// https, with and without "www.".
+std::vector<GURL> RootVariants(const GURL& root) {
+  if (!root.SchemeIsHTTPOrHTTPS()) {
+    return {root};
+  }
+  const std::string host(root.host());
+  const std::string other_host =
+      host.starts_with("www.") ? host.substr(4) : "www." + host;
+  std::vector<GURL> variants;
+  for (const char* scheme : {url::kHttpScheme, url::kHttpsScheme}) {
+    for (const std::string& variant_host : {host, other_host}) {
+      GURL::Replacements replacements;
+      replacements.SetSchemeStr(scheme);
+      replacements.SetHostStr(variant_host);
+      variants.push_back(root.ReplaceComponents(replacements));
+    }
+  }
+  return variants;
 }
 
 // The profiles of the visits to the page `id`.
@@ -142,8 +167,15 @@ class SpaceHistoryIndex::ReadTask : public history::HistoryDBTask {
       }
     }
     // A root with a tagged visit is a page above; one visited only without
-    // a profile is the default profile's own.
+    // a profile is the default profile's own. Its address variants count as
+    // the same page.
+    std::set<GURL> variants;
     for (const GURL& root : roots) {
+      for (GURL& variant : RootVariants(root)) {
+        variants.insert(std::move(variant));
+      }
+    }
+    for (const GURL& root : variants) {
       if (pages_.contains(root)) {
         continue;
       }

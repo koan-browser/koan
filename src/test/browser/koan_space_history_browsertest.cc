@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "base/memory/raw_ptr.h"
 #include "base/run_loop.h"
@@ -264,6 +265,39 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
       base::test::RunUntil([&] { return index->ShowsPage(work_root, ""); }));
   EXPECT_FALSE(index->ShowsPage(work_root, work_));
   EXPECT_FALSE(index->ShowsPage(work_url_, ""));
+}
+
+// The index read at start keeps a root the default profile visited in
+// another address variant (www., https) than the profile's pages: the key
+// merges them.
+IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
+                       PRE_ARootVariantVisitedWithoutAProfileStays) {
+  const std::string work = AddProfile(u"Work");
+  ASSERT_FALSE(work.empty());
+  for (const auto& [url, app_id] :
+       {std::pair{GURL("https://variant.example/a"),
+                  containers::HistoryAppIdForProfile(work)},
+        std::pair{GURL("https://www.variant.example/"), std::string()}}) {
+    history::HistoryAddPageArgs args;
+    args.url = url;
+    args.time = base::Time::Now();
+    args.redirects = {url};
+    args.transition = ui::PAGE_TRANSITION_TYPED;
+    args.app_id = app_id;
+    history()->AddPage(args);
+  }
+  EXPECT_TRUE(
+      base::test::RunUntil([&] { return Pages(std::nullopt).size() >= 2u; }));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
+                       ARootVariantVisitedWithoutAProfileStays) {
+  SpaceHistoryIndex* index = SpaceHistoryIndex::For(profile());
+  ASSERT_TRUE(index);
+  ASSERT_TRUE(base::test::RunUntil([&] { return index->loaded(); }));
+  EXPECT_FALSE(index->ShowsPage(GURL("https://variant.example/a"), ""));
+  EXPECT_TRUE(index->ShowsPage(GURL("https://www.variant.example/"), ""));
+  EXPECT_TRUE(index->ShowsPage(GURL("https://variant.example/"), ""));
 }
 
 // Switch to Tab offers the tabs of the profile being typed in only.
