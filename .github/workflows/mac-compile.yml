@@ -28,6 +28,11 @@ on:
 
 permissions: {}
 
+# -o pipefail: a failed listing must not hide behind tee.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: mac-compile-${{ github.event.pull_request.number }}
   cancel-in-progress: true

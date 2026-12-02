@@ -35,25 +35,26 @@ cd "$ROOT"
 
 summary() { [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || echo "$*" >> "$GITHUB_STEP_SUMMARY"; }
 
+# Bash 3.2 (macOS's /bin/bash): no mapfile, no "${a[@]}" of an empty array
+# under set -u.
 sources() {
-  local base="$1" f rel stem s
-  local -a changed=()
-  mapfile -t changed < <(git diff --name-only --no-renames --diff-filter=d "$base" HEAD -- src patches)
+  local base="$1" changed f rel stem s
+  changed="$(git diff --name-only --no-renames --diff-filter=d "$base" HEAD -- src patches)"
   {
     # Koan's changed sources first, then patched upstream ones, then
     # headers' own sources, then the Koan files that include them.
-    for f in "${changed[@]}"; do
+    while IFS= read -r f; do
       case "$f" in
         src/*.cc | src/*.mm | src/*.cpp) echo "koan/${f#src/}" ;;
       esac
-    done
-    for f in "${changed[@]}"; do
+    done <<<"$changed"
+    while IFS= read -r f; do
       case "$f" in
         patches/*.cc.patch | patches/*.mm.patch | patches/*.cpp.patch)
           rel="${f#patches/}"; echo "${rel%.patch}" ;;
       esac
-    done
-    for f in "${changed[@]}"; do
+    done <<<"$changed"
+    while IFS= read -r f; do
       case "$f" in
         src/*.h)
           stem="${f%.h}"
@@ -66,21 +67,23 @@ sources() {
           echo "$rel.cc"; echo "$rel.mm"
           ;;
       esac
-    done
-    for f in "${changed[@]}"; do
+    done <<<"$changed"
+    while IFS= read -r f; do
       case "$f" in
         src/*.h)
           git grep -lF "#include \"koan/${f#src/}\"" -- 'src/*.cc' 'src/*.mm' |
             sed 's#^src/#koan/#' || true
           ;;
       esac
-    done
-  } | awk '!seen[$0]++' | head -n "${MAX_FILES:-60}"
+    done <<<"$changed"
+  } | awk -v max="${MAX_FILES:-60}" '!seen[$0]++ && n++ < max'  # no head: SIGPIPE
 }
 
 compile() {
   local list="$1" logs="$2" f
   [[ $(uname -s) == Darwin ]] || { echo "compile runs on the macOS runner" >&2; exit 2; }
+  # The plan job found sources to compile: an empty list is a bug here.
+  [[ -s $list ]] || { echo "no sources listed in $list" >&2; exit 1; }
   mkdir -p "$logs"
   # shellcheck source=scripts/ci/mac_env.sh
   source "$ROOT/scripts/ci/mac_env.sh"
