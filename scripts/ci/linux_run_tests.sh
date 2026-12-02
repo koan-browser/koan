@@ -31,8 +31,7 @@ EXCLUDED=(
   'KoanFullscreenBrowserTest.PageFullscreenInsideWindowFullscreenHidesAll'
   'KoanSplitViewBrowserTest.TheHeaderIsClientAreaInTheWindowsHitTest'
   'KoanTopEdgeHitTestBrowserTest.AboveTheWindowIsNotClientWithToolbarAway'
-  # Space profiles: push CHECK crash, notifications, extensions, history: #718.
-  'KoanContainerPushBrowserTest.*'
+  # Space profiles: notifications, extensions, history: #718.
   'KoanQuickWindowBrowserTest.TakesTheSpacesProfile'
   'KoanSpaceExtensionsBrowserTest.ChangeRestartsTheProfilesTabs'
   'KoanSpaceExtensionsBrowserTest.NavigationsTabsAndMenusOnlyOutsideTheProfile'
