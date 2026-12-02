@@ -84,6 +84,7 @@ for behaviour only, and none of their code is in Koan.
 | Incognito | No history of its own. Its URL bar shows the default profile's history suggestions. |
 | History sync | Not in Koan (no Google sync). Upstream would sync the tag. |
 | Suggestions while the index loads | Right after start, for a moment: everything in the default profile's URL bar, no history suggestion in another's. |
+| A host's root never visited | HistoryURLProvider adds the root of the best match's host (`PromoteOrCreateShorterSuggestion()`: `http://host/`, from `GetWithEmptyPath()`) even when the root has no history row. The index has no entry for it, so it counted as the default profile's: typing `payr` in a Space without a profile offered `payroll.acme-work.test`, visited only in Work (#724, a release blocker; seen on the nightly 3a356fcd). Now such a root shows where its host's pages with a tagged visit do (`host_keys_`), and a root of such a host visited without a profile is kept (`default_roots_`) and decided by its own visits, like any page. A root visited only in the default profile is then not offered in Work, though Work visited other pages of the host: its title is the default profile's. |
 | Address variants | Known limit: right after start, a page's `http`/`www` variant visited only in the default profile counts with the variant visited in a profile under the same key, so the default profile's URL bar may hide it until it is visited again there. |
 | Visited-link colour (`:visited`) | Not kept apart: Chromium keeps visited links per browser profile, so a link to a page visited in one profile is drawn as visited on the same site in another (seen on the build of d7fab2a3: a link clicked only in Work is purple in a Default Space; the nightly does the same). Chromium already limits `:visited` to the same site and frame, and a page can't read the colour, so what it shows is small and only to the person at the screen. Keeping it apart would mean a visited-link store per partition. |
 
@@ -135,6 +136,8 @@ delegate, the controller has no match filter, and the tab matcher has no observe
 - `KoanSpaceHistoryBrowserTest.VisitsRecordTheirProfile`: a default tab's visit has no tag and a profile's
   has its own. It fails if upstream starts setting `app_id` on desktop, or stops storing it.
 - `SuggestionsComeFromTheSpacesProfile`: the omnibox's result passes through the hook.
+- `AHostsRootShowsWhereItsPagesDo`: HistoryURLProvider's shorter suggestion is still the host's
+  `GetWithEmptyPath()` root, which the index decides by the host's pages (#724).
 - `LibraryFilterActsOnOne`: `QueryOptions::app_id` and the Library's removal act on one tag, and the
   removal's notice is neither all history nor a range (`LibraryRemovalsNameWhatWent` too).
 

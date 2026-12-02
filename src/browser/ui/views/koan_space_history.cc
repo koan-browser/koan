@@ -66,17 +66,41 @@ Profile* OmniboxProfileWithPrefs(const PrefService* prefs) {
              : nullptr;
 }
 
+// Whether `url` is the root of its host (http://host/), as
+// HistoryURLProvider's shorter suggestion makes it (GetWithEmptyPath()).
+bool IsHostRoot(const GURL& url) {
+  return url.is_valid() && url.IsStandard() && url == url.GetWithEmptyPath();
+}
+
+// The profiles of the visits to the page `id`.
+containers::PageProfiles ProfilesOfPage(history::HistoryDatabase* db,
+                                        history::URLID id) {
+  history::VisitVector visits;
+  db->GetVisitsForURL(id, &visits);
+  containers::PageProfiles page;
+  for (const history::VisitRow& visit : visits) {
+    const std::string profile =
+        containers::HistoryProfileFromAppId(visit.app_id);
+    if (profile.empty()) {
+      page.in_default = true;
+    } else {
+      page.profiles.insert(profile);
+    }
+  }
+  return page;
+}
+
 }  // namespace
 
 // Reads the profiles of the pages with a tagged visit (or of one page) on
 // the history database's sequence, with the database's own queries: the
 // visits of each Koan tag (GetAllAppIds(), GetAllVisitsInRange()), then
 // every visit of those pages (GetVisitsForURL()), which says whether the page
-// was also visited without a profile.
+// was also visited without a profile, and every visit of their hosts' roots.
 class SpaceHistoryIndex::ReadTask : public history::HistoryDBTask {
  public:
-  using Done =
-      base::OnceCallback<void(bool all, Pages pages, std::vector<GURL>)>;
+  using Done = base::OnceCallback<
+      void(bool all, Pages pages, std::vector<GURL>, std::set<GURL>)>;
 
   ReadTask(std::optional<history::URLID> url_id, Done done)
       : url_id_(url_id), done_(std::move(done)) {}
@@ -101,34 +125,47 @@ class SpaceHistoryIndex::ReadTask : public history::HistoryDBTask {
         }
       }
     }
+    std::set<GURL> roots;
     for (history::URLID id : ids) {
       history::URLRow row;
-      history::VisitVector visits;
       if (!db->GetURLRow(id, &row)) {
         continue;
       }
-      db->GetVisitsForURL(id, &visits);
-      containers::PageProfiles page;
-      for (const history::VisitRow& visit : visits) {
-        const std::string profile =
-            containers::HistoryProfileFromAppId(visit.app_id);
-        if (profile.empty()) {
-          page.in_default = true;
-        } else {
-          page.profiles.insert(profile);
-        }
-      }
+      containers::PageProfiles page = ProfilesOfPage(db, id);
       if (page.profiles.empty()) {
         untagged_.push_back(row.url());
       } else {
+        if (row.url().IsStandard()) {
+          roots.insert(row.url().GetWithEmptyPath());
+        }
         pages_[row.url()] = std::move(page);
+      }
+    }
+    // A root with a tagged visit is a page above; one visited only without
+    // a profile is the default profile's own.
+    for (const GURL& root : roots) {
+      if (pages_.contains(root)) {
+        continue;
+      }
+      history::URLRow row;
+      const history::URLID id = db->GetRowForURL(root, &row);
+      if (!id) {
+        continue;
+      }
+      containers::PageProfiles page = ProfilesOfPage(db, id);
+      if (page.in_default) {
+        default_roots_.insert(root);
+      }
+      if (!page.profiles.empty()) {
+        pages_[root] = std::move(page);
       }
     }
     return true;
   }
 
   void DoneRunOnMainThread() override {
-    std::move(done_).Run(!url_id_, std::move(pages_), std::move(untagged_));
+    std::move(done_).Run(!url_id_, std::move(pages_), std::move(untagged_),
+                         std::move(default_roots_));
   }
 
  private:
@@ -136,6 +173,7 @@ class SpaceHistoryIndex::ReadTask : public history::HistoryDBTask {
   Done done_;
   Pages pages_;
   std::vector<GURL> untagged_;
+  std::set<GURL> default_roots_;
 };
 
 // Tags the visits an import added (#656) on the history database's sequence:
@@ -217,10 +255,18 @@ bool SpaceHistoryIndex::ShowsPage(const GURL& url, std::string_view profile) {
     return profile.empty();
   }
   const Pages& keys = Keys();
-  const auto it = keys.find(
-      HistoryPageKey(url, TemplateURLServiceFactory::GetForProfile(profile_)));
-  return containers::PageShowsInProfile(
-      it == keys.end() ? nullptr : &it->second, profile);
+  const GURL key =
+      HistoryPageKey(url, TemplateURLServiceFactory::GetForProfile(profile_));
+  if (const auto it = keys.find(key); it != keys.end()) {
+    return containers::PageShowsInProfile(&it->second, profile);
+  }
+  // A root never visited, suggested for its host's pages (#724).
+  if (IsHostRoot(url)) {
+    if (const auto it = host_keys_.find(key); it != host_keys_.end()) {
+      return containers::PageShowsInProfile(&it->second, profile);
+    }
+  }
+  return containers::PageShowsInProfile(nullptr, profile);
 }
 
 const containers::PageProfiles* SpaceHistoryIndex::PageProfilesOf(
@@ -237,10 +283,20 @@ void SpaceHistoryIndex::OnURLVisited(
       containers::HistoryProfileFromAppId(visited_url_info.visit_row.app_id);
   auto it = pages_.find(url);
   if (profile.empty()) {
-    // A page without a tagged visit needs no entry.
-    if (it != pages_.end() && !it->second.in_default) {
-      it->second.in_default = true;
-      keys_valid_ = false;
+    // A page without a tagged visit needs no entry, unless it is the root of
+    // a host that has some.
+    if (it != pages_.end()) {
+      if (!it->second.in_default) {
+        it->second.in_default = true;
+        keys_valid_ = false;
+      }
+    } else if (IsHostRoot(url) && !default_roots_.contains(url)) {
+      Keys();
+      if (host_keys_.contains(HistoryPageKey(
+              url, TemplateURLServiceFactory::GetForProfile(profile_)))) {
+        default_roots_.insert(url);
+        keys_valid_ = false;
+      }
     }
     return;
   }
@@ -263,6 +319,7 @@ void SpaceHistoryIndex::OnHistoryDeletions(
     const history::DeletionInfo& deletion_info) {
   if (deletion_info.IsAllHistory()) {
     pages_.clear();
+    default_roots_.clear();
     keys_valid_ = false;
   }
   // Which visits went isn't said for a time range; read it all again.
@@ -314,9 +371,11 @@ void SpaceHistoryIndex::Read(std::optional<history::URLID> url_id) {
 
 void SpaceHistoryIndex::OnRead(bool all,
                                Pages pages,
-                               std::vector<GURL> untagged) {
+                               std::vector<GURL> untagged,
+                               std::set<GURL> default_roots) {
   if (all) {
     pages_ = std::move(pages);
+    default_roots_ = std::move(default_roots);
     loaded_ = true;
   } else {
     for (auto& [url, page] : pages) {
@@ -325,6 +384,7 @@ void SpaceHistoryIndex::OnRead(bool all,
     for (const GURL& url : untagged) {
       pages_.erase(url);
     }
+    default_roots_.merge(default_roots);
   }
   keys_valid_ = false;
 }
@@ -337,10 +397,20 @@ const SpaceHistoryIndex::Pages& SpaceHistoryIndex::Keys() {
     return keys_;
   }
   keys_.clear();
+  host_keys_.clear();
+  const auto merge = [](containers::PageProfiles& into,
+                        const containers::PageProfiles& page) {
+    into.in_default |= page.in_default;
+    into.profiles.insert(page.profiles.begin(), page.profiles.end());
+  };
   for (const auto& [url, page] : pages_) {
-    containers::PageProfiles& key = keys_[HistoryPageKey(url, service)];
-    key.in_default |= page.in_default;
-    key.profiles.insert(page.profiles.begin(), page.profiles.end());
+    merge(keys_[HistoryPageKey(url, service)], page);
+    if (url.IsStandard()) {
+      merge(host_keys_[HistoryPageKey(url.GetWithEmptyPath(), service)], page);
+    }
+  }
+  for (const GURL& root : default_roots_) {
+    keys_[HistoryPageKey(root, service)].in_default = true;
   }
   keys_valid_ = true;
   keys_with_search_engines_ = with_search_engines;

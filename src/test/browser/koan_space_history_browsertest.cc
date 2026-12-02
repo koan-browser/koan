@@ -235,6 +235,37 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
   EXPECT_TRUE(Suggests(u"home.ex", "home.example"));
 }
 
+// The URL bar suggests the root of a host whose pages match what is typed
+// even when the root was never visited (HistoryURLProvider's shorter
+// suggestion): it shows where the host's pages do, until it is visited
+// itself (#724: work.example's root was suggested in the first Space).
+IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest,
+                       AHostsRootShowsWhereItsPagesDo) {
+  ASSERT_NO_FATAL_FAILURE(VisitInTwoProfiles());
+  SpaceHistoryIndex* index = SpaceHistoryIndex::For(profile());
+  const GURL work_root = work_url_.GetWithEmptyPath();
+  const GURL home_root = home_url_.GetWithEmptyPath();
+  EXPECT_TRUE(index->ShowsPage(work_root, work_));
+  EXPECT_FALSE(index->ShowsPage(work_root, ""));
+  EXPECT_TRUE(index->ShowsPage(home_root, ""));
+  EXPECT_FALSE(index->ShowsPage(home_root, work_));
+
+  spaces_->SwitchTo(first_);
+  EXPECT_FALSE(Suggests(u"work.ex", "work.example"));
+
+  // Visited without a profile, the root is the default profile's own page.
+  history::HistoryAddPageArgs args;
+  args.url = work_root;
+  args.time = base::Time::Now();
+  args.redirects = {work_root};
+  args.transition = ui::PAGE_TRANSITION_TYPED;
+  history()->AddPage(args);
+  EXPECT_TRUE(
+      base::test::RunUntil([&] { return index->ShowsPage(work_root, ""); }));
+  EXPECT_FALSE(index->ShowsPage(work_root, work_));
+  EXPECT_FALSE(index->ShowsPage(work_url_, ""));
+}
+
 // Switch to Tab offers the tabs of the profile being typed in only.
 IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest, SwitchToTabStaysInProfile) {
   ASSERT_NO_FATAL_FAILURE(VisitInTwoProfiles());

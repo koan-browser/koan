@@ -7,6 +7,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,6 +39,11 @@ namespace koan {
 //
 // It holds only pages with a visit tagged with a profile
 // (koan_history_profiles.h): a page without one is the default profile's.
+// The root of a host with such pages (http://host/) is the exception:
+// HistoryURLProvider suggests a host's root even when it was never visited
+// (its shorter suggestion), so a root with no visit of its own shows where
+// the host's pages do, and the roots of those hosts visited without a profile
+// are kept too (#724).
 // It is read from the history database once, then kept up to date from the
 // history service's notifications; a deletion reads it again.
 class SpaceHistoryIndex : public base::SupportsUserData::Data,
@@ -87,9 +93,14 @@ class SpaceHistoryIndex : public base::SupportsUserData::Data,
   // Reads every page with a tagged visit, or only the page `url_id`.
   void Read(std::optional<history::URLID> url_id);
   // `pages` are the pages read with a tagged visit; `untagged`, pages read
-  // that have none (left). `all`: the whole index.
-  void OnRead(bool all, Pages pages, std::vector<GURL> untagged);
-  // The pages by HistoryPageKey(), merged.
+  // that have none (left); `default_roots`, the roots of their hosts with a
+  // visit without a profile. `all`: the whole index.
+  void OnRead(bool all,
+              Pages pages,
+              std::vector<GURL> untagged,
+              std::set<GURL> default_roots);
+  // The pages by HistoryPageKey(), merged; with `default_roots_` in the
+  // default profile.
   const Pages& Keys();
 
   const raw_ptr<Profile> profile_;
@@ -99,9 +110,13 @@ class SpaceHistoryIndex : public base::SupportsUserData::Data,
       observation_{this};
   // Pages with a tagged visit, by URL.
   Pages pages_;
+  // The roots of `pages_`' hosts that have a visit without a profile.
+  std::set<GURL> default_roots_;
   // `pages_` by HistoryPageKey(), built when asked, and again once the
   // search engines (which the key of a search page needs) have loaded.
   Pages keys_;
+  // `pages_` by the HistoryPageKey() of their host's root, merged.
+  Pages host_keys_;
   bool keys_valid_ = false;
   bool keys_with_search_engines_ = false;
   bool loaded_ = false;
