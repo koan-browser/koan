@@ -18,7 +18,9 @@
 #
 # Not covered: linking, files beyond the first 60, headers' indirect
 # includers, Koan files that are built only on Linux (they are skipped, and
-# Linux CI builds them), and a pull request that moves CHROMIUM_VERSION
+# Linux CI builds them), test sources (browser and unit tests: their targets
+# aren't in //chrome:chrome's graph, which is all the nightly builds, so
+# they are skipped, #716), and a pull request that moves CHROMIUM_VERSION
 # (no base tree to build on; the job says so and passes, and such a pull
 # request gets the macos-build label anyway). See .agent/notes/macos-ci.md.
 name: Mac compile

@@ -24,7 +24,16 @@
 #     autoninja builds the object files of the listed sources that the Mac
 #     build has (from the generated .ninja files) and nothing else, with
 #     the build's own flags. Files the Mac doesn't build (*_linux.cc, say)
-#     are listed as skipped. Exits non-zero when gn gen or a compile fails.
+#     are listed as skipped, and so are objects of targets the nightly
+#     doesn't build (koan_browsertests' browsertests_impl, koan_unittests:
+#     targets outside `gn desc //chrome:chrome deps --all`, issue #716).
+#     Exits non-zero when gn gen or a compile fails.
+#
+#   scripts/ci/mac_compile_changed.sh select <present> <obj dir> <deps file>
+#     The step of compile that picks the objects, on its own for the tests:
+#     for each listed source, its object files in <obj dir>/**/*.ninja and
+#     whether their target is one of <deps file>'s gn labels. Prints
+#     "<source> TAB <object> TAB <label> TAB build|skip" lines.
 #
 # Writes what it checked to $GITHUB_STEP_SUMMARY when set.
 set -euo pipefail
@@ -79,6 +88,35 @@ sources() {
   } | awk -v max="${MAX_FILES:-60}" '!seen[$0]++ && n++ < max'  # no head: SIGPIPE
 }
 
+# The target the nightly builds (mac_build_slice.sh: scripts/build.sh chrome).
+NIGHTLY_TARGET=//chrome:chrome
+
+# select_objects <present> <obj dir> <deps file>: the object files of the
+# sources in <present> in the default toolchain, from lines like
+#   build obj/koan/.../koan_shortcuts.o: cxx ../../koan/.../koan_shortcuts.cc || ...
+# in <obj dir>/**/*.ninja (a file in several targets has several), each
+# with its target's label (obj/koan/test/browsertests_impl.ninja is
+# //koan/test:browsertests_impl) and "build" when that label is a line of
+# <deps file>, else "skip". Sorted, tab-separated.
+select_objects() {
+  local present="$1" objdir="$2" deps="$3"
+  find "$objdir" -name '*.ninja' -print0 |
+    xargs -0 awk -v objdir="${objdir%/}" '
+      FILENAME == ARGV[1] { want["../../" $0] = 1; next }
+      FILENAME == ARGV[2] { if ($1 ~ /^\/\//) built[$1] = 1; next }
+      FNR == 1 {
+        rel = substr(FILENAME, length(objdir) + 2); sub(/\.ninja$/, "", rel)
+        n = split(rel, part, "/"); dir = part[1]
+        for (i = 2; i < n; i++) dir = dir "/" part[i]
+        label = (n == 1 ? "//:" part[1] : "//" dir ":" part[n])
+      }
+      $1 == "build" && $2 ~ /\.o:$/ && ($4 in want) {
+        sub(/:$/, "", $2)
+        print substr($4, 7) "\t" $2 "\t" label "\t" (label in built ? "build" : "skip")
+      }' "$present" "$deps" |
+    LC_ALL=C sort -u
+}
+
 compile() {
   local list="$1" logs="$2" f
   [[ $(uname -s) == Darwin ]] || { echo "compile runs on the macOS runner" >&2; exit 2; }
@@ -116,24 +154,35 @@ compile() {
     return 0
   fi
 
-  # The object files of those sources in the default toolchain: lines like
-  #   build obj/koan/.../koan_shortcuts.o: cxx ../../koan/.../koan_shortcuts.cc || ...
-  # in out/Koan/obj/**/*.ninja. A file in several targets has several.
+  # What the nightly builds: scripts/build.sh chrome (mac_build_slice.sh),
+  # i.e. //chrome:chrome and everything it depends on, data deps included.
+  # A test target's objects are in the .ninja files too, but the nightly
+  # never builds them, and the base tree may lack their inputs: siso
+  # couldn't schedule browsertests_impl's hard deps (no
+  # chrome/test/data/webui) and stopped before compiling anything (#716).
+  local deps="$logs/nightly_deps.txt"
+  echo "==> The nightly's targets ($(date -u +%H:%M:%S))"
+  { echo "$NIGHTLY_TARGET"; gn desc out/Koan "$NIGHTLY_TARGET" deps --all; } > "$deps"
+  echo "$(wc -l < "$deps" | tr -d ' ') targets"
+
   local objs="$logs/objects.tsv"
-  find out/Koan/obj -name '*.ninja' -print0 |
-    xargs -0 awk 'NR == FNR { want["../../" $0] = 1; next }
-      $1 == "build" && $2 ~ /\.o:$/ && ($4 in want) {
-        sub(/:$/, "", $2); print substr($4, 7) "\t" $2 }' "$present" |
-    LC_ALL=C sort -u > "$objs"
+  select_objects "$present" out/Koan/obj "$deps" > "$objs"
 
   local -a targets=()
-  local o
-  while IFS=$'\t' read -r _ o; do targets+=("$o"); done < "$objs"
+  local o label what kind
+  while IFS=$'\t' read -r _ o _ what; do
+    [[ $what != build ]] || targets+=("$o")
+  done < "$objs"
   summary "### Compiled with the macOS build's flags"
   summary ""
   while IFS= read -r f; do
-    if cut -f1 "$objs" | grep -qxF -- "$f"; then
+    if awk -F '\t' -v f="$f" '$1 == f && $4 == "build" { found = 1 } END { exit !found }' "$objs"; then
       summary "- \`$f\`"
+    elif label="$(awk -F '\t' -v f="$f" '$1 == f { print $3; exit }' "$objs")" && [[ -n $label ]]; then
+      kind="target"
+      [[ $label != *test* ]] || kind="test target"
+      echo "skipped, $kind the Mac nightly doesn't build: $f ($label)"
+      summary "- \`$f\`: skipped: $kind the Mac nightly doesn't build (\`$label\`)"
     else
       echo "not built on the Mac: $f"
       summary "- \`$f\`: not built on the Mac, skipped"
@@ -172,6 +221,7 @@ compile() {
 
 case "$MODE" in
   sources) sources "${2:?usage: $0 sources <base commit>}" ;;
+  select) select_objects "${2:?usage: $0 select <present> <obj dir> <deps file>}" "${3:?}" "${4:?}" ;;
   compile) compile "${2:?usage: $0 compile <list file> <log dir>}" "${3:?usage: $0 compile <list file> <log dir>}" ;;
-  *) echo "usage: $0 sources <base commit> | compile <list file> <log dir>" >&2; exit 2 ;;
+  *) echo "usage: $0 sources <base commit> | compile <list file> <log dir> | select <present> <obj dir> <deps file>" >&2; exit 2 ;;
 esac
