@@ -11,7 +11,10 @@
 // - Copy URL copies the page's address and shows Zen's toast;
 // - the site data button (the sliders) opens the site panel (page info under
 //   Zen's header row) and closes it; the panel's Extensions row opens
-//   Chromium's extensions menu, which the button closes too (#701).
+//   Chromium's extensions menu, which the button closes too (#701);
+// - the site's icon (the favicon) opens the site panel and a second click
+//   closes it; a click on the other button while a panel is open swaps it
+//   for that button's (#706).
 // Without real input the same buttons are pressed through UI DevTools (the
 // views' side only) and the AppKit checks are reported as skipped.
 // Run by scripts/mac/suite.sh (sidebar_top_row.flags loads the extension).
@@ -210,6 +213,41 @@ if (siteData) {
     await press(pillButton(await viewTree(), SITE_DATA) ?? siteData);
     check('...which the sliders close', !!(await waitFor(async () => !(await menuShown()), 4000)));
   }
+  if (real()) {
+    check('...and the window did not move', sameBounds(w0, await bounds()));
+  }
+}
+
+// The site's icon (Zen's identity box): the site panel, closed by a second
+// click, as Firefox's identity popup (#706). One panel at a time: the other
+// button's click swaps it for its own, which that button then closes.
+const SITE = 'Site information';
+const panels = async () => (await viewTree()).filter(v => v.shown &&
+    v.cls === 'PageInfoBubbleView').length;
+const oneThenNone = async (first, second, what) => {
+  await press(pillButton(await viewTree(), first));
+  check(`${what}: the first opens the site panel`, !!(await waitFor(panelShown, 4000)));
+  if (real()) await hover(pillButton(await viewTree(), second));
+  await press(pillButton(await viewTree(), second));
+  await sleep(600);
+  check(`${what}: the second click shows its own panel (one panel)`,
+        (await panels()) === 1, `${await panels()} panels`);
+  await press(pillButton(await viewTree(), second));
+  check(`${what}: ...which a click on the second closes`,
+        !!(await waitFor(async () => (await panels()) === 0, 4000)));
+};
+vs = await viewTree();
+const site = pillButton(vs, SITE);
+check('The pill has the site\'s icon', !!site);
+if (site && siteData) {
+  const w0 = await bounds();
+  await press(site);
+  check(`The site's icon (${via}) opens the site panel`, !!(await waitFor(panelShown, 4000)));
+  await press(pillButton(await viewTree(), SITE) ?? site);
+  check('...and a second click closes it',
+        !!(await waitFor(async () => !(await panelShown()), 4000)));
+  await oneThenNone(SITE, SITE_DATA, 'Favicon, then sliders');
+  await oneThenNone(SITE_DATA, SITE, 'Sliders, then favicon');
   if (real()) {
     check('...and the window did not move', sameBounds(w0, await bounds()));
   }
