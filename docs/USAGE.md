@@ -156,8 +156,13 @@ the app menu button) and the tab groups / tab search buttons; below it is a roun
 current site's icon and name (just the host, like Zen). While the pointer is
 over the sidebar, the pill also shows your pinned extensions (click one for
 its popup), **Copy URL** (copies the address, with a "Copied" toast) and
-**Extensions** (the sliders icon: the extensions menu, to manage them or
-their access to the site).
+the **sliders** button, which opens the site panel, as the site's icon does:
+the site's security, permissions, **Cookies and site data** and site
+settings, with Share, Screenshot, Reader Mode and Bookmark on top, and an
+**Extensions** row for the extensions menu (to manage them or their access to
+the site). Click the sliders again to close it. On Chromium's own pages
+(`chrome://`), files and extension pages, which have no site panel, the
+sliders open the extensions menu instead; on an empty tab they aren't there.
 
 ![Single toolbar](screenshots/desktop-single-toolbar.png)
 
@@ -743,7 +748,7 @@ belongs to a Space, and new tabs open in the active one.
   `https://` proxies work too; SOCKS4 doesn't (it would resolve names on
   this Mac).
 - **Extensions per profile.** Right-click the header > **Extensions…**
-  (or right-click the URL pill's Extensions button > **Extensions in This
+  (or right-click the URL pill's sliders button > **Extensions in This
   Space…**) lists your extensions with a switch each for the Space's
   profile. An extension you turn off there can't see or change that
   profile's tabs: no content scripts, it sees none of their requests or

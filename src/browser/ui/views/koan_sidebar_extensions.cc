@@ -279,14 +279,6 @@ KoanSidebarExtensionsView::AddSidebarHoverCallback(
   return sidebar_hover_callbacks_.Add(std::move(callback));
 }
 
-void KoanSidebarExtensionsView::ShowExtensionsMenu() {
-  KoanBrowserViewController* controller =
-      KoanBrowserViewController::From(browser_view_);
-  KoanSidebarNavView* nav =
-      controller ? controller->compact_mode()->sidebar_nav() : nullptr;
-  ShowExtensionsMenuAt(nav ? nav->bubble_anchor() : nullptr);
-}
-
 views::Widget* KoanSidebarExtensionsView::ShowExtensionsMenuAt(
     views::View* anchor) {
   KoanBrowserViewController* controller =

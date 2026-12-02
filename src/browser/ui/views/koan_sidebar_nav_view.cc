@@ -360,7 +360,7 @@ KoanSidebarNavView::KoanSidebarNavView(BrowserView* browser_view)
 
   // Zen's single-toolbar URL bar: the site identity button (the favicon),
   // the site's name, then, on the sidebar's hover, the pinned extensions, the
-  // copy-URL button and the Extensions button. Chromium's page actions (site
+  // copy-URL button and the site data button. Chromium's page actions (site
   // settings, install, bookmark star) are not in it.
   auto pill = std::make_unique<KoanUrlPill>(
       base::BindRepeating(&KoanSidebarNavView::FocusOmnibox,
@@ -396,9 +396,8 @@ KoanSidebarNavView::KoanSidebarNavView(BrowserView* browser_view)
     return url_pill_->AddChildView(std::move(button));
   };
   // Zen's identity box at the start of the pill: the site's favicon, which
-  // opens Chromium's page info for the site (security, permissions, cookies,
-  // site settings), as Zen's site data panel does; a magnifier on an empty
-  // tab. The image is set in UpdateUrl().
+  // opens the site panel at itself; a magnifier on an empty tab. The image is
+  // set in UpdateUrl().
   auto site_button = std::make_unique<KoanSiteButton>(base::BindRepeating(
       &KoanSidebarNavView::OnSiteButtonPressed, base::Unretained(this)));
   site_button->SetPreferredSize(
@@ -435,29 +434,31 @@ KoanSidebarNavView::KoanSidebarNavView(BrowserView* browser_view)
                                       base::Unretained(browser_view_.get()),
                                       /*markdown=*/false),
                   kKoanLinkIcon, u"Copy URL");
-  // Zen's Extensions button (#zen-site-data-icon-button, permissions.svg, last
-  // in the pill): Chromium's extensions menu, the one the toolbar's puzzle
-  // button opens (the extensions, their access to the site, Manage
-  // Extensions), as Zen's opens its extensions panel.
-  extensions_button_ = pill_button(
-      base::BindRepeating(&KoanSidebarNavView::OnExtensionsButtonPressed,
+  // Zen's site data button (#zen-site-data-icon-button, permissions.svg, last
+  // in the pill): it toggles Zen's site panel at itself (ZenSiteDataPanel's
+  // togglePanel() on #zen-unified-site-data-panel), Koan's ShowSitePanel():
+  // security, permissions, cookies and site data, site settings and the
+  // Extensions row (Chromium's extensions menu), under Zen's header row. Zen
+  // gives the button no tooltip; Koan names it after what the panel holds.
+  site_data_button_ = pill_button(
+      base::BindRepeating(&KoanSidebarNavView::OnSiteDataButtonPressed,
                           base::Unretained(this)),
-      kKoanPermissionsIcon, u"Extensions");
-  // On the press, as the toolbar's menu buttons: a press while the menu is
-  // open closes it, before the menu's own close on deactivation (posted) has
+      kKoanPermissionsIcon, u"Site information and extensions");
+  // On the press, as the toolbar's menu buttons: a press while the panel is
+  // open closes it, before the panel's own close on deactivation (posted) has
   // run and the release would open it again.
-  extensions_button_->button_controller()->set_notify_action(
+  site_data_button_->button_controller()->set_notify_action(
       views::ButtonController::NotifyAction::kOnPress);
   // Its context menu: the extensions that are off in the Space's profile.
   if (base::FeatureList::IsEnabled(features::kKoanSpaceExtensions)) {
     extensions_context_menu_ =
         std::make_unique<KoanSpaceExtensionsContextMenu>(browser_view_);
-    extensions_button_->set_context_menu_controller(
+    site_data_button_->set_context_menu_controller(
         extensions_context_menu_.get());
   }
   // Like Zen's (opacity 0 until the sidebar is hovered), they keep their
   // place, so Tab and screen readers reach them.
-  for (views::Button* button : {copy_button_.get(), extensions_button_.get()}) {
+  for (views::Button* button : {copy_button_.get(), site_data_button_.get()}) {
     button->SetPaintToLayer();
     button->layer()->SetFillsBoundsOpaquely(false);
     pill_buttons_observation_.AddObservation(button);
@@ -486,8 +487,8 @@ KoanSidebarNavView::KoanSidebarNavView(BrowserView* browser_view)
 KoanSidebarNavView::~KoanSidebarNavView() {
   browser_view_->browser()->GetTabStripModel()->RemoveObserver(this);
   // The menu goes before the button (a child, removed after this).
-  if (extensions_button_) {
-    extensions_button_->set_context_menu_controller(nullptr);
+  if (site_data_button_) {
+    site_data_button_->set_context_menu_controller(nullptr);
   }
 }
 
@@ -512,7 +513,7 @@ void KoanSidebarNavView::OnViewIsDeleting(views::View* observed_view) {
 }
 
 void KoanSidebarNavView::OnWidgetDestroying(views::Widget* widget) {
-  menu_observation_.Reset();
+  panel_observation_.Reset();
   UpdatePillButtons();
 }
 
@@ -581,27 +582,51 @@ void KoanSidebarNavView::UpdatePillButtons() {
   state.sidebar_hovered = extensions_->sidebar_hovered();
   state.pill_hovered = hovered_;
   state.button_focused =
-      copy_button_->HasFocus() || extensions_button_->HasFocus();
-  state.menu_open = menu_observation_.IsObserving();
+      copy_button_->HasFocus() || site_data_button_->HasFocus();
+  state.menu_open = panel_observation_.IsObserving();
   const UrlPillButtons buttons = GetUrlPillButtons(state);
   copy_button_->SetVisible(buttons.copy_url);
-  extensions_button_->SetVisible(buttons.extensions);
-  for (views::Button* button : {copy_button_.get(), extensions_button_.get()}) {
+  site_data_button_->SetVisible(buttons.extensions);
+  for (views::Button* button : {copy_button_.get(), site_data_button_.get()}) {
     button->layer()->SetOpacity(buttons.revealed ? 1.0f : 0.0f);
   }
 }
 
-void KoanSidebarNavView::OnExtensionsButtonPressed() {
-  // A second press closes the menu, as Zen's button toggles its panel.
-  if (menu_observation_.IsObserving()) {
-    menu_observation_.GetSource()->Close();
+void KoanSidebarNavView::OnSiteDataButtonPressed() {
+  // A second press closes the panel (or the extensions menu opened from its
+  // Extensions row), as Zen's button toggles its panel.
+  if (panel_observation_.IsObserving()) {
+    panel_observation_.GetSource()->Close();
     return;
   }
-  if (views::Widget* menu =
-          extensions_->ShowExtensionsMenuAt(extensions_button_.get())) {
-    menu_observation_.Observe(menu);
+  views::Widget* panel =
+      ShowSitePanel(site_data_button_.get(), /*site_pages_only=*/true);
+  // Chromium's own pages (chrome://), files, extension pages and a tab whose
+  // page hasn't committed yet have no site panel to show (page info is one
+  // line there, with no settings or Extensions row): the extensions menu,
+  // which the panel would have led to.
+  if (!panel) {
+    panel = extensions_->ShowExtensionsMenuAt(site_data_button_.get());
+  }
+  if (panel) {
+    panel_observation_.Observe(panel);
   }
   UpdatePillButtons();
+}
+
+void KoanSidebarNavView::OnSitePanelExtensionsClicked(
+    bool from_site_data_button) {
+  views::View* anchor = from_site_data_button && site_data_button_->IsDrawn()
+                            ? static_cast<views::View*>(site_data_button_.get())
+                            : bubble_anchor();
+  views::Widget* menu = extensions_->ShowExtensionsMenuAt(anchor);
+  // Opened from the site data button's panel, the menu takes the panel's
+  // place: the button stays shown, and a press closes the menu.
+  if (from_site_data_button && menu) {
+    panel_observation_.Reset();
+    panel_observation_.Observe(menu);
+    UpdatePillButtons();
+  }
 }
 
 views::View* KoanSidebarNavView::bubble_anchor() const {
@@ -666,7 +691,7 @@ void KoanSidebarNavView::UpdateUrl() {
   // The pill reads as the site it shows.
   url_pill_->GetViewAccessibility().SetName(
       text.empty() ? u"Search or enter address" : text);
-  // Like Zen, the copy and Extensions buttons are only there for a page (not
+  // Like Zen, the copy and site data buttons are only there for a page (not
   // an empty tab).
   const bool has_page = !editing_ && !text.empty();
   has_page_ = !text.empty();
@@ -695,7 +720,7 @@ void KoanSidebarNavView::OnSiteButtonPressed() {
     FocusOmnibox();
     return;
   }
-  ShowSitePanel();
+  ShowSitePanel(site_button_.get(), /*site_pages_only=*/false);
 }
 
 void KoanSidebarNavView::FocusOmnibox() {
@@ -705,13 +730,14 @@ void KoanSidebarNavView::FocusOmnibox() {
   }
 }
 
-void KoanSidebarNavView::ShowSitePanel() {
+views::Widget* KoanSidebarNavView::ShowSitePanel(views::View* anchor,
+                                                 bool site_pages_only) {
   content::WebContents* contents =
       browser_view_->browser()->GetTabStripModel()->GetActiveWebContents();
   content::NavigationEntry* entry =
       contents ? contents->GetController().GetVisibleEntry() : nullptr;
   if (!entry || entry->IsInitialEntry() || !GetWidget()) {
-    return;
+    return nullptr;
   }
   // The pill is in the peeked sidebar (compact mode): keep it out while the
   // bubble that points at it is open.
@@ -720,18 +746,28 @@ void KoanSidebarNavView::ShowSitePanel() {
     controller->compact_mode()->HoldSidebarForBubble();
   }
   PageInfoBubbleSpecification::Builder builder(
-      views::BubbleAnchor(site_button_.get()), GetWidget()->GetNativeWindow(),
-      contents, entry->GetVirtualURL());
+      views::BubbleAnchor(anchor), GetWidget()->GetNativeWindow(), contents,
+      entry->GetVirtualURL());
   // Zen's site panel lists the extensions (#73): page info's Extensions row
-  // opens Chromium's extensions menu at the site icon.
-  builder.SetOnExtensionsClickedCallback(
-      base::BindRepeating(&KoanSidebarExtensionsView::ShowExtensionsMenu,
-                          extensions_->GetWeakPtr()));
+  // opens Chromium's extensions menu at the button the panel points at. Page
+  // info adds the row whenever this callback is set, whether or not an
+  // extension can reach the site (PageInfoMainView's constructor), so the
+  // menu is always one click away.
+  builder.SetOnExtensionsClickedCallback(base::BindRepeating(
+      &KoanSidebarNavView::OnSitePanelExtensionsClicked,
+      weak_factory_.GetWeakPtr(), anchor == site_data_button_.get()));
   views::BubbleDialogDelegateView* bubble =
       PageInfoBubbleView::CreatePageInfoBubble(builder.Build());
+  // Page info for an internal page, a file or an extension page is
+  // InternalPageInfoBubbleView: one line, no settings, no Extensions row.
+  if (site_pages_only && !views::IsViewClass<PageInfoBubbleView>(bubble)) {
+    bubble->GetWidget()->CloseNow();
+    return nullptr;
+  }
   // Zen's site panel actions on top (#78).
   AddSitePanelActions(bubble, browser_view_, contents);
   bubble->GetWidget()->Show();
+  return bubble->GetWidget();
 }
 
 BEGIN_METADATA(KoanSidebarNavView)

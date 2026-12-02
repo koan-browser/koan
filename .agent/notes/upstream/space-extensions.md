@@ -203,9 +203,10 @@ reads "on" (`IsOffIn()` in `koan_container_extensions.cc`), so the lists are kep
   chrome://extensions shows (`ui_util::ShouldDisplayInExtensionSettings()`, enabled or not), its
   name and a switch. Off means off in this profile. Done saves and reloads the profile's tabs if
   anything changed; Cancel drops the changes. With no extensions installed, the dialog says so.
-- **URL pill → Extensions button**: its context menu (right-click, or the context-menu key) has
-  "Extensions in This Space…", the same dialog for the active Space. Its click still opens
-  Chromium's extensions menu, as Zen's button opens its panel.
+- **URL pill → sliders (site data) button**: its context menu (right-click, or the context-menu key) has
+  "Extensions in This Space…", the same dialog for the active Space. Its click opens the site
+  panel, as Zen's button toggles its site data panel (#701); the panel's Extensions row opens
+  Chromium's extensions menu.
 
 ## Hooks
 

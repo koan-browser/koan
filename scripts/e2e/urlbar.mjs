@@ -338,15 +338,16 @@ check('...with the site\'s icon at its start (Zen\'s identity box), no tune butt
       site?.p.TooltipText === 'Site information' && site.shown && site.x === 4 &&
           site.w === 26 && pillLabel && pillLabel.x > site.x + site.w,
       pillButtons().map(b => `${b.p.TooltipText}@${b.x}`).join(' '));
-// Zen's copy and Extensions buttons (a page action and an identity-box
+// Zen's copy and site data buttons (a page action and an identity-box
 // button, zen-omnibox.css) are transparent until the sidebar is hovered, but
-// keep their place (Tab and screen readers reach them); Extensions last
-// (#400).
-check('...and the copy and Extensions buttons at the end, transparent until hovered',
+// keep their place (Tab and screen readers reach them); the site data button
+// (the sliders) last (#400).
+const SITE_DATA = 'Site information and extensions';
+check('...and the copy and site data buttons at the end, transparent until hovered',
       pillButtons().length === 3 &&
-          ['Copy URL', 'Extensions'].every(name => pillButton(name)?.shown &&
+          ['Copy URL', SITE_DATA].every(name => pillButton(name)?.shown &&
               pillButton(name).p.opacity === '0' && pillButton(name).x > pillLabel.x) &&
-          pillButton('Extensions').x > pillButton('Copy URL').x,
+          pillButton(SITE_DATA).x > pillButton('Copy URL').x,
       pillButtons().map(b => `${b.p.TooltipText}:${b.shown}:${b.p.opacity}`).join(' '));
 check('The pill is not hovered at rest', pill?.p.Hovered === 'false', pill?.p.Hovered);
 await mouse(pill, 'mouseEntered');
@@ -375,6 +376,24 @@ check('The site\'s icon opens the page info bubble', shown(vs, 'PageInfoBubbleVi
 const closeInfo = vs.find(v => v.path.includes('PageInfoBubbleView') && v.shown &&
     /close/i.test(`${v.p.TooltipText ?? ''} ${v.p.AccessibleName ?? ''}`));
 if (closeInfo) await click(closeInfo);
+
+// Zen's site data button (the sliders) toggles the same site panel, Zen's
+// header row on top (#701).
+vs = await views();
+if (pillButton(SITE_DATA)) {
+  await click(pillButton(SITE_DATA));
+  vs = await views();
+  check('The sliders button opens the site panel, with Zen\'s header row',
+        shown(vs, 'PageInfoBubbleView') && shown(vs, 'KoanSitePanelActionsView'));
+  check('...whose Extensions row is there',
+        vs.some(v => v.shown && v.path.includes('PageInfoMainView') &&
+            v.p.TooltipText === 'Extensions'));
+  await click(pillButton(SITE_DATA));
+  vs = await views();
+  check('...and a second click closes it', !shown(vs, 'PageInfoBubbleView'));
+} else {
+  check('The pill has the sliders button', false);
+}
 
 // --- Editing (the behaviour setting) ------------------------------------------
 vs = await views();
@@ -647,9 +666,9 @@ await key(VK.S, ACCEL | ALT, 's');
     for (const c of n.children ?? []) { const f = findPill(c); if (f) return f; }
     return null;
   })(doc);
-  // The site's icon (a KoanSiteButton, first): not the last button, which is
-  // Extensions since #400, and whose bubble would stay open and keep the
-  // next steps' Cmd+L from the omnibox.
+  // The site's icon (a KoanSiteButton, first): not the last button, the site
+  // data button (#400), whose panel would stay open and keep the next steps'
+  // Cmd+L from the omnibox.
   const siteButton = (pillNode?.children ?? []).find(c =>
       (c.attributes ?? []).includes('KoanSiteButton'));
   for (const type of ['mousePressed', 'mouseReleased']) {

@@ -9,7 +9,9 @@
 //   pinned by prefs/sidebar_top_row.json) shows on the sidebar's hover and
 //   opens its popup;
 // - Copy URL copies the page's address and shows Zen's toast;
-// - the Extensions button opens Chromium's extensions menu, and closes it.
+// - the site data button (the sliders) opens the site panel (page info under
+//   Zen's header row) and closes it; the panel's Extensions row opens
+//   Chromium's extensions menu, which the button closes too (#701).
 // Without real input the same buttons are pressed through UI DevTools (the
 // views' side only) and the AppKit checks are reported as skipped.
 // Run by scripts/mac/suite.sh (sidebar_top_row.flags loads the extension).
@@ -167,22 +169,47 @@ if (copy) {
   }
 }
 
-// The Extensions button: Chromium's extensions menu, then closed again.
-const menuShown = async () => (await viewTree()).some(v => v.shown &&
-    /^ExtensionsMenu(MainPage)?View$/.test(v.cls));
+// The site data button (the sliders): Zen's site panel (page info under
+// Zen's header row), then closed again; the panel's Extensions row opens
+// Chromium's extensions menu, which the button closes too (#701).
+const SITE_DATA = 'Site information and extensions';
+const shownCls = (vs, re) => vs.some(v => v.shown && re.test(v.cls));
+const panelShown = async () => shownCls(await viewTree(), /^PageInfoBubbleView$/);
+const menuShown = async () => shownCls(await viewTree(), /^ExtensionsMenu(MainPage)?View$/);
 vs = await viewTree();
-const extensions = pillButton(vs, 'Extensions');
-check('The pill has the Extensions button', !!extensions);
-if (extensions) {
+const siteData = pillButton(vs, SITE_DATA);
+check('The pill has the site data button', !!siteData);
+if (siteData) {
   const w0 = await bounds();
-  if (real()) await hover(extensions);
-  await press(extensions);
-  check(`Extensions (${via}) opens the extensions menu`, !!(await waitFor(menuShown, 4000)));
-  // Again, at the same place: the menu closes (it may have moved the pill's
+  if (real()) await hover(siteData);
+  await press(siteData);
+  check(`The sliders (${via}) open the site panel`, !!(await waitFor(panelShown, 4000)));
+  vs = await viewTree();
+  check('...with Zen\'s header row and "Cookies and site data"',
+        shownCls(vs, /^KoanSitePanelActionsView$/) &&
+            vs.some(v => v.shown && v.path.includes('PageInfoMainView') &&
+                /cookies/i.test(v.props?.Text ?? '')),
+        vs.filter(v => v.shown && v.path.includes('PageInfoMainView') && v.props?.Text)
+            .map(v => v.props.Text).join(' | '));
+  // Again, at the same place: the panel closes (it may have moved the pill's
   // buttons, so look again).
-  const again = pillButton(await viewTree(), 'Extensions') ?? extensions;
-  await press(again);
-  check('...and a second click closes it', !!(await waitFor(async () => !(await menuShown()), 4000)));
+  await press(pillButton(await viewTree(), SITE_DATA) ?? siteData);
+  check('...and a second click closes it', !!(await waitFor(async () => !(await panelShown()), 4000)));
+  // The panel's Extensions row (in the bubble, a widget of its own: pressed
+  // through UI DevTools).
+  await press(pillButton(await viewTree(), SITE_DATA) ?? siteData);
+  await waitFor(panelShown, 4000);
+  const row = (await viewTree()).find(v => v.shown && v.path.includes('PageInfoMainView') &&
+      v.props?.TooltipText === 'Extensions');
+  check('The site panel has the Extensions row', !!row);
+  if (row) {
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await viewMouse(row, type, half(row.w), half(row.h));
+    }
+    check('...which opens the extensions menu', !!(await waitFor(menuShown, 4000)));
+    await press(pillButton(await viewTree(), SITE_DATA) ?? siteData);
+    check('...which the sliders close', !!(await waitFor(async () => !(await menuShown()), 4000)));
+  }
   if (real()) {
     check('...and the window did not move', sameBounds(w0, await bounds()));
   }

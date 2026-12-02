@@ -307,7 +307,7 @@ source_set("extension_drop") {
   sources = [ "koan_extension_drop.h" ]
 }
 
-# Zen's rules for the URL pill's copy-URL and Extensions buttons
+# Zen's rules for the URL pill's copy-URL and site data buttons
 # (koan_url_pill_buttons.h): pure, like :extension_drop.
 source_set("url_pill_buttons") {
   sources = [ "koan_url_pill_buttons.h" ]

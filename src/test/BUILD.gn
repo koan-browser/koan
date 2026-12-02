@@ -245,6 +245,7 @@ source_set("browsertests_impl") {
     "//chrome/browser/ui/views/frame:browser_widget",
     "//chrome/browser/ui/views/frame:multi_contents_view",
     "//chrome/browser/ui/views/frame:vertical_tab_strip_region_view",
+    "//chrome/browser/ui/views/page_info",
     "//chrome/browser/ui/views/tabs/common",
     "//chrome/browser/ui/views/tabs/common:impl",
     "//chrome/browser/ui/views/tabs/dragging",
