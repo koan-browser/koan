@@ -258,10 +258,23 @@ until someone noticed.
   then upstream sources changed patches touch, then a changed header's own
   `.cc`/`.mm` (Koan's or a patched upstream one), then the Koan files that
   include a changed Koan header directly.
+- **Only the nightly's targets** (#716): `compile` runs `gn desc out/Koan
+  //chrome:chrome deps --all` (data deps included; ~one gn load) and builds
+  an object only if the target of its `.ninja` file
+  (`obj/koan/test/browsertests_impl.ninja` is `//koan/test:browsertests_impl`)
+  is in that list. The others are listed as "skipped: test target the Mac
+  nightly doesn't build". Before this, a PR that changed a browser test
+  failed with nothing compiled: siso couldn't schedule
+  `browsertests_impl`'s hard deps because the nightly's tree has no
+  `chrome/test/data/webui` (run 46849373589). The graph rather than a list
+  of test targets, so a new test target, or a new library chrome links,
+  needs no change here. `select` mode is that step alone, for
+  `scripts/tests/test_mac_compile_changed.py`.
 - **Not covered:** linking (an undefined symbol only on the Mac still
   shows in the nightly), files past the first 60, indirect includers of a
   changed header, Koan files the Mac doesn't build (skipped, listed in the
-  summary; Linux CI builds them), and a pull request that moves
+  summary; Linux CI builds them), test sources (skipped, as above; the
+  Linux test builds compile them), and a pull request that moves
   `CHROMIUM_VERSION` (no base: a warning, the job passes; build it with the
   label). With no trusted base at all (all expired) it warns and passes too.
 - **Why not ubuntu:** the Mac's flags need the Mac SDK, which an ubuntu
