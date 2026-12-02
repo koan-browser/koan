@@ -30,6 +30,7 @@
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/models/image_model.h"
 #include "ui/base/mojom/menu_source_type.mojom-shared.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/controls/button/button.h"
@@ -37,6 +38,7 @@
 #include "ui/views/controls/menu/menu_types.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/view.h"
+#include "ui/views/view_targeter_delegate.h"
 
 class BrowserView;
 class Profile;
@@ -321,7 +323,7 @@ class KoanLibrarySearchSection : public KoanLibrarySection,
 
 // The library's panel: the side column (section tabs, back button) and the
 // shown section.
-class KoanLibraryView : public views::View {
+class KoanLibraryView : public views::View, public views::ViewTargeterDelegate {
   METADATA_HEADER(KoanLibraryView, views::View)
 
  public:
@@ -347,6 +349,12 @@ class KoanLibraryView : public views::View {
   // `on_screen_right` the side of the screen.
   void SetSide(bool on_right, bool on_screen_right);
 
+  // What of the widget shows (its layer's clip, in the widget's coordinates;
+  // empty when all of it does): the panel takes no events outside it. On Aura
+  // the clip keeps them from the widget already; on the Mac they still come
+  // to it, while the panel's width eases (GetLibraryClip()).
+  void SetShownBounds(const gfx::Rect& bounds);
+
   // Shows what a right click on a section's tab offers.
   void ShowTabMenu(LibrarySection section, const gfx::Point& screen_point);
 
@@ -354,6 +362,10 @@ class KoanLibraryView : public views::View {
   void Layout(PassKey) override;
   void OnPaintBackground(gfx::Canvas* canvas) override;
   void OnThemeChanged() override;
+
+  // views::ViewTargeterDelegate:
+  bool DoesIntersectRect(const views::View* target,
+                         const gfx::Rect& rect) const override;
 
  private:
   const raw_ptr<KoanLibraryController> library_;
@@ -364,6 +376,7 @@ class KoanLibraryView : public views::View {
   std::optional<LibrarySection> shown_;
   bool on_right_ = false;
   bool on_screen_right_ = false;
+  gfx::Rect shown_bounds_;
   std::unique_ptr<KoanLibraryMenu> tab_menu_;
 };
 

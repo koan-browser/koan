@@ -354,7 +354,13 @@ void KoanLibraryController::OnPreferredWidthChanged() {
   }
   width_from_ = width_;
   width_to_ = target;
+  // The widget takes the width the resize needs once, now; the steps only
+  // change its layer's clip (GetLibraryClip(), #729).
+  resize_widget_width_ = GetLibraryResizeWidgetWidth(widget_bounds_.width(),
+                                                     width_from_, width_to_);
+  UseCompositorFrames();
   resize_.Start();
+  LayoutWidget();
 }
 
 void KoanLibraryController::OnBrowserViewLayout() {
@@ -398,7 +404,9 @@ void KoanLibraryController::AnimationProgressed(
     const double eased =
         gfx::CubicBezier(0.36, 0.06, 0, 0.94).Solve(resize_.GetCurrentValue());
     width_ = std::lround(width_from_ + (width_to_ - width_from_) * eased);
-    LayoutWidget();
+    // The widget stays as it is (LayoutWidget() set it as the resize
+    // started): only what of it shows changes.
+    SetProgress(progress_);
   }
 }
 
@@ -406,6 +414,7 @@ void KoanLibraryController::AnimationEnded(const gfx::Animation* animation) {
   if (animation == &slide_) {
     Finish();
   } else if (animation == &resize_) {
+    // The widget takes the new width (it shrinks only now).
     width_ = width_to_;
     LayoutWidget();
   }
@@ -459,6 +468,7 @@ void KoanLibraryController::DestroyWidget() {
     widget_->CloseNow();
     widget_.reset();
   }
+  widget_bounds_ = gfx::Rect();
   progress_ = 0;
 }
 
@@ -475,9 +485,10 @@ void KoanLibraryController::AnimateTo(double target) {
 }
 
 void KoanLibraryController::UseCompositorFrames() {
-  // The spring steps with the window's frames (at the display's rate, e.g.
-  // 120 Hz on ProMotion) rather than on a 60 Hz timer. Only layers' transforms
-  // and opacities change on each step (SetProgress()): nothing is laid out.
+  // The spring and the resize step with the window's frames (at the
+  // display's rate, e.g. 120 Hz on ProMotion) rather than on a 60 Hz timer.
+  // Only layers' transforms, opacities and clips change on each step
+  // (SetProgress()): nothing is laid out.
   if (frames_container_ || !browser_view_->GetWidget() ||
       !browser_view_->GetWidget()->GetCompositor()) {
     return;
@@ -487,6 +498,7 @@ void KoanLibraryController::UseCompositorFrames() {
       std::make_unique<views::CompositorAnimationRunner>(
           browser_view_->GetWidget()));
   slide_.SetContainer(frames_container_.get());
+  resize_.SetContainer(frames_container_.get());
 }
 
 void KoanLibraryController::SetProgress(double progress) {
@@ -517,6 +529,14 @@ void KoanLibraryController::SetProgress(double progress) {
   transform.Translate(outward * motion.panel_offset, 0);
   view_->layer()->SetTransform(transform);
   view_->layer()->SetOpacity(motion.panel_opacity);
+  // What of the widget shows: the panel's width from the Library's edge (the
+  // widget may be wider while the width eases), less how far it has slid
+  // towards that edge. On Aura the clip also bounds where the widget takes
+  // events; on the Mac the panel ignores those outside it.
+  const gfx::Rect clip = GetLibraryClip(widget_bounds_.size(), width_,
+                                        motion.panel_offset, on_screen_right_);
+  widget_->GetLayer()->SetClipRect(clip);
+  view_->SetShownBounds(clip);
   if (sidebar) {
     MoveSidebar(sidebar, motion);
   }
@@ -644,12 +664,13 @@ void KoanLibraryController::LayoutWidget() {
   const bool on_right = IsSidebarOnRight(browser_view_);
   on_screen_right_ = IsOnScreenRight();
   view_->SetSide(on_right, on_screen_right_);
-  gfx::Rect bounds = GetArea();
-  if (on_screen_right_) {
-    bounds.set_x(bounds.right() - width_);
-  }
-  bounds.set_width(width_);
-  widget_->SetBounds(bounds);
+  // While the width eases the widget keeps the width the resize needs: the
+  // resize's steps don't come here (GetLibraryResizeWidgetWidth()).
+  widget_bounds_ = GetLibraryWidgetBounds(
+      GetArea(),
+      resize_.is_animating() ? std::max(resize_widget_width_, width_) : width_,
+      on_screen_right_);
+  widget_->SetBounds(widget_bounds_);
   SetProgress(progress_);
 }
 

@@ -84,7 +84,8 @@ source_set("sidebar_curve") {
 # the gesture state machine and the formulas, how each platform's touchpad
 # events feed it (koan_swipe_input.h), and its edge actions (the Library, a new
 # Space: koan_swipe_edge_actions.h), plain C++ so that the unit tests can use
-# them. Also the Library's open motion (koan_library_motion.h).
+# them. Also the Library's open motion and its widget's bounds and clip
+# (koan_library_motion.h).
 source_set("swipe_tracker") {
   sources = [
     "koan_library_motion.cc",
@@ -100,6 +101,7 @@ source_set("swipe_tracker") {
   public_deps = [
     "//ui/events:event_constants",
     "//ui/events/types:headers",
+    "//ui/gfx/geometry",
   ]
 }
 
