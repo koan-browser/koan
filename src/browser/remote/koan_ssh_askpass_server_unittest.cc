@@ -30,7 +30,9 @@
 #include "base/strings/string_view_util.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_timeouts.h"
+#include "base/threading/platform_thread.h"
 #include "base/threading/thread_restrictions.h"
+#include "base/time/time.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -273,6 +275,19 @@ TEST_F(KoanSshAskpassServerTest, AnUnreadableRequestStopsSsh) {
   options.new_process_group = true;
   base::Process member = base::LaunchProcess({"/bin/sleep", "30"}, options);
   ASSERT_TRUE(member.IsValid());
+  // LaunchProcess() returns once it has forked; the child calls setpgid()
+  // itself after that. Until it has, the server would find it outside the
+  // group and ignore the request without a word. A real helper can't race
+  // like this: it writes to ctl itself, from inside ssh's group.
+  {
+    const base::TimeTicks deadline =
+        base::TimeTicks::Now() + TestTimeouts::action_timeout();
+    while (getpgid(member.Pid()) != member.Pid() &&
+           base::TimeTicks::Now() < deadline) {
+      base::PlatformThread::Sleep(base::Milliseconds(1));
+    }
+    ASSERT_EQ(getpgid(member.Pid()), member.Pid());
+  }
   server_->SetProcessGroup(member.Pid());
   base::ScopedFD answer;
   {
