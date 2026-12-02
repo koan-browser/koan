@@ -16,6 +16,8 @@ source_set("webui") {
     "koan_settings_handler.h",
     "koan_settings_ui.cc",
     "koan_settings_ui.h",
+    "koan_switch_handler.cc",
+    "koan_switch_handler.h",
     "koan_welcome_handler.cc",
     "koan_welcome_handler.h",
     "koan_welcome_host.cc",
@@ -46,6 +48,7 @@ source_set("webui") {
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/color:color_headers",
     "//chrome/browser/ui/tabs",
+    "//chrome/browser/ui/views/frame:browser_view_header",
 
     # extension_icon_source.h only: its definitions are linked through
     # //chrome/browser/ui/webui/extensions, which depends on more than this

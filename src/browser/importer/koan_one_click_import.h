@@ -7,6 +7,8 @@
 
 #include <stdint.h>
 
+#include <memory>
+
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -40,6 +42,33 @@ bool IsSourceRunning(const user_data_importer::SourceProfile& source);
 // last step closes (RestartToFinishImport()).
 bool NeedsRestartToFinishImport(Profile* profile);
 
+// Waits for `source`'s browser to quit (IsSourceRunning(), looked at every
+// kPollInterval), never quitting or signalling it: `on_waiting` runs once
+// the first look finds it open, `on_quit` once it isn't (at once if it never
+// was). Deleting it stops the wait.
+class SourceQuitWaiter {
+ public:
+  // How often a browser that is open is looked at again.
+  static constexpr base::TimeDelta kPollInterval = base::Seconds(1);
+
+  SourceQuitWaiter(user_data_importer::SourceProfile source,
+                   base::OnceClosure on_waiting,
+                   base::OnceClosure on_quit);
+  SourceQuitWaiter(const SourceQuitWaiter&) = delete;
+  SourceQuitWaiter& operator=(const SourceQuitWaiter&) = delete;
+  ~SourceQuitWaiter();
+
+ private:
+  void Check();
+  void OnChecked(bool running);
+
+  const user_data_importer::SourceProfile source_;
+  base::OnceClosure on_waiting_;
+  base::OnceClosure on_quit_;
+  base::OneShotTimer poll_timer_;
+  base::WeakPtrFactory<SourceQuitWaiter> weak_factory_{this};
+};
+
 // One import from `source` into `profile`: waits while the browser is open
 // ("Quit Helium to continue": Koan never quits or signals it), then runs
 // Chromium's import (ExternalProcessImporterHost; Koan's own for a
@@ -52,7 +81,7 @@ class OneClickImport : public ::importer::ImporterProgressObserver {
   enum class State {
     // Looking whether the browser is open.
     kChecking,
-    // The browser is open: looked at again every kPollInterval.
+    // The browser is open (SourceQuitWaiter).
     kWaitingForQuit,
     kImporting,
     // Imported; the site storage of Koan's own profile is being staged for
@@ -61,9 +90,6 @@ class OneClickImport : public ::importer::ImporterProgressObserver {
     kDone,
   };
   enum class ItemState { kPending, kActive, kDone };
-
-  // How often a browser that is open is looked at again.
-  static constexpr base::TimeDelta kPollInterval = base::Seconds(1);
 
   OneClickImport(Profile* profile,
                  user_data_importer::SourceProfile source,
@@ -86,8 +112,6 @@ class OneClickImport : public ::importer::ImporterProgressObserver {
   bool succeeded() const { return state_ == State::kDone && ended_ != 0; }
 
  private:
-  void CheckSource();
-  void OnSourceChecked(bool running);
   void StartImport();
   void OnSiteStorageStaged(bool staged);
   void SetState(State state);
@@ -115,7 +139,7 @@ class OneClickImport : public ::importer::ImporterProgressObserver {
   uint16_t ended_ = 0;
   // While importing; it deletes itself once the import ends.
   raw_ptr<ExternalProcessImporterHost> host_ = nullptr;
-  base::OneShotTimer poll_timer_;
+  std::unique_ptr<SourceQuitWaiter> waiter_;
 
   base::WeakPtrFactory<OneClickImport> weak_factory_{this};
 };

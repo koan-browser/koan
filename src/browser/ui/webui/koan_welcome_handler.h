@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "base/callback_list.h"
@@ -18,6 +19,7 @@
 #include "chrome/browser/shell_integration.h"
 #include "components/user_data_importer/common/importer_data_types.h"
 #include "content/public/browser/web_ui_message_handler.h"
+#include "koan/browser/ui/webui/koan_welcome_host.h"
 
 class ImporterList;
 class Profile;
@@ -27,6 +29,7 @@ namespace koan {
 
 namespace importer {
 class OneClickImport;
+class SourceQuitWaiter;
 }  // namespace importer
 
 // chrome://koan-welcome's messages (onboarding v2, #181):
@@ -44,6 +47,12 @@ class OneClickImport;
 //   while the browser is open, then imports; each step is sent as
 //   "import-changed". getDefaultBrowser, setDefaultBrowser: the offer to
 //   make Koan the default browser after it.
+// - replaceWith, cancelReplace: "Replace with <browser>'s data" (#655), in
+//   the replace modes (KoanWelcomeMode): once the browser has quit, stages
+//   the replace and restarts Koan; each step is sent as "replace-changed".
+// - restorePrevious: after a replace (kReplaceImport) whose import failed or
+//   didn't finish, "Restore my previous Koan data": stages the folder the
+//   replace kept and restarts Koan; sent as "restore-changed".
 // - finish, skip: close the screen (KoanWelcomeHost).
 // - startWindowDrag, endWindowDrag: the window around the page.
 // Only for the first-run screen (a page with a KoanWelcomeHost): the page
@@ -88,6 +97,15 @@ class KoanWelcomeHandler : public content::WebUIMessageHandler {
   void HandleSetDefaultBrowser(const base::ListValue& args);
   void ResolveDefaultBrowser(base::Value callback_id,
                              shell_integration::DefaultWebClientState state);
+  void HandleReplaceWith(const base::ListValue& args);
+  void HandleRestorePrevious(const base::ListValue& args);
+  void OnRestoreStaged(bool staged);
+  void HandleCancelReplace(const base::ListValue& args);
+  void StageReplace();
+  void OnReplaceStaged(bool staged);
+  void FireReplaceState(std::string_view state);
+  // The screen's mode (KoanWelcomeMode), kFirstRun without a host.
+  KoanWelcomeMode Mode();
   void HandleSetSearchEngine(const base::ListValue& args);
   void HandleFinish(const base::ListValue& args);
   void HandleSkip(const base::ListValue& args);
@@ -116,6 +134,14 @@ class KoanWelcomeHandler : public content::WebUIMessageHandler {
   bool import_sources_loaded_ = false;
   // The import step's one-click import, from its Import button on.
   std::unique_ptr<importer::OneClickImport> one_click_;
+  // The replace (#655): its source, while it waits for the browser to quit
+  // and stages.
+  std::optional<user_data_importer::SourceProfile> replace_source_;
+  std::unique_ptr<importer::SourceQuitWaiter> replace_waiter_;
+  // The replace's import ended well: the replace is finished (once).
+  bool replace_finished_ = false;
+  // "Restore my previous Koan data" was asked for.
+  bool restoring_ = false;
   // Waits for the search engines to load (first run: maybe not yet).
   base::CallbackListSubscription engines_loaded_;
   // The page's getWelcomeData request, until it is answered.

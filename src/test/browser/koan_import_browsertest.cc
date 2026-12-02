@@ -136,6 +136,8 @@
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_import_targets.h"
 #include "koan/browser/importer/koan_imported_extensions.h"
+#include "koan/browser/importer/koan_profile_replace.h"
+#include "koan/browser/importer/koan_replace_import.h"
 #include "koan/browser/importer/koan_site_storage_restart.h"
 #include "koan/browser/importer/koan_site_storage_staging.h"
 #include "koan/browser/koan_prefs.h"
@@ -2459,6 +2461,80 @@ IN_PROC_BROWSER_TEST_F(KoanExtensionsImportBrowserTest,
   open_as("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
   base::RunLoop().RunUntilIdle();
   EXPECT_TRUE(closer->closed().empty());
+}
+
+// "Replace with Helium's data" (#655): the whole profile folder is staged and
+// swapped in at the next start; Koan's own settings stay, its data goes, the
+// source's site storage comes with it, and the old folder is kept until the
+// replace is done and Koan has started once more.
+class KoanProfileReplaceBrowserTest : public KoanStagedSiteStorageBrowserTest {
+ protected:
+  bookmarks::BookmarkModel* Bookmarks() {
+    bookmarks::BookmarkModel* model =
+        BookmarkModelFactory::GetForBrowserContext(profile());
+    bookmarks::test::WaitForBookmarkModelToLoad(model);
+    return model;
+  }
+
+  // The profile folders the replace kept beside "User Data"'s profile.
+  std::vector<base::FilePath> ReplacedProfiles() {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    std::vector<base::FilePath> found;
+    base::FileEnumerator replaced(profile()->GetPath().DirName(),
+                                  /*recursive=*/false,
+                                  base::FileEnumerator::DIRECTORIES,
+                                  profile()->GetPath().BaseName().value() +
+                                      FILE_PATH_LITERAL(".replaced-*"));
+    for (base::FilePath path = replaced.Next(); !path.empty();
+         path = replaced.Next()) {
+      found.push_back(path);
+    }
+    return found;
+  }
+};
+
+// Koan's own: a bookmark and a setting. Then the replace is staged.
+IN_PROC_BROWSER_TEST_F(KoanProfileReplaceBrowserTest,
+                       PRE_PRE_ReplacesTheProfile) {
+  Bookmarks()->AddURL(Bookmarks()->bookmark_bar_node(), 0, u"Koan only",
+                      GURL("https://koan-only.example/"));
+  profile()->GetPrefs()->SetString(prefs::kNewTabPage,
+                                   prefs::kNewTabPageChromium);
+  base::test::TestFuture<bool> staged;
+  importer::StageProfileReplace(profile(), FindHelium(u"Personal"),
+                                staged.GetCallback());
+  EXPECT_TRUE(staged.Get());
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  EXPECT_TRUE(
+      importer::HasProfileReplaceManifest(profile()->GetPath().DirName()));
+}
+
+// Restarted on the fresh profile: Koan's data is gone, its setting kept, the
+// source's site storage in, and the import pending; the old folder kept.
+IN_PROC_BROWSER_TEST_F(KoanProfileReplaceBrowserTest, PRE_ReplacesTheProfile) {
+  EXPECT_TRUE(
+      Bookmarks()->GetNodesByURL(GURL("https://koan-only.example/")).empty());
+  EXPECT_EQ(prefs::kNewTabPageChromium,
+            profile()->GetPrefs()->GetString(prefs::kNewTabPage));
+  EXPECT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kImportReplacePending));
+  EXPECT_EQ("fixture-local",
+            ReadInOwnProfile("localStorage.getItem('koan-import')"));
+  const std::vector<base::FilePath> replaced = ReplacedProfiles();
+  ASSERT_EQ(1u, replaced.size());
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    EXPECT_TRUE(base::PathExists(replaced[0].AppendASCII("Bookmarks")));
+  }
+  // (As the welcome's import does once it has succeeded.)
+  importer::FinishProfileReplace(profile());
+  EXPECT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kImportReplacePending));
+}
+
+// The replace done, the next start deletes the old folder.
+IN_PROC_BROWSER_TEST_F(KoanProfileReplaceBrowserTest, ReplacesTheProfile) {
+  EXPECT_TRUE(base::test::RunUntil([&] { return ReplacedProfiles().empty(); }));
+  EXPECT_TRUE(
+      Bookmarks()->GetNodesByURL(GURL("https://koan-only.example/")).empty());
 }
 
 }  // namespace koan

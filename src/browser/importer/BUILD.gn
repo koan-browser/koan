@@ -44,6 +44,17 @@ source_set("open_tabs") {
   ]
 }
 
+# "Replace with <browser>'s data" (#655): the whole profile folder staged and
+# swapped in at the next start (pure, unit-tested in
+# //koan/test:koan_unittests).
+source_set("profile_replace") {
+  sources = [
+    "koan_profile_replace.cc",
+    "koan_profile_replace.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
 # Which browsers and profiles there are, and the one-click import's items
 # (pure, unit-tested in //koan/test:koan_unittests).
 source_set("sources") {
@@ -137,6 +148,7 @@ source_set("extensions") {
   ]
   deps = [
     "//chrome/browser/profiles:profile",
+    "//chrome/common:constants",
     "//components/prefs",
     "//components/update_client",
     "//content/public/browser",
@@ -144,6 +156,7 @@ source_set("extensions") {
     "//extensions/browser:crx_installer",
     "//extensions/browser/api/storage",
     "//extensions/common",
+    "//koan/browser:features",
     "//koan/browser:prefs",
     "//net",
     "//net/traffic_annotation",
@@ -198,6 +211,8 @@ source_set("importer") {
     "koan_import_targets.h",
     "koan_one_click_import.cc",
     "koan_one_click_import.h",
+    "koan_replace_import.cc",
+    "koan_replace_import.h",
     "koan_site_data_import.cc",
     "koan_site_data_import.h",
     "koan_site_storage_restart.cc",
@@ -211,6 +226,7 @@ source_set("importer") {
   deps = [
     ":extensions",
     ":open_tabs",
+    ":profile_replace",
     ":reader",
     ":spaces",
     ":staging",

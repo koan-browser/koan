@@ -442,6 +442,15 @@ inline constexpr char kImportDialogCookies[] = "koan.import_dialog.cookies";
 // SavedImportSource()): written by every import from a browser, for #655's
 // "Replace with <browser>'s data". Not synced.
 inline constexpr char kImportSource[] = "koan.import.source";
+// A replace (#655) swapped in a fresh profile, which imports from
+// kImportSource by itself (the welcome's kReplaceImport) until it succeeds.
+inline constexpr char kImportReplacePending[] = "koan.import.replace_pending";
+// The replace's import has been shown once: if it is still pending at a later
+// start, it didn't finish, and the welcome offers to restore the previous
+// data (#655).
+inline constexpr char kImportReplaceStarted[] = "koan.import.replace_started";
+// The one-time card offering the rest from the old browser (#655) was shown.
+inline constexpr char kImportRestOffered[] = "koan.import.rest_offered";
 
 // Settings > Import's "Extensions and their settings" checkbox (#645), as
 // kImportDialogSpaces. Named in the hook patch to import_data_dialog.html.ts.

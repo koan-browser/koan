@@ -31,6 +31,7 @@
 #include "koan/browser/ui/webui/koan_settings_handler.h"
 #include "koan/browser/ui/webui/koan_settings_resources.h"
 #include "koan/browser/ui/webui/koan_settings_rows.h"
+#include "koan/browser/ui/webui/koan_switch_handler.h"
 #include "third_party/skia/include/core/SkColor.h"
 
 #if BUILDFLAG(IS_POSIX)
@@ -314,6 +315,8 @@ void ExtendSettingsUI(content::WebUI& web_ui,
   web_ui.AddMessageHandler(std::make_unique<KoanSettingsHandler>(
       *profile->GetPrefs(), *g_browser_process->local_state()));
   web_ui.AddMessageHandler(std::make_unique<KoanProfilesHandler>(*profile));
+  // "Switch to Koan" (#655).
+  web_ui.AddMessageHandler(std::make_unique<KoanSwitchHandler>(*profile));
 #if BUILDFLAG(IS_POSIX)
   web_ui.AddMessageHandler(
       std::make_unique<KoanAgentContainersHandler>(*profile));

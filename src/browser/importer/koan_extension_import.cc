@@ -33,6 +33,7 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/common/chrome_switches.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/update_client/update_query_params.h"
@@ -54,6 +55,7 @@
 #include "extensions/common/extension_urls.h"
 #include "extensions/common/switches.h"
 #include "extensions/common/url_pattern.h"
+#include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ublock/koan_ublock_ids.h"
 #include "net/http/http_response_headers.h"
@@ -79,6 +81,19 @@ constexpr int64_t kMaxCrxBytes = 256 * 1024 * 1024;
 constexpr base::TimeDelta kDownloadTimeout = base::Minutes(2);
 // How long the end waits for reloaded extensions to load again.
 constexpr base::TimeDelta kReloadTimeout = base::Seconds(15);
+
+// How long the import waits for Koan's own uBlock Origin, which Koan installs
+// as a profile starts (koan_ublock_installer.h): a fresh profile's first
+// import (the welcome's, a replace's) can come before it is there.
+constexpr base::TimeDelta kUBlockInstallTimeout = base::Seconds(30);
+
+// Whether Koan installs its own uBlock Origin in this run, as
+// koan_ublock_installer.cc decides.
+bool InstallsBuiltInUBlock() {
+  return features::IsBuiltInUBlockOriginEnabled() &&
+         !base::CommandLine::ForCurrentProcess()->HasSwitch(
+             ::switches::kDisableDefaultApps);
+}
 
 // How the uBlock Origin settings Koan restores are named in uBO's settings
 // pane ("Last restore: <file>").
@@ -375,9 +390,18 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
         result_.not_brought.push_back(
             base::StrCat({ublock_->name, " (removed from Koan)"}));
         ublock_.reset();
+      } else if (!ublock_waited_ && InstallsBuiltInUBlock()) {
+        // Not installed yet: Koan is installing it as the profile starts.
+        // Restored once it is there (OnExtensionLoaded()), or kept for
+        // later if it takes too long.
+        ublock_waited_ = true;
+        ublock_wait_.Start(FROM_HERE, kUBlockInstallTimeout,
+                           base::BindOnce(&ExtensionImporter::RestoreUBlock,
+                                          weak_factory_.GetWeakPtr()));
+        return;
       } else {
-        // Not installed yet (it is installed as the profile starts, or Koan
-        // runs with --disable-default-apps): kept until it is.
+        // Not installed (in time, or Koan runs with --disable-default-apps):
+        // kept until it is.
         KeepForLater(std::move(*ublock_));
       }
       Finish();
@@ -552,6 +576,12 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
   // extensions::ExtensionRegistryObserver:
   void OnExtensionLoaded(content::BrowserContext* browser_context,
                          const Extension* extension) override {
+    // Koan's own uBO, waited for: its settings now.
+    if (ublock_wait_.IsRunning() && extension->id() == kUBlockOriginId) {
+      ublock_wait_.Stop();
+      RestoreUBlock();
+      return;
+    }
     if (reloading_.erase(extension->id()) && reloading_.empty() &&
         reload_timeout_.IsRunning()) {
       reload_timeout_.Stop();
@@ -631,6 +661,9 @@ class ExtensionImporter : public extensions::ExtensionRegistryObserver {
   std::set<std::string> reloading_;
   bool reload_waited_ = false;
   base::OneShotTimer reload_timeout_;
+  // Waited for Koan's own uBO to be installed (once).
+  bool ublock_waited_ = false;
+  base::OneShotTimer ublock_wait_;
   base::ScopedObservation<ExtensionRegistry,
                           extensions::ExtensionRegistryObserver>
       registry_observation_{this};

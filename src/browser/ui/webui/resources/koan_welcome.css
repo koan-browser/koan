@@ -452,6 +452,21 @@ kbd {
   color: var(--muted-foreground);
 }
 
+/* shadcn's destructive button (the replace's confirmation, #655). */
+.button.primary.destructive {
+  background: var(--destructive);
+  color: var(--primary-foreground);
+}
+
+.button.primary.destructive:hover {
+  background: color-mix(in srgb, var(--destructive) 90%, transparent);
+}
+
+/* What a replace replaces: a cross per item. */
+.replace-list li .icon {
+  color: var(--destructive);
+}
+
 /* shadcn's disabled button (the import step while it waits or works). */
 .button:disabled {
   opacity: 0.5;
