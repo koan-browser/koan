@@ -211,10 +211,15 @@ class KoanContainerPushBrowserTest : public InProcessBrowserTest {
 
   // Stands for the default partition's push subscription of `host`'s worker
   // `id`: what subscribe() stores in the profile's prefs (a real one needs
-  // the push service's servers).
+  // the push service's servers). The push service counts it in, as a real
+  // subscribe() does: unsubscribing counts it out, and the count must not go
+  // below 0 (a CHECK, #718).
   void Subscribe(const std::string& host, int64_t id) {
+    EXPECT_EQ(0u, PushMessagingAppIdentifier::GetCount(profile()));
     PushMessagingAppIdentifier::PersistToPrefs(
         push_messaging::AppIdentifier::Generate(Origin(host), id), profile());
+    // Counts the profile's subscriptions, this one only, as at startup.
+    PushMessagingServiceImpl::InitializeForProfile(profile());
   }
 
   bool IsSubscribed(const std::string& host, int64_t id) {
