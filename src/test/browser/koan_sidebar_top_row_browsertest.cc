@@ -296,3 +296,4 @@ IN_PROC_BROWSER_TEST_F(KoanSidebarTopRowBrowserTest, AppMenuButtonOffersExit) {
 #endif  // BUILDFLAG(IS_LINUX)
 
 }  // namespace koan
+// Proof for #716 (throwaway): harmless edit.

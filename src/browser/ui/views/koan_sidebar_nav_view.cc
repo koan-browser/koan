@@ -774,3 +774,4 @@ BEGIN_METADATA(KoanSidebarNavView)
 END_METADATA
 
 }  // namespace koan
+// Proof for #716 (throwaway): harmless edit.
