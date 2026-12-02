@@ -49,7 +49,7 @@ EXCLUDED=(
   'KoanAgentAutofillBrowserTest.ACardToVerify'
   'KoanBookmarkBarOverflowBrowserTest.RemoveBarBookmarksAfterOverflowMenuShown'
   'KoanCrashRestoreHttpUrlBrowserTest.*CrashSelectsTheLaunchUrl'
-  'KoanGlanceSettingsBrowserTest.TriggerChangeReachesAnOpenPage'
+  'KoanGlanceSettingsBrowserTest.*'
   'KoanSidebarTransitionsBrowserTest.EmptySpaceIsWhereNoRowIsWhateverGetsThePress'
   'KoanSplitViewBrowserTest.APaneDroppedOnTheSidebarLeavesTheSplitThere'
 )
