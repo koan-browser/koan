@@ -27,6 +27,7 @@
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/gfx/animation/animation_delegate.h"
 #include "ui/gfx/animation/linear_animation.h"
+#include "ui/gfx/geometry/rect.h"
 
 class BrowserView;
 
@@ -191,6 +192,10 @@ class KoanLibraryController : public TabStripModelObserver,
   bool on_screen_right_ = false;
   int width_from_ = 0;
   int width_to_ = 0;
+  // The widget's width while the width eases (GetLibraryResizeWidgetWidth()),
+  // and the bounds LayoutWidget() last gave it.
+  int resize_widget_width_ = 0;
+  gfx::Rect widget_bounds_;
 
   base::OneShotTimer cleanup_timer_;
   int keep_alive_count_ = 0;

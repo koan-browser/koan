@@ -60,6 +60,7 @@
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/box_layout_view.h"
 #include "ui/views/view_class_properties.h"
+#include "ui/views/view_targeter.h"
 #include "ui/views/widget/widget.h"
 
 namespace koan {
@@ -898,6 +899,7 @@ KoanLibraryView::KoanLibraryView(KoanLibraryController* library)
     : library_(library) {
   SetPaintToLayer();
   layer()->SetFillsBoundsOpaquely(false);
+  SetEventTargeter(std::make_unique<views::ViewTargeter>(this));
 
   GetViewAccessibility().SetRole(ax::mojom::Role::kPane);
   GetViewAccessibility().SetName(u"Library");
@@ -1028,6 +1030,20 @@ void KoanLibraryView::SetSide(bool on_right, bool on_screen_right) {
           kColorKoanLibraryForeground, library::kSmallButtonIconSize));
   InvalidateLayout();
   SchedulePaint();
+}
+
+void KoanLibraryView::SetShownBounds(const gfx::Rect& bounds) {
+  shown_bounds_ = bounds;
+}
+
+bool KoanLibraryView::DoesIntersectRect(const views::View* target,
+                                        const gfx::Rect& rect) const {
+  CHECK_EQ(target, this);
+  // (The clip is in the widget's coordinates, the panel's own are moved by
+  // its slide.)
+  return views::ViewTargeterDelegate::DoesIntersectRect(target, rect) &&
+         (shown_bounds_.IsEmpty() ||
+          shown_bounds_.Intersects(ConvertRectToWidget(rect)));
 }
 
 void KoanLibraryView::Layout(PassKey) {

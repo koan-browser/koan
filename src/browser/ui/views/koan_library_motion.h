@@ -11,6 +11,8 @@
 #ifndef KOAN_BROWSER_UI_VIEWS_KOAN_LIBRARY_MOTION_H_
 #define KOAN_BROWSER_UI_VIEWS_KOAN_LIBRARY_MOTION_H_
 
+#include "ui/gfx/geometry/rect.h"
+
 namespace koan {
 
 // How far Zen's open/close spring (stiffness 720, damping 47, mass 1.2) has
@@ -55,6 +57,39 @@ LibraryMotion GetLibraryMotion(float progress,
                                float panel_width,
                                float sidebar_extent,
                                bool compact);
+
+// The Library's width eases from one section's to another's (Zen's
+// `transition: width 0.3s`). The widget is not resized on each step: moving a
+// window's origin every frame (with the Library on the screen's right, its
+// width grows towards the left) tears on the Mac, where the widget is a child
+// NSWindow whose content at a new size only arrives in a later frame (#729).
+// The widget takes the width the resize needs when it starts, and its layer's
+// clip (GetLibraryClip()) shows the eased width.
+//
+// The widget's width while the panel's eases from `from` to `to`: the wider
+// of the two, or `current` (the widget's width as the resize starts) if that
+// is wider still (a resize that interrupts another). The widget is set to
+// that once as the resize starts and to `to` once as it ends.
+int GetLibraryResizeWidgetWidth(int current, int from, int to);
+
+// The widget's bounds in the window's: `width` wide, as tall as `area` (the
+// space the Library covers), against the Library's edge of the window.
+gfx::Rect GetLibraryWidgetBounds(const gfx::Rect& area,
+                                 int width,
+                                 bool on_screen_right);
+
+// What of the widget (`widget_size`) shows, in its own coordinates: the panel
+// `width` wide from the Library's edge, less how far the open motion has
+// moved it towards that edge (LibraryMotion::panel_offset; a rubber band
+// past open doesn't take it past `width`). Empty when all of the widget
+// shows, or none of the panel does (it is then beyond the widget's bounds,
+// which mask it). The clip is on the widget's layer, so on Aura (Linux) it
+// also bounds where the widget takes events (aura::WindowTargeter): the page
+// beside the panel keeps its clicks up to the panel's edge.
+gfx::Rect GetLibraryClip(const gfx::Size& widget_size,
+                         int width,
+                         float panel_offset,
+                         bool on_screen_right);
 
 }  // namespace koan
 

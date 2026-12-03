@@ -61,4 +61,33 @@ LibraryMotion GetLibraryMotion(float progress,
   return motion;
 }
 
+int GetLibraryResizeWidgetWidth(int current, int from, int to) {
+  return std::max({current, from, to});
+}
+
+gfx::Rect GetLibraryWidgetBounds(const gfx::Rect& area,
+                                 int width,
+                                 bool on_screen_right) {
+  gfx::Rect bounds = area;
+  if (on_screen_right) {
+    bounds.set_x(area.right() - width);
+  }
+  bounds.set_width(width);
+  return bounds;
+}
+
+gfx::Rect GetLibraryClip(const gfx::Size& widget_size,
+                         int width,
+                         float panel_offset,
+                         bool on_screen_right) {
+  // (The panel's far edge may fall within a pixel: that pixel shows.)
+  const int shown = std::min(
+      width, static_cast<int>(std::ceil(width - std::max(panel_offset, 0.f))));
+  if (shown >= widget_size.width() || shown <= 0) {
+    return gfx::Rect();
+  }
+  return gfx::Rect(on_screen_right ? widget_size.width() - shown : 0, 0, shown,
+                   widget_size.height());
+}
+
 }  // namespace koan
