@@ -62,6 +62,10 @@
 #include "ui/views/widget/root_view.h"
 #include "ui/views/widget/widget.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "koan/browser/ui/views/koan_window_frame_sync_mac.h"
+#endif
+
 namespace koan {
 
 namespace {
@@ -343,13 +347,13 @@ void KoanLibraryController::OnPreferredWidthChanged() {
   if (!open_ || slide_.is_animating() || !widget_->IsVisible()) {
     resize_.Stop();
     width_ = target;
-    LayoutWidget();
+    ResizeWidget();
     return;
   }
   resize_.Stop();
   if (gfx::Animation::PrefersReducedMotion()) {
     width_ = target;
-    LayoutWidget();
+    ResizeWidget();
     return;
   }
   width_from_ = width_;
@@ -360,7 +364,7 @@ void KoanLibraryController::OnPreferredWidthChanged() {
                                                      width_from_, width_to_);
   UseCompositorFrames();
   resize_.Start();
-  LayoutWidget();
+  ResizeWidget();
 }
 
 void KoanLibraryController::OnBrowserViewLayout() {
@@ -416,7 +420,7 @@ void KoanLibraryController::AnimationEnded(const gfx::Animation* animation) {
   } else if (animation == &resize_) {
     // The widget takes the new width (it shrinks only now).
     width_ = width_to_;
-    LayoutWidget();
+    ResizeWidget();
   }
 }
 
@@ -672,6 +676,21 @@ void KoanLibraryController::LayoutWidget() {
       on_screen_right_);
   widget_->SetBounds(widget_bounds_);
   SetProgress(progress_);
+}
+
+void KoanLibraryController::ResizeWidget() {
+  LayoutWidget();
+#if BUILDFLAG(IS_MAC)
+  // With the Library on the screen's right a new width moves the window's
+  // origin. Until content at the new size arrives, the window would show the
+  // old content at its left edge for a frame: a grow drew the old panel far
+  // from the side column, a shrink showed none of it (#733). (The clip
+  // SetProgress() set for the new bounds is part of that content.) On the
+  // left only the width changes and the old content lines up as it is.
+  if (on_screen_right_ && widget_ && widget_->IsVisible()) {
+    ShowNextWindowResizeWithItsFrame();
+  }
+#endif
 }
 
 void KoanLibraryController::SetEscapeRegistered(bool registered) {

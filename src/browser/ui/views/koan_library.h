@@ -161,6 +161,11 @@ class KoanLibraryController : public TabStripModelObserver,
   gfx::Rect GetArea() const;
   int GetTargetWidth() const;
   void LayoutWidget();
+  // LayoutWidget() for a change of the panel's width: on the Mac, with the
+  // Library on the screen's right, the widget's window shows its new frame
+  // only with content drawn at the new size
+  // (ShowNextWindowResizeWithItsFrame(), #733).
+  void ResizeWidget();
   void SetEscapeRegistered(bool registered);
 
   const raw_ptr<BrowserView> browser_view_;
