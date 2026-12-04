@@ -2,8 +2,8 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// `koan-relay` (.agent/notes/agent-control.md section 11): a WebSocket CDP
-// endpoint on loopback for agent-browser, which cannot dial agent control's
+// `koan-relay` (.agents/notes/design/agent-control.md section 11): a WebSocket
+// CDP endpoint on loopback for agent-browser, which cannot dial agent control's
 // unix socket. It is a paired client of its own, with its own key in
 // ~/.koan/relay/clients and its own approval naming `koan-relay` and the
 // agent that started it; it never goes through the `koan` holder. One relay

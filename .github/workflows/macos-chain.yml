@@ -3,7 +3,7 @@
 # chained build jobs (macos-build.yml), each building for ~5 h and handing
 # out/Koan on to the next; the job that finishes makes the .dmg, which stays
 # an artifact of the run under the name in the "dmg" output. See
-# .agent/notes/macos-ci.md.
+# .agents/notes/architecture/macos-ci.md.
 #
 # With incremental (the nightly and releases), the fetch job starts from the
 # newest trusted run's tree (a develop nightly or a release;

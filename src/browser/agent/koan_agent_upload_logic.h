@@ -15,10 +15,10 @@
 
 #include "base/files/file_path.h"
 
-// `koan upload` (.agent/notes/agent-control.md section 9.4, "Uploads"): the
-// checks an agent's answer to a page's file chooser passes before Koan hands
-// the files to the page, and what the indicator and the audit log say about
-// it. Pure: koan_agent_upload.h reads the files and answers the chooser.
+// `koan upload` (.agents/notes/design/agent-control.md section 9.4, "Uploads"):
+// the checks an agent's answer to a page's file chooser passes before Koan
+// hands the files to the page, and what the indicator and the audit log say
+// about it. Pure: koan_agent_upload.h reads the files and answers the chooser.
 namespace koan::agent {
 
 // The most files one answer takes. A page asks for one file, or a few; an

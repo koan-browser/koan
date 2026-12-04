@@ -38,7 +38,7 @@ namespace koan {
 // window's bookmarks bar in line (it lays out again when the active Space, a
 // bookmark's Spaces, the profile's Spaces or the setting change). Owned by
 // KoanBrowserViewController. Design:
-// .agent/notes/upstream/bookmarks-per-space.md.
+// .agents/notes/upstream/bookmarks-per-space.md.
 class KoanBookmarkSpaces : public bookmarks::BaseBookmarkModelObserver {
  public:
   explicit KoanBookmarkSpaces(BrowserView* browser_view);

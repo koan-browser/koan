@@ -24,10 +24,10 @@
 #include "koan/cli/koan_cli_protocol.h"
 
 // A paired client of agent control, as the `koan` tool and `koan-relay` both
-// are (.agent/notes/agent-control.md sections 5 and 11): its key and record on
-// disk, pairing, and proving itself to the browser. Each program pairs as
-// itself, so the browser's dialog and pin name the program that connects:
-// `koan` keeps its clients in ~/.koan/clients, `koan-relay` in
+// are (.agents/notes/design/agent-control.md sections 5 and 11): its key and
+// record on disk, pairing, and proving itself to the browser. Each program
+// pairs as itself, so the browser's dialog and pin name the program that
+// connects: `koan` keeps its clients in ~/.koan/clients, `koan-relay` in
 // ~/.koan/relay/clients (the `home` passed in).
 namespace koan::cli {
 

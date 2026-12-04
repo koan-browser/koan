@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Koan's official (ThinLTO + PGO) Koan.app on a Mac, in its own out
-# dir. The design, estimates and risks: .agent/notes/mac.md, "Official build".
+# dir. The design, estimates and risks: .agents/notes/architecture/mac.md, "Official build".
 #
 #   scripts/mac/build_official.sh [options]
 #
@@ -30,7 +30,7 @@
 #   so after an interruption (Ctrl-C, a closed lid, no network) run it again:
 #   siso resumes, and the ThinLTO cache keeps a link's finished modules.
 #
-# House rules for the maintainer's Air (fanless, 16 GB; .agent/notes/mac.md):
+# House rules for the maintainer's Air (fanless, 16 GB; .agents/notes/architecture/mac.md):
 #   default    -j 4 at most, nice -n 19, taskpolicy -b (background QoS);
 #              pauses while the 1-minute load stays above 8
 #   --away     only when the user has said they're away: -j 8, no
@@ -73,7 +73,7 @@ STATE="$ROOT/.cache/build-state"
 PGO_TARGET=mac-arm
 PGO_BUCKET=chromium-optimization-profiles/pgo_profiles
 
-# Disk for a first official build, in GB (estimates; .agent/notes/mac.md):
+# Disk for a first official build, in GB (estimates; .agents/notes/architecture/mac.md):
 # objects (ThinLTO bitcode, no symbols) 25-35, ThinLTO cache <= 10% of the
 # free disk, link temporaries 2-5, the app and unstripped copies ~2, the
 # profile < 1, swap growth during the link 2-8. What the out dir already
@@ -181,7 +181,7 @@ koan_last_thinlto_jobs() { # <ldflags line>
 }
 
 # Rough wall time of a first build, for the log (estimates;
-# .agent/notes/mac.md, "Expected results").
+# .agents/notes/architecture/mac.md, "Expected results").
 koan_official_estimate() { # <away 0|1>
   if (($1 == 1)); then
     echo "about 10-16 h for a first build at -j 8 (estimate), the framework's ThinLTO link alone 1-2 h"
@@ -379,7 +379,7 @@ check_generated() {
   if ((lto_jobs > 0)) && [[ $last != "$lto_jobs" ]]; then
     echo "the framework links with --thinlto-jobs=$last, not $lto_jobs:" \
       "//koan/build:thin_lto_jobs no longer caps it (upstream moved the" \
-      "flag?). See .agent/notes/mac.md, \"Official build\"." >&2
+      "flag?). See .agents/notes/architecture/mac.md, \"Official build\"." >&2
     exit 1
   fi
   echo "ThinLTO threads in the framework's link: $last"
@@ -465,7 +465,7 @@ run_build() { # <jobs> <away>
   echo "build finished in $(( ($(date +%s) - start) / 60 )) min (exit $rc)"
   if ((rc != 0)); then
     echo "The build failed: the first error is above, the log is $LOG." \
-      "Run this again to resume after a fix (.agent/notes/mac.md," \
+      "Run this again to resume after a fix (.agents/notes/architecture/mac.md," \
       "\"Official build\", risks)." >&2
     exit "$rc"
   fi

@@ -10,7 +10,7 @@
 #include "base/containers/span.h"
 
 // What each per-profile KeyedService means for agent containers
-// (.agent/notes/agent-control.md section 7.2). A container is a storage
+// (.agents/notes/design/agent-control.md section 7.2). A container is a storage
 // partition inside the user's profile, so it shares every service of the
 // profile; a service that could carry agent pages' data into the user's
 // surfaces, or the user's data to agent pages, must be blocked for agent

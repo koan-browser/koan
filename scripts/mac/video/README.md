@@ -211,7 +211,7 @@ land a few frames before what it caused, never after.
 ## User flows (`run_flows.sh`, `flows/uf_*.mjs`)
 
 End-user flows for what each cycle adds, one per feature; the test cases (IDs `UF-<area>-N`, what the person or their
-agent does, what they should see, what checks it) are in `.agent/notes/user-flows.md`. Each flow is built on
+agent does, what they should see, what checks it) are in `.agents/notes/architecture/user-flows.md`. Each flow is built on
 `flows/common.mjs` (the gates, the marks) and `flows/uf_lib.mjs`:
 
 * **steps:** `step(id, title, fn)` writes an action mark (frames.sh cuts there), takes window screenshots at its key

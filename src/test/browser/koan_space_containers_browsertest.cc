@@ -2,10 +2,11 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// Zen's containers per Space (#318, .agent/notes/upstream/space-containers.md):
-// a Space's profile is stored with it, its new tabs and its empty tab open in
-// its container, a page's tabs keep the page's partition, moved tabs keep
-// theirs, logins stay apart, and all of it comes back after a restart.
+// Zen's containers per Space (#318,
+// .agents/notes/upstream/space-containers.md): a Space's profile is stored with
+// it, its new tabs and its empty tab open in its container, a page's tabs keep
+// the page's partition, moved tabs keep theirs, logins stay apart, and all of
+// it comes back after a restart.
 
 #include <optional>
 #include <string>

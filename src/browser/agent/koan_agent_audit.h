@@ -19,10 +19,10 @@
 
 class GURL;
 
-// Agent control's activity log (.agent/notes/agent-control.md section 6.3):
-// one JSON object per line in <dir>/YYYY-MM-DD.jsonl (the UTC day), 0600 in a
-// 0700 directory. Evidence for the user, not a security boundary: a process of
-// the same user can delete the files.
+// Agent control's activity log (.agents/notes/design/agent-control.md
+// section 6.3): one JSON object per line in <dir>/YYYY-MM-DD.jsonl (the UTC
+// day), 0600 in a 0700 directory. Evidence for the user, not a security
+// boundary: a process of the same user can delete the files.
 //
 // What is recorded never carries a secret (T20): a URL is its origin and a
 // hash of the rest unless the user turned full URLs on; typed text is its

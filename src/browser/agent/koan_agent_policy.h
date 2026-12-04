@@ -12,10 +12,10 @@
 
 class GURL;
 
-// What an agent client may ask of a tab (.agent/notes/agent-control.md section
-// 4.3). Per-method tables, and unlisted means deny: a method is allowed only
-// by its full name, there are no domain wildcards, and a Chromium roll that
-// adds a protocol method cannot make it reachable. The table is data in
+// What an agent client may ask of a tab (.agents/notes/design/agent-control.md
+// section 4.3). Per-method tables, and unlisted means deny: a method is allowed
+// only by its full name, there are no domain wildcards, and a Chromium roll
+// that adds a protocol method cannot make it reachable. The table is data in
 // koan_agent_policy.cc; scripts/agent/check_policy_coverage.py checks it
 // against the protocol of a Chromium checkout, so every method of a classified
 // domain is listed on purpose and every other domain is explicitly denied.

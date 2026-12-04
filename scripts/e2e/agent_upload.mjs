@@ -1,5 +1,5 @@
 // End-to-end test of `koan upload` and act's `upload` step
-// (.agent/notes/agent-control.md section 9.4, "Uploads"; #420), driven by the
+// (.agents/notes/design/agent-control.md section 9.4, "Uploads"; #420), driven by the
 // `koan` CLI the way an agent uses it, against the suite's test profile and a
 // throw-away HOME. Local fixture pages and files made in the run's HOME only.
 // - a plain <input type=file>: `act upload @ref` clicks it, Koan answers the

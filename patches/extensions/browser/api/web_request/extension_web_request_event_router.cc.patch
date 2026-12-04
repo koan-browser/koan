@@ -15,7 +15,7 @@ index 6e6df84..adb072e 100644
    }
  
 +  // Koan: no request of a Space profile the extension is off in
-+  // (.agent/notes/upstream/space-extensions.md).
++  // (.agents/notes/upstream/space-extensions.md).
 +  if (koan::containers::IsExtensionOffForRequest(
 +          &browser_context, request.koan_partition, listener.id.extension_id)) {
 +    return false;

@@ -23,7 +23,7 @@ namespace koan::containers {
 struct ContainerId;
 }  // namespace koan::containers
 
-// Notifications in Koan's Spaces (.agent/notes/upstream/space-containers.md,
+// Notifications in Koan's Spaces (.agents/notes/upstream/space-containers.md,
 // "Notifications"). A page's own notifications (`new Notification()`,
 // Chromium's non-persistent ones, #478): a page in a Space's profile may show
 // them like any tab; the page is the one content's NotificationEventDispatcher

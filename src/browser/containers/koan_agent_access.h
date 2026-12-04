@@ -19,10 +19,10 @@ class WebContents;
 }  // namespace content
 
 // The user's "What agents can use" switches (koan_agent_access_prefs.h), as
-// every agent block reads them (.agent/notes/agent-control.md section 7.2):
-// a block applies only to an agent tab, and only while the user has turned
-// its switch off. Blocks without a switch (site permissions, pickers,
-// passkeys, downloads, open-tab sync, ...) keep calling IsAgent*()
+// every agent block reads them (.agents/notes/design/agent-control.md
+// section 7.2): a block applies only to an agent tab, and only while the user
+// has turned its switch off. Blocks without a switch (site permissions,
+// pickers, passkeys, downloads, open-tab sync, ...) keep calling IsAgent*()
 // (koan_container_partition.h) directly.
 namespace koan::containers {
 

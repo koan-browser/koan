@@ -12,12 +12,12 @@
 #include "base/values.h"
 
 // What an agent may not read off a user's tab that it was only allowed to read
-// (.agent/notes/agent-control.md section 9.3; #196 review, N1): the `value` of
-// an <input type=hidden> (CSRF and session tokens), <input type=password> or
-// a card field (autocomplete="cc-*").
-// The page's DOM answers carry those as attributes, so the facade passes the
-// answers to DOM methods and the DOM events through here on a readable user
-// tab. The agent's own tabs are not redacted: it typed what is there.
+// (.agents/notes/design/agent-control.md section 9.3; #196 review, N1): the
+// `value` of an <input type=hidden> (CSRF and session tokens), <input
+// type=password> or a card field (autocomplete="cc-*"). The page's DOM answers
+// carry those as attributes, so the facade passes the answers to DOM methods
+// and the DOM events through here on a readable user tab. The agent's own tabs
+// are not redacted: it typed what is there.
 //
 // The value is replaced by an empty string; the attribute stays, so the
 // page's structure is what the agent expects. Pure logic.

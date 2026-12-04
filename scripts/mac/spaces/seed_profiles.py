@@ -3,7 +3,7 @@
 # Use of this source code is governed by the MIT license that can be
 # found in the LICENSE file.
 """Fresh test profiles for the Spaces lockdown's by-hand tests (PR #159,
-.agent/notes/upstream/tab-groups-omnibox-fullscreen.md section 1.6).
+.agents/notes/upstream/tab-groups-omnibox-fullscreen.md section 1.6).
 
   python3 scripts/mac/spaces/seed_profiles.py <out-dir>
 

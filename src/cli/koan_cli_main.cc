@@ -2,9 +2,9 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// The `koan` tool (.agent/notes/agent-control.md section 12): pairs with the
-// browser, and runs an agent's commands over ONE connection that lives as
-// long as its tasks. The browser ends a client's tasks (closes their tabs,
+// The `koan` tool (.agents/notes/design/agent-control.md section 12): pairs
+// with the browser, and runs an agent's commands over ONE connection that lives
+// as long as its tasks. The browser ends a client's tasks (closes their tabs,
 // clears their throwaway containers) when its last connection goes, so the
 // first command that needs a task starts a holder, `koan __hold`, which keeps
 // the connection, and every command talks to the holder over a socket in

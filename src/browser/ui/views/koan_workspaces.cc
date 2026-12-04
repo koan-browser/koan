@@ -2654,7 +2654,7 @@ void KoanWorkspaceController::CheckSpaces() {
   }
   // Upstream's tab group state leaked into the Spaces (a new upstream entry
   // point, or a hook that no longer runs after a Chromium update): see
-  // .agent/notes/upstream/tab-groups-omnibox-fullscreen.md.
+  // .agents/notes/upstream/tab-groups-omnibox-fullscreen.md.
   DCHECK(leak.empty()) << "Spaces:" << leak;
 #endif  // DCHECK_IS_ON()
 }

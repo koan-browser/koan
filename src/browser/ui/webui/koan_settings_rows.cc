@@ -160,7 +160,7 @@ constexpr Group kGroups[] = {
     {"background-tabs", "tabs", "Performance", "Background tabs",
      "Save memory and battery with the tabs you aren't using. Memory Saver "
      "and Energy Saver are in Chromium's settings (Performance)."},
-    // Koan's own (.agent/notes/agent-control.md section 6.1).
+    // Koan's own (.agents/notes/design/agent-control.md section 6.1).
     {"agent-control", "agents", "Agents", "Agent ready",
      "Lets agents you approve open and work in background tabs, in a Space "
      "of their own. Tabs stay awake only while an agent is using them. Every "

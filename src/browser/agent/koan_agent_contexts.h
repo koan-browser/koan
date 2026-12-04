@@ -18,12 +18,12 @@
 #include "base/values.h"
 
 // The execution contexts an agent may see and name in one attached tab
-// (.agent/notes/agent-control.md section 4.4): the main world of each frame,
-// and the isolated worlds the agent made itself with Page.createIsolatedWorld.
-// Every other world (an extension's content script, Chromium's own utility
-// worlds) is invisible: its Runtime.executionContextCreated, console messages,
-// exceptions and binding calls are dropped, and a command that names its id is
-// refused.
+// (.agents/notes/design/agent-control.md section 4.4): the main world of each
+// frame, and the isolated worlds the agent made itself with
+// Page.createIsolatedWorld. Every other world (an extension's content script,
+// Chromium's own utility worlds) is invisible: its
+// Runtime.executionContextCreated, console messages, exceptions and binding
+// calls are dropped, and a command that names its id is refused.
 //
 // The order the renderer reports a new isolated world in is: the
 // executionContextCreated event first, then the answer to createIsolatedWorld

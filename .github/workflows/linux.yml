@@ -9,7 +9,7 @@
 # uploads the tree; then up to 8 build jobs (linux-build.yml) each build for
 # ~5 h and hand out/Release on to the next; the job that finishes makes the
 # Flatpak; the release job publishes it. The chain is linux-chain.yml. See
-# .agent/notes/linux-ci.md.
+# .agents/notes/architecture/linux-ci.md.
 #
 # The plan job skips the whole chain for other labels, for forks' pull
 # requests, and for a nightly when nothing that goes into the app changed

@@ -18,9 +18,9 @@
 #include "koan/browser/agent/koan_agent_auth.h"
 
 // Who is on the other end of an accepted connection, as the OS says it
-// (.agent/notes/agent-control.md section 4.1, "Peer check on accept"), never as
-// the client says it. Three steps, because they cost differently and run in
-// different places:
+// (.agents/notes/design/agent-control.md section 4.1, "Peer check on accept"),
+// never as the client says it. Three steps, because they cost differently and
+// run in different places:
 //
 //   TokenForSocket: a getsockopt on the socket, at accept, on the sequence that
 //     owns it. On macOS this is LOCAL_PEERTOKEN, the *audit token* of the

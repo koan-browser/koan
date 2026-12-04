@@ -11,14 +11,14 @@
 #include <map>
 #include <string>
 
-// How many connections the gateway keeps open (.agent/notes/agent-control.md
-// section 4.1). A connection is admitted when it is accepted, before anything
-// is read from it or anyone asked who it is, and counted until it is closed.
-// Connections that have not authenticated yet are limited more tightly than the
-// total, so a process that opens connections and says nothing cannot take every
-// slot from an agent that is already working; and once the peer is known, one
-// program may hold only some of the unauthenticated slots, so that it cannot
-// take them all either.
+// How many connections the gateway keeps open
+// (.agents/notes/design/agent-control.md section 4.1). A connection is admitted
+// when it is accepted, before anything is read from it or anyone asked who it
+// is, and counted until it is closed. Connections that have not authenticated
+// yet are limited more tightly than the total, so a process that opens
+// connections and says nothing cannot take every slot from an agent that is
+// already working; and once the peer is known, one program may hold only some
+// of the unauthenticated slots, so that it cannot take them all either.
 //
 // The cap is not per user: the listening socket refuses every uid but the
 // browser's before this is asked (it is in a 0700 directory as well), so every

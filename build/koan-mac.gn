@@ -8,7 +8,7 @@
 # Not is_official_build: ThinLTO and PGO make the browser faster but take
 # far longer to build and link. The official build is separate:
 # build/koan-mac-official.gn, built by scripts/mac/build_official.sh into
-# out/KoanOfficial (.agent/notes/mac.md, "Official build").
+# out/KoanOfficial (.agents/notes/architecture/mac.md, "Official build").
 #
 # Only args that apply to macOS: no use_sysroot (a Linux sysroot).
 target_cpu = "arm64"

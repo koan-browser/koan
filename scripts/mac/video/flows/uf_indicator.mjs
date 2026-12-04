@@ -1,5 +1,5 @@
 // User flow: the agent indicator's layers (#398). Test cases UF-IND-* in
-// .agent/notes/user-flows.md. An agent connects (the chip, a toast), takes
+// .agents/notes/architecture/user-flows.md. An agent connects (the chip, a toast), takes
 // over the person's tab (approved with a real click: the pill and the accent
 // border on that tab only, checked in the pixels too), the person opens the
 // chip's menu with a real click and goes to the tab from it, sees the dot on

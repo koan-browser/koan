@@ -1,7 +1,7 @@
 # Steps: extensions per Space profile (#473, #544)
 
 For the Mac loop and the hands-on tester, on macOS and on Linux (the Flatpak). Use a fresh profile past the welcome.
-The design note is `.agent/notes/upstream/space-extensions.md`; the browser tests
+The design note is `.agents/notes/upstream/space-extensions.md`; the browser tests
 (`KoanSpaceExtensionsBrowserTest.*`) cover the hooks, these steps the native menus and dialogs, which UI DevTools
 can't click.
 

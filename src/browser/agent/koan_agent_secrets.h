@@ -13,13 +13,13 @@
 #include <string_view>
 #include <vector>
 
-// The egress scrubber (.agent/notes/agent-control.md section 4.5, "Secrets
-// Koan filled"): the backstop that keeps the secrets Koan filled for an agent
-// (a password, a card number, an IBAN; `koan autofill`) out of everything the
-// agent receives. The browser remembers each value it filled, in memory only,
-// for its tab's life; the facade passes every message it sends to the agent
-// through Scrub() as serialized JSON, so an answer, an event, a console
-// message, a request body or a relayed frame that carries one gets
+// The egress scrubber (.agents/notes/design/agent-control.md section 4.5,
+// "Secrets Koan filled"): the backstop that keeps the secrets Koan filled for
+// an agent (a password, a card number, an IBAN; `koan autofill`) out of
+// everything the agent receives. The browser remembers each value it filled, in
+// memory only, for its tab's life; the facade passes every message it sends to
+// the agent through Scrub() as serialized JSON, so an answer, an event, a
+// console message, a request body or a relayed frame that carries one gets
 // "[secret]" in its place.
 //
 // A value is looked for as the JSON writer writes it, as JavaScript's

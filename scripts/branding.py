@@ -404,7 +404,7 @@ def stale_mac_renders():
 
 def require_mac_env():
   """macOS: refuses to run outside the one-folder environment (env.sh), so
-  actool's and iconutil's caches stay in it. See .agent/notes/mac.md."""
+  actool's and iconutil's caches stay in it. See .agents/notes/architecture/mac.md."""
   folder = os.environ.get('KOAN_MAC', '')
   home = os.environ.get('HOME', '')
   if not folder or not home.startswith(folder.rstrip('/') + '/'):

@@ -33,7 +33,7 @@ struct ControlledTab;
 struct HeldPrompt;
 }  // namespace koan::agent
 
-// Agent control in the browser process (.agent/notes/agent-control.md
+// Agent control in the browser process (.agents/notes/design/agent-control.md
 // sections 4.1, 6.1 and 6.2): starts the gateway while "Agent ready" is on and
 // policy allows it, stops it at once when either turns off or the app quits,
 // applies the limits from the settings, shows the approval dialog, and keeps

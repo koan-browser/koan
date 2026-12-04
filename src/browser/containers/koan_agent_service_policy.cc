@@ -11,8 +11,8 @@ namespace koan::containers {
 
 namespace {
 
-// Decided at Chromium 158 (.agent/notes/agent-control.md section 7.2), by the
-// name each factory gives its base class. Sorted (byte order). A row's
+// Decided at Chromium 158 (.agents/notes/design/agent-control.md section 7.2),
+// by the name each factory gives its base class. Sorted (byte order). A row's
 // reason says why the service is safe, names the block that covers it
 // (B1-B16), or says what a gap leaks. scripts/agent/check_agent_services.py
 // parses the rows between the markers.

@@ -2139,7 +2139,7 @@ Icons have Zen's look: the same vocabulary (back, reload, sidebar, +, close,
 ...), sizes (17 pt toolbar, 16 pt favicon and close, 18 pt menus, 20 pt
 bottom-bar +), weight and rounded caps, in monochrome that takes the text
 colour. Zen's own icons can't be redistributed (Nucleo), so Koan draws them
-from [Lucide](https://lucide.dev) (ISC); see `.agent/notes/koan-icons.md`
+from [Lucide](https://lucide.dev) (ISC); see `.agents/notes/design/koan-icons.md`
 for the table. Icons that Chromium's UI asks for in its Material style
 (toolbar, tabs, location bar, menus, permission chips, download bubble) are
 swapped for them. Web pages of Chromium (Settings, History, New Tab) keep their
@@ -2413,7 +2413,7 @@ it on there. Your organisation's `RemoteDebuggingAllowed` policy turns it off.
 The limits are settings: awake agent tabs (4, halved on battery in Low Power
 Mode; on Linux, in the desktop's power saver mode), approval requests per minute (3) and failed attempts before a 5-minute
 block (5). Approvals last until Koan quits for now. The command line tool and
-the tab features come next (see `.agent/notes/agent-control.md`).
+the tab features come next (see `.agents/notes/design/agent-control.md`).
 
 Agents use the browser as you do. **What agents can use** (Settings > Agent
 Control) has a switch for each part, all on: **Your logins** (agent tabs are

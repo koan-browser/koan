@@ -19,7 +19,7 @@ namespace koan {
 // CreateTargetContents() in browser_navigator.cc, for a new tab with no
 // opener: the SiteInstance it starts in, or null for upstream's (the default
 // partition). Zen's containers per Space (#318,
-// .agent/notes/upstream/space-containers.md): a tab no page opened (Cmd+T,
+// .agents/notes/upstream/space-containers.md): a tab no page opened (Cmd+T,
 // the URL bar, bookmarks, links from other apps, New Split) opens in its
 // Space's container; a tab a page opened keeps the page's partition
 // (koan::containers::SiteInstanceForNewTab()); a routed tab takes its route's

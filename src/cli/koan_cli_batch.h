@@ -16,12 +16,12 @@
 #include "base/values.h"
 #include "koan/cli/koan_cli_protocol.h"
 
-// Several steps in one `koan act` (.agent/notes/agent-control.md section 12,
-// "Batches"): the steps, what they act on (a ref or a locator), what the
-// batch waits for at the end (--until), when it must stop (the user took the
-// tab, the page waits for them), and what it prints for each step. Pure: the
-// steps run in koan_cli_main.cc, one after another over the one connection,
-// each through the browser's method policy like a single act.
+// Several steps in one `koan act` (.agents/notes/design/agent-control.md
+// section 12, "Batches"): the steps, what they act on (a ref or a locator),
+// what the batch waits for at the end (--until), when it must stop (the user
+// took the tab, the page waits for them), and what it prints for each step.
+// Pure: the steps run in koan_cli_main.cc, one after another over the one
+// connection, each through the browser's method policy like a single act.
 namespace koan::cli {
 
 // What a step does.

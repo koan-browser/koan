@@ -29,8 +29,8 @@ class WebContents;
 // A container is a StoragePartition of its own (cookies, storage, cache and
 // renderer processes) inside the user's profile: a tab in one shares nothing
 // with the user's other tabs but the profile's settings and services
-// (.agent/notes/agent-control.md section 7,
-// .agent/notes/upstream/containers.md). Koan has two kinds:
+// (.agents/notes/design/agent-control.md section 7,
+// .agents/notes/upstream/containers.md). Koan has two kinds:
 //
 // - Agent containers, where agents work. Upstream code asks IsAgent*() below
 //   and blocks what an agent must never reach (permissions, passwords,
@@ -92,7 +92,7 @@ bool IsAgentPartition(const content::StoragePartitionConfig& config);
 // asked for in `process`: true in an agent container (every permission is
 // denied, without a prompt); false for notifications in a user container (a
 // Space's profile asks, and remembers the answer per site, like a default
-// tab: #478, .agent/notes/upstream/space-containers.md "Notifications");
+// tab: #478, .agents/notes/upstream/space-containers.md "Notifications");
 // nullopt for anything else (upstream decides: a permission only the site's
 // home partition may have stays refused there).
 std::optional<bool> PermissionBlockedInContainer(
@@ -226,7 +226,7 @@ void SetUserContainerCheck(UserContainerCheck check);
 // default partition and swaps it into the tab.
 bool AllowsPrerender(const content::WebContents& contents);
 
-// --- Agent blocks (.agent/notes/agent-control.md section 7.2) ---
+// --- Agent blocks (.agents/notes/design/agent-control.md section 7.2) ---
 
 // DownloadTargetDeterminer: where an agent container's downloads go, a
 // folder in the user's download folder (`download_dir`). Created on the

@@ -2,13 +2,13 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// The native approval prompt (.agent/notes/agent-control.md section 5.1): a
-// browser-modal ui::DialogModel in the most recently active window. Its
-// headline is the program the OS reported, never a name the client chose; the
-// client's own label is shown only as "calls itself". No default button, and
-// Esc, closing and the 60 s timeout (the session's, which cancels the dialog)
-// all deny. It asks for attention (the Dock bounces) instead of activating the
-// window: the user may be typing elsewhere.
+// The native approval prompt (.agents/notes/design/agent-control.md
+// section 5.1): a browser-modal ui::DialogModel in the most recently active
+// window. Its headline is the program the OS reported, never a name the client
+// chose; the client's own label is shown only as "calls itself". No default
+// button, and Esc, closing and the 60 s timeout (the session's, which cancels
+// the dialog) all deny. It asks for attention (the Dock bounces) instead of
+// activating the window: the user may be typing elsewhere.
 
 #include <map>
 #include <memory>

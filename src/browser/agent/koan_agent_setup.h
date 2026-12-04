@@ -15,15 +15,15 @@
 #include "base/values.h"
 
 // Settings > Agent Control > "Set up agents on this Mac"
-// (.agent/notes/agent-control.md section 12, design decision 10): how agents
-// on the Mac find Koan without being told, as ego lite's installer does with
-// its ego-browser skill. One click (never on its own) links ~/.local/bin/koan
-// to the `koan` tool inside the running app and writes a small entry skill,
-// koan-browser/SKILL.md, into the skills directory of each agent that is
-// installed. The skill only says what Koan is and "run `koan skill`"; the
-// guide itself comes from the installed `koan`, so it never goes stale. Run
-// again after an update (the link follows the app); Remove undoes it. All of
-// it blocks on the disk: call it off the UI thread.
+// (.agents/notes/design/agent-control.md section 12, design decision 10): how
+// agents on the Mac find Koan without being told, as ego lite's installer does
+// with its ego-browser skill. One click (never on its own) links
+// ~/.local/bin/koan to the `koan` tool inside the running app and writes a
+// small entry skill, koan-browser/SKILL.md, into the skills directory of each
+// agent that is installed. The skill only says what Koan is and "run `koan
+// skill`"; the guide itself comes from the installed `koan`, so it never goes
+// stale. Run again after an update (the link follows the app); Remove undoes
+// it. All of it blocks on the disk: call it off the UI thread.
 //
 // Linux ("this computer"): a Koan in a Flatpak cannot write to the home
 // folder (a permission to write ~/.local/bin or an agent's folder would let a

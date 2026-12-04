@@ -11,12 +11,13 @@
 #include "base/values.h"
 
 // What events an agent client may receive, and what is taken out of them
-// (.agent/notes/agent-control.md section 4.5). The mirror of koan_agent_policy
-// for the other direction: an event is delivered only if it is in the allowlist
-// below, and the Network events are rewritten so that no cookie, no
-// Authorization header and no request body reaches the agent. An event that is
-// not listed is dropped: a Chromium roll that adds an event cannot make it
-// reachable, and scripts/agent/check_policy_coverage.py flags it for review.
+// (.agents/notes/design/agent-control.md section 4.5). The mirror of
+// koan_agent_policy for the other direction: an event is delivered only if it
+// is in the allowlist below, and the Network events are rewritten so that no
+// cookie, no Authorization header and no request body reaches the agent. An
+// event that is not listed is dropped: a Chromium roll that adds an event
+// cannot make it reachable, and scripts/agent/check_policy_coverage.py flags it
+// for review.
 //
 // Nothing may route client traffic through this until the gateway applies
 // FilterEvent() to every event it forwards.

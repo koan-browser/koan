@@ -29,7 +29,7 @@ class View;
 
 // Zen's bookmarks per Space (koan_bookmark_spaces.h): the hooks upstream's
 // bookmark UI calls. Design and the map of every upstream surface that lists
-// bookmarks: .agent/notes/upstream/bookmarks-per-space.md.
+// bookmarks: .agents/notes/upstream/bookmarks-per-space.md.
 namespace koan {
 
 // Whether `browser`'s window leaves out `node` (a bookmark or folder) where

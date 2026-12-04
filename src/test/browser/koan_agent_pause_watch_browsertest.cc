@@ -2,9 +2,9 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// What auto-resume (.agent/notes/agent-control.md section 9.2) reads from the
-// browser about a paused tab (koan_agent_pause_watch.h), against a real
-// window: whether the user is on the tab once another tab is shown, a
+// What auto-resume (.agents/notes/design/agent-control.md section 9.2) reads
+// from the browser about a paused tab (koan_agent_pause_watch.h), against a
+// real window: whether the user is on the tab once another tab is shown, a
 // password or card field with focus holding the pause, whether the page
 // changed during the pause, and the timer that moves the policy on.
 

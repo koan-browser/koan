@@ -30,7 +30,7 @@ namespace koan {
 // Koan owns the sidebar. The sidebar is upstream's vertical tab strip, and
 // this is the one place in Koan that decides what that strip's state machine
 // may do in one window (the audit and the decision are in
-// .agent/notes/upstream/vertical-tabs.md, option A; the rules in
+// .agents/notes/upstream/vertical-tabs.md, option A; the rules in
 // koan_vertical_tabs.h are what the hook in VerticalTabStripStateControllerImpl
 // enforces):
 //

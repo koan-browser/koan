@@ -24,7 +24,7 @@
 #   Every step is skipped when already done, so after an interruption (a
 #   closed lid, Ctrl-C, a network error) run it again and it resumes. To
 #   update: git pull && scripts/build.sh.
-#   KOAN_MAC (the maintainer's one folder, .agent/notes/mac.md) is optional:
+#   KOAN_MAC (the maintainer's one folder, .agents/notes/architecture/mac.md) is optional:
 #   without it the tool caches go into .cache/mac in the clone.
 #
 # Linux:

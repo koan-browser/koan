@@ -16,9 +16,9 @@ class Value;
 }
 
 // When a tab the user's input paused goes back to its agent by itself
-// (.agent/notes/agent-control.md section 9.2, "Auto-resume"; user decision
-// 2026-11-20): the agent uses the browser as the user does, so once the user
-// stops using the tab it carries on from where they left it.
+// (.agents/notes/design/agent-control.md section 9.2, "Auto-resume"; user
+// decision 2026-11-20): the agent uses the browser as the user does, so once
+// the user stops using the tab it carries on from where they left it.
 //
 // Only a pause caused by the user's input in the page resumes by itself. It
 // waits for Hand back ("held") once anything says the user is handling the

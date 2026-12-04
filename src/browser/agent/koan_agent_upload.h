@@ -21,10 +21,10 @@ namespace content {
 class WebContents;
 }  // namespace content
 
-// `koan upload` in the browser (.agent/notes/agent-control.md section 9.4,
-// "Uploads"; issue #420): an agent answers the file chooser a page in a tab
-// it drives opened, with files it was given, as the user's pick in the open
-// panel would. The chooser is the one AgentPageSurfaces holds as
+// `koan upload` in the browser (.agents/notes/design/agent-control.md
+// section 9.4, "Uploads"; issue #420): an agent answers the file chooser a page
+// in a tab it drives opened, with files it was given, as the user's pick in the
+// open panel would. The chooser is the one AgentPageSurfaces holds as
 // Koan.userNeeded {file-picker} (WebContentsImpl::RunFileChooser, through
 // BrowserWebContentsDelegate::HoldFileChooser); the answer goes to its own
 // content::FileSelectListener, as FileSelectHelper's does, so content grants

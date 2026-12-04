@@ -15,7 +15,7 @@
 #include "koan/browser/agent/koan_agent_capture.h"
 
 // How big `koan screenshot` (and `koan act --screenshot`) captures a tab, as
-// pure functions (.agent/notes/agent-control.md section 12, "Screenshot
+// pure functions (.agents/notes/design/agent-control.md section 12, "Screenshot
 // sizes"). A model pays for an image by its area, about one token per 28x28
 // pixels (agent::EstimateImageTokens()), so each size fits the viewport's
 // long edge to a number of pixels. The browser copies the frame it already

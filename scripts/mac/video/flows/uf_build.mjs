@@ -1,5 +1,5 @@
 // User flow: the built app (#393, #394, #395, #405). Test cases UF-BLD-* in
-// .agent/notes/user-flows.md. Only what a person installing the app
+// .agents/notes/architecture/user-flows.md. Only what a person installing the app
 // relies on: it is signed with a stable identity (a designated requirement
 // on the certificate, not on this build's hash, so the Keychain item Koan
 // saved keeps matching after an update), the signature verifies with the

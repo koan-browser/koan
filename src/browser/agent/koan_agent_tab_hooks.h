@@ -41,10 +41,10 @@ class HttpResponseHeaders;
 }  // namespace net
 
 // The calls upstream code makes into agent control
-// (.agent/notes/agent-control.md section 14, hook #2), kept in a target that
-// depends on //content only so that the tab delegate can use it. The browser
-// side (AgentLeaseManager) installs the delegate; with none installed every
-// call does nothing.
+// (.agents/notes/design/agent-control.md section 14, hook #2), kept in a target
+// that depends on //content only so that the tab delegate can use it. The
+// browser side (AgentLeaseManager) installs the delegate; with none installed
+// every call does nothing.
 namespace koan::agent {
 
 class TabHooksDelegate {

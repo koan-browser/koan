@@ -15,8 +15,8 @@
 #include "base/files/file_path.h"
 #include "base/time/time.h"
 
-// The decisions of `koan-relay` (.agent/notes/agent-control.md section 11):
-// the session-scoped loopback endpoint that lets agent-browser, which can
+// The decisions of `koan-relay` (.agents/notes/design/agent-control.md section
+// 11): the session-scoped loopback endpoint that lets agent-browser, which can
 // only dial a WebSocket, reach agent control's unix socket. Pure: the relay
 // (koan_relay_main.cc) moves the bytes.
 //

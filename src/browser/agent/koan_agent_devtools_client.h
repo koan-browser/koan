@@ -18,13 +18,14 @@ class DevToolsAgentHost;
 class WebContents;
 }  // namespace content
 
-// One connection's DevTools client on one tab (.agent/notes/agent-control.md
-// sections 2 and 4.4): the chrome.debugger pattern, with every trust flag
-// down. Untrusted, so the Browser, SystemInfo and Extensions domains and the
-// browser target do not exist for it; no local files read or written; and it
-// may attach only to frames koan_agent_reach.h allows, which content asks again
-// for every navigation (a navigation to chrome:, file:, an extension page ...
-// detaches it, and the facade tells the agent).
+// One connection's DevTools client on one tab
+// (.agents/notes/design/agent-control.md sections 2 and 4.4): the
+// chrome.debugger pattern, with every trust flag down. Untrusted, so the
+// Browser, SystemInfo and Extensions domains and the browser target do not
+// exist for it; no local files read or written; and it may attach only to
+// frames koan_agent_reach.h allows, which content asks again for every
+// navigation (a navigation to chrome:, file:, an extension page ... detaches
+// it, and the facade tells the agent).
 //
 // It only carries bytes: the facade has judged a command before Send(), and
 // judges every message it hands on. Commands run through the tab's keep-alive

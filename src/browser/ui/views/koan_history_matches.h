@@ -11,7 +11,7 @@ class TemplateURLService;
 struct AutocompleteMatch;
 
 // Which URL bar suggestions come from the user's history, for history per
-// Space profile (#474, .agent/notes/upstream/space-history.md). Omnibox types
+// Space profile (#474, .agents/notes/upstream/space-history.md). Omnibox types
 // only, so koan_omnibox_unittests can test it without the UI.
 namespace koan {
 

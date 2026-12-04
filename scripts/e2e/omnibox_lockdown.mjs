@@ -1,4 +1,4 @@
-// End-to-end test of the omnibox lockdown (.agent/notes/upstream/tab-groups-
+// End-to-end test of the omnibox lockdown (.agents/notes/upstream/tab-groups-
 // omnibox-fullscreen.md, section 2; O1-O10, O13, O15): the suggestions popup
 // is Chromium's Views one, Cmd+L floats and a click on the pill doesn't,
 // nothing opens the bar by itself, the empty bar lists open tabs and top

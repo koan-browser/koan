@@ -38,11 +38,11 @@ class RenderFrameHost;
 class WebContents;
 }  // namespace content
 
-// The browser side of CDP forwarding (.agent/notes/agent-control.md sections
-// 2, 4 and 7), on the UI thread: a CdpFacade per authenticated connection, the
-// registry of which tabs each client may reach, the untrusted DevTools clients
-// the facades talk to tabs through, the keep-alive lease of each agent tab, and
-// the audit log every command is written to.
+// The browser side of CDP forwarding (.agents/notes/design/agent-control.md
+// sections 2, 4 and 7), on the UI thread: a CdpFacade per authenticated
+// connection, the registry of which tabs each client may reach, the untrusted
+// DevTools clients the facades talk to tabs through, the keep-alive lease of
+// each agent tab, and the audit log every command is written to.
 //
 // Tabs enter the registry only through Koan.openTab / Target.createTarget
 // (opened by the AgentTabOpener the agent containers install) or because a page

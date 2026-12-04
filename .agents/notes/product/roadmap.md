@@ -1,0 +1,66 @@
+# Roadmap
+
+> Updated: 2026-12-05 · Decision: [rethink every feature from scratch](../decisions/2026-12-05-rethink-features-from-scratch.md)
+
+Koan is being rethought from the ground up, in this order. Nothing from the current build is ported by default: each
+feature gets designed again from what it is for, and the current build is only evidence of what was tried.
+
+1. **How agents work in the repo**: `AGENTS.md` as values, notes laid out by feature
+   ([session](../sessions/2026-12-05-agent-setup-revamp.md)). In progress.
+2. **The base**: plain Chromium following Stable, plus picked patches from ungoogled-chromium and Helium
+   ([decision](../decisions/2026-12-05-chromium-base-picked-patches.md), [research](../research/helium-base.md)).
+   Helium as a whole base was decided and then dropped the same day once the shell went Webium.
+   - [ ] Choose the patches to pick (privacy, Manifest V2, uBlock Origin), each with a reason; none may break Widevine
+   - [ ] Measure what plain Chromium at the pin sends (net log, fresh profile) before picking; config before patches
+   - [ ] Safe Browsing off; password and autofill saving off by default ([decision](../decisions/2026-12-05-safe-browsing-passwords-off.md))
+   - [ ] Widevine on the new base, with a VMP signature so Netflix plays on the Mac ([#483](https://github.com/koan-browser/koan/issues/483))
+3. **The shell** (the browser's "chrome" around web content), split into layers so it is fast to iterate on, without
+   rebuilding Chromium for UI work: a Lit WebUI shell on a thin C++ core, after Chromium's Webium. Decided, spike
+   first ([decision](../decisions/2026-12-05-shell-lit-webui-webium.md),
+   [research](../research/shell-architecture.md)).
+4. **Every feature, from scratch**, on the new base and shell (list below).
+
+## Features to rethink
+
+Each one starts from the question "what is it for, and is it worth its permanent cost?", not from the current code.
+Links go to notes on the current build (what it does today, what went wrong), for reference only.
+
+- [ ] Agent control: agents in the user's browser, approval, take-over ([current](../features/agent-control.md))
+- [ ] `koan` CLI and agent skill ([current](../features/koan-cli.md))
+- [ ] Sidebar and tabs ([current](../features/sidebar-tabs.md))
+- [ ] Layout modes and compact mode ([current](../features/compact-mode.md))
+- [ ] Window frame: traffic lights, corners, glass, gestures ([current](../features/window-chrome.md))
+- [ ] URL bar and new tab page ([current](../features/url-bar.md))
+- [ ] Command palette ([current](../features/command-palette.md))
+- [ ] Keyboard shortcuts ([current](../features/shortcuts.md))
+- [ ] Spaces ([current](../features/spaces.md))
+- [ ] Profiles and containers per Space, extensions/history/bookmarks per Space ([audits](../upstream/space-containers.md))
+- [ ] Remote Spaces: SSH tunnel and proxy per Space ([audit](../upstream/remote-spaces.md))
+- [ ] Pinned tabs and Essentials ([current](../features/pinned-essentials.md))
+- [ ] Folders ([current](../features/folders.md))
+- [ ] Glance ([current](../features/glance.md))
+- [ ] Split view ([current](../features/split-view.md))
+- [ ] Themes and look ([current](../features/themes-look.md))
+- [ ] Settings ([current](../features/settings.md))
+- [ ] Welcome and onboarding ([current](../features/welcome.md))
+- [ ] Library: history, downloads ([current](../features/library.md))
+- [ ] Media controls, toasts, notifications ([current](../features/media-notifications.md))
+- [ ] Session restore, tab auto-close, unload ([current](../features/session-restore.md))
+- [ ] Quick window for links from other apps ([current](../features/quick-window.md))
+- [ ] Window sync ([current](../features/window-sync.md))
+- [ ] Import from other browsers ([current](../features/importer.md))
+- [ ] Updates ([current](../features/updates.md))
+- [ ] Ad blocking, uBlock Origin ([current](../features/ublock.md))
+- [ ] DRM video, Widevine ([current](../features/drm-video.md))
+- [ ] Packaging and release: macOS `.dmg`, Linux Flatpak ([architecture](../architecture/overview.md))
+
+## Current build until it is replaced
+
+The open issues in [koan-browser/koan](https://github.com/koan-browser/koan/issues) describe the current build. The
+ones that teach something for the rethink: Chromium rebase cost
+([#374](https://github.com/koan-browser/koan/issues/374), [#731](https://github.com/koan-browser/koan/issues/731)),
+session data loss ([#676](https://github.com/koan-browser/koan/issues/676),
+[#681](https://github.com/koan-browser/koan/issues/681)), scale at 1000+ tabs
+([#674](https://github.com/koan-browser/koan/issues/674), [#670](https://github.com/koan-browser/koan/issues/670)),
+untested C++ ([#719](https://github.com/koan-browser/koan/issues/719),
+[#659](https://github.com/koan-browser/koan/issues/659)).

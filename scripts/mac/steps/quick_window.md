@@ -1,7 +1,7 @@
 # Mac steps: quick window for links from other apps (#472)
 
 For the Mac loop and the hands-on tester. A DCHECK build, a profile past the welcome, Koan running with one window.
-Design: `.agent/notes/upstream/quick-window.md`. Reference: Arc's Little Arc. Record QW2, QW5 and QW7 (the "Done
+Design: `.agents/notes/upstream/quick-window.md`. Reference: Arc's Little Arc. Record QW2, QW5 and QW7 (the "Done
 when" run: a link from another app read and closed, a link moved to a Space, a routed link still going to its Space).
 
 Prepare: Spaces "Home" (active, a few tabs, one of them github.com) and "Media"; Settings > Tab Management >

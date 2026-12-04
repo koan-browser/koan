@@ -14,7 +14,7 @@ namespace content {
 class WebContents;
 }  // namespace content
 
-// History per Space profile (#474, .agent/notes/upstream/space-history.md).
+// History per Space profile (#474, .agents/notes/upstream/space-history.md).
 // Every visit records the profile (the saved user container,
 // koan_user_containers.h) of the tab it happened in, in the visits table's
 // `app_id` column: upstream's per-visit app tag, which only Android sets

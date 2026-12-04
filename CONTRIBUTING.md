@@ -52,7 +52,7 @@ is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 - Koan ships for macOS on Apple Silicon, built on a Mac (see
   [macOS](#macos) below), and as a nightly Flatpak for Linux x86-64, built by
-  CI (`.agent/notes/linux-ci.md`). Day-to-day development, the static checks
+  CI (`.agents/notes/architecture/linux-ci.md`). Day-to-day development, the static checks
   and the off-screen e2e tests run on Linux x86-64 (X11 or Wayland): Koan
   is developed on an Arch-based distribution, and any distribution that can
   build Chromium should work. There is no Windows build.
@@ -115,7 +115,7 @@ signing for one build. The keychain's password is public on purpose: it only
 guards a key that signs local builds. Start Koan from Finder or `open` when
 you check the keychain behaviour, not through `run_mac.sh` (its `env.sh`
 redirects `HOME`). Details, the Apple Development option and the static check
-`scripts/mac_signing_check.sh selftest`: `.agent/notes/mac.md`.
+`scripts/mac_signing_check.sh selftest`: `.agents/notes/architecture/mac.md`.
 
 **Everything stays in one folder**, e.g. `~/work/koan-mac`, so Chromium's
 tools (depot_tools, vpython, CIPD, siso) and Apple's don't scatter caches
@@ -218,7 +218,7 @@ Mac, so it catches Mac-only build errors.
   last job that finished, with the same commit (the build artifacts are
   kept for 2 days). A fix in the code needs a new run.
 
-How it works and what was measured: [.agent/notes/macos-ci.md](.agent/notes/macos-ci.md).
+How it works and what was measured: [.agents/notes/architecture/macos-ci.md](.agents/notes/architecture/macos-ci.md).
 
 ### Repository layout
 
@@ -231,7 +231,7 @@ How it works and what was measured: [.agent/notes/macos-ci.md](.agent/notes/maco
 | `scripts/` | Bootstrap, build, patch and branding tools, and test helpers |
 | `scripts/e2e/` | End-to-end tests that drive a real Koan build off-screen |
 | `docs/` | User and maintainer documentation |
-| `.agent/notes/` | Design notes, research, decisions and review records |
+| `.agents/notes/` | Design notes, research, decisions and review records |
 | `chromium/`, `depot_tools/` | The Chromium checkout and its tools (not tracked) |
 
 ## How Koan changes Chromium
@@ -321,7 +321,7 @@ code that only the Mac rejects, such as a helper used only under
 `-Werror` (#598, #705). It doesn't link, and it compiles at most 60 files:
 the changed sources, a changed header's own `.cc`/`.mm` and its direct
 includers in `src/`, and the upstream files changed patches touch
-([`.agent/notes/macos-ci.md`](.agent/notes/macos-ci.md), "Mac compile check").
+([`.agents/notes/architecture/macos-ci.md`](.agents/notes/architecture/macos-ci.md), "Mac compile check").
 
 CI builds Chromium on Linux only for the nightly Flatpak and for a pull
 request a maintainer labels `linux-build`. Those builds also build
@@ -329,7 +329,7 @@ request a maintainer labels `linux-build`. Those builds also build
 importer's and the folder limits' browser tests (`koan_import_browsertest.cc`,
 `koan_folder_limits_browsertest.cc`) headless; a failure
 fails the run and is named in the job summary
-([`.agent/notes/linux-ci.md`](.agent/notes/linux-ci.md), "C++ tests"). The
+([`.agents/notes/architecture/linux-ci.md`](.agents/notes/architecture/linux-ci.md), "C++ tests"). The
 other browser tests still run on your build.
 
 Run the same checks locally before pushing:
@@ -359,7 +359,7 @@ opens on your desktop:
 Add an end-to-end test for new behaviour, and keep the existing ones
 passing. For UI changes, compare your screenshots with Zen's.
 
-Icons (`.agent/notes/koan-icons.md`) have two tests of their own:
+Icons (`.agents/notes/design/koan-icons.md`) have two tests of their own:
 
 - `koan_icons_unittests` (`src/browser/ui/vector_icons/koan_icons_unittest.cc`):
   the registry table, the gfx hook (a Chromium icon paints pixel-equal to its

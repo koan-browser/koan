@@ -118,7 +118,7 @@ void RegisterFeatureOverrides(variations::FeatureOverrides& overrides) {
   // setting), off while macOS's Reduce Transparency is on.
   overrides.EnableFeature(::features::kGlassFrame);
 #endif
-  // The omnibox lockdown (.agent/notes/upstream/tab-groups-omnibox-
+  // The omnibox lockdown (.agents/notes/upstream/tab-groups-omnibox-
   // fullscreen.md, section 2). Koan's builds have no field trials, so every
   // upstream omnibox feature runs at its default unless it is set here.
   //

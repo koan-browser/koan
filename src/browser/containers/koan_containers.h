@@ -76,7 +76,7 @@ void InstallAgentTabOpener();
 void LoadSavedContainers(Profile* profile);
 
 // --- The user's own containers: Settings > Tab Management > Profiles (#477,
-// .agent/notes/upstream/space-containers.md "Managing profiles") ---
+// .agents/notes/upstream/space-containers.md "Managing profiles") ---
 
 // Called by every window with Spaces (KoanWorkspaceController), before its
 // tabs restore; once is enough: SetUserContainerCheck() with a check against

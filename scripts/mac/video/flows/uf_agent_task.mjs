@@ -1,5 +1,5 @@
 // User flow: an agent does a real task through `koan` (#401, #406). Test
-// cases UF-AGT-* in .agent/notes/user-flows.md. The person pairs it (a real
+// cases UF-AGT-* in .agents/notes/architecture/user-flows.md. The person pairs it (a real
 // click); the agent signs up on a 3-page form with a custom dropdown
 // (scripts/e2e/pages/uf_signup.html) in at most 3 koan calls (open, one
 // batch with locators, --until, --interactive and a micro screenshot), and

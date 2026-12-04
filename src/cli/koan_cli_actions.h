@@ -13,9 +13,9 @@
 #include "base/values.h"
 
 // What `koan act` runs on a ref's node, and how it reads the answers, as pure
-// functions (.agent/notes/agent-control.md section 12). The calls themselves
-// are in koan_cli_main.cc. Every action says what it did, or fails with a Koan
-// error that says what to do instead: never "ok" for nothing.
+// functions (.agents/notes/design/agent-control.md section 12). The calls
+// themselves are in koan_cli_main.cc. Every action says what it did, or fails
+// with a Koan error that says what to do instead: never "ok" for nothing.
 namespace koan::cli {
 
 // For Runtime.callFunctionOn on the node (returnByValue). They run in the

@@ -3,7 +3,7 @@
 These steps are for the Mac loop and the hands-on tester. Use a DCHECK build and a profile past the welcome. Zen's
 reference: `ZenSpaceManager.mjs` (`getContextIdIfNeeded`, `updateWorkspaceActionsMenuContainer`),
 `ZenSpaceCreation.mjs`, `zen-workspaces.ftl`, and `zen-tabs.css` for the container line. The design note is
-`.agent/notes/upstream/space-containers.md`. `scripts/e2e/space_containers.mjs` covers the logins. These steps cover
+`.agents/notes/upstream/space-containers.md`. `scripts/e2e/space_containers.mjs` covers the logins. These steps cover
 the native menus, which UI DevTools can't click.
 
 | # | Do | Expect |

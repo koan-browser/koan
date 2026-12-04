@@ -16,12 +16,13 @@
 #include "base/values.h"
 #include "koan/browser/agent/koan_agent_policy.h"
 
-// The parameter filters of the method policy (.agent/notes/agent-control.md
-// section 4.3): what a forwarded method's parameters must satisfy, or are
-// rewritten to, before the gateway sends the command to the tab. Each
-// ParamFilter named in the policy table is applied here. A filter either
-// accepts the (possibly rewritten) parameters or returns the error to send back
-// to the agent instead; it never forwards anything itself.
+// The parameter filters of the method policy
+// (.agents/notes/design/agent-control.md section 4.3): what a forwarded
+// method's parameters must satisfy, or are rewritten to, before the gateway
+// sends the command to the tab. Each ParamFilter named in the policy table is
+// applied here. A filter either accepts the (possibly rewritten) parameters or
+// returns the error to send back to the agent instead; it never forwards
+// anything itself.
 //
 // Fail closed: a filter that needs state the caller did not provide, or that
 // is not implemented yet, refuses.

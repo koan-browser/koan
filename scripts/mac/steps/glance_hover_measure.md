@@ -4,7 +4,7 @@ DCHECK build, a fresh profile, real pointer (`scripts/mac/tools`). Measure from 
 (`screencapture -v` or the bench's capture tool), and from UI DevTools bounds, never by eye. Same window size as the
 zen-ref capture (1470 x 956 pt content) and Zen 1.24b beside it with the same page.
 
-| # | Do | Expect (Zen 1.24b, `.agent/notes/zen-mac-spec.md` §7 and §5) |
+| # | Do | Expect (Zen 1.24b, `.agents/notes/research/zen/mac-spec.md` §7 and §5) |
 |---|---|---|
 | 1 | ⌥-click a link of `scripts/mac/glance/serve.sh`'s parent page; read the three buttons' bounds (UI DevTools, `ImageButton` under `KoanGlanceView`) | 32 x 32 each, x = card right + 12, y = card top + 27, + 44, + 88 (Zen: x 1354, y 35 / 79 / 123 in that window). Icon 16 pt. |
 | 2 | Hover each button, then press and hold | Hover: the disc turns rgb(204, 204, 204) in dark mode, rgb(41, 41, 41) in light, and grows 2% (no ink-drop circle). Pressed: 98%. Leave: back to the normal disc. Compare with Zen's capture at the same zoom. |

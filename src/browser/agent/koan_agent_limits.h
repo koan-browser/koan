@@ -12,8 +12,8 @@ class Value;
 }
 
 // Agent control's limits that the user can change
-// (.agent/notes/agent-control.md section 6.1), and how a stored value is read.
-// Pure logic: the browser reads the prefs and passes the values in.
+// (.agents/notes/design/agent-control.md section 6.1), and how a stored value
+// is read. Pure logic: the browser reads the prefs and passes the values in.
 namespace koan::agent {
 
 struct LimitSpec {

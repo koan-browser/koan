@@ -31,7 +31,7 @@ class Profile;
 
 namespace koan {
 
-// History per Space profile (#474, .agent/notes/upstream/space-history.md):
+// History per Space profile (#474, .agents/notes/upstream/space-history.md):
 // which profiles each page has visits in, for the URL bar. Chromium's
 // omnibox reads its in-memory URL index, which knows nothing of a visit's
 // profile, so Koan filters its history suggestions afterwards

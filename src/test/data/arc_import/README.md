@@ -4,7 +4,7 @@ An Arc folder as `--koan-import-test-root=<this folder>` expects it
 (`<root>/Arc/User Data`, `StorableSidebar.json` and
 `StorableLinkRouting.json` beside it). Structure only: every name and URL is
 made up. It was written from the formats in
-`.agent/notes/upstream/importer.md` (D5, D6, D13), not copied from a real
+`.agents/notes/upstream/importer.md` (D5, D6, D13), not copied from a real
 Arc install, so the parts marked "assumed" there are assumed here too.
 
 - Two profiles (Local State): `Default` "Personal" and `Profile 1` "Work",

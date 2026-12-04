@@ -182,7 +182,8 @@ TEST(KoanIconsTest, UrlBarMagnifierIsFirefoxsAtHalfOpacity) {
   EXPECT_NEAR(SkColorGetA(bitmap.getColor(15, 65)), 128, 2);
 }
 
-// Zen's icon sizes (.agent/notes/zen-icons-inventory.md, "Render size").
+// Zen's icon sizes (.agents/notes/research/zen/icons-inventory.md, "Render
+// size").
 TEST(KoanIconsTest, SizesAreZens) {
   EXPECT_EQ(kToolbarIconSize, 17);
   EXPECT_EQ(kFaviconIconSize, 16);

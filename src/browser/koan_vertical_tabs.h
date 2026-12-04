@@ -10,7 +10,7 @@ class PrefService;
 // Koan owns the sidebar: upstream's vertical tab strip stays, but its state
 // machine (VerticalTabStripStateControllerImpl) answers to Koan. Called from
 // chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc, so kept
-// free of tab strip types. See .agent/notes/upstream/vertical-tabs.md.
+// free of tab strip types. See .agents/notes/upstream/vertical-tabs.md.
 namespace koan {
 
 // Whether Koan owns the sidebar (its feature is on), the one predicate for it:

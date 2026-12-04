@@ -1,5 +1,5 @@
 // End-to-end test of agent control's layered indicator (#180,
-// .agent/notes/agent-control.md section 6.2), driven by the `koan` CLI as an
+// .agents/notes/design/agent-control.md section 6.2), driven by the `koan` CLI as an
 // agent would (see agent_cli.mjs for the pairing):
 // - connected, on a tab no agent holds: the sidebar's chip ("koan suite"),
 //   no pill, no border, no corner dot;

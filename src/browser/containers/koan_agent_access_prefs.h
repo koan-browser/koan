@@ -6,9 +6,9 @@
 #define KOAN_BROWSER_CONTAINERS_KOAN_AGENT_ACCESS_PREFS_H_
 
 // What agents may use of the user's browser: Settings > Agent Control > What
-// agents can use (.agent/notes/agent-control.md section 7.0). Agents use the
-// browser as the user does unless the user turns a part off. Profile prefs,
-// all on by default, registered by koan::prefs::RegisterProfilePrefs()
+// agents can use (.agents/notes/design/agent-control.md section 7.0). Agents
+// use the browser as the user does unless the user turns a part off. Profile
+// prefs, all on by default, registered by koan::prefs::RegisterProfilePrefs()
 // (through RegisterAgentAccessPrefs(); this target depends on
 // //components/prefs only). The blocks read them through
 // koan::containers::AgentMay() (koan_agent_access.h).

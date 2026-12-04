@@ -2,7 +2,7 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// A proxy per Space (#445, .agent/notes/upstream/space-proxy.md): a user
+// A proxy per Space (#445, .agents/notes/upstream/space-proxy.md): a user
 // container's network context goes through the container's proxy, switches
 // live when the setting or the runtime state changes, and fails instead of
 // going direct while disconnected. The default partition is never touched.

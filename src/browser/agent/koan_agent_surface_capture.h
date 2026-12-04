@@ -26,8 +26,8 @@ class WebContents;
 // new layout or raster, nothing the page can see.
 //
 // A hidden or covered agent tab renders only while its lease holds the
-// capturer (.agent/notes/agent-control.md section 8): the copy runs as a
-// command does (AgentLeaseManager::RunCommand), and if the tab was not
+// capturer (.agents/notes/design/agent-control.md section 8): the copy runs as
+// a command does (AgentLeaseManager::RunCommand), and if the tab was not
 // drawing, it waits for a fresh frame (RenderFrameHost::
 // InsertVisualStateCallback) before it copies. With no surface within
 // kSurfaceWait the copy fails (SurfaceStatus::kNoSurface) and the facade

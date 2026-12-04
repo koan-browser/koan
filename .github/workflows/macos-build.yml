@@ -5,7 +5,7 @@
 #
 # Every job reads only artifacts that earlier jobs left, under fixed names,
 # so a failed job can be re-run ("Re-run failed jobs") and carries on from
-# the same point. See .agent/notes/macos-ci.md.
+# the same point. See .agents/notes/architecture/macos-ci.md.
 name: macOS build slice
 
 on:

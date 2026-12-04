@@ -1,6 +1,6 @@
 # Spaces lockdown fixtures (PR #159)
 
-Fixtures for the by-hand tests in `.agent/notes/upstream/tab-groups-omnibox-fullscreen.md` §1.6.
+Fixtures for the by-hand tests in `.agents/notes/upstream/tab-groups-omnibox-fullscreen.md` §1.6.
 
 They use only throwaway profiles. No Web Store theme, no copy of anyone's Chrome profile, and no extension installed in a real profile: the test extension is loaded unpacked, into a seeded profile only.
 

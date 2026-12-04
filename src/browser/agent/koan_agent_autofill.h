@@ -44,10 +44,10 @@ class RenderFrameHost;
 class WebContents;
 }  // namespace content
 
-// `koan autofill` in the browser (.agent/notes/agent-control.md section 7.0,
-// "Autofill for agents"): an agent uses the user's addresses, cards and saved
-// logins the way the user does, through Chrome's own suggestions and fill,
-// and never reads the secrets it fills (section 4.5).
+// `koan autofill` in the browser (.agents/notes/design/agent-control.md
+// section 7.0, "Autofill for agents"): an agent uses the user's addresses,
+// cards and saved logins the way the user does, through Chrome's own
+// suggestions and fill, and never reads the secrets it fills (section 4.5).
 //
 // Listing asks the field's renderer for suggestions as a click on it would
 // (AutofillDriver::RendererShouldTriggerSuggestions()); autofill or the

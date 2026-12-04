@@ -17,9 +17,9 @@
 #include "base/time/time.h"
 
 // Which tabs each agent client may see and drive
-// (.agent/notes/agent-control.md sections 4.2, 7 and 9.1): the facade lists a
-// client's tabs from here and nothing else, so an agent that attaches to every
-// target (agent-browser does) only ever finds its own.
+// (.agents/notes/design/agent-control.md sections 4.2, 7 and 9.1): the facade
+// lists a client's tabs from here and nothing else, so an agent that attaches
+// to every target (agent-browser does) only ever finds its own.
 //
 // Two kinds of tab:
 //  - **agent tabs**, which the agent opened (in an agent container, whatever

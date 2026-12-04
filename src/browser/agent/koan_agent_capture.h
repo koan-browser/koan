@@ -16,11 +16,11 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 
-// Koan.captureScaled (.agent/notes/agent-control.md section 12, "One capture
-// path"): a screenshot of any tab the agent may read, its own or the user's,
-// copied from the frame the compositor already drew and scaled on the GPU to
-// the size asked for. Nothing is emulated or drawn again, so the page cannot
-// tell (no devicePixelRatio change, no resize) and a user's tab does not
+// Koan.captureScaled (.agents/notes/design/agent-control.md section 12, "One
+// capture path"): a screenshot of any tab the agent may read, its own or the
+// user's, copied from the frame the compositor already drew and scaled on the
+// GPU to the size asked for. Nothing is emulated or drawn again, so the page
+// cannot tell (no devicePixelRatio change, no resize) and a user's tab does not
 // flicker; only the small image is read back and encoded.
 //
 // This file is the pure part: the parameters, the CSS px -> DIP -> device

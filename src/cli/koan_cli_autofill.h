@@ -10,9 +10,10 @@
 
 #include "base/values.h"
 
-// `koan autofill` and act's `autofill` step (.agent/notes/agent-control.md
-// section 7.0, "Autofill for agents"): what is sent to the browser's
-// Koan.autofill and what is printed of its answer. Pure: no I/O.
+// `koan autofill` and act's `autofill` step
+// (.agents/notes/design/agent-control.md section 7.0, "Autofill for agents"):
+// what is sent to the browser's Koan.autofill and what is printed of its
+// answer. Pure: no I/O.
 namespace koan::cli {
 
 // Koan.autofill's params: the field, and --list, or --pick as a suggestion's

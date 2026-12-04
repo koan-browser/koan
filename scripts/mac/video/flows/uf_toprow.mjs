@@ -1,5 +1,5 @@
 // User flow: the sidebar's top row and the URL pill's extras (#400). Test
-// cases UF-TOP-* in .agent/notes/user-flows.md. Back, forward and reload
+// cases UF-TOP-* in .agents/notes/architecture/user-flows.md. Back, forward and reload
 // with REAL clicks (they were window caption on the Mac: a real click
 // dragged the window and never reached them, while UI DevTools clicks
 // passed), the window not moving; Copy URL, the pinned extension's button

@@ -192,7 +192,7 @@ ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles);
 // destination. Rules for Little Arc or the most recent Space, with another
 // condition (the app a link came from, starts with) or several, or for a
 // Space not in `plan` are left out; so is a "most recent" default.
-// Assumed format (no Arc install was read): .agent/notes/upstream/
+// Assumed format (no Arc install was read): .agents/notes/upstream/
 // importer.md, D13.
 void AddArcLinkRules(std::string_view json, ImportedSpaces& plan);
 

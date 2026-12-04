@@ -14,9 +14,9 @@
 
 #include "base/containers/span.h"
 
-// `koan autofill` (.agent/notes/agent-control.md section 7.0, "Autofill for
-// agents"): what an agent is shown of the suggestions Chrome would offer for
-// a field, and which one it picked. Pure logic; the browser side
+// `koan autofill` (.agents/notes/design/agent-control.md section 7.0, "Autofill
+// for agents"): what an agent is shown of the suggestions Chrome would offer
+// for a field, and which one it picked. Pure logic; the browser side
 // (koan_agent_autofill.h) turns autofill::Suggestion into a SuggestionRow and
 // runs the pick through Chrome's own fill.
 namespace koan::agent {

@@ -45,7 +45,7 @@ lines.push(`**${all.length} flows: ${count('pass')} passed, ${count('fail')} fai
            `${count('stopped') + count('running')} stopped.** Steps: ${steps.filter(s => s.ok === true).length} passed, ` +
            `${steps.filter(s => s.ok === false).length} failed, ${steps.filter(s => s.ok === null).length} skipped.`, '');
 lines.push('Read this page first. Open a screenshot or a sheet only for a FAIL, or where a step says to look. Test cases: ' +
-           '`.agent/notes/user-flows.md`.', '');
+           '`.agents/notes/architecture/user-flows.md`.', '');
 lines.push('| flow | feature | result | steps (pass/fail/skip) | koan calls | agent s | flow s | video |', '|---|---|---|---|---|---|---|---|');
 for (const { name, dir, s } of all) {
   const p = s.steps.filter(x => x.ok === true).length, f = s.steps.filter(x => x.ok === false).length;

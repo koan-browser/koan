@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // A container's service workers and the profile's push subscriptions (#596,
-// .agent/notes/upstream/space-containers.md, "Push and a container's service
+// .agents/notes/upstream/space-containers.md, "Push and a container's service
 // workers"). A subscription is keyed by origin and service-worker
 // registration id, and registration ids are per partition, so a worker in a
 // Space's profile or an agent container can have the id of the default

@@ -43,7 +43,7 @@ index 9ef3f2e..014fe21 100644
  
 -    if (!util::IsExtensionVisibleToContext(*ext, renderer_context)) {
 +    // Koan: nor into the processes of a Space profile that has it off
-+    // (.agent/notes/upstream/space-extensions.md).
++    // (.agents/notes/upstream/space-extensions.md).
 +    if (!util::IsExtensionVisibleToContext(*ext, renderer_context) ||
 +        koan::containers::IsExtensionOffInProcess(process, ext->id())) {
        continue;

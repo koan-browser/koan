@@ -16,10 +16,10 @@
 #include "base/functional/callback.h"
 
 // What a page asked to show while an agent holds its tab
-// (.agent/notes/agent-control.md section 9.4), held back from the user's work
-// until the user opens it from the agent indicator. Pure logic over closures:
-// koan_agent_page_surfaces.h holds the real dialogs, sign-in requests and
-// launches, and puts them here.
+// (.agents/notes/design/agent-control.md section 9.4), held back from the
+// user's work until the user opens it from the agent indicator. Pure logic over
+// closures: koan_agent_page_surfaces.h holds the real dialogs, sign-in requests
+// and launches, and puts them here.
 namespace koan::agent {
 
 // The surfaces held. The order is not significant.

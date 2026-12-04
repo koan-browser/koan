@@ -1,5 +1,5 @@
 // User flow: the person interrupts an agent, and it carries on (#408). Test
-// cases UF-RES-* in .agent/notes/user-flows.md. All the person's input is
+// cases UF-RES-* in .agents/notes/architecture/user-flows.md. All the person's input is
 // real (clicks and keys through the gates): a click in the agent's tab
 // pauses it; leaving the tab resumes it about 5 s after their last input
 // and `koan wait --resumed` hands the agent a fresh snapshot; a batch the

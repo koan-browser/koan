@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # The macOS CI runner's version of the one-folder env.sh
-# (.agent/notes/mac.md): HOME, TMPDIR and the tool caches go into
+# (.agents/notes/architecture/mac.md): HOME, TMPDIR and the tool caches go into
 # $ROOT/.cache/mac, so Koan's scripts accept the runner, and the caches
 # (vpython, CIPD) travel with the source archive to every build job.
 # Source, don't run. Used by .github/workflows/macos*.yml.

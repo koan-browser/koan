@@ -18,8 +18,8 @@
 #include "koan/browser/agent/koan_agent_auth.h"
 
 // What the `koan` tool says to the browser and keeps on disk, as pure
-// functions over JSON (.agent/notes/agent-control.md sections 4.2, 5 and 12).
-// The socket, the keys' files and the holder are in koan_cli_io.h and
+// functions over JSON (.agents/notes/design/agent-control.md sections 4.2, 5
+// and 12). The socket, the keys' files and the holder are in koan_cli_io.h and
 // koan_cli_main.cc.
 namespace koan::cli {
 

@@ -2,12 +2,12 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// `koan autofill` in the browser (.agent/notes/agent-control.md section 7.0,
-// "Autofill for agents"; koan_agent_autofill.h), against a real window and
-// Chrome's own autofill and password manager: the suggestions an agent is
-// shown, a pick filled through Chrome's fill, a card Chrome must unmask
-// asking the user, a login for another site's form refused, the "What agents
-// can use" switches, and what the browser then knows of the secrets it
+// `koan autofill` in the browser (.agents/notes/design/agent-control.md
+// section 7.0, "Autofill for agents"; koan_agent_autofill.h), against a real
+// window and Chrome's own autofill and password manager: the suggestions an
+// agent is shown, a pick filled through Chrome's fill, a card Chrome must
+// unmask asking the user, a login for another site's form refused, the "What
+// agents can use" switches, and what the browser then knows of the secrets it
 // filled (the facade's lock, the fields it hides, the scrubber's values).
 // T-sec-1: whether page script reads a password Koan filled.
 

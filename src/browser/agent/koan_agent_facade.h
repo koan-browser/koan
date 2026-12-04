@@ -30,7 +30,7 @@
 #include "url/gurl.h"
 
 // The CDP facade of one authenticated connection
-// (.agent/notes/agent-control.md sections 4.2 to 4.5): what an agent's
+// (.agents/notes/design/agent-control.md sections 4.2 to 4.5): what an agent's
 // messages meet between the gateway and the tabs, and what the tabs' answers
 // and events meet on the way back. Pure logic over JSON; the browser side
 // (koan_agent_forwarder.h) attaches the DevTools clients and owns the tabs.

@@ -89,7 +89,7 @@ namespace koan {
 // Zen has no Google AI: Chromium's @gemini and @aimode search shortcuts (the
 // starter pack) are kept switched off, once the search engines have loaded
 // and whenever they change, so Settings > Search engine can't switch them back
-// on. (Audit O6, .agent/notes/upstream/omnibox-lockdown.md.)
+// on. (Audit O6, .agents/notes/upstream/omnibox-lockdown.md.)
 class AiStarterPackFilter : public TemplateURLServiceObserver {
  public:
   explicit AiStarterPackFilter(TemplateURLService* service)
