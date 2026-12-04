@@ -655,7 +655,7 @@ s = await sidebar();
 await rootClick(formButton('Cancel'));
 s = await sidebar();
 check('Clicking Cancel closes the form', !one(s.vs, 'KoanSpaceCreationView'));
-// ---- Spaces lockdown (.agent/notes/upstream/tab-groups-omnibox-fullscreen.md
+// ---- Spaces lockdown (.agents/notes/upstream/tab-groups-omnibox-fullscreen.md
 // section 1.3): upstream's tab group side effects and entry points stay out
 // of a Spaces window. The Spaces here: Home, Scratch, Clicked (shown).
 // Chrome's group keys are Shift+Alt+P/W/X/Z/C here

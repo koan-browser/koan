@@ -225,7 +225,7 @@ TEST(UserContainersTest, RemoveAndListedSpaceContainer) {
   EXPECT_FALSE(RemoveUserContainer(list, work.id));
 }
 
-// The rules of .agent/notes/upstream/space-containers.md, by number.
+// The rules of .agents/notes/upstream/space-containers.md, by number.
 TEST(NewTabContainerTest, Rules) {
   const std::string work = "user:swork";
   const std::string home = "user:shome";

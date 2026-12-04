@@ -18,7 +18,7 @@
 
 // `koan snapshot`: the page's accessibility tree (Accessibility.getFullAXTree)
 // as an outline an agent can read, and the refs it may act on afterwards
-// (.agent/notes/agent-control.md sections 12 and 20.3). Pure: no I/O.
+// (.agents/notes/design/agent-control.md sections 12 and 20.3). Pure: no I/O.
 namespace koan::cli {
 
 struct SnapshotOptions {

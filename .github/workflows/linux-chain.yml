@@ -3,7 +3,7 @@
 # on the free 4-core runners, each building out/Release for ~5 h and handing
 # it on to the next; the job that finishes makes the Flatpak, which stays an
 # artifact of the run under the name in the "flatpak" output. See
-# .agent/notes/linux-ci.md.
+# .agents/notes/architecture/linux-ci.md.
 #
 # Every run may build on the newest trusted run's tree and finished
 # out/Release (a develop nightly or a release; scripts/ci/find_base.sh),

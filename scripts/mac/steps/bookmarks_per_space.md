@@ -3,7 +3,7 @@
 These steps are for the Mac loop and the hands-on tester. Use a DCHECK build and a profile past the welcome, with two
 Spaces, "Work" and "Home", and the bookmarks bar on (⇧⌘B). Zen's reference is `ZenSpaceBookmarksStorage.js`,
 `ZenSpaceManager.mjs` (`isBookmarkInAnotherWorkspace`, `_invalidateBookmarkContainers`) and
-`browserPlacesViews-js.patch`. The design note is `.agent/notes/upstream/bookmarks-per-space.md`. The browser tests
+`browserPlacesViews-js.patch`. The design note is `.agents/notes/upstream/bookmarks-per-space.md`. The browser tests
 `KoanBookmarkSpacesBrowserTest.*` cover the rule, the bar and the suggestions. These steps cover the native menus,
 which UI DevTools can't click, and the macOS menu bar, which only the Mac has.
 

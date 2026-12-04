@@ -98,7 +98,7 @@ class SlideOutLayers;
 // theme's KoanThemeController sets; no freezing of the other Spaces,
 // KeepsOtherSpacesRunning()), and upstream's tab group UI never runs there
 // (the group commands and menus, the group editor, collapsed groups). See
-// .agent/notes/upstream/tab-groups-omnibox-fullscreen.md.
+// .agents/notes/upstream/tab-groups-omnibox-fullscreen.md.
 //
 // Owns the Space header above the tabs, the Create-a-Space form and the
 // bottom bar of the sidebar. Keyboard shortcuts live in
@@ -515,7 +515,7 @@ class KoanWorkspaceController : public TabStripModelObserver,
   // Closes upstream's tab group editor, which has nothing to edit here.
   void CloseGroupEditors();
   // Debug builds: fails loudly if upstream state leaked into the Spaces
-  // (G14 of .agent/notes/upstream/tab-groups-omnibox-fullscreen.md).
+  // (G14 of .agents/notes/upstream/tab-groups-omnibox-fullscreen.md).
   void CheckSpaces();
   // Once, when the window first has tabs: marks the new tab page it opened
   // on as Zen's empty tab (IsEmptyTab()).

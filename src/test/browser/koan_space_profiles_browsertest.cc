@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // Settings > Tab Management > Profiles (#477,
-// .agent/notes/upstream/space-containers.md "Managing profiles"): a rename or
+// .agents/notes/upstream/space-containers.md "Managing profiles"): a rename or
 // a new colour reaches every window; Delete profile... resets its Spaces in
 // every window, closes its tabs and deletes its data, and nothing else; Clear
 // Data clears only that profile; Clear browsing data and Forget About This

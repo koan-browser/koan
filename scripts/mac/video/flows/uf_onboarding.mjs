@@ -1,5 +1,5 @@
 // User flow: an agent finds Koan and pairs (#397). Test cases UF-ONB-* in
-// .agent/notes/user-flows.md. The person at the Mac approves the pairing
+// .agents/notes/architecture/user-flows.md. The person at the Mac approves the pairing
 // with a real click, an agent reads the guide, the person sets up agents in
 // Settings with real clicks (under KOAN_AGENT_SETUP_HOME, never the real
 // ~/.claude), the agent finds `koan` through the link, and Remove takes it

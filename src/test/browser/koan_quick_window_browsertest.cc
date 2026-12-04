@@ -2,7 +2,7 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// Arc's Little Arc (#472, .agent/notes/upstream/quick-window.md): with "Links
+// Arc's Little Arc (#472, .agents/notes/upstream/quick-window.md): with "Links
 // from other apps open in: a quick window", a link from another app that no
 // Space route takes opens in a quick window (a popup kept out of session
 // restore), the main window unchanged; Move to Space takes the same page to

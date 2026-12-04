@@ -3,11 +3,11 @@
 // found in the LICENSE file.
 
 // A password Koan did not fill, in a user's tab an agent drives (#412 review,
-// S1; .agent/notes/agent-control.md section 4.5, T-sec-18 and T-sec-19): the
-// password manager filled it on load and the user's click showed it to the
-// page, or the user typed it, and then handed the tab back. The agent's
-// script is refused (Koan.secretField), what it reads of the page hides the
-// value, and a copy of it the page or the server makes reads "[secret]".
+// S1; .agents/notes/design/agent-control.md section 4.5, T-sec-18 and
+// T-sec-19): the password manager filled it on load and the user's click showed
+// it to the page, or the user typed it, and then handed the tab back. The
+// agent's script is refused (Koan.secretField), what it reads of the page hides
+// the value, and a copy of it the page or the server makes reads "[secret]".
 //
 // The whole path an agent's messages take: an AgentForwarder with one
 // connected client (as koan-relay or the `koan` CLI is), the take-over

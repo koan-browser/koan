@@ -24,7 +24,7 @@ class MenuRunner;
 }
 
 // Extensions per Space profile (#473,
-// .agent/notes/upstream/space-extensions.md): the UI that turns an extension
+// .agents/notes/upstream/space-extensions.md): the UI that turns an extension
 // off in a Space's profile, and what applies it in a window. The rule itself,
 // which upstream's hooks ask, is koan_container_extensions.h.
 namespace koan {

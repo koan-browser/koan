@@ -1,6 +1,6 @@
 #!/bin/bash
 # run_flows.sh: runs the user flows (flows/uf_*.mjs; the test cases are in
-# .agent/notes/user-flows.md) on the Mac bench, each against a fresh Koan of
+# .agents/notes/architecture/user-flows.md) on the Mac bench, each against a fresh Koan of
 # our own, recorded, and writes one directory whose index.md is the only
 # thing to read first.
 #

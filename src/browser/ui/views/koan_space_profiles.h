@@ -20,7 +20,7 @@ class WebContents;
 }
 
 // Settings > Tab Management > Profiles (#477,
-// .agent/notes/upstream/space-containers.md "Managing profiles"): the user's
+// .agents/notes/upstream/space-containers.md "Managing profiles"): the user's
 // profiles (Zen's containers per Space, koan_space_profile_menu.h), what uses
 // them, and renaming, recolouring, clearing and deleting them. `profile` is
 // the regular profile the settings page is in; for any other these list

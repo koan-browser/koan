@@ -1,4 +1,4 @@
-// End-to-end test of `koan autofill` (.agent/notes/agent-control.md section
+// End-to-end test of `koan autofill` (.agents/notes/design/agent-control.md section
 // 7.0, "Autofill for agents") and of the agent never reading what it fills
 // (section 4.5), driven by the `koan` CLI the way an agent uses it, against
 // the suite's test profile and a throw-away HOME. Test-only data, made in the

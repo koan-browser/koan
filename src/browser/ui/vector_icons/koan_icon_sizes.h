@@ -8,8 +8,8 @@
 namespace koan {
 
 // The size (a square, in dip) Zen draws its icons at, per kind of surface
-// (.agent/notes/zen-icons-inventory.md, "Render size"). The icons are the
-// koan_icons.h ones, all on a 24-unit canvas, so a size is the caller's.
+// (.agents/notes/research/zen/icons-inventory.md, "Render size"). The icons are
+// the koan_icons.h ones, all on a 24-unit canvas, so a size is the caller's.
 // Sizes of one view only (the Clear dart's 10, the URL pill's 16, ...) are
 // with the view, in koan_sidebar_metrics.h.
 

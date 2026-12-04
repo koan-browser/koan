@@ -26,7 +26,7 @@ class WebContents;
 }  // namespace content
 
 // Extensions per Space profile (#473,
-// .agent/notes/upstream/space-extensions.md): each of the user's containers (a
+// .agents/notes/upstream/space-extensions.md): each of the user's containers (a
 // Space's profile) has the extensions that are off in it. An extension that is
 // off in a profile is never loaded into its renderer processes (no content
 // scripts, no extension APIs in its pages), sees none of its requests

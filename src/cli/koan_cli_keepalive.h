@@ -13,9 +13,9 @@
 #include "koan/cli/koan_cli_client.h"
 
 // Keeps an agent tab rendering while the CLI waits on it
-// (.agent/notes/agent-control.md section 8): Koan.keepAlive, renewed as the
-// wait goes on and ended when it does. Without it the tab's capturer goes 3 s
-// after the last command and a page that animates or polls stalls while the
+// (.agents/notes/design/agent-control.md section 8): Koan.keepAlive, renewed as
+// the wait goes on and ended when it does. Without it the tab's capturer goes 3
+// s after the last command and a page that animates or polls stalls while the
 // user's window is covered. A keep-alive lapses by itself in the browser, so
 // one this process never ends (it was killed) costs at most kRenewEvery more.
 namespace koan::cli {

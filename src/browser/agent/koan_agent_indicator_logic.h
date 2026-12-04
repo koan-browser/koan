@@ -16,9 +16,9 @@
 #include "koan/browser/agent/koan_agent_prompts.h"
 #include "koan/browser/agent/koan_agent_registry.h"
 
-// What the agent indicator shows in one window (.agent/notes/agent-control.md
-// section 6.2, threat T10), as pure logic over what agent control reports.
-// The indicator is layered:
+// What the agent indicator shows in one window
+// (.agents/notes/design/agent-control.md section 6.2, threat T10), as pure
+// logic over what agent control reports. The indicator is layered:
 // - the pill, on the tab an agent controls, while that tab is the one shown:
 //   "<agent> is controlling this tab · Take back · Stop", with an accent
 //   border round the page; a page in that tab waiting for the user

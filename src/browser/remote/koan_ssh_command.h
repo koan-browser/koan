@@ -17,7 +17,7 @@
 
 // What Koan runs for a remote Space: the system ssh as a SOCKS tunnel, under a
 // small /bin/sh supervisor that ends the tunnel when Koan goes away.
-// .agent/notes/upstream/remote-spaces.md has the OpenSSH facts behind every
+// .agents/notes/upstream/remote-spaces.md has the OpenSSH facts behind every
 // option. Pure.
 namespace koan::remote {
 

@@ -7,7 +7,7 @@
     scripts/agent/list_keyed_services.py [--chromium-src DIR] [--write]
 
 An agent container is a storage partition inside the user's profile, so it
-shares every per-profile KeyedService (.agent/notes/agent-control.md section
+shares every per-profile KeyedService (.agents/notes/design/agent-control.md section
 7.2). Each must be decided: agent-safe, or blocked for agent containers. The
 decisions are src/browser/containers/koan_agent_service_policy.cc; this script
 finds the factories so that a Chromium roll that adds one fails

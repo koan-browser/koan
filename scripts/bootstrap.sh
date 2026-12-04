@@ -11,7 +11,7 @@
 # To move an existing checkout to another release, use update_chromium.sh
 # (scripts/build.sh on a Mac does that by itself after a git pull).
 #
-# On macOS the folder's env.sh may be sourced (.agent/notes/mac.md); without
+# On macOS the folder's env.sh may be sourced (.agents/notes/architecture/mac.md); without
 # it the tool caches go into .cache/mac in the clone. Friends normally run
 # scripts/build.sh, which runs this when needed (docs/BUILDING-MAC.md).
 set -euo pipefail

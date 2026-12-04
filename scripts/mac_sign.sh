@@ -48,7 +48,7 @@ sign() {
 if ! sign; then
   echo "WARNING: signing $app with Koan Local Signing failed; signing it ad hoc instead." >&2
   echo "Saved logins may reset after a rebuild. Look at the error above;" >&2
-  echo "KOAN_SIGN=0 skips signing, see .agent/notes/mac.md." >&2
+  echo "KOAN_SIGN=0 skips signing, see .agents/notes/architecture/mac.md." >&2
   codesign --force --deep --sign - "$app"
   exit 0
 fi

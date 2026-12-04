@@ -12,7 +12,7 @@
 
 // What a tunnel's ssh printed: whether Koan's own SOCKS forward is listening,
 // and why ssh ended (OpenSSH's messages and its exit status;
-// .agent/notes/upstream/remote-spaces.md lists where each comes from). Pure.
+// .agents/notes/upstream/remote-spaces.md lists where each comes from). Pure.
 namespace koan::remote {
 
 enum class SshFailure {

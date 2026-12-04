@@ -34,7 +34,7 @@ class Widget;
 
 namespace koan {
 
-// "An agent is connected" for one window (.agent/notes/agent-control.md
+// "An agent is connected" for one window (.agents/notes/design/agent-control.md
 // section 6.2, threat T10), in layers (koan_agent_indicator_logic.h decides
 // which shows):
 // - the pill, on the tab an agent controls while it is the one shown: a

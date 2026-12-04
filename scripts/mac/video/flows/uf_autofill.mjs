@@ -1,6 +1,6 @@
 // User flow (stub until feat/agent-autofill, #412, is merged): agents use
 // the person's autofill but never read the secrets. Test cases UF-AFL-* in
-// .agent/notes/user-flows.md. Skips (exit 77) when this build's koan has no
+// .agents/notes/architecture/user-flows.md. Skips (exit 77) when this build's koan has no
 // `autofill` command. Otherwise: the person signs in on a site and saves the
 // password (a real click on Save), the agent opens the same site, lists the
 // suggestions for the field (labels only: no password, not even its

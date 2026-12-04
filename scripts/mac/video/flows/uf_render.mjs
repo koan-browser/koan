@@ -1,5 +1,5 @@
 // User flow: agent tabs keep rendering in the background (#403, #407). Test
-// cases UF-RND-* in .agent/notes/user-flows.md. An agent watches an
+// cases UF-RND-* in .agents/notes/architecture/user-flows.md. An agent watches an
 // animating chart (scripts/e2e/pages/uf_canvas.html) in its background tab
 // while Koan's window is covered by another app's window (our own,
 // scripts/mac/tools/cover.m) and while it is minimised;

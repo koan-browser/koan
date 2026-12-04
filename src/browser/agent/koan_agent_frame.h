@@ -14,13 +14,13 @@
 
 #include "base/containers/span.h"
 
-// The wire format of agent control (.agent/notes/agent-control.md section
-// 4.1): a frame is a 4-byte big-endian payload length followed by the payload
-// (UTF-8 JSON, CDP-shaped). The browser process speaks only this on the unix
-// socket; it parses no HTTP or WebSocket from a local process. The decoder is
-// built for hostile input: the length of the next frame is checked as soon as
-// its header has arrived, before the decoder waits for any payload, and what it
-// holds is bounded.
+// The wire format of agent control (.agents/notes/design/agent-control.md
+// section 4.1): a frame is a 4-byte big-endian payload length followed by the
+// payload (UTF-8 JSON, CDP-shaped). The browser process speaks only this on the
+// unix socket; it parses no HTTP or WebSocket from a local process. The decoder
+// is built for hostile input: the length of the next frame is checked as soon
+// as its header has arrived, before the decoder waits for any payload, and what
+// it holds is bounded.
 namespace koan::agent {
 
 inline constexpr size_t kFrameHeaderSize = 4;

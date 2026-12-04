@@ -11,8 +11,8 @@ class AutofillField;
 
 namespace koan::agent {
 
-// A field whose value is a secret (.agent/notes/agent-control.md sections
-// 4.5 and 9.2): a password field, or one autofill classifies as a card
+// A field whose value is a secret (.agents/notes/design/agent-control.md
+// sections 4.5 and 9.2): a password field, or one autofill classifies as a card
 // number, CVC, card field or IBAN (from its heuristics, the server's
 // predictions or the page's autocomplete="cc-*"). A focused one holds a pause
 // (#408); a filled one locks script out of its frame, and every answer and

@@ -52,7 +52,7 @@ using Upstream = void (*)(BrowserWindowInterface* browser,
 enum class Owner {
   // KoanGlanceController::HandleBrowserCommand(): while a Glance card is
   // open, the page commands act on the Glance page, as on a tab in Zen
-  // (audit 3 GL2, .agent/notes/upstream/split-glance-library-media.md).
+  // (audit 3 GL2, .agents/notes/upstream/split-glance-library-media.md).
   kGlance,
   // KoanWorkspaceController::RunGroupCommand(): a Spaces window runs
   // upstream's tab group commands its own way (Spaces lockdown G4). Only in

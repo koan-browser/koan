@@ -4,7 +4,7 @@
 
 import("//testing/test.gni")
 
-# The `koan` command-line tool (.agent/notes/agent-control.md section 12): an
+# The `koan` command-line tool (.agents/notes/design/agent-control.md section 12): an
 # agent's way into agent control. Small on purpose (//base, BoringSSL and the
 # frame codec and proofs it shares with the gateway; no //net), so that it
 # starts in a few milliseconds. On the Mac it is copied into

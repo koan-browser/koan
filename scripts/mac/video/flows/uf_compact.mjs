@@ -1,5 +1,5 @@
 // User flow: compact mode with no black notch or edge (#399). Test cases
-// UF-CMP-* in .agent/notes/user-flows.md. The person toggles compact mode
+// UF-CMP-* in .agents/notes/architecture/user-flows.md. The person toggles compact mode
 // with ⌘S (a real key) and peeks the hidden sidebar with the real pointer at
 // the window's left edge, twice, over a blank white page. Each step checks
 // the state in the view tree and in the pixels (the sidebar's strip with

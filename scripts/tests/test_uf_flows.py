@@ -6,7 +6,7 @@
 only run on the Mac bench: a name a flow imports that its module doesn't
 export would only show there, as a crash before the first step. Also: every
 flow is in run_flows.sh's list, in the README's table, and has its test
-cases in .agent/notes/user-flows.md, and every test case ID a flow runs is
+cases in .agents/notes/architecture/user-flows.md, and every test case ID a flow runs is
 in the catalogue.
 """
 
@@ -17,7 +17,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 VIDEO = ROOT / 'scripts' / 'mac' / 'video'
 FLOWS = sorted((VIDEO / 'flows').glob('uf_*.mjs'))
-CATALOGUE = ROOT / '.agent' / 'notes' / 'user-flows.md'
+CATALOGUE = ROOT / '.agents' / 'notes' / 'architecture' / 'user-flows.md'
 
 
 def exports(path):

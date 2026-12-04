@@ -17,7 +17,7 @@
 #
 # What this proves: the ACL's trusted-application requirement stays valid
 # across rebuilds. It does not prove the login keychain's partition list
-# (needs a real item); see .agent/notes/mac.md.
+# (needs a real item); see .agents/notes/architecture/mac.md.
 # Bash 3.2 (macOS's) compatible.
 set -euo pipefail
 

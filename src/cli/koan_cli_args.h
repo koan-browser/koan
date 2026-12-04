@@ -13,8 +13,8 @@
 #include "koan/cli/koan_cli_batch.h"
 #include "koan/cli/koan_cli_screenshot.h"
 
-// The command line of the `koan` tool (.agent/notes/agent-control.md section
-// 12). Pure: no I/O, so that every way of calling it is unit tested.
+// The command line of the `koan` tool (.agents/notes/design/agent-control.md
+// section 12). Pure: no I/O, so that every way of calling it is unit tested.
 namespace koan::cli {
 
 enum class CommandKind {

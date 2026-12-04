@@ -27,8 +27,8 @@ class WebContents;
 // on top of the functions below; it ends a task with EndAgentTask().
 //
 // What gives an agent somewhere to work
-// (.agent/notes/agent-control.md section 7): an agent container, shown as a
-// Space in the user's own sidebar, in the user's last active window.
+// (.agents/notes/design/agent-control.md section 7): an agent container, shown
+// as a Space in the user's own sidebar, in the user's last active window.
 //
 //   koan::containers::StartAgentContainer(
 //       profile, {.space_name = u"Claude Code"},

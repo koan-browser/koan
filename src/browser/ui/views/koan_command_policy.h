@@ -14,7 +14,7 @@ namespace koan {
 
 // Koan's command policy: every browser command Koan redirects, and every
 // macOS menu bar item it hides, in one place (koan_command_policy.cc; audit 2
-// §0.1-0.2, .agent/notes/upstream/tab-groups-omnibox-fullscreen.md).
+// §0.1-0.2, .agents/notes/upstream/tab-groups-omnibox-fullscreen.md).
 //
 // With kUseActionsForBrowserCommands (forced on in koan_feature_overrides.cc)
 // every route to a browser command, the menu bar, shortcuts,

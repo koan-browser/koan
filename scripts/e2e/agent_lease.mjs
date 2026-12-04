@@ -1,5 +1,5 @@
 // End-to-end test of the agent tab's keep-alive lease (#180, design
-// .agent/notes/agent-control.md section 8; src/browser/agent/*lease*) on the
+// .agents/notes/design/agent-control.md section 8; src/browser/agent/*lease*) on the
 // Mac: an agent's background tab renders at full speed while an agent works
 // in it, and the user's own background tabs stay throttled.
 //

@@ -17,10 +17,11 @@
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_container_proxy.h"
 
-// Zen's containers per Space (#318, .agent/notes/upstream/space-containers.md):
-// the user's own containers, which Zen's UI calls profiles, and the rules for
-// which one a new tab opens in. Pure logic over //base, the container id and
-// the tab group colours; the browser side is koan_space_containers.h in
+// Zen's containers per Space (#318,
+// .agents/notes/upstream/space-containers.md): the user's own containers, which
+// Zen's UI calls profiles, and the rules for which one a new tab opens in. Pure
+// logic over //base, the container id and the tab group colours; the browser
+// side is koan_space_containers.h in
 // //koan/browser/ui/views.
 namespace koan::containers {
 
@@ -134,7 +135,7 @@ struct NewTabFacts {
 // container core (an opener's BrowsingInstance, or a source page's
 // partition, koan::containers::SiteInstanceForNewTab()). The rules are Zen's
 // (getContextIdIfNeeded(), shouldUseRouteContainer()), numbered as in
-// .agent/notes/upstream/space-containers.md.
+// .agents/notes/upstream/space-containers.md.
 std::optional<std::string> NewTabContainer(const NewTabFacts& facts);
 
 // Zen's container indicator with zen.workspaces.hide-default-container-

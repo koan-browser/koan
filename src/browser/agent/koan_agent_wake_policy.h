@@ -9,10 +9,10 @@
 #include "koan/browser/agent/koan_agent_limits.h"
 
 // Which macOS power assertion Koan takes for agents
-// (.agent/notes/agent-control.md section 8, "Display sleep"). Pure logic;
-// AgentLeaseManager applies it through the device service's WakeLock, which
-// is Chromium's PowerSaveBlocker (IOPMAssertionCreateWithName, so it shows in
-// `pmset -g assertions` under the reason string).
+// (.agents/notes/design/agent-control.md section 8, "Display sleep"). Pure
+// logic; AgentLeaseManager applies it through the device service's WakeLock,
+// which is Chromium's PowerSaveBlocker (IOPMAssertionCreateWithName, so it
+// shows in `pmset -g assertions` under the reason string).
 //
 // An agent is at work while a tab of its holds the capturer for a command in
 // flight, a screencast or a keep-alive (LeaseScheduler::IsActive()). Then:

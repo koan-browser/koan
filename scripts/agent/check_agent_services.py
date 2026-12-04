@@ -6,7 +6,7 @@
 
     scripts/agent/check_agent_services.py [--inventory FILE] [--policy FILE]
 
-Agent containers share the profile's services (.agent/notes/agent-control.md
+Agent containers share the profile's services (.agents/notes/design/agent-control.md
 section 7.2), so each factory in the pinned Chromium needs a row in
 src/browser/containers/koan_agent_service_policy.cc: agent-safe, blocked (by
 one of the agent blocks) or a known gap. This is the static half of the

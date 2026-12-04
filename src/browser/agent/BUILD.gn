@@ -5,7 +5,7 @@
 import("//testing/libfuzzer/fuzzer_test.gni")
 import("//testing/test.gni")
 
-# Agent control (.agent/notes/agent-control.md): the pieces that are pure logic
+# Agent control (.agents/notes/design/agent-control.md): the pieces that are pure logic
 # and depend on //base and //url only, so they build and test on their own.
 #
 # The browser depends on :browser only (through //koan/browser/ui/views:impl);

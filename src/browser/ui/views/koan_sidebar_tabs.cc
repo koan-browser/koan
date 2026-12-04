@@ -631,7 +631,7 @@ void PaintContainerLine(gfx::Canvas* canvas,
       kRowLineWidth / 2.f, flags);
 }
 
-// Agent control's mark (.agent/notes/agent-control.md section 6.2): the
+// Agent control's mark (.agents/notes/design/agent-control.md section 6.2): the
 // agent's dot in the top trailing corner of a tab an agent holds, as on the
 // indicator's chip.
 void PaintAgentDot(gfx::Canvas* canvas,

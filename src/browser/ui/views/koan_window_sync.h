@@ -36,7 +36,7 @@ namespace koan {
 // Zen's window sync for one profile: the one owner of the synced state (the
 // Spaces, the Essentials, the pinned tabs and which window has each synced
 // tab's page, window_sync::WindowSyncModel), which the profile's synced
-// windows observe. The design is in .agent/notes/upstream/window-sync.md.
+// windows observe. The design is in .agents/notes/upstream/window-sync.md.
 //
 // A window never changes another window directly. It reports what the user
 // did to its own state (Report...()); the model takes it, and the other

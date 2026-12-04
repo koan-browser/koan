@@ -30,10 +30,10 @@
 
 class PrefService;
 
-// The per-tab keep-alive (.agent/notes/agent-control.md section 8), with no
-// upstream patch and no global flag: only tabs an agent is attached to are
-// kept awake, and a browser with no agent attached has no lease, no timer and
-// no capturer (T-ready-1).
+// The per-tab keep-alive (.agents/notes/design/agent-control.md section 8),
+// with no upstream patch and no global flag: only tabs an agent is attached to
+// are kept awake, and a browser with no agent attached has no lease, no timer
+// and no capturer (T-ready-1).
 //
 // Held for the whole attachment (cheap):
 //  - PageLiveStateDecorator::SetIsPinnedTab: never frozen or discarded. The bit

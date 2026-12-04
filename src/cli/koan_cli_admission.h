@@ -13,9 +13,9 @@
 
 #include "koan/browser/agent/koan_agent_auth.h"
 
-// Who may use a holder's connection (.agent/notes/agent-control.md section
-// 12). The browser approved one program: `koan`, run by the agent the pairing
-// recorded (section 5.2), and checks it on every connection. The holder
+// Who may use a holder's connection (.agents/notes/design/agent-control.md
+// section 12). The browser approved one program: `koan`, run by the agent the
+// pairing recorded (section 5.2), and checks it on every connection. The holder
 // keeps that connection open for later commands, so it must ask the same of
 // each command that connects to it, or any program of the user's could act
 // as the approved agent. Pure: the holder resolves the peer from the OS

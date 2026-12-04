@@ -5,7 +5,7 @@
 # Remote Spaces (#445): a Space's SSH tunnel. The system ssh runs as a SOCKS5
 # proxy on loopback, with the user's own config, keys and agent; its prompts
 # come to Koan through an askpass helper. Design and OpenSSH facts:
-# .agent/notes/upstream/remote-spaces.md. Unit tested in
+# .agents/notes/upstream/remote-spaces.md. Unit tested in
 # //koan/test:koan_unittests.
 
 # The host list, destinations, ssh's command line, failure reasons, the

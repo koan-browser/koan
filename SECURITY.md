@@ -73,7 +73,7 @@ Agents you approve (Settings > Agents) use the browser as you do, unless you
 turn a part off in **What agents can use**: your logins, saved passwords,
 addresses and cards, your extensions and history are all **on** by default.
 Each switch is read by every block it controls; with it off the block applies
-in agent tabs (`.agent/notes/agent-control.md` sections 7.0 and 7.2).
+in agent tabs (`.agents/notes/design/agent-control.md` sections 7.0 and 7.2).
 
 What that means, plainly:
 

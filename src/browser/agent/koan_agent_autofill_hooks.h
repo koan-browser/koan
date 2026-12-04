@@ -17,8 +17,8 @@ class WebContents;
 }
 
 // The calls Chrome's autofill and password manager make into agent control
-// for `koan autofill` (.agent/notes/agent-control.md section 7.0, "Autofill
-// for agents"; docs/REBASE.md), kept in a target that depends on
+// for `koan autofill` (.agents/notes/design/agent-control.md section 7.0,
+// "Autofill for agents"; docs/REBASE.md), kept in a target that depends on
 // //components/autofill only so that chrome/browser/ui/autofill and
 // chrome/browser/password_manager can use it. The browser side
 // (AgentForwarder) installs the delegate; with none installed every call

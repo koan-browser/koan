@@ -12,8 +12,8 @@
 #include "base/values.h"
 
 // Where a screenshot shows the card fields Koan filled for an agent
-// (.agent/notes/agent-control.md section 4.5, "Secrets Koan filled"): the
-// boxes the facade paints over, in the image's pixels, from what
+// (.agents/notes/design/agent-control.md section 4.5, "Secrets Koan filled"):
+// the boxes the facade paints over, in the image's pixels, from what
 // DOM.getContentQuads, Page.getLayoutMetrics and the screenshot's own
 // parameters say. Pure logic; the browser decodes, paints and encodes.
 namespace koan::agent {

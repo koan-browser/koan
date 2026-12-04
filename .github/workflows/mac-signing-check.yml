@@ -1,5 +1,5 @@
 # Proves the release signing works before a 16 h release build depends on it
-# (.agent/notes/macos-ci.md, "Release signing"). On a dummy Koan.app:
+# (.agents/notes/architecture/macos-ci.md, "Release signing"). On a dummy Koan.app:
 #
 # - throwaway (pull requests that touch the signing, and by hand): a made-up
 #   certificate in a temporary keychain (scripts/ci/mac_codesign.sh setup

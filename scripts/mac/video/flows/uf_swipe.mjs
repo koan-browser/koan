@@ -1,6 +1,6 @@
 // User flow: the two-finger swipe between Spaces over the sidebar (#91, the
 // direction fixed in #436, the Library's swipe with the sidebar on the right
-// #453). Test cases UF-SW-* in .agent/notes/user-flows.md.
+// #453). Test cases UF-SW-* in .agents/notes/architecture/user-flows.md.
 // Three Spaces; a trackpad-like gesture (tools/swipe.m: continuous scroll
 // events with Began/Changed/Ended phases, posted at the sidebar) the way a
 // person's fingers move:

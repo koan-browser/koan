@@ -13,9 +13,10 @@
 #include "base/files/scoped_file.h"
 
 // Where the gateway's unix socket lives, and the checks that keep it safe
-// (.agent/notes/agent-control.md section 4.1, "Socket hygiene"): bind() leaves
-// a stale file behind and a mode of 0777 minus the umask, sun_path is short,
-// and a directory or a socket that someone else made must not be trusted.
+// (.agents/notes/design/agent-control.md section 4.1, "Socket hygiene"): bind()
+// leaves a stale file behind and a mode of 0777 minus the umask, sun_path is
+// short, and a directory or a socket that someone else made must not be
+// trusted.
 //
 // **Blocking.** PrepareSocketPath() does file-system work (it can create a
 // directory) and belongs on a thread that may block. The others are single

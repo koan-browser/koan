@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // KoanWindowSyncClient's Essentials and pinned tabs (see
-// koan_window_sync_client.h and .agent/notes/upstream/window-sync.md): every
+// koan_window_sync_client.h and .agents/notes/upstream/window-sync.md): every
 // synced window has every synced tab; one has its page, the others a
 // placeholder, and the page moves to the window that shows the tab.
 

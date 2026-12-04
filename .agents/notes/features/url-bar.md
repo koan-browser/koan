@@ -1,0 +1,162 @@
+# URL bar and new tab page
+
+> Status: built (several rows still "pending the Mac pass" in ZEN_PARITY) · Platforms: macOS, Linux · Updated: 2026-12-05
+> Code: `src/browser/ui/views/koan_url_bar*`, `koan_url_pill_buttons.h`, `koan_omnibox_*`, `koan_zero_suggest.*`, `koan_history_matches.*`, `koan_blank_page.*`, `src/browser/omnibox/koan_omnibox_hooks.h`, `src/browser/koan_new_tab_page.*`, `src/browser/ui/webui/koan_new_tab_ui.*`
+> Related: [command-palette](command-palette.md), [shortcuts](shortcuts.md), [sidebar-tabs](sidebar-tabs.md), [compact-mode](compact-mode.md), [glance](glance.md), [split-view](split-view.md), [quick-window](quick-window.md), [space-profiles](../upstream/space-containers.md), [themes-look](themes-look.md), [settings](settings.md), [upstream audit §2](../upstream/tab-groups-omnibox-fullscreen.md), [omnibox lockdown](../upstream/omnibox-lockdown.md), [trailing space](../upstream/omnibox-trailing-space.md)
+> **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
+> The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+
+Zen's URL bar on top of Chromium's real omnibox: the address is edited over the sidebar's URL pill or in a floating
+card centred on the window; ⌘T opens the bar instead of a tab; the empty bar lists open tabs and top sites with no
+search-engine request; a new tab page is an empty card. Koan has it because the single-toolbar layout hides Chromium's
+toolbar, and Zen's bar is the product's core navigation surface.
+
+## Product
+
+- **Two placements**: in the pill (grows over the page while typing) or floating card (Zen look: min(2/3 window, 750)
+  wide, 62pt input row, soft shadow; shadcn look: command-dialog card, 55% wide). One surface for input and
+  suggestions; card keeps its look with no suggestions.
+- **Behavior** (Zen's `zen.urlbar.behavior`): Normal (always pill), Floating only when typing (default: keyboard
+  floats, pill click edits in pill and never floats, even while typing), Always floating. No pill to edit in (compact,
+  sidebar hidden) floats.
+- **⌘T replaces new tab** (Zen's `replace-newtab`): bar opens empty; a pick opens a new tab next to current; Esc,
+  click outside or ⌘T again creates nothing; unfinished text returns within 45 s (`wait-to-clear`).
+- **Empty bar = local only**: copied http(s) link (twice per link), up to 5 recent open tabs from every window and
+  Space (Switch to Tab), then visited top sites, 8 rows total. Search suggestions off by default (Zen's default).
+- **Open tab rows always switch**, never duplicate; label "Switch to Tab" (Zen's text).
+- **No Google AI** anywhere in the omnibox (AI Mode, Lens, Gemini, `@gemini`/`@aimode`, Compose), no page actions,
+  no bookmark star, no security chip text in the bar.
+- Esc closes in one press. Window blur keeps the card and its suggestions. A tab-modal dialog hides the bar until it
+  closes. Invisible focus (a page's own search box) never opens it.
+- **New tab page** (`chrome://newtab` → `chrome://koan-newtab`): empty page in the window's look, no logo, search box,
+  tiles or script; reloads when the window's colours change. Policy / extension NTP wins. Private windows keep
+  Chromium's page.
+- **New window on the empty tab opens the New Tab bar** (Zen's `open-on-startup`); not during welcome or session
+  restore.
+- Differs from Zen: click outside only closes (Zen also delivers the click); empty-list counts 5/8 are Koan's;
+  zero-suggest is all Spaces, Zen's top sites are per Space; NTP in Zen look is an opaque theme colour, not Zen's
+  gradient/glass.
+
+## Flow
+
+| Action | Mac | Linux |
+|---|---|---|
+| Focus address (floats) | ⌘L | Ctrl+L |
+| New tab bar (toggle) | ⌘T, File > New Tab, sidebar "+ New Tab" | Ctrl+T, same rows |
+| Search tabs (`@tabs`, empty lists open tabs) | ⇧⌘A | Ctrl+Shift+A |
+| Copy URL / as Markdown | ⌘⇧C / ⌘⇧⌥C | Ctrl+Shift+C / Ctrl+Shift+Alt+C |
+| Palette `>` mode | Tab in empty bar (see [command-palette](command-palette.md)) | same |
+
+- Pill: click edits in place with the whole address selected. Hover sidebar reveals copy button and pinned extension
+  buttons (max 55% of pill, draggable order) and the sliders (site panel). Site icon opens the site panel (Share on
+  macOS, Screenshot, Reader Mode, Bookmark, then page info); on a blank page it is a magnifier and the pill says
+  "Search...".
+- Copy toast "Copied current URL!" (Share button on macOS); tracking params stripped (Firefox list).
+- ⌘L over a [Glance](glance.md) edits the Glance page in the pill; New Quick Window ([quick-window](quick-window.md))
+  and the empty split pane ([split-view](split-view.md)) open the bar as a new-tab session.
+- Settings, Look and Feel > URL Bar: Behavior, "Open the URL bar instead of a new tab page", "Show the copy URL
+  button". Look and Feel > New tab page: Blank page (default) / Chromium's.
+- Multiple-toolbars layout: edits in Chromium's toolbar; ⌘T still opens it instead of a tab. Horizontal tabs' "+"
+  still opens a new tab page.
+- Flags: `chrome://flags/#koan-url-bar`, `#koan-new-tab`.
+- Glass card (Zen's acrylic-urlbar, pref `kLookAcrylicUrlBar`) honours macOS Reduce Transparency; owned by
+  [themes-look](themes-look.md).
+
+## Tech
+
+**Model** (audit §2.1, still accurate): no second omnibox. `KoanUrlBarController` (one per window, owned by
+`KoanBrowserViewController`) lifts `BrowserView::top_container()` out of the hidden toolbar, hides the toolbar's other
+children, and lays it out over the pill or as the card (`Layout`, `CardBounds`). Opens only through focus
+(`OnFocusChanged` from `KoanCompactModeController`); `DesiredPlacement()` decides `kNone` / `kInPill` / `kFloating`;
+`edit_in_pill_` (set by `NoteEditInPill()` from the pill click) is the only path to the pill in floating-on-type.
+Decided once per opening (`floated_` sticks).
+
+Lock / override / redirect decisions: [omnibox-lockdown.md](../upstream/omnibox-lockdown.md) (O1-O15, Z23, Z36). Key:
+Views popup forced (`kWebUIOmniboxPopup` off in `koan_feature_overrides.cc`), AI features off there,
+`AiStarterPackFilter` in `koan_browser_view_controller.cc`, pref defaults via
+`koan::prefs::OverrideUpstreamProfilePrefDefaults` (`koan_prefs.cc`, `search.suggest_enabled`=false).
+
+Hook patches owned (all in `docs/REBASE.md`):
+
+| Patch | Hooks |
+|---|---|
+| `chrome/browser/ui/browser_commands.cc` | `FocusLocationBar` → `OnFocusLocationBarCommand` (Cmd+L floats when already in pill). Other hunks are other features' |
+| `chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc` | `ShouldFocusLocationBarByDefault` → `SuppressesDefaultUrlBarFocus` (shared file) |
+| `chrome/browser/ui/omnibox/chrome_omnibox_client.cc` | `OnAutocompleteAccept` → `MaybeAdjustOmniboxDisposition`, `MaybeOpenOmniboxMatchInGlance` |
+| `chrome/browser/ui/views/location_bar/location_bar_view.cc` | `OnChanged`, `ShouldHidePageActionIcons`, `ShouldUsePopupOpenAppearance`, `RefreshBackground`; bubble anchors shared with [window-chrome](window-chrome.md) |
+| `chrome/browser/ui/views/location_bar/location_icon_view.cc` | `GetText` (no chip text), `UpdateIcon` (magnifier while typing) |
+| `chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc` | `HidesBookmarkStar` |
+| `chrome/browser/ui/views/omnibox/omnibox_view_views.cc` | "Search..." placeholder text, visibility, colour |
+| `omnibox_match_cell_view.cc`, `omnibox_result_view.cc`, `omnibox_text_view.cc` | Zen row height 49, radius 8, font, colour (`koan_omnibox_rows.*`) |
+| `omnibox_suggestion_button_row_view.cc` | "Switch to Tab" label and look |
+| `rounded_omnibox_results_frame.cc`, `omnibox_popup_view_views.cc` | popup paints no surface inside Zen card; bounds under input row; close without fade |
+| `components/omnibox/browser/autocomplete_controller.cc` | `AddAutocompleteProviders` (palette, [command-palette](command-palette.md)), `FilterSpaceHistoryMatches` ([space-profiles](../upstream/space-containers.md)) |
+| `components/omnibox/browser/autocomplete_result.cc` | `SortAndCull`: Koan `ZpsSection` for `GROUP_OTHER_NAVS` (O8) |
+| `open_tab_provider.cc`, `search_provider.cc` | empty `@tabs` lists open tabs (`IsEmptyTabSearch`, `EmptyTabSearchRelevance`) |
+| `bookmark_provider.cc` | `HidesBookmarkSuggestion` (bookmarks per Space, #480) |
+| `verbatim_match.cc`, `history_url_provider.cc`, `history_quick_provider.cc`, `zero_suggest_verbatim_match_provider.cc`, `recently_closed_tabs_provider.cc`, `open_tab_provider.cc` | `SanitizeString(contents)`: upstream `%20` DCHECK bug (#166); drop when upstream fixes |
+| `chrome/browser/search/search.cc` | `NewTabURLDetails::ForProfile` → `GetNewTabPageURL` |
+| `chrome/browser/ui/webui/chrome_web_ui_configs.cc` | registers `KoanNewTabUIConfig` (shared with [welcome](welcome.md)) |
+| `chrome/browser/ui/webui/ntp/new_tab_ui.cc` | drops refused-NTP `LOG(ERROR)` spam |
+
+Shared, not owned: `browser_prefs.cc` (pref defaults), `chrome/browser/autocomplete/tab_matcher_desktop.cc` (empty
+tab and agent tabs out of open-tab matches), `browser_command_controller.cc` (`KeepsReservedCommandsInFullscreen`).
+`IDC_NEW_TAB` reaches `MaybeOpenUrlBarForNewTab` through the command policy table (`koan_command_policy.cc`), not a
+patch; sidebar "+ New Tab" calls `url_bar()->OpenForNewTab()` (`koan_sidebar_tabs.cc`).
+
+Koan pieces:
+
+- `koan_url_bar.h`: every hook entry point (comments name the caller). `koan_url_bar_controller.{h,cc}`: placement,
+  new-tab session (`StartNewTabSession`, `last_search_`, `kKeepLastSearch` 45 s), Esc (`OnKeyEvent`), invisible focus
+  (`CloseIfFocusInvisible`), window blur (`left_with_window_`, `ReopenSuggestions`), dialog yield (`OnWillShow`,
+  `dialog_gone_timer_`), empty-list retry (`kZeroSuggestRetries` 10 × 150 ms), startup bar (`OpenOnStartup`), glass
+  (`UpdateGlassCard`), `CopyCurrentUrl` / `CopySelectedTabUrls` (with `src/browser/koan_copy_urls.*`,
+  `koan_strip_on_share.*`).
+- `koan_zero_suggest.cc`: provider (5 tabs / 8 total, clipboard 1600 > tabs 1500 > top sites 1000, sanitized,
+  title cap 1024, no blank/NTP tabs). `koan_omnibox_disposition.h`, `koan_omnibox_action_label.h`: pure rules.
+  `koan_history_matches.*`: which matches count as history (#474).
+- Pill: `koan_sidebar_nav_view.*` (pill view, copy button, placeholder via `IsBlankPage`), `koan_url_pill_buttons.h`
+  (pure reveal rules), `koan_site_panel_actions.*`.
+- Prefs (`koan_prefs.h`): `koan.urlbar.behavior` (`normal` / `floating-on-type` / `float`),
+  `koan.urlbar.replace_newtab`, `koan.urlbar.show_copy_url`, `koan.newtab.page`. Features: `kKoanUrlBar`,
+  `kKoanNewTab` (`koan_features.cc`), both on.
+- Metrics: `koan_sidebar_metrics.h` `kFloatingUrlBar*`.
+
+Tests:
+
+- `koan_omnibox_unittests` (`src/browser/ui/views/BUILD.gn`): zero-suggest, disposition, action label, history
+  matches, tab search, `koan_omnibox_upstream_unittest.cc` (upstream assumptions the empty-list request relies on).
+- `koan_views_unittests`: `koan_url_pill_buttons_unittest.cc`. `koan_copy_urls_unittest.cc`.
+- Browser tests: `KoanToolbarBrowserTest.NoUrlBarExtras`; URL bar use in `koan_fullscreen_`, `koan_split_view_`,
+  `koan_quick_window_`, `koan_command_palette_browsertest.cc`.
+- e2e (`scripts/e2e/`): `urlbar.mjs`, `urlbar_empty.mjs`, `omnibox_lockdown.mjs`, `omnibox_trailing_space.mjs`,
+  `newtab.mjs`, `newtab_custom.mjs`, `empty_tab.mjs`, `copy_urls.mjs`. Mac steps (`scripts/mac/steps/`):
+  `omnibox_empty_list.md`, `omnibox_trailing_space.md`, `new_tab_page.md`, `glass_urlbar.md`.
+- Behaviour guards: O15 `LOG(ERROR)` if the WebUI / AI Mode popup comes back (grepped by harness).
+
+## Decisions
+
+- 2026-10-19: floating URL bar is the real toolbar lifted and narrowed, no second omnibox (https://github.com/koan-browser/koan/issues/22).
+- 2026-10-21: ⌘T opens the bar instead of a tab; no hook in `chrome::NewTab()`, disposition flipped in `OnAutocompleteAccept` (https://github.com/koan-browser/koan/pull/58).
+- 2026-11-05: sanitize match contents in six upstream providers rather than relax the DCHECK (https://github.com/koan-browser/koan/issues/166).
+- 2026-11-10: omnibox lockdown: Views popup, Google AI off, suggest off by default, Cmd+L floats, Koan ZPS section (https://github.com/koan-browser/koan/pull/158).
+- 2026-11-10: pill click never floats, typing included (Zen decides once); reverses #58's float-on-first-key (https://github.com/koan-browser/koan/pull/96).
+- 2026-11-10: Koan's own empty NTP `chrome://koan-newtab` behind `search.cc`, policy/extension NTP still wins (https://github.com/koan-browser/koan/pull/96).
+- 2026-11-10: keep card across window blur, copied-link row, bar yields to tab-modal dialogs (https://github.com/koan-browser/koan/pull/225).
+- 2026-11-11: one card paints input row and suggestions; popup paints no surface inside it (https://github.com/koan-browser/koan/pull/282).
+- 2026-11-11: open tab rows labelled "Switch to Tab" and always switch (https://github.com/koan-browser/koan/pull/303).
+- 2026-11-12: pill click selects whole address; top sites only visited ones (https://github.com/koan-browser/koan/pull/328, https://github.com/koan-browser/koan/pull/354).
+- 2026-11-19: pinned extension buttons live in the pill, revealed on sidebar hover (https://github.com/koan-browser/koan/pull/400).
+- 2026-11-23: window return restores the Cmd+L card; 2026-11-30 also its whole selected address (https://github.com/koan-browser/koan/pull/429, https://github.com/koan-browser/koan/pull/664).
+- 2026-11-27: history suggestions filtered per Space profile (https://github.com/koan-browser/koan/pull/525).
+- 2026-11-30: card keeps its shape with no suggestions (https://github.com/koan-browser/koan/pull/688).
+- 2026-12-02: sliders button opens the site panel (https://github.com/koan-browser/koan/pull/702).
+
+## Open questions
+
+- Typing lags with realistic history on Mac 0.0.4 (https://github.com/koan-browser/koan/issues/740).
+- Floating bar opens over the welcome when first run starts on `about:blank` (https://github.com/koan-browser/koan/issues/665).
+- Should dragging page content behind the open bar move the window (Mac) (https://github.com/koan-browser/koan/issues/428).
+- Bookmarks per Space in suggestions still open as an enhancement (https://github.com/koan-browser/koan/issues/480).
+- Zen look NTP: opaque theme colour vs Zen's gradient/glass, not matched (no issue; ZEN_PARITY "Partial").
+- Zero-suggest scope: all Spaces vs Zen's per-Space top sites; pending Zen capture (no issue).

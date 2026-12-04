@@ -26,10 +26,10 @@
 #include "koan/browser/agent/koan_agent_frame.h"
 
 // One connection's authentication, as a state machine over frames
-// (.agent/notes/agent-control.md sections 4.1 and 5): pairing a new client,
-// proving a paired one, and nothing else. It reads and writes frames and asks
-// the delegate for a decision from the user; it has no socket, no keychain and
-// no UI, so all of it is testable.
+// (.agents/notes/design/agent-control.md sections 4.1 and 5): pairing a new
+// client, proving a paired one, and nothing else. It reads and writes frames
+// and asks the delegate for a decision from the user; it has no socket, no
+// keychain and no UI, so all of it is testable.
 //
 // An authenticated session answers Koan.status itself and hands every other
 // message to SessionDelegate::Forward() (the gateway passes it to the CDP

@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // Extensions per Space profile (#473,
-// .agent/notes/upstream/space-extensions.md): an extension that is off in a
+// .agents/notes/upstream/space-extensions.md): an extension that is off in a
 // Space's profile injects nothing into its tabs, sees none of their requests
 // (webRequest, declarativeNetRequest; subresources and navigations), doesn't
 // see the tabs (tabs.query, tab and webNavigation events), can't address them

@@ -15,7 +15,7 @@
 // of the Spaces, and the bookmarks toolbar and menus show those of the
 // active Space and those that belong to none. Plain strings here, so the
 // rule is unit tested on its own; koan_bookmark_spaces.h applies it to the
-// bookmarks of a window. Design: .agent/notes/upstream/bookmarks-per-space.md.
+// bookmarks of a window. Design: .agents/notes/upstream/bookmarks-per-space.md.
 namespace koan::bookmark_spaces {
 
 // The BookmarkNode meta info key (kept in the Bookmarks file with the

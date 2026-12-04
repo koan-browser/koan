@@ -9,10 +9,11 @@
 #include "url/gurl.h"
 
 // Which frames an agent's DevTools client may attach to
-// (.agent/notes/agent-control.md section 4.4, threat T7). A strict Koan-only
-// allowlist that depends on no upstream internals: the browser side describes
-// a frame and its ancestors as FrameFacts (koan_agent_reach_content.h fills
-// them from a RenderFrameHost), and this decides. The equivalent predicates in
+// (.agents/notes/design/agent-control.md section 4.4, threat T7). A strict
+// Koan-only allowlist that depends on no upstream internals: the browser side
+// describes a frame and its ancestors as FrameFacts (koan_agent_reach_content.h
+// fills them from a RenderFrameHost), and this decides. The equivalent
+// predicates in
 // //chrome's debugger API are file-local, and copying them would follow their
 // changes silently; this table only ever gets stricter by itself.
 namespace koan::agent {

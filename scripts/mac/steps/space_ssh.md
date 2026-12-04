@@ -1,7 +1,7 @@
 # Steps: a Space over SSH (#445, #470)
 
 For the hands-on tester on the Mac, against a real host on the LAN where the tester's own key already works
-(the user's Linux box; called `<box>` here). The design note is `.agent/notes/upstream/remote-spaces.md`. The Linux
+(the user's Linux box; called `<box>` here). The design note is `.agents/notes/upstream/remote-spaces.md`. The Linux
 test of the PR ran the same checks against a throwaway sshd; these steps are the Mac's: Apple's `/usr/bin/ssh`,
 sleep, Wi-Fi and the Local Network prompt.
 

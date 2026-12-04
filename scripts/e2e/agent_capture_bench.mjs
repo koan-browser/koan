@@ -1,4 +1,4 @@
-// Measures the one capture path (2026-11-20; .agent/notes/agent-control.md
+// Measures the one capture path (2026-11-20; .agents/notes/design/agent-control.md
 // section 12, "One capture path"): Koan.captureScaled, which copies the
 // frame the compositor already drew and scales it on the GPU, against #409's
 // way, CDP's Page.captureScreenshot with clip and scale (device emulation:

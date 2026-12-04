@@ -1,5 +1,5 @@
 // Measures what screenshot sizes cost an agent and whether small ones still
-// get the work done (2026-11-20; .agent/notes/agent-control.md section 12,
+// get the work done (2026-11-20; .agents/notes/design/agent-control.md section 12,
 // "Screenshot sizes"). The same three flows run three ways, through the
 // `koan` CLI as an agent runs it, on local pages:
 //   full    a screenshot at device pixels after each check (what

@@ -13,8 +13,8 @@
 #include "base/time/time.h"
 #include "koan/cli/koan_cli_protocol.h"
 
-// When `koan act` may say "ok" (.agent/notes/agent-control.md section 12,
-// "Settle and return"): after an action, the tab's page has settled, so the
+// When `koan act` may say "ok" (.agents/notes/design/agent-control.md section
+// 12, "Settle and return"): after an action, the tab's page has settled, so the
 // snapshot `--snapshot` prints with it shows what the action did, and an
 // agent needs no `sleep` and no second command. Pure: fed the tab's CDP
 // events (Page and Network, which the facade passes scrubbed) and the times

@@ -1,7 +1,7 @@
 # Agent benchmark (spec only; no harness code yet)
 
 Measures whether agent control is faster than other browser tools for the same tasks: wall time, tool calls, tokens
-sent to the model, and success. The full design is `.agent/notes/agent-control.md` section 20.7; this file is the
+sent to the model, and success. The full design is `.agents/notes/design/agent-control.md` section 20.7; this file is the
 layout it commits to. Phase 2 builds it, before the features it judges.
 
 ```

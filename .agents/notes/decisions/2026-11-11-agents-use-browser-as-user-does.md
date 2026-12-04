@@ -1,0 +1,9 @@
+# Agents use the browser as the user does
+
+> Date: 2026-11-11 · Status: accepted · Decided by: owner
+
+Owner: agents should "use the browser as I use it". Settings > Agent Control > What agents can use has five switches, all on by default: Your logins, Saved passwords, Addresses and cards, Your extensions, History. With Your logins on (the default), an agent task's tabs open in the user's own partition and carry an agent mark that follows the tab into popups and discard replacements, so Spaces, the session and window sync still treat them as agent tabs. A sixth switch, Limit a taken-over tab to its site, is off. Every block reads its switch through one helper and fails closed if the pref is missing. Kept whatever the switches say: per-program approval, the indicator and Stop, the scrubber, no acting on interstitials, page prompts routed to the user, and strict mode.
+
+Why: agents in a throwaway container couldn't do what the user asked of them (sites they are logged in to, their extensions), and the user already trusts each agent at approval.
+
+Consequence / code: `src/browser/containers/koan_agent_access.h`, `src/browser/containers/koan_agent_access_prefs.cc`, `src/browser/containers/koan_container_grants.h` (`ChooseTaskPlace()`). Replaces container by default from [Agent Spaces are containers](2026-11-10-agent-spaces-are-containers.md); the History switch also reverses the 2026-11-07 default of keeping agent visits out of history ([agent-control §17.1](../design/agent-control.md) decision 18). Extended by [koan pair asks for every capability](2026-11-19-koan-pair-asks-every-capability.md) and [Agents use the user's autofill](2026-11-20-agents-use-autofill-never-read-secrets.md). Related: https://github.com/koan-browser/koan/pull/272, [agent-control](../features/agent-control.md).

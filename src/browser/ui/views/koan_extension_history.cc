@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // Extensions per Space profile (#544,
-// .agent/notes/upstream/space-extensions.md): chrome.history and
+// .agents/notes/upstream/space-extensions.md): chrome.history and
 // chrome.topSites without the visits of the profiles an extension is off in.
 
 #include "koan/browser/ui/views/koan_extension_history.h"

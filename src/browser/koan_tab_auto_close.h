@@ -19,7 +19,7 @@
 #include "url/gurl.h"
 
 // The pure part of "Close tabs I haven't used for" (Arc's auto-archive,
-// #482; .agent/notes/upstream/tab-auto-close.md): which tabs close, when the
+// #482; .agents/notes/upstream/tab-auto-close.md): which tabs close, when the
 // window checks, and the list the closed tabs are kept in for the Library.
 // KoanTabAutoCloser (koan/browser/ui/views/koan_tab_auto_closer.h) gathers
 // the facts and closes the tabs.

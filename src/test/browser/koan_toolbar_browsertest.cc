@@ -2,7 +2,7 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// Z15 (.agent/notes/upstream/toolbar-chromium-ui.md): the Chromium-only UI
+// Z15 (.agents/notes/upstream/toolbar-chromium-ui.md): the Chromium-only UI
 // that Zen has no equivalent of stays out of the toolbar and the URL bar, in
 // either layout. Each check also guards the upstream behaviour its lock
 // relies on.

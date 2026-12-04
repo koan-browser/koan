@@ -14,7 +14,7 @@
 #include "base/time/time.h"
 #include "base/values.h"
 
-// `koan upload` and act's `upload` step (.agent/notes/agent-control.md
+// `koan upload` and act's `upload` step (.agents/notes/design/agent-control.md
 // section 9.4, "Uploads"): the files an agent gives a page's file chooser,
 // checked here before anything is sent, Koan.upload's params, and what is
 // printed of its answer. The paths are on the Mac that runs Koan (an agent

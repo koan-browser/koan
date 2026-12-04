@@ -15,7 +15,7 @@
 #include "koan/browser/containers/koan_container_partition.h"
 #include "net/proxy_resolution/proxy_config_with_annotation.h"
 
-// A proxy per Space (#445, .agent/notes/upstream/space-proxy.md): a user
+// A proxy per Space (#445, .agents/notes/upstream/space-proxy.md): a user
 // container's tabs can go through a proxy of their own, e.g. an SSH SOCKS
 // tunnel (`ssh -D`) to a remote machine, so that localhost:3000 in that Space
 // is the remote machine's. Pure logic over //base and //net; the browser side

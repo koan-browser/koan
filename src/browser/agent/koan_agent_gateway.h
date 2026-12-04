@@ -34,9 +34,10 @@ namespace net {
 class UnixDomainServerSocket;
 }
 
-// The unix socket the agent CLI connects to (.agent/notes/agent-control.md
-// section 4.1): Koan's own accept loop, a Session for every connection, and the
-// limits that keep a process that only connects from using up the browser.
+// The unix socket the agent CLI connects to
+// (.agents/notes/design/agent-control.md section 4.1): Koan's own accept loop,
+// a Session for every connection, and the limits that keep a process that only
+// connects from using up the browser.
 //
 // An authenticated connection's messages for the tabs go to the observer
 // (GatewayObserver::OnClientMessage), and its answers and events come back

@@ -2,7 +2,7 @@
 
 For the Mac loop and the hands-on tester. Linux e2e (`scripts/e2e/folders.mjs`) runs nowhere since the Mac-only
 switch, and the drags need a real pointer (`scripts/mac/tools/ptr`, or by hand). Zen 1.24b's behaviour is in
-`.agent/notes/zen-behaviour/folders.md` and `live-results-2026-11-04.md`; the source is
+`.agents/notes/research/zen/behaviour/folders.md` and `live-results-2026-11-04.md`; the source is
 `.cache/zen-desktop-1.24b/src/zen/folders/`.
 
 DCHECK build, a normal window, vertical tabs, Spaces and pinned tabs on (folders need both). Grep the log for

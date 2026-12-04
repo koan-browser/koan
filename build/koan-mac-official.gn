@@ -5,7 +5,7 @@
 # machine (listed below). The everyday build stays
 # build/koan-mac.gn in out/Koan; nothing here touches it.
 #
-# Design, sources and estimates: .agent/notes/mac.md, "Official build".
+# Design, sources and estimates: .agents/notes/architecture/mac.md, "Official build".
 # Changing anything below rebuilds every object (about a day on the Air):
 # decide before a build, never casually.
 

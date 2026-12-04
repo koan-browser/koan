@@ -22,7 +22,7 @@
 # aren't in //chrome:chrome's graph, which is all the nightly builds, so
 # they are skipped, #716), and a pull request that moves CHROMIUM_VERSION
 # (no base tree to build on; the job says so and passes, and such a pull
-# request gets the macos-build label anyway). See .agent/notes/macos-ci.md.
+# request gets the macos-build label anyway). See .agents/notes/architecture/macos-ci.md.
 name: Mac compile
 
 on:

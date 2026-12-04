@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // Unit tests for Koan's shortcut table against Zen 1.24b's keys
-// (.agent/notes/zen-behaviour/keyboard-shortcuts.md, from
+// (.agents/notes/research/zen/behaviour/keyboard-shortcuts.md, from
 // src/browser/base/content/zen-keysets.inc.xhtml and a live dump of Zen on
 // macOS). Build and run:
 //   autoninja -C out/Koan koan/browser:koan_shortcut_unittests

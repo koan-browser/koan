@@ -31,7 +31,7 @@
 #    prefix) and, keep_base, becomes the base for the next one. Only the
 #    .flatpak's name (KOAN_RELEASE, linux_package.sh) is release-only, and
 #    it is not in the base. No secrets, no environment.
-#    .agent/notes/linux-ci.md, "Releases".
+#    .agents/notes/architecture/linux-ci.md, "Releases".
 # 3. flatpak-repo (Linux, the "release" environment: the first of two
 #    approvals): adds the Flatpak to Koan's Flatpak repository
 #    (scripts/ci/flatpak_repo.sh, #638). It takes the latest release's
@@ -78,7 +78,7 @@
 # KOAN_UPDATE_SIGNING_KEY, KOAN_FLATPAK_GPG_KEY) belong to the "release"
 # environment and are only readable in the flatpak-repo and publish jobs. There is no Developer ID and no notarization,
 # so Gatekeeper still asks the user to allow the app. The nightly stays ad
-# hoc (macos.yml). .agent/notes/macos-ci.md, "Release signing".
+# hoc (macos.yml). .agents/notes/architecture/macos-ci.md, "Release signing".
 name: Release
 
 on:

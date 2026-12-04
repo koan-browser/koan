@@ -15,7 +15,7 @@ struct VectorIcon;
 namespace koan {
 
 // Koan's icon registry: Zen's icon vocabulary (`back`, `reload`, `sidebar`,
-// ... see .agent/notes/koan-icons.md) in free Lucide glyphs, as
+// ... see .agents/notes/design/koan-icons.md) in free Lucide glyphs, as
 // koan::kKoan<ZenName>Icon (koan/browser/ui/vector_icons/vector_icons.h).
 //
 // Views code that picks an icon of Zen's vocabulary uses those directly. All

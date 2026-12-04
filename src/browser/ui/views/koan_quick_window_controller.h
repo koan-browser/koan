@@ -63,7 +63,7 @@ class KoanWorkspaceController;
 // koan_quick_window.h); New Quick Window (Cmd+Option+N on macOS,
 // Ctrl+Alt+Shift+N elsewhere) opens the floating URL bar for one
 // (OpenEmptyQuickWindow()). The design is in
-// .agent/notes/upstream/quick-window.md.
+// .agents/notes/upstream/quick-window.md.
 
 // The height of a quick window's top row (its toolbar), which the macOS
 // traffic lights are centred in (GetTrafficLightsTitlebarHeight()).

@@ -15,7 +15,7 @@ index e4f72b2..ea4b052 100644
      bool is_incognito_context,
      PageAccess& host_permission_access) const {
 +  // Koan: no request of a Space profile the extension is off in
-+  // (.agent/notes/upstream/space-extensions.md).
++  // (.agents/notes/upstream/space-extensions.md).
 +  if (koan::containers::IsExtensionOffForRequest(
 +          browser_context_, request.koan_partition, ruleset.extension_id)) {
 +    return false;

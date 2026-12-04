@@ -184,7 +184,7 @@ at most 14 days old and has the same Chromium and fetch inputs, rebuilding
 only what changed (25 to 45 minutes for a few commits, in the nightly's
 runs), and the next nightly or release builds on it. Without such a base
 it's a full build in up to 8 chained jobs (about 8 to 11 hours, less than
-the Mac's). [.agent/notes/linux-ci.md](../.agent/notes/linux-ci.md) has the
+the Mac's). [.agents/notes/architecture/linux-ci.md](../.agents/notes/architecture/linux-ci.md) has the
 details.
 
 The build's Flatpak isn't what users get: `flatpak-repo` commits it into
@@ -428,7 +428,7 @@ faster on Speedometer than the dev configuration, and 0.0.1 shipped with it.
 It **doesn't fit GitHub's hosted macOS runners**, so release.yml builds with
 the nightly's configuration (`build/koan-mac.gn`). Why, measured against the
 `xcode-27` runner (3 M1 vCPUs, 7 GB RAM, 6 h per job, ~101 GB of disk after
-`mac_runner_setup.sh`; [.agent/notes/macos-ci.md](../.agent/notes/macos-ci.md)):
+`mac_runner_setup.sh`; [.agents/notes/architecture/macos-ci.md](../.agents/notes/architecture/macos-ci.md)):
 
 | | Fits? | Why |
 |---|---|---|

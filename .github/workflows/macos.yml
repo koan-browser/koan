@@ -8,7 +8,7 @@
 # tree; then up to 16 build jobs (macos-build.yml) each build for ~5 h and
 # hand out/Koan on to the next as an artifact; the job that finishes makes
 # the .dmg; the release job publishes it. The chain is macos-chain.yml,
-# which release.yml (tagged releases) shares. See .agent/notes/macos-ci.md.
+# which release.yml (tagged releases) shares. See .agents/notes/architecture/macos-ci.md.
 #
 # Runs here are incremental: they start from the newest trusted run's tree
 # and out/Koan (a develop nightly or a tagged release, scripts/ci/

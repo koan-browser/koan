@@ -1,0 +1,147 @@
+# Window chrome
+
+> Status: partial · Platforms: macOS, Linux · Updated: 2026-12-05
+> Code: `src/browser/ui/views/koan_traffic_lights*`, `koan_lights_geometry.*`, `koan_window_{controls,corners,corners_geometry,edges,drag,glass,glass_mac}.*`, `koan_zen_window_drag.h`, `koan_native_window_move_mac.mm`, `koan_glass_{state,tint}.*`, `koan_haptics*`, `koan_swipe_{input,tracker,edge_actions}.*`, `koan_scroll_{capture,direction}*`, `src/browser/ui/cocoa/koan_swipe.h`; patches listed under Tech
+> Related: [compact-mode](compact-mode.md), [sidebar-tabs](sidebar-tabs.md), [themes-look](themes-look.md), [spaces](spaces.md), [library](library.md), [quick-window](quick-window.md), [settings](settings.md), [glass design](../design/zen-glass.md), [glass audit](../upstream/themes-glass-ntp.md) §2, [macOS fullscreen audit](../upstream/tab-groups-omnibox-fullscreen.md) §3, [Linux fullscreen audit](../upstream/linux-fullscreen.md), [Zen overrides](../upstream/zen-firefox-overrides.md)
+> **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
+> The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+
+Everything that makes the OS window feel like Zen's: window buttons that live in the sidebar instead of a title bar,
+rounded corners, a translucent (blurred desktop) window on macOS, dragging the window from the top of a page,
+trackpad haptics, the touchpad swipe engine, and fullscreen that keeps Koan's layout. Koan has no title bar, so each
+job a title bar did (buttons, drag, resize edge, fullscreen strip) needs an owner here.
+
+## Product
+
+- No title bar, ever, in a normal browser window. Popups, apps and horizontal-tab windows keep Chromium's frame.
+- Window buttons belong to the sidebar, as in Zen. macOS: AppKit's traffic lights, always visible in the sidebar's
+  top row; hidden only when compact mode hides the sidebar; with tabs on the right they stay top-left in a strip above
+  the page. Zen's mono controls: three dots in the toolbox text colour until the pointer is over them or a sheet is
+  open. Linux: the frame's own caption buttons (desktop button layout honoured), hidden until the pointer reaches the
+  top edge; on the sidebar's side they stay in its top row.
+- Linux: all four corners of a restored window rounded alike (Zen rounds only the top: Koan is deliberately better);
+  square when maximized, tiled or fullscreen. The top edge always resizes, toolbar hidden or not.
+- Translucent window (macOS 26+): sidebar, toolbar and gutter show the desktop blurred, page is an opaque card,
+  Zen's default tint (dark black 40%, light none). Off with Reduce Transparency, while the window is captured, in
+  fullscreen. Inactive window goes flat and opaque. Every window, from creation; Battery Saver does not turn it off
+  (Zen's doesn't). Detail: [glass design](../design/zen-glass.md). Space theme paint over it: [themes-look](themes-look.md).
+- Window drag from the page: empty space in the top 5% of the page moves the window like a title bar. Links, text,
+  controls, media, frames keep working; a click stays a click. 4 px threshold, 50 px to un-snap a maximized/tiled window.
+- Haptics (macOS): light trackpad tick as a dragged tab's drop slot changes (not the first move), a Space button passes
+  another while reordered, the theme picker's sliders pass a step.
+- Two-finger swipes: page swipe goes back/forward even with "Swipe between pages" off (Zen overrides the system
+  setting). Swipe-between-Spaces numbers and edge actions are Zen 1.24b's; the gestures themselves are
+  [spaces](spaces.md) and [library](library.md).
+- Fullscreen keeps Koan's layout (both platforms). A page's own fullscreen (video) hides everything; leaving it
+  restores the layout, compact mode included.
+
+## Flow
+
+| Surface | macOS | Linux |
+|---|---|---|
+| Window buttons | Traffic lights in sidebar top row (44 pt row); mono dots until hovered | Caption buttons revealed at the top edge (single toolbar), page slides down; in top row when on sidebar's side |
+| Fullscreen | Native fullscreen; top edge brings menu bar + AppKit's ~32 pt title strip with the lights; no toolbar reveal in single toolbar; multiple toolbars keep the toolbar | F11; sidebar, gutter, corners stay; compact mode: edge to edge, screen edge reveals; no window buttons in fullscreen |
+| Window drag | Top 5% of page; AppKit native drag (edge tiling, drag to another Space) | Top 5% of page; window manager move |
+| Translucent window | Settings > Look and Feel > Theme Settings > Window material > "Translucent window" (only shown on macOS 26+) | n/a |
+| Title bar | n/a | Settings > Look and Feel > Theme Settings > Title bar: "Koan's own" / "The desktop's title bar and borders" (only where server-side decorations exist) |
+| Window dragging | "Allow dragging the window from web pages" (same pane) | same |
+| Haptics | "Haptic feedback on the trackpad" (same pane) | n/a |
+
+- Compact-mode reveal of buttons/toolbar at the top edge, the pointer on the lights holding a revealed toolbar or
+  peeked sidebar, and the 2 px fullscreen screen-edge reveals: behaviour owned by [compact-mode](compact-mode.md).
+- Pressing empty sidebar space moves the window (`zen.view.draggable-sidebar`): [sidebar-tabs](sidebar-tabs.md).
+- Agent/CLI surface: none.
+
+## Tech
+
+Upstream base: Chromium's frame views (`BrowserFrameViewMac`, `OpaqueBrowserFrameView`, `BrowserFrameViewLinux`),
+`BrowserNativeWidgetMac`, `GlassFrameService` + `kGlassFrame` (enabled on macOS in `src/browser/koan_feature_overrides.cc`),
+immersive fullscreen on macOS, `BrowserWindowFullscreenController` on Linux. Hook rows and re-check assumptions:
+`docs/REBASE.md` "After every rebase" table.
+
+Hook patches (all under `patches/`):
+
+| Patch | Hooks |
+|---|---|
+| `chrome/browser/ui/views/frame/browser_native_widget_mac.mm` | `GetWindowFrameTitlebarHeight` -> `koan::GetTrafficLightsTitlebarHeight`; glass: `CreateGlassBackgroundView` (NSVisualEffectView, HUD material) and `GetGlassTint` in `UpdateGlassEligibility` / `UpdateBackgroundGeometry` / `UpdateBackgroundColor`; also the menu table (`HidesMenuCommand`) |
+| `ui/base/ui_base_features.cc` | `kGlassExpandOnHoverEnabled` default false |
+| `chrome/browser/ui/views/frame/glass_frame_service.cc` | no `kMaxGlassWindows` cap, no Battery Saver rule, `IsWindowGlassAllowed()` (Reduce Transparency), track window at creation |
+| `chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc` (shared) | glass backgrounds (`OnGlassLayout`, `KeepsTopContainerClear`, `SidebarGlassOpacity`), Linux `RoundContentsToWindowCorners`, Mac top-row branch |
+| `chrome/browser/ui/views/frame/browser_frame_view_linux.cc` (+ `frame/BUILD.gn`) | `GetRestoredClipRegion`, `GetWindowRoundedCorners` -> `koan::RestoredWindowCorners` (#492) |
+| `chrome/browser/ui/views/frame/browser_view.cc` (shared) | `NonClientHitTest` top inset -> `ClientAreaTopForHitTest` (#574); `OnImmersiveFullscreenEntered` / `IsBookmarkBarVisible` -> `KeepsTopContainerInFullscreen`; `GetWidgetForAnchoring` / `FullscreenStateChanged` -> `HidesFullscreenTopChrome` |
+| `chrome/browser/ui/views/frame/browser_frame_view_mac.mm` | `UpdateFullscreenTopUI` uses `TOOLBAR_NONE` in Koan's layout |
+| `chrome/browser/ui/browser_ui_prefs.cc` | `kShowFullscreenToolbar` registered false |
+| `chrome/browser/ui/browser_command_controller.cc` | `IsReservedCommandOrKey` ORs `KeepsReservedCommandsInFullscreen` (macOS branch) |
+| `chrome/browser/ui/fullscreen/browser_window_fullscreen_controller.cc` (+ `fullscreen/BUILD.gn`) | `ShouldHideUIForFullscreen` -> `KeepsLayoutInFullscreen` (Linux F11, #518) |
+| `chrome/browser/renderer_host/chrome_render_widget_host_view_mac_history_swiper.mm` (+ `renderer_host/BUILD.gn`) | `koan::PageSwipeFollowsSystemSetting()` (false) |
+
+Fullscreen predicates (`KeepsLayoutInFullscreen`, `HidesFullscreenTopChrome`, `KeepsTopContainerInFullscreen`,
+`IsContentFullscreen`) live in `koan_compact_mode.h` / `koan_compact_mode_controller.cc`: [compact-mode](compact-mode.md)
+owns that code, this note owns the window-level contract.
+
+Koan classes:
+- `KoanTrafficLightsController` (owned by `KoanCompactModeController`): re-lays AppKit's title bar when the centring
+  height changes, `ClearTitlebar`, mono dots (`SetMonoTrafficLights`, not in fullscreen: #609 ghost), `ShowFullscreenTitlebar`.
+  `koan_traffic_lights_mac.mm` hides lights via `standardWindowButton:`. Pure maths: `koan_lights_geometry.h`
+  (`MoveClearOf`, `MonoTrafficLightColor`, `GetMonoLightsState`). Row height `kMacSidebarTopRowHeight` = 44 (`koan_sidebar_metrics.h`).
+- `koan_window_controls.h`: `GetCaptionButtonAreaSize` (Linux CSD buttons). Linux button hiding after frame
+  regeneration: `KoanCompactModeController::CaptionButtonsObserver` (#556).
+- `koan_window_corners*.h`: Linux corner radii. `koan_window_edges.h`: Zen's crossed-edge / outside-window tolerance
+  maths, used by `KoanOutsideWindowTracker` (compact mode).
+- `KoanWindowDragController` (owned by `KoanBrowserViewController`): `RenderWidgetHost::AddMouseEventCallback` on the
+  active tab; empty-space check in an isolated world (`IsEmptySpaceScript`, `koan_zen_window_drag.h`); macOS
+  `StartNativeWindowMove` (`performWindowDragWithEvent:`, never `RunMoveLoop`: release CHECKs), Linux
+  `StartWindowManagerMove`. Feature `kKoanWindowDrag` (on), pref `koan.view.drag_window_from_content`.
+- Glass: `koan_window_glass.*` (`StartWindowGlass` from `koan_browser_view_hooks.cc`, Reduce Transparency observer),
+  `koan_glass_state.*` (`IsWindowGlassEnabled`, `AddWindowGlassObserver`, `MakeTranslucentLayer`; test switch
+  `--koan-test-window-glass`), `koan_glass_tint.*` (`ResolveGlassTint`, `ToolbarIsClear`, `SidebarBackingOpacity`).
+  Pref is Chromium's local-state `glass_frame.enabled` (`prefs::kGlassFrameEnabled`).
+- `koan::PlayHapticFeedback()` (`NSHapticFeedbackPatternAlignment`; no-op off macOS), local-state pref
+  `koan.haptic_feedback`. Callers: `koan_tab_drag.cc`, `koan_sidebar_tabs.cc`, `koan_space_bar.cc`,
+  `koan_workspaces.cc`, `koan_theme_picker.cc`.
+- Swipe engine: `KoanSwipeTracker` (Gecko SwipeTracker + Zen thresholds, 550 pt on macOS), `koan_swipe_input.h`
+  (`MacSwipePhase`, `LinuxSwipePhase`, `LinuxSwipePixelSize`, `TouchpadWheels`), `koan_swipe_edge_actions.h`,
+  `KoanScrollCapture` (macOS NSEvent local monitor, #453), `ScrollFollowsFingers`. Consumer: `KoanSpaceSwipe`
+  (`koan_space_swipe.*`, [spaces](spaces.md)).
+- Settings rows: `src/browser/ui/webui/koan_settings_rows.cc` groups `window-material`, `window-frame` (Linux),
+  `window-drag`, `haptics`.
+
+Tests:
+- Unit (`koan_unittests`): `koan_lights_geometry_unittest`, `koan_window_corners_unittest`, `koan_window_edges_unittest`,
+  `koan_glass_tint_unittest`, `koan_swipe_{input,tracker,edge_actions}_unittest`; window-drag script in `koan_zen_logic_unittest`.
+- Browser (`koan_browsertests`, Linux): `KoanCaptionButtonsBrowserTest`, `KoanTopEdgeHitTestBrowserTest`,
+  `KoanFullscreenBrowserTest`, `KoanSpaceSwipeBrowserTest`. Caption buttons, top edge and
+  `PageFullscreenInsideWindowFullscreenHidesAll` are excluded in `scripts/ci/linux_run_tests.sh` (headless Ozone has no frame, #717).
+- e2e: `scripts/e2e/window_drag.mjs`, `fullscreen_{single,multiple,compact}.mjs`, `lights_fullscreen.mjs`,
+  `lights_hover_steady.mjs`, `theme_glass.mjs`. Mac steps: `scripts/mac/steps/{glass,glass_urlbar,window_drag,top_edge_lights,fullscreen_edge}.md`;
+  video flow `scripts/mac/video/flows/uf_swipe.mjs`.
+
+## Decisions
+
+- 2026-10-19: hidden toolbar uses the frame's own caption buttons, revealed at the top edge, not a permanent strip or Koan-drawn buttons. https://github.com/koan-browser/koan/pull/32
+- 2026-11-02: window drag from the page watches the page's mouse events and asks the page in an isolated world, not a hit test. https://github.com/koan-browser/koan/issues/44 https://github.com/koan-browser/koan/pull/66
+- 2026-11-04: macOS traffic lights centred in the sidebar's top row via the title bar height hook; AppKit draws them. https://github.com/koan-browser/koan/pull/91
+- 2026-11-04: macOS native fullscreen keeps Koan's layout; Chromium's fullscreen toolbar style is none; "Always Show Toolbar in Full Screen" hidden. https://github.com/koan-browser/koan/pull/128
+- 2026-11-05: macOS window drag is AppKit's native drag (`performWindowDragWithEvent:`), not `Widget::RunMoveLoop` (release CHECKs). https://github.com/koan-browser/koan/pull/162
+- 2026-11-06: in compact mode the traffic lights hide with the sidebar. https://github.com/koan-browser/koan/issues/133 https://github.com/koan-browser/koan/pull/144
+- 2026-11-10: glass for every window from creation, NSVisualEffectView HUD material over Chromium's glass frame, no Battery Saver rule. https://github.com/koan-browser/koan/pull/103
+- 2026-11-10: top edge in a compact window shows nothing; in fullscreen AppKit's title strip with the lights slides in, as Zen. https://github.com/koan-browser/koan/issues/178 https://github.com/koan-browser/koan/pull/182
+- 2026-11-10: Zen's mono traffic lights on by default, no setting. https://github.com/koan-browser/koan/pull/226
+- 2026-11-10: haptics setting added (Zen has only the pref). https://github.com/koan-browser/koan/issues/80 https://github.com/koan-browser/koan/pull/238
+- 2026-11-10: page swipe ignores "Swipe between pages" (Zen Z29). https://github.com/koan-browser/koan/pull/246
+- 2026-11-11: mono dots view only stops drawing under the pointer, never hides (hiding ended its own hover: flicker). https://github.com/koan-browser/koan/pull/279
+- 2026-11-12: multiple toolbars keep the top toolbar in macOS fullscreen. https://github.com/koan-browser/koan/pull/311
+- 2026-11-26: swipe scroll events captured app-wide on macOS while a swipe owns the gesture. https://github.com/koan-browser/koan/issues/453 https://github.com/koan-browser/koan/pull/467
+- 2026-11-27: Linux F11 keeps Koan's layout (hook in `ShouldHideUIForFullscreen`, not the frame's). https://github.com/koan-browser/koan/issues/518 https://github.com/koan-browser/koan/pull/531
+- 2026-11-27: Linux caption buttons re-hidden after the frame is regenerated on theme change. https://github.com/koan-browser/koan/issues/556 https://github.com/koan-browser/koan/pull/565
+- 2026-11-28: Linux top edge resizes with the toolbar slid away (hit-test top clamped). https://github.com/koan-browser/koan/issues/574 https://github.com/koan-browser/koan/pull/575
+- 2026-11-29: Linux restored windows round all four corners (better than Zen). https://github.com/koan-browser/koan/issues/492 https://github.com/koan-browser/koan/pull/563
+- 2026-11-30: Linux touchpad drives the sidebar swipe; taken scrolls' synthetic wheel events dropped by time stamp. https://github.com/koan-browser/koan/issues/495 https://github.com/koan-browser/koan/pull/529
+- 2026-11-30: no mono dots in fullscreen (AppKit moves the title bar; dots left a ghost). https://github.com/koan-browser/koan/issues/609 https://github.com/koan-browser/koan/pull/641
+
+## Open questions
+
+- Window-frame browser tests need a real frame in CI (X11 under Xvfb). https://github.com/koan-browser/koan/issues/717
+- Dragging the page behind the open floating URL bar moves the window: intended? https://github.com/koan-browser/koan/issues/428
+- Light Space theme on a dark Mac: glass keeps the dark appearance, low sidebar contrast. https://github.com/koan-browser/koan/issues/291
+- Not tracked by an issue: camera notch strip in macOS fullscreen (Zen's black, Koan's AppKit's); no window buttons in Linux F11 (Zen shows a strip); glass, mono lights and haptics still unverified on a Mac (ZEN_PARITY).

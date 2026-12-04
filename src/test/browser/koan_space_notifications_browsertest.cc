@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // Notifications in a Space's profile (#478, #530,
-// .agent/notes/upstream/space-containers.md, "Notifications"): a page there
+// .agents/notes/upstream/space-containers.md, "Notifications"): a page there
 // asks for the permission and shows its notifications like a default tab,
 // names its Space in them, and a click shows its tab. A service worker there
 // shows notifications whose click and close reach that profile's worker only,

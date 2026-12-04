@@ -5,7 +5,7 @@
 import("//testing/test.gni")
 
 # Containers: a StoragePartition of their own inside the user's profile
-# (.agent/notes/agent-control.md section 7). Agent containers, and user
+# (.agents/notes/design/agent-control.md section 7). Agent containers, and user
 # containers per Space (#111).
 
 # The partition domains, with no dependency at all, for the hooks in

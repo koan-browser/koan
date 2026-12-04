@@ -15,7 +15,7 @@
 # hook sites to re-audit. Rebuild afterwards with scripts/build.sh (a
 # revision change rebuilds most of the tree). Never run while a build is
 # running. The shared Linux checkout is switched under agent-build.sh's lock
-# (.agent/notes/chromium-releases.md).
+# (.agents/notes/architecture/chromium-releases.md).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

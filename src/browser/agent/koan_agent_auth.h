@@ -16,10 +16,11 @@
 #include "base/containers/span.h"
 #include "base/time/time.h"
 
-// The pieces of agent control's authentication (.agent/notes/agent-control.md
-// section 5), without any socket, keychain or UI: who the peer is, what a
-// paired client is, the proof it signs, and the limits on guessing. The
-// session state machine (koan_agent_session.h) is built from these.
+// The pieces of agent control's authentication
+// (.agents/notes/design/agent-control.md section 5), without any socket,
+// keychain or UI: who the peer is, what a paired client is, the proof it signs,
+// and the limits on guessing. The session state machine (koan_agent_session.h)
+// is built from these.
 namespace koan::agent {
 
 inline constexpr size_t kPublicKeySize = 32;

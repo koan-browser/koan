@@ -15,8 +15,9 @@
 #include "koan/browser/agent/koan_agent_limits.h"
 
 // When an agent tab holds the expensive part of its keep-alive lease, the
-// visible capturer (.agent/notes/agent-control.md section 8). Pure logic over
-// tab ids and a clock; AgentTabLease applies its answers to WebContents.
+// visible capturer (.agents/notes/design/agent-control.md section 8). Pure
+// logic over tab ids and a clock; AgentTabLease applies its answers to
+// WebContents.
 //
 // The cheap part of the lease (no freezing or discarding, foreground priority,
 // in-page popups, muted) is held for the whole attachment and is not here.

@@ -2,7 +2,7 @@
 
 These steps are for the Mac loop and the hands-on tester. Use a DCHECK build and a profile past the welcome. They
 follow `space_containers.md` (#318), which makes the profiles. The design is in
-`.agent/notes/upstream/space-containers.md` ("Managing profiles"). `KoanSpaceProfilesBrowserTest` covers the rules;
+`.agents/notes/upstream/space-containers.md` ("Managing profiles"). `KoanSpaceProfilesBrowserTest` covers the rules;
 these steps cover the settings page, the native menus and the dialogs, which the tests don't click.
 
 Before you start: make two profiles with Set Profile > New Profile…, "Work" and "Home". Give the Space "Work" the

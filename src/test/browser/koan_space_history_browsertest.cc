@@ -2,7 +2,7 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 
-// History per Space profile (#474, .agent/notes/upstream/space-history.md):
+// History per Space profile (#474, .agents/notes/upstream/space-history.md):
 // a visit records its tab's profile, the URL bar suggests a profile's pages
 // and tabs in its Spaces only, and the Library's queries and removals act on
 // one profile or on all.

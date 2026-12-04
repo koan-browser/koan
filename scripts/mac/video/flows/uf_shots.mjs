@@ -1,5 +1,5 @@
 // User flow: the agent's screenshots (#409, #410). Test cases UF-SHT-* in
-// .agent/notes/user-flows.md. The agent takes every size of screenshot of
+// .agents/notes/architecture/user-flows.md. The agent takes every size of screenshot of
 // its own tab (micro, mini, normal, full: the pixels, the output line, the
 // tokens), clips an element by @ref and by locator, gets one in the same
 // answer as an act; then it takes over the person's tab (a real click on

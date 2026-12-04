@@ -212,7 +212,7 @@ inline constexpr char kWorkspacesSeparateEssentials[] =
     "koan.workspaces.separate_essentials";
 
 // Keep history apart for each profile (#474,
-// .agent/notes/upstream/space-history.md): the URL bar's history suggestions
+// .agents/notes/upstream/space-history.md): the URL bar's history suggestions
 // and Switch to Tab show the active Space profile's pages only, and the
 // Library's History shows that profile unless asked for another. On by
 // default. Off, they show every profile's, as before. Visits record their
@@ -469,8 +469,8 @@ inline constexpr char kResumedCrashes[] = "koan.session.resumed_crashes";
 // When the last silent crash restore happened.
 inline constexpr char kLastResumedTime[] = "koan.session.last_resumed_time";
 
-// Agent control (.agent/notes/agent-control.md section 6.1), local state.
-// "Agent ready": the gateway listens. On by default in the default
+// Agent control (.agents/notes/design/agent-control.md section 6.1), local
+// state. "Agent ready": the gateway listens. On by default in the default
 // user-data-dir; off in Incognito, Guest and a non-default --user-data-dir
 // launch unless the user turns it on there. Enterprise policy
 // RemoteDebuggingAllowed=false keeps it off.
