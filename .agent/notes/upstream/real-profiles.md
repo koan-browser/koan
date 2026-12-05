@@ -435,7 +435,7 @@ from `EssentialsProfileKey()` for a Space (`SpaceData::profile`) and
 | Piece | Verdict | Why |
 |---|---|---|
 | Pinning (`AddToEssentials`, a drop, `chrome.tabs.update`) | **reuse** | the tab's `WebContents` stays; its profile is its grid. Zen's `canEssentialBeAdded()` keeps a tab of another profile out of the grid shown |
-| Unpinning (`RemoveFromEssentials`) | **reuse** | the tab joins the active Space as it is; #750's reopen never crosses profiles (`MustReopenInSpaceProfile()`) |
+| Unpinning (`RemoveFromEssentials`) | **reuse** | the tab joins the active Space as it is. That Space shows the tab's grid, so it has the tab's profile, and #756's reopen (`MustReopenInSpaceProfile()`) leaves it alone. Only an Essential of a profile no Space has (shown in Default's grid) would be reopened as Default's, by #756's rule |
 | A new pinned tab (`ADD_PINNED` through `Navigate()`) | **reuse** #750 | `ProfileForNewTab()` makes it in the active Space's profile, the grid shown |
 | Window sync | **reuse** #750, #752 | a placeholder is made in the live page's profile, or with none in the item's (`ItemRecord::profile`, #752), so its grid is the page's |
 | Restart | **reuse** #752 | an Essential is restored into its profile from its `koan.tab_profile`, so into its grid (`KoanRealProfileEssentialsBrowserTest.EssentialsComeBackInTheirProfile`) |
