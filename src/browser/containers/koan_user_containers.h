@@ -173,7 +173,9 @@ bool ShowsContainerLine(const std::optional<ContainerId>& tab_container,
 
 // Zen's container-specific Essentials (zen.workspaces.separate-essentials,
 // #479) in one window: one grid of Essentials per profile, and the window
-// shows the active Space's.
+// shows the active Space's. A profile is named by its key: a user
+// container's Serialize()d id (EssentialsKeyOf()), or, with real profiles on
+// (#780), a real profile's folder; empty for the default profile (Default).
 struct EssentialsProfiles {
   EssentialsProfiles();
   EssentialsProfiles(const EssentialsProfiles&);
@@ -183,24 +185,28 @@ struct EssentialsProfiles {
   // Off (the setting, or a window without Spaces): one grid of every
   // Essential.
   bool separate = false;
-  // The active Space's container (nullopt: none, the default profile).
-  std::optional<ContainerId> shown;
-  // The user containers the window's Spaces have.
-  std::vector<ContainerId> spaces;
+  // The active Space's profile (empty: the default one).
+  std::string shown;
+  // The profiles other than the default one that the window's Spaces have.
+  std::vector<std::string> spaces;
 
-  // The grid of an Essential, or of a tab that would become one, in
-  // `tab_container`: that container's if one of the Spaces has it, else the
-  // default profile's (nullopt). Zen hides an Essential whose container no
+  // The grid of an Essential, or of a tab that would become one, in profile
+  // `tab_profile`: that profile's if one of the Spaces has it, else the
+  // default profile's (empty). Zen hides an Essential whose container no
   // Space has; here it stays reachable in the Spaces without a profile.
-  // Off, every Essential is in the one grid (nullopt).
-  std::optional<ContainerId> GridOf(
-      const std::optional<ContainerId>& tab_container) const;
+  // Off, every Essential is in the one grid (empty).
+  std::string GridOf(std::string_view tab_profile) const;
   // Whether the grid shows the Essential now.
-  bool Shows(const std::optional<ContainerId>& tab_container) const;
+  bool Shows(std::string_view tab_profile) const;
 
   friend bool operator==(const EssentialsProfiles&,
                          const EssentialsProfiles&) = default;
 };
+
+// The Essentials' key of the profile of a tab or Space in `container`, with
+// real profiles off: a user container's Serialize()d id, else empty (the
+// default partition, an agent's).
+std::string EssentialsKeyOf(const std::optional<ContainerId>& container);
 
 }  // namespace koan::containers
 

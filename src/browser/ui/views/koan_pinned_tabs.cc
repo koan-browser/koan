@@ -66,7 +66,6 @@
 #include "content/public/browser/web_contents_user_data.h"
 #include "content/public/common/referrer.h"
 #include "koan/browser/agent/koan_agent_lease.h"
-#include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
@@ -213,7 +212,7 @@ bool IsPending(content::WebContents* contents) {
   return contents->WasDiscarded() || contents->GetController().NeedsReload();
 }
 
-std::string_view CloseBehavior(Profile* profile) {
+std::string_view CloseBehavior(const Profile* profile) {
   const std::string& behavior =
       profile->GetPrefs()->GetString(prefs::kPinnedTabCloseShortcutBehavior);
   for (std::string_view known : kCloseBehaviors) {
@@ -491,8 +490,14 @@ bool CloseButtonUnloads(const tabs::TabInterface* tab) {
       IsPending(tab->GetContents())) {
     return false;
   }
-  return CloseBehavior(Profile::FromBrowserContext(
-             tab->GetContents()->GetBrowserContext())) != "close";
+  // The window's setting, as the close itself reads (a tab of a Space's real
+  // profile, #780, is in a window of the host, whose settings Koan's are
+  // until #759).
+  const BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
+  return CloseBehavior(window ? window->GetProfile()
+                              : Profile::FromBrowserContext(
+                                    tab->GetContents()->GetBrowserContext())) !=
+         "close";
 }
 
 KoanPinnedTabController::KoanPinnedTabController(BrowserView* browser_view)
@@ -540,8 +545,7 @@ int KoanPinnedTabController::EssentialsCount() const {
                            : tab_strip_model()->IndexOfFirstNonPinnedTab();
 }
 
-int KoanPinnedTabController::EssentialsCountIn(
-    const std::optional<containers::ContainerId>& grid) const {
+int KoanPinnedTabController::EssentialsCountIn(std::string_view grid) const {
   const containers::EssentialsProfiles& profiles =
       GetEssentialsProfiles(browser_view_);
   TabStripModel* model = tab_strip_model();
@@ -551,7 +555,7 @@ int KoanPinnedTabController::EssentialsCountIn(
   }
   int count = 0;
   for (int i = 0; i < essentials; ++i) {
-    if (profiles.GridOf(containers::ContainerOf(model->GetWebContentsAt(i))) ==
+    if (profiles.GridOf(EssentialsProfileOf(model->GetWebContentsAt(i))) ==
         grid) {
       ++count;
     }
@@ -559,9 +563,8 @@ int KoanPinnedTabController::EssentialsCountIn(
   return count;
 }
 
-bool KoanPinnedTabController::HasRoomInEssentials(
-    const std::optional<containers::ContainerId>& grid,
-    int count) const {
+bool KoanPinnedTabController::HasRoomInEssentials(std::string_view grid,
+                                                  int count) const {
   return EssentialsCountIn(grid) + count <= kMaxEssentials;
 }
 
@@ -569,10 +572,10 @@ bool KoanPinnedTabController::CanAddToEssentials(const tabs::TabInterface* tab,
                                                  int count) const {
   const containers::EssentialsProfiles& profiles =
       GetEssentialsProfiles(browser_view_);
-  const std::optional<containers::ContainerId> container =
-      tab ? containers::ContainerOf(tab->GetContents()) : std::nullopt;
-  return profiles.Shows(container) &&
-         HasRoomInEssentials(profiles.GridOf(container), count);
+  const std::string profile =
+      tab ? EssentialsProfileOf(tab->GetContents()) : std::string();
+  return profiles.Shows(profile) &&
+         HasRoomInEssentials(profiles.GridOf(profile), count);
 }
 
 bool KoanPinnedTabController::InitPinnedState(tabs::TabInterface* tab,
@@ -593,8 +596,11 @@ bool KoanPinnedTabController::InitPinnedState(tabs::TabInterface* tab,
 
 void KoanPinnedTabController::FetchPinnedIcon(content::WebContents* contents) {
   KoanTabState* state = GetTabState(contents);
+  // The tab's own profile's: a real profile's Essential (#780) visited its
+  // pinned URL there.
   favicon::FaviconService* favicons = FaviconServiceFactory::GetForProfile(
-      browser_view_->GetProfile(), ServiceAccessType::EXPLICIT_ACCESS);
+      Profile::FromBrowserContext(contents->GetBrowserContext()),
+      ServiceAccessType::EXPLICIT_ACCESS);
   if (!state || !favicons) {
     return;
   }

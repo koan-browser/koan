@@ -918,6 +918,14 @@ belongs to a Space, and new tabs open in the active one.
   everything is put back and your profiles keep working as before (Koan
   tries again at the next two starts). Turning the flag off again doesn't
   move anything back.
+  Each profile has its own Essentials (#780), Default's included, as Arc
+  keeps Favorites per profile: the grid shows the Essentials of the shown
+  Space's profile, an Essential is a tab of its profile (its logins are that
+  profile's), a tab you add to Essentials goes into its profile's grid and
+  stays in its profile when you take it out again, and the other windows
+  show it in the same profile's grid; after a restart, and after the move
+  above, it is in its profile's grid. (Profile-specific Essentials off in
+  Settings > Pinned Tabs still shows every Essential in every Space.)
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
   Privacy and security > Delete browsing data) clears every profile too:
   "Cookies and other site data" and "Cached images and files", for the time
