@@ -33,6 +33,7 @@ constexpr char kIdKey[] = "id";
 constexpr size_t kExtensionIdLength = 32;
 
 constinit thread_local const std::string* g_calling_extension = nullptr;
+constinit thread_local bool g_webui_call = false;
 
 bool IsExtensionId(std::string_view id) {
   return id.size() == kExtensionIdLength &&
@@ -219,13 +220,18 @@ bool IsExtensionOffForRequest(
 ScopedExtensionCall::ScopedExtensionCall(std::string_view extension_id)
     : extension_id_(extension_id),
       reset_(&g_calling_extension,
-             extension_id_.empty() ? nullptr : &extension_id_) {}
+             extension_id_.empty() ? nullptr : &extension_id_),
+      webui_reset_(&g_webui_call, extension_id_.empty()) {}
 
 ScopedExtensionCall::~ScopedExtensionCall() = default;
 
 bool IsCallingExtensionOffIn(content::WebContents* contents) {
   return g_calling_extension &&
          IsExtensionOffInContents(contents, *g_calling_extension);
+}
+
+bool IsWebUICall() {
+  return g_webui_call;
 }
 
 std::string_view CallingExtensionId() {
@@ -274,6 +280,28 @@ bool IsExtensionOffInSessionData(
   }
   const std::optional<ContainerId> id = Parse(container->second);
   return id && IsExtensionOffIn(list, *id, extension_id);
+}
+
+bool IsOtherProfilesClosedTab(
+    std::string_view caller_folder,
+    const std::map<std::string, std::string>& session_data) {
+  if (!features::IsRealProfilesEnabled()) {
+    return false;
+  }
+  const auto recorded = session_data.find(kTabProfileKey);
+  const std::string_view folder =
+      recorded == session_data.end() || recorded->second.empty()
+          ? std::string_view(kHostProfileFolder)
+          : std::string_view(recorded->second);
+  return folder != caller_folder;
+}
+
+bool IsOtherProfilesClosedTab(
+    content::BrowserContext* context,
+    const std::map<std::string, std::string>& session_data) {
+  // (An Incognito profile's path is its original profile's.)
+  return IsOtherProfilesClosedTab(context->GetPath().BaseName().AsUTF8Unsafe(),
+                                  session_data);
 }
 
 bool IsExtensionOffInSessionData(

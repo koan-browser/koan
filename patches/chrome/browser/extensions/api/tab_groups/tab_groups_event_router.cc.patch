@@ -1,0 +1,35 @@
+diff --git a/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.cc b/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.cc
+index d7ebc6d..7845ccd 100644
+--- a/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.cc
++++ b/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.cc
+@@ -19,6 +19,7 @@
+ #include "extensions/browser/event_router.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/event_args.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "base/scoped_multi_source_observation.h"
+@@ -148,6 +149,11 @@ class TabGroupsEventRouter::PlatformDelegate
+ 
+   // TabStripModelObserver:
+   void OnTabGroupChanged(const TabGroupChange& change) override {
++    // Koan: only the Spaces of this profile (koan_profile_extension_tabs.h).
++    if (koan::HidesGroupFromExtensionsOf(profile_, change.model,
++                                         change.group)) {
++      return;
++    }
+     switch (change.type) {
+       case TabGroupChange::kCreated: {
+         owner_->DispatchGroupCreated(change.group);
+@@ -183,7 +189,9 @@ class TabGroupsEventRouter::PlatformDelegate
+ 
+   // BrowserTabStripTrackerDelegate:
+   bool ShouldTrackBrowser(BrowserWindowInterface* browser) override {
+-    return profile_ == browser->GetProfile() &&
++    // Koan: also a Koan window, which holds the Spaces of Koan's profiles.
++    return (profile_ == browser->GetProfile() ||
++            koan::ShowsWindowToExtensionsOf(browser, profile_)) &&
+            ExtensionTabUtil::BrowserSupportsTabs(browser);
+   }
+ 

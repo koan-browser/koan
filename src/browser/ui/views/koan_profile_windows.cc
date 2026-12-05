@@ -29,6 +29,7 @@
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params_utils.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -555,7 +556,10 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
   params->switch_to_singleton_tab = nullptr;
   params->disposition = foreground ? WindowOpenDisposition::kNewForegroundTab
                                    : WindowOpenDisposition::kNewBackgroundTab;
-  params->group = space;
+  // An Essential (pinned) is in no Space.
+  params->group = (params->tabstrip_add_types & AddTabTypes::ADD_PINNED)
+                      ? std::nullopt
+                      : space;
   if (fresh) {
     params->window_action = NavigateParams::WindowAction::kShowWindow;
   }
@@ -639,6 +643,21 @@ BrowserWindowInterface* FindHostWindowForProfile(Profile* profile) {
   BrowserWindowInterface* window = host ? LastHostWindow(host) : nullptr;
   WillHostProfileTabs(window, profile);
   return window;
+}
+
+base::ScopedClosureRunner HostProfileTabsInScope(BrowserWindowInterface* window,
+                                                 Profile* profile) {
+  if (!window || !IsHosted(profile) || window->GetProfile() != HostProfile()) {
+    return {};
+  }
+  WillHostProfileTabs(window, profile);
+  return base::ScopedClosureRunner(base::BindOnce(
+      [](base::WeakPtr<BrowserWindowInterface> window) {
+        std::erase_if(HostedWindows(), [&window](const HostedWindow& hosted) {
+          return !hosted.window || hosted.window.get() == window.get();
+        });
+      },
+      window->GetWeakPtr()));
 }
 
 bool PrepareReparentAcrossProfiles(BrowserWindowInterface* source,

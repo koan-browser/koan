@@ -1,23 +1,26 @@
 diff --git a/chrome/browser/extensions/browser_extension_window_controller.cc b/chrome/browser/extensions/browser_extension_window_controller.cc
-index 497220f..5c3e111 100644
+index 497220f..b5e32a4 100644
 --- a/chrome/browser/extensions/browser_extension_window_controller.cc
 +++ b/chrome/browser/extensions/browser_extension_window_controller.cc
-@@ -28,6 +28,7 @@
+@@ -28,6 +28,8 @@
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/context_type.mojom.h"
 +#include "koan/browser/containers/koan_container_extensions.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
  #include "ui/base/base_window.h"
  #include "ui/base/page_transition_types.h"
  #include "ui/base/window_open_disposition.h"
-@@ -281,6 +282,13 @@ base::ListValue BrowserExtensionWindowController::CreateTabList(
+@@ -281,6 +283,15 @@ base::ListValue BrowserExtensionWindowController::CreateTabList(
      CHECK(web_contents);
  #endif
  
-+    // Koan: not a tab of a Space profile the extension is off in (tabs.query
-+    // leaves it out too, space-extensions.md).
-+    if (extension && koan::containers::IsExtensionOffInContents(
-+                         web_contents, extension->id())) {
++    // Koan: not a tab of a Space profile the extension is off in, nor another
++    // profile's tab (tabs.query leaves them out too, space-extensions.md,
++    // koan_profile_extension_tabs.h).
++    if (extension && (koan::containers::IsExtensionOffInContents(
++                          web_contents, extension->id()) ||
++                      koan::HidesTabFromExtension(extension, web_contents))) {
 +      continue;
 +    }
 +

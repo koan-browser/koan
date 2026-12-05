@@ -10,6 +10,7 @@
 #include <set>
 #include <string>
 
+#include "base/test/scoped_feature_list.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/prefs/testing_pref_service.h"
@@ -24,6 +25,7 @@
 #include "content/public/test/test_renderer_host.h"
 #include "content/public/test/web_contents_tester.h"
 #include "koan/browser/containers/koan_history_profiles.h"
+#include "koan/browser/koan_features.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 
@@ -174,6 +176,26 @@ TEST(ContainerExtensionsListTest, AClosedTabIsInItsSessionDatasProfile) {
       kPasswords));
 }
 
+// Real profiles (#754): a closed tab is another profile's by the folder it
+// records, the host's (Default) when it records none; never with the flag
+// off.
+TEST(ContainerExtensionsListTest, ClosedTabOfAnotherRealProfile) {
+  const std::map<std::string, std::string> host_tab = {{"koan.space", "x"}};
+  const std::map<std::string, std::string> work_tab = {
+      {kTabProfileKey, "Profile 1"}};
+  {
+    base::test::ScopedFeatureList off;
+    off.InitAndDisableFeature(features::kKoanRealProfiles);
+    EXPECT_FALSE(IsOtherProfilesClosedTab("Profile 1", host_tab));
+  }
+  base::test::ScopedFeatureList on(features::kKoanRealProfiles);
+  EXPECT_FALSE(IsOtherProfilesClosedTab(kHostProfileFolder, host_tab));
+  EXPECT_TRUE(IsOtherProfilesClosedTab(kHostProfileFolder, work_tab));
+  EXPECT_FALSE(IsOtherProfilesClosedTab("Profile 1", work_tab));
+  EXPECT_TRUE(IsOtherProfilesClosedTab("Profile 1", host_tab));
+  EXPECT_TRUE(IsOtherProfilesClosedTab("Profile 2", work_tab));
+}
+
 class ContainerExtensionsTest : public testing::Test {
  protected:
   ContainerExtensionsTest() {
@@ -312,12 +334,15 @@ TEST_F(ContainerExtensionsTest, TheCallingExtensionIsTheOneRunning) {
     ScopedExtensionCall call(kPasswords);
     EXPECT_TRUE(IsCallingExtensionOffIn(work_tab.get()));
     EXPECT_EQ(CallingExtensionId(), kPasswords);
+    EXPECT_FALSE(IsWebUICall());
     {
       // A function no extension calls (WebUI).
       ScopedExtensionCall webui("");
       EXPECT_FALSE(IsCallingExtensionOffIn(work_tab.get()));
+      EXPECT_TRUE(IsWebUICall());
     }
     EXPECT_TRUE(IsCallingExtensionOffIn(work_tab.get()));
+    EXPECT_FALSE(IsWebUICall());
   }
   {
     ScopedExtensionCall call(kShopping);
@@ -325,6 +350,7 @@ TEST_F(ContainerExtensionsTest, TheCallingExtensionIsTheOneRunning) {
   }
   EXPECT_FALSE(IsCallingExtensionOffIn(work_tab.get()));
   EXPECT_TRUE(CallingExtensionId().empty());
+  EXPECT_FALSE(IsWebUICall());
 }
 
 }  // namespace

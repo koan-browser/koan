@@ -190,6 +190,16 @@ grow by `//components/download/public/common`, `//components/sessions` and `//co
 Not checked or not hooked, and why: `tabs.sendMessage` to the profile's tab (no frame there listens, above);
 `chrome.processes` (dev channel only); `chrome.cookies` (the default partition only, above).
 
+## Real profiles (#754)
+
+With `features::kKoanRealProfiles` on, a Space's profile is a real profile
+whose tabs are in its own default partition, so these off-lists don't apply to
+them. The tab hooks above (`GetTabById()`, `BuildTabList()`, `CreateTabList()`,
+`GetScrubTabBehavior()`, the active-tab defaults, `captureVisibleTab`) also
+hide another profile's tab from an extension, and the tab event routers send
+each profile's tabs to its own extensions (`real-profiles.md`, "Extensions'
+tabs and windows"). With the flag off they are as above.
+
 ## Flag
 
 `koan::features::kKoanSpaceExtensions` (`chrome://flags/#koan-space-extensions`, on by default). Off,

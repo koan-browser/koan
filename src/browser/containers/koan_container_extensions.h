@@ -144,6 +144,7 @@ class ScopedExtensionCall {
  private:
   const std::string extension_id_;
   base::AutoReset<const std::string*> reset_;
+  base::AutoReset<bool> webui_reset_;
 };
 
 // Whether the extension whose function is running (ScopedExtensionCall) is
@@ -153,6 +154,12 @@ bool IsCallingExtensionOffIn(content::WebContents* contents);
 
 // The extension whose function is running (ScopedExtensionCall), or empty.
 std::string_view CallingExtensionId();
+
+// Whether the function running (ScopedExtensionCall) is a WebUI page's, which
+// calls with no extension (chrome://bookmarks, the bookmarks side panel): it
+// sees every tab, as upstream (space-extensions.md, "Callers with no
+// extension"; #754's tab lookups, koan_profile_extension_tabs.h).
+bool IsWebUICall();
 
 // --- The stores every profile shares (#544) ---
 //
@@ -182,6 +189,21 @@ bool IsExtensionOffInSessionData(
     content::BrowserContext* context,
     const std::map<std::string, std::string>& session_data,
     std::string_view extension_id);
+
+// Real profiles (#754, features::kKoanRealProfiles): a closed tab records
+// its profile's folder under kTabProfileKey (koan_session_data.h's
+// kTabProfileSessionKey, #752; none for the host's tabs, kHostProfileFolder).
+// Whether `session_data` is another profile's tab than the profile in
+// `caller_folder`'s (a profile's folder name). With the flag off, never.
+inline constexpr char kTabProfileKey[] = "koan.tab_profile";
+inline constexpr char kHostProfileFolder[] = "Default";
+bool IsOtherProfilesClosedTab(
+    std::string_view caller_folder,
+    const std::map<std::string, std::string>& session_data);
+// The same for an extension of `context`'s profile.
+bool IsOtherProfilesClosedTab(
+    content::BrowserContext* context,
+    const std::map<std::string, std::string>& session_data);
 
 // Every extension that is off in the profile of a visit with `app_id` (its
 // tag, VisitRow::app_id). Empty for the default profile's visits.

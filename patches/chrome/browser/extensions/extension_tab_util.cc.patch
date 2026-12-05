@@ -1,44 +1,95 @@
 diff --git a/chrome/browser/extensions/extension_tab_util.cc b/chrome/browser/extensions/extension_tab_util.cc
-index aeb80f6..75f6b6a 100644
+index aeb80f6..5902493 100644
 --- a/chrome/browser/extensions/extension_tab_util.cc
 +++ b/chrome/browser/extensions/extension_tab_util.cc
-@@ -54,6 +54,9 @@
+@@ -54,6 +54,10 @@
  #include "content/public/browser/web_contents.h"
  #include "extensions/browser/extension_function.h"
  #include "extensions/browser/extension_util.h"
 +#include "koan/browser/containers/koan_agent_access.h"
 +#include "koan/browser/containers/koan_container_extensions.h"
 +#include "koan/browser/containers/koan_container_partition.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
-@@ -484,6 +487,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+@@ -307,6 +311,12 @@ WindowController* ExtensionTabUtil::GetControllerFromWindowID(
+     }
+     return nullptr;
+   }
++  // Koan: a Koan window holds the tabs of Koan's profiles
++  // (koan_profile_extension_tabs.h).
++  if (WindowController* koan_window = koan::FindWindowForExtensionsOf(
++          details.function()->browser_context(), window_id)) {
++    return koan_window;
++  }
+   return GetControllerInProfileWithId(
+       Profile::FromBrowserContext(details.function()->browser_context()),
+       window_id, details.function()->include_incognito_information(), error);
+@@ -484,6 +494,14 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
      const Extension* extension,
      mojom::ContextType context,
      content::WebContents* contents) {
 +  // Koan: no address, title or icon of a tab of a Space profile the extension
-+  // is off in, in whatever tab object it still gets (space-extensions.md).
++  // is off in, nor of another profile's tab (koan_profile_extension_tabs.h),
++  // in whatever tab object it still gets (space-extensions.md).
 +  if (extension &&
-+      koan::containers::IsExtensionOffInContents(contents, extension->id())) {
++      (koan::containers::IsExtensionOffInContents(contents, extension->id()) ||
++       koan::HidesTabFromExtension(extension, contents))) {
 +    return {kScrubTabFully, kScrubTabFully};
 +  }
    int tab_id = GetTabId(contents);
    ScrubTabBehavior behavior;
    behavior.committed_info = GetScrubTabBehaviorImpl(
-@@ -658,6 +667,16 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
+@@ -651,6 +669,10 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
+                     !window->GetBrowserWindowInterface()->IsDeleteScheduled();
+     bool profile_matches =
+         window->profile() == profile || window->profile() == incognito_profile;
++    // Koan: a Koan window holds the tabs of Koan's profiles
++    // (koan_profile_extension_tabs.h).
++    profile_matches =
++        profile_matches || koan::ShowsWindowToExtensionsOf(window, profile);
+     if (!is_alive || !profile_matches) {
+       continue;
+     }
+@@ -658,6 +680,18 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
        WebContents* target_contents = window->GetWebContentsAt(i);
        if (sessions::SessionTabHelper::IdForTab(target_contents).id() ==
            tab_id) {
 +        // Koan: extension APIs can't address an agent tab (they still see it
 +        // listed, agent-control.md section 7.2) unless the user lets agents
 +        // use extensions, nor a tab of a Space profile the calling extension
-+        // is off in (space-extensions.md).
++        // is off in (space-extensions.md), nor another profile's tab
++        // (koan_profile_extension_tabs.h).
 +        if (koan::containers::BlocksAgent(
 +                target_contents,
 +                koan::containers::AgentCapability::kExtensions) ||
-+            koan::containers::IsCallingExtensionOffIn(target_contents)) {
++            koan::containers::IsCallingExtensionOffIn(target_contents) ||
++            koan::HidesTabFromLookupOf(profile, target_contents)) {
 +          return false;
 +        }
          if (out_window) {
            *out_window = window;
          }
+@@ -783,7 +817,8 @@ bool ExtensionTabUtil::GetGroupById(
+           : nullptr;
+   for (WindowController* target_window : *WindowControllerList::GetInstance()) {
+     if (target_window->profile() != profile &&
+-        target_window->profile() != incognito_profile) {
++        target_window->profile() != incognito_profile &&
++        !koan::ShowsWindowToExtensionsOf(target_window, profile)) {  // Koan
+       continue;
+     }
+     BrowserWindowInterface* target_browser =
+@@ -799,6 +834,11 @@ bool ExtensionTabUtil::GetGroupById(
+       continue;
+     }
+     for (tab_groups::TabGroupId target_group : tab_list->ListTabGroups()) {
++      // Koan: not a Space of another profile (koan_profile_extension_tabs.h).
++      if (koan::HidesGroupFromExtensionsOf(
++              profile, target_browser->GetTabStripModel(), target_group)) {
++        continue;
++      }
+       if (ExtensionTabUtil::GetGroupId(target_group) == group_id) {
+         if (out_window) {
+           *out_window = target_window;

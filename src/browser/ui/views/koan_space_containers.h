@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 
+#include "base/functional/callback_helpers.h"
 #include "base/memory/scoped_refptr.h"
 #include "components/tab_groups/tab_group_id.h"
 
@@ -83,9 +84,14 @@ Profile* ProfileForNewTab(const NavigateParams& params, const GURL& url);
 // `profile` when the Space it would land in has another profile (at the top
 // of it, as PlaceUnindexedTab() puts a new tab; its end with
 // zen.view.show-newtab-button-top off), and so is made in `profile`. Upstream
-// names no extension in the NavigateParams. Nothing when no Space has it, for
-// an Essential, or with real profiles off.
-void PlaceExtensionTab(Profile* profile, NavigateParams& params);
+// names no extension in the NavigateParams. When the window has no Space of
+// `profile` (or no Spaces), the window opens it as a tab of `profile` in a
+// new Space of it (#754, koan_profile_windows.h) until the result goes, which
+// the caller keeps until it has navigated; an Essential (pinned) is made in
+// `profile` the same way, in no Space. Nothing with real profiles off.
+[[nodiscard]] base::ScopedClosureRunner PlaceExtensionTab(
+    Profile* profile,
+    NavigateParams& params);
 
 // NavigateImpl() in browser_navigator.cc, where upstream drops the source
 // (opener, referrer, source contents) of a navigation from another profile

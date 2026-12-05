@@ -75,6 +75,7 @@ source_set("extension_events") {
     "//content/public/browser",
     "//extensions/browser",
     "//extensions/common",
+    "//koan/browser:features",
   ]
 }
 
@@ -251,6 +252,7 @@ test("koan_containers_unittests") {
     "//content/public/browser",
     "//content/test:run_all_unittests",
     "//content/test:test_support",
+    "//koan/browser:features",
     "//net",
     "//testing/gtest",
     "//url",

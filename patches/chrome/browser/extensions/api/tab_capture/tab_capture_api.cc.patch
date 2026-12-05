@@ -1,0 +1,48 @@
+diff --git a/chrome/browser/extensions/api/tab_capture/tab_capture_api.cc b/chrome/browser/extensions/api/tab_capture/tab_capture_api.cc
+index 7237304..0714116 100644
+--- a/chrome/browser/extensions/api/tab_capture/tab_capture_api.cc
++++ b/chrome/browser/extensions/api/tab_capture/tab_capture_api.cc
+@@ -36,6 +36,7 @@
+ #include "extensions/common/features/simple_feature.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ #include "extensions/common/switches.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
+ #include "net/base/url_util.h"
+ #include "services/network/public/cpp/is_potentially_trustworthy.h"
+ 
+@@ -141,11 +142,16 @@ ExtensionFunction::ResponseAction TabCaptureCaptureFunction::Run() {
+   BrowserWindowInterface* target_browser =
+       browser_window_util::GetLastActiveBrowserWithProfile(
+           *profile, match_incognito_profile);
++  // Koan: or a Koan window, but not another profile's tab in it
++  // (koan_profile_extension_tabs.h).
++  target_browser =
++      koan::LastActiveWindowForExtensionsOf(profile, target_browser);
+   if (!target_browser) {
+     return RespondNow(Error(tab_capture_errors::kFindingTabError));
+   }
+ 
+-  content::WebContents* target_contents = GetActiveWebContents(target_browser);
++  content::WebContents* target_contents = koan::TabUnlessHiddenFrom(
++      extension(), browser_context(), GetActiveWebContents(target_browser));
+   if (!target_contents) {
+     return RespondNow(Error(tab_capture_errors::kFindingTabError));
+   }
+@@ -242,11 +248,16 @@ ExtensionFunction::ResponseAction TabCaptureGetMediaStreamIdFunction::Run() {
+     BrowserWindowInterface* target_browser =
+         browser_window_util::GetLastActiveBrowserWithProfile(
+             *profile, match_incognito_profile);
++    // Koan: or a Koan window, but not another profile's tab in it
++    // (koan_profile_extension_tabs.h).
++    target_browser =
++        koan::LastActiveWindowForExtensionsOf(profile, target_browser);
+     if (!target_browser) {
+       return RespondNow(Error(tab_capture_errors::kFindingTabError));
+     }
+ 
+-    target_contents = GetActiveWebContents(target_browser);
++    target_contents = koan::TabUnlessHiddenFrom(
++        extension(), browser_context(), GetActiveWebContents(target_browser));
+   }
+   if (!target_contents) {
+     return RespondNow(Error(tab_capture_errors::kFindingTabError));

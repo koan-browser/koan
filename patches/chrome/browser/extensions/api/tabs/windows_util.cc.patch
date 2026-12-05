@@ -1,0 +1,26 @@
+diff --git a/chrome/browser/extensions/api/tabs/windows_util.cc b/chrome/browser/extensions/api/tabs/windows_util.cc
+index 7b4859c..403f03a 100644
+--- a/chrome/browser/extensions/api/tabs/windows_util.cc
++++ b/chrome/browser/extensions/api/tabs/windows_util.cc
+@@ -24,6 +24,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
+ #include "url/gurl.h"
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+@@ -92,6 +93,13 @@ bool CanOperateOnWindow(const ExtensionFunction* function,
+     return true;
+   }
+ 
++  // Koan: a Koan window holds the tabs of Koan's profiles
++  // (koan_profile_extension_tabs.h).
++  if (koan::ShowsWindowToExtensionsOf(controller,
++                                      function->browser_context())) {
++    return true;
++  }
++
+   if (!function->include_incognito_information()) {
+     return false;
+   }

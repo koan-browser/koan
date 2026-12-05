@@ -22,6 +22,7 @@
 #include "extensions/browser/event_router.h"
 #include "extensions/common/extension.h"
 #include "koan/browser/containers/koan_container_extensions.h"
+#include "koan/browser/koan_features.h"
 
 namespace koan::containers {
 
@@ -165,11 +166,19 @@ bool HidesClosedEntry(content::BrowserContext* context,
                       std::string_view extension_id,
                       const sessions::tab_restore::Entry& entry) {
   const std::vector<const sessions::tab_restore::Tab*> tabs = TabsOf(entry);
-  if (tabs.empty() || ProfilesExtensionIsOffIn(context, extension_id).empty()) {
+  // Real profiles (#754): another profile's closed tab, for an extension (a
+  // WebUI page sees every tab).
+  const bool by_profile =
+      !extension_id.empty() && features::IsRealProfilesEnabled();
+  const bool by_container =
+      !ProfilesExtensionIsOffIn(context, extension_id).empty();
+  if (tabs.empty() || (!by_profile && !by_container)) {
     return false;
   }
   for (const sessions::tab_restore::Tab* tab : tabs) {
-    if (!IsExtensionOffInSessionData(context, tab->extra_data, extension_id)) {
+    if (!(by_container && IsExtensionOffInSessionData(context, tab->extra_data,
+                                                      extension_id)) &&
+        !(by_profile && IsOtherProfilesClosedTab(context, tab->extra_data))) {
       return false;
     }
   }
