@@ -427,6 +427,30 @@ TEST(WindowSyncModelTest, RoundTripsThroughPrefs) {
   EXPECT_EQ(kNoWindow, restored.LiveWindow("e"));
 }
 
+// A Space's real profile (#749) syncs with it, and a Space of Default is
+// saved as before (no "profile" key).
+TEST(WindowSyncModelTest, RealProfileRoundTripsOnlyWhenSet) {
+  WindowSyncModel model;
+  model.SetSpaces({{.id = "a", .name = u"Work", .profile = "Profile 1"},
+                   Space("b")});
+  const base::DictValue saved = model.ToValue();
+  const base::ListValue* spaces = saved.FindList("spaces");
+  ASSERT_TRUE(spaces);
+  ASSERT_EQ(2u, spaces->size());
+  EXPECT_EQ("Profile 1", *(*spaces)[0].GetDict().FindString("profile"));
+  EXPECT_FALSE((*spaces)[1].GetDict().contains("profile"));
+
+  WindowSyncModel restored;
+  restored.FromValue(saved);
+  EXPECT_EQ(model.spaces(), restored.spaces());
+  EXPECT_EQ("Profile 1", restored.spaces()[0].profile);
+  EXPECT_EQ("", restored.spaces()[1].profile);
+  // A changed profile is a change to sync.
+  std::vector<SpaceRecord> moved = model.spaces();
+  moved[0].profile = "Profile 2";
+  EXPECT_TRUE(model.SetSpaces(moved));
+}
+
 TEST(WindowSyncModelTest, MalformedPrefsLeaveItUnseeded) {
   WindowSyncModel model;
   model.FromValue(base::DictValue());

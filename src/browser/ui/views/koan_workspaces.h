@@ -127,6 +127,11 @@ class KoanWorkspaceController : public TabStripModelObserver,
     // user's containers, Serialize()d (koan/browser/containers/
     // koan_user_containers.h), or empty for none, the default partition.
     std::string container;
+    // Its real profile (#749, features::kKoanRealProfiles): a listed
+    // profile's folder ("Profile N", koan/browser/profiles/
+    // koan_real_profiles.h), or empty for Default, the host profile. Set
+    // only with the flag on; a Space given one has no container.
+    std::string profile;
   };
 
   // What the UI shows for a Space (the bottom bar, menus, the Library).
@@ -138,6 +143,8 @@ class KoanWorkspaceController : public TabStripModelObserver,
     SpaceTheme theme;
     // SpaceData::container.
     std::string container;
+    // SpaceData::profile.
+    std::string profile;
     bool active = false;
   };
 
@@ -241,11 +248,13 @@ class KoanWorkspaceController : public TabStripModelObserver,
 
   // Creates a Space (with a new tab, right after the active Space) and
   // shows it. `container` is its profile (SpaceData::container), which its
-  // empty tab is in when this returns.
+  // empty tab is in when this returns; `profile` its real profile
+  // (SpaceData::profile).
   void CreateSpace(const std::u16string& name,
                    const std::u16string& icon,
                    const SpaceTheme& theme,
-                   const std::string& container = std::string());
+                   const std::string& container = std::string(),
+                   const std::string& profile = std::string());
   // Makes the ungrouped tab at `index` a new Space with `data`, without
   // showing it or changing the active tab, an Essential included, or the
   // Space shown (imports, window sync and agents' tasks).
@@ -272,6 +281,13 @@ class KoanWorkspaceController : public TabStripModelObserver,
   std::string GetSpaceContainer(const tab_groups::TabGroupId& space) const;
   void SetSpaceContainer(const tab_groups::TabGroupId& space,
                          const std::string& container);
+  // The real profile the Space uses (#749, SpaceData::profile; empty for
+  // Default). Setting one (with kKoanRealProfiles on: the Set Profile menu)
+  // takes the Space out of its container. Its tabs opening in the profile
+  // is #750.
+  std::string GetSpaceProfile(const tab_groups::TabGroupId& space) const;
+  void SetSpaceProfile(const tab_groups::TabGroupId& space,
+                       const std::string& profile);
   // Zen's container-specific Essentials (#479, koan_essentials_profiles.h):
   // which profile's Essentials this window's grid shows, as of the last
   // update.

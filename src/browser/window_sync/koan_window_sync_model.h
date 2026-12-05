@@ -43,6 +43,9 @@ struct SpaceRecord {
   // KoanWorkspaceController::SpaceData::container, the Space's profile
   // (#318; empty: none).
   std::string container;
+  // KoanWorkspaceController::SpaceData::profile, its real profile (#749;
+  // empty: Default).
+  std::string profile;
 
   bool operator==(const SpaceRecord&) const = default;
 };
