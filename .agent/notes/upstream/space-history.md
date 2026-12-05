@@ -2,7 +2,12 @@
 
 Date: 2026-11-27. Chromium 158 (pristine `git show HEAD:`), Zen 1.24b, brave-core (read via `gh api`, read only).
 It builds on `space-containers.md`, where a Space's profile is a saved user container (its own
-StoragePartition), and on `omnibox-lockdown.md` for the URL bar. Zen and Brave are MPL-2.0. They were read
+StoragePartition), and on `omnibox-lockdown.md` for the URL bar.
+
+**Real profiles (#755).** With `kKoanRealProfiles` on, each profile has its own `HistoryService` and
+the URL bar is the active Space's profile's (`real-profiles.md`, step 3), so the URL bar's filter
+(`FilterSpaceHistoryMatches()`) and the Library's Which profile? filter are off. Switch to Tab keeps
+only the URL bar's profile's tabs. Everything below is for the flag off (containers). Zen and Brave are MPL-2.0. They were read
 for behaviour only, and none of their code is in Koan.
 
 ## What others do

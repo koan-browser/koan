@@ -26,6 +26,7 @@ class BrowserWindowInterface;
 namespace koan {
 
 class AiStarterPackFilter;
+class KoanActiveProfileController;
 class KoanAgentIndicator;
 class KoanBookmarkSpaces;
 class KoanColorSchemeSync;
@@ -119,6 +120,10 @@ class KoanBrowserViewController : public views::ViewObserver,
   KoanDownloadAnimation* download_animation() const {
     return download_animation_.get();
   }
+  // The profile the window's own UI shows (real profiles, #755).
+  KoanActiveProfileController* active_profile() const {
+    return active_profile_.get();
+  }
   KoanWelcome* welcome() const { return welcome_.get(); }
   KoanWindowSyncClient* window_sync() const { return window_sync_.get(); }
   KoanCommandPalette* command_palette() const { return command_palette_.get(); }
@@ -184,6 +189,7 @@ class KoanBrowserViewController : public views::ViewObserver,
   std::unique_ptr<KoanSpaceExtensionsGuard> space_extensions_;
   std::unique_ptr<KoanMediaController> media_;
   std::unique_ptr<KoanDownloadAnimation> download_animation_;
+  std::unique_ptr<KoanActiveProfileController> active_profile_;
   std::unique_ptr<KoanLoadingIndicator> loading_indicator_;
   // After Glance, which it asks whether it is open.
   std::unique_ptr<KoanSplitHeaderController> split_header_;

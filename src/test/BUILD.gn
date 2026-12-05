@@ -164,6 +164,7 @@ source_set("browsertests_impl") {
   testonly = true
   defines = [ "HAS_OUT_OF_PROC_TEST_RUNNER" ]
   sources = [
+    "browser/koan_active_profile_browsertest.cc",
     "browser/koan_agent_autofill_browsertest.cc",
     "browser/koan_agent_capture_browsertest.cc",
     "browser/koan_agent_pause_watch_browsertest.cc",
@@ -221,6 +222,8 @@ source_set("browsertests_impl") {
     "//chrome/browser/bookmarks:test_support",
     "//chrome/browser/browsing_data:constants",
     "//chrome/browser/content_settings:content_settings_factory",
+    "//chrome/browser/download",
+    "//chrome/browser/download/bubble",
     "//chrome/browser/extensions",
     "//chrome/browser/extensions:test_support",
     "//chrome/browser/extensions/api/history",
@@ -251,6 +254,7 @@ source_set("browsertests_impl") {
     "//chrome/browser/ui/bookmarks",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/exclusive_access",
+    "//chrome/browser/ui/extensions",
     "//chrome/browser/ui/fullscreen",
     "//chrome/browser/ui/location_bar",
     "//chrome/browser/ui/navigator",

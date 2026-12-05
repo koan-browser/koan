@@ -160,13 +160,18 @@ END_METADATA
 
 KoanDownloadAnimation::KoanDownloadAnimation(BrowserView* browser_view)
     : browser_view_(browser_view) {
-  if (content::DownloadManager* manager =
-          browser_view_->GetProfile()->GetDownloadManager()) {
-    download_manager_observation_.Observe(manager);
-  }
+  ObserveDownloadsOf(browser_view_->GetProfile());
 }
 
 KoanDownloadAnimation::~KoanDownloadAnimation() = default;
+
+void KoanDownloadAnimation::ObserveDownloadsOf(Profile* profile) {
+  content::DownloadManager* manager =
+      profile ? profile->GetDownloadManager() : nullptr;
+  if (manager && !download_manager_observations_.IsObservingSource(manager)) {
+    download_manager_observations_.AddObservation(manager);
+  }
+}
 
 bool KoanDownloadAnimation::IsEnabled() const {
   return features::IsDownloadAnimationEnabled() &&
@@ -188,7 +193,7 @@ void KoanDownloadAnimation::OnBrowserViewLayout() {
 }
 
 void KoanDownloadAnimation::OnBrowserViewDestroying() {
-  download_manager_observation_.Reset();
+  download_manager_observations_.RemoveAllObservations();
   if (root_view_) {
     std::exchange(root_view_, nullptr)->RemovePreTargetHandler(this);
   }
@@ -210,7 +215,7 @@ void KoanDownloadAnimation::OnDownloadCreated(content::DownloadManager* manager,
 
 void KoanDownloadAnimation::ManagerGoingDown(
     content::DownloadManager* manager) {
-  download_manager_observation_.Reset();
+  download_manager_observations_.RemoveObservation(manager);
 }
 
 void KoanDownloadAnimation::OnMouseEvent(ui::MouseEvent* event) {

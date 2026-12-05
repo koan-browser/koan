@@ -14,7 +14,6 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
-#include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -33,13 +32,11 @@
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "chrome/browser/ui/views/profiles/avatar_toolbar_button.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
-#include "components/search_engines/template_url.h"
-#include "components/search_engines/template_url_data.h"
 #include "components/search_engines/template_url_service.h"
-#include "components/search_engines/template_url_service_observer.h"
-#include "components/search_engines/template_url_starter_pack_data.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/ui/views/koan_active_profile_controller.h"
 #include "koan/browser/ui/views/koan_agent_indicator.h"
+#include "koan/browser/ui/views/koan_ai_starter_pack_filter.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces.h"
 #include "koan/browser/ui/views/koan_color_scheme_sync.h"
 #include "koan/browser/ui/views/koan_command_palette.h"
@@ -86,63 +83,6 @@ DEFINE_UI_CLASS_PROPERTY_TYPE(koan::KoanBrowserViewController*)
 
 namespace koan {
 
-// Zen has no Google AI: Chromium's @gemini and @aimode search shortcuts (the
-// starter pack) are kept switched off, once the search engines have loaded
-// and whenever they change, so Settings > Search engine can't switch them back
-// on. (Audit O6, .agent/notes/upstream/omnibox-lockdown.md.)
-class AiStarterPackFilter : public TemplateURLServiceObserver {
- public:
-  explicit AiStarterPackFilter(TemplateURLService* service)
-      : service_(service) {
-    observation_.Observe(service);
-    if (service->loaded()) {
-      ScheduleApply();
-    }
-  }
-
-  // TemplateURLServiceObserver (also called once the service has loaded):
-  void OnTemplateURLServiceChanged() override { ScheduleApply(); }
-
- private:
-  // Not from the notification itself: deactivating a search engine runs the
-  // service's own Update(), which notifies and touches other observer lists
-  // that forbid re-entrancy (a CHECK failure at startup when done inside the
-  // "loaded" notification).
-  void ScheduleApply() {
-    if (apply_scheduled_) {
-      return;
-    }
-    apply_scheduled_ = true;
-    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(&AiStarterPackFilter::Apply,
-                                  weak_factory_.GetWeakPtr()));
-  }
-
-  void Apply() {
-    apply_scheduled_ = false;
-    using template_url_starter_pack_data::StarterPackId;
-    // Deactivating one notifies the observers again, which schedules another
-    // pass; that pass finds nothing left to do.
-    std::vector<raw_ptr<TemplateURL>> to_deactivate;
-    for (TemplateURL* url : service_->GetTemplateURLs()) {
-      const StarterPackId id = url->starter_pack_id();
-      if ((id == StarterPackId::kGemini || id == StarterPackId::kAiMode) &&
-          url->is_active() != TemplateURLData::ActiveStatus::kFalse) {
-        to_deactivate.emplace_back(url);
-      }
-    }
-    for (TemplateURL* url : to_deactivate) {
-      service_->SetIsActiveTemplateURL(url, /*is_active=*/false);
-    }
-  }
-
-  const raw_ptr<TemplateURLService> service_;
-  bool apply_scheduled_ = false;
-  base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
-      observation_{this};
-  base::WeakPtrFactory<AiStarterPackFilter> weak_factory_{this};
-};
-
 namespace {
 
 DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(KoanBrowserViewController,
@@ -182,6 +122,8 @@ KoanBrowserViewController::KoanBrowserViewController(BrowserView* browser_view)
       media_(std::make_unique<KoanMediaController>(browser_view)),
       download_animation_(
           std::make_unique<KoanDownloadAnimation>(browser_view)),
+      active_profile_(
+          std::make_unique<KoanActiveProfileController>(browser_view)),
       loading_indicator_(std::make_unique<KoanLoadingIndicator>(browser_view)),
       split_header_(std::make_unique<KoanSplitHeaderController>(browser_view)),
       // Page presses are where downloads fly from. Unretained: the
@@ -256,6 +198,7 @@ void KoanBrowserViewController::TearDown() {
   observations_.RemoveAllObservations();
   // First: from here on nothing touches the sidebar's state.
   vertical_tabs_->OnBrowserViewDestroying();
+  active_profile_->OnBrowserViewDestroying();
   // Before the Spaces and pinned tabs it reconciles go.
   window_sync_->OnBrowserViewDestroying();
   bookmark_spaces_->OnBrowserViewDestroying();
@@ -333,6 +276,8 @@ void KoanBrowserViewController::OnViewAddedToWidget(
     // After the loading indicator: the headers go above it.
     split_header_->OnAddedToWidget();
     welcome_->OnAddedToWidget();
+    // Once the Spaces are set up and the URL bar is made (#755).
+    active_profile_->OnAddedToWidget();
     // After the welcome: both post a task, and the URL bar's must run after
     // the welcome's (FIFO) so it sees whether the welcome is showing.
     url_bar_->OnAddedToWidget();

@@ -59,6 +59,13 @@ Profile* ProfileForSpaceTab(BrowserWindowInterface* window,
                             const std::optional<tab_groups::TabGroupId>& space,
                             const GURL& url);
 
+// The profile the window's own UI shows a profile's data from (#755): the
+// URL bar's suggestions and search engines, the downloads bubble, the
+// Library's downloads, extension side-panel entries. In a window with
+// Spaces, the active Space's (ProfileForSpaceTab()); in one without, its
+// active tab's when Koan hosts that profile; else the window's.
+Profile* ActiveProfileOf(BrowserWindowInterface* window);
+
 // The profile of the new tab Navigate() makes for `params` (no tab to
 // navigate yet). In order:
 // - an opener's (window.open() shares its BrowsingInstance);

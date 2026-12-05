@@ -1,0 +1,69 @@
+diff --git a/chrome/browser/download/bubble/download_bubble_ui_controller.cc b/chrome/browser/download/bubble/download_bubble_ui_controller.cc
+--- a/chrome/browser/download/bubble/download_bubble_ui_controller.cc
++++ b/chrome/browser/download/bubble/download_bubble_ui_controller.cc
+@@ -49,6 +49,7 @@
+ #include "components/safe_browsing/core/common/safe_browsing_prefs.h"
+ #include "content/public/browser/download_item_utils.h"
+ #include "content/public/browser/download_manager.h"
++#include "koan/browser/ui/views/koan_active_profile.h"
+ 
+ #if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
+ #include "chrome/browser/safe_browsing/download_protection/download_protection_service.h"
+@@ -71,8 +72,10 @@
+   // An off-the-record `profile` should match only the off-the-record browsers,
+   // but a regular `profile` should match both the regular and off-the-record
+   // browsers.
++  // Koan: or a window whose bubble shows `profile`'s downloads (#755).
+   if (browser->GetProfile() != profile &&
+-      browser->GetProfile()->GetOriginalProfile() != profile) {
++      browser->GetProfile()->GetOriginalProfile() != profile &&
++      !koan::ShowsDownloadsOf(browser, profile)) {
+     return false;
+   }
+ 
+@@ -136,6 +139,13 @@
+ 
+ DownloadBubbleUIController::~DownloadBubbleUIController() = default;
+ 
++void DownloadBubbleUIController::SetProfileForKoan(Profile* profile) {
++  profile_ = profile;
++  update_service_ = DownloadBubbleUpdateServiceFactory::GetForProfile(profile);
++  offline_manager_ =
++      OfflineItemModelManagerFactory::GetForBrowserContext(profile);
++}
++
+ void DownloadBubbleUIController::HideDownloadUi() {
+   display_controller_->HideToolbarButton();
+ }
+@@ -177,10 +187,13 @@
+ 
+ void DownloadBubbleUIController::OnOfflineItemUpdated(const OfflineItem& item) {
+   OfflineItemModel model(offline_manager_, item);
++  // Koan: the last active window of the window's profile, which shows the
++  // downloads of a Space's profile too (#755).
+   bool may_show_details =
+       model.ShouldShowInBubble() &&
+-      (browser_ == ProfileBrowserCollection::GetForProfile(profile_.get())
+-                       ->GetLastActiveBrowser());
++      (browser_ ==
++       ProfileBrowserCollection::GetForProfile(browser_->GetProfile())
++           ->GetLastActiveBrowser());
+   // Consider dangerous in-progress downloads to be completed.
+   bool is_done = model.IsDone() ||
+                  (model.GetState() == download::DownloadItem::IN_PROGRESS &&
+@@ -195,10 +208,13 @@
+ void DownloadBubbleUIController::OnDownloadItemUpdated(
+     download::DownloadItem* item) {
+   DownloadItemModel model(item);
++  // Koan: the last active window of the window's profile, which shows the
++  // downloads of a Space's profile too (#755).
+   bool may_show_details =
+       model.ShouldShowInBubble() &&
+-      (browser_ == ProfileBrowserCollection::GetForProfile(profile_.get())
+-                       ->GetLastActiveBrowser());
++      (browser_ ==
++       ProfileBrowserCollection::GetForProfile(browser_->GetProfile())
++           ->GetLastActiveBrowser());
+   // Consider dangerous in-progress downloads to be completed.
+   bool is_done = item->IsDone() ||
+                  (item->GetState() == download::DownloadItem::IN_PROGRESS &&

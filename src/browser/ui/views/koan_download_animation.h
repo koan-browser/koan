@@ -10,7 +10,7 @@
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
-#include "base/scoped_observation.h"
+#include "base/scoped_multi_source_observation.h"
 #include "base/timer/timer.h"
 #include "content/public/browser/download_manager.h"
 #include "ui/events/event_handler.h"
@@ -18,6 +18,7 @@
 #include "ui/gfx/geometry/rect.h"
 
 class BrowserView;
+class Profile;
 
 namespace views {
 class View;
@@ -46,6 +47,11 @@ class KoanDownloadAnimation : public content::DownloadManager::Observer,
 
   // Whether downloads animate (Koan's feature and Zen's pref).
   bool IsEnabled() const;
+
+  // Also plays for this window's downloads of `profile`, a Space's real
+  // profile the window shows (KoanActiveProfileController, #755). The
+  // window's own profile is always watched.
+  void ObserveDownloadsOf(Profile* profile);
 
   // Called by KoanBrowserViewController.
   void OnAddedToWidget();
@@ -85,9 +91,9 @@ class KoanDownloadAnimation : public content::DownloadManager::Observer,
   void OnAnimationDone();
 
   const raw_ptr<BrowserView> browser_view_;
-  base::ScopedObservation<content::DownloadManager,
-                          content::DownloadManager::Observer>
-      download_manager_observation_{this};
+  base::ScopedMultiSourceObservation<content::DownloadManager,
+                                     content::DownloadManager::Observer>
+      download_manager_observations_{this};
   raw_ptr<views::View> root_view_ = nullptr;
   // Where the pointer was last pressed, in BrowserView coordinates.
   std::optional<gfx::Point> last_press_;

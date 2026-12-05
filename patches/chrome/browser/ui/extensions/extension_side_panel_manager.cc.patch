@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/ui/extensions/extension_side_panel_manager.cc b/chrome/browser/ui/extensions/extension_side_panel_manager.cc
+--- a/chrome/browser/ui/extensions/extension_side_panel_manager.cc
++++ b/chrome/browser/ui/extensions/extension_side_panel_manager.cc
+@@ -70,6 +70,17 @@
+   }
+ }
+ 
++void ExtensionSidePanelManager::SetProfileForKoan(Profile* profile) {
++  if (for_tab_ || profile == profile_) {
++    return;
++  }
++  // Each coordinator deregisters its entry as it goes.
++  coordinators_.clear();
++  extension_registry_observation_.Reset();
++  profile_ = profile;
++  RegisterExtensionEntries();
++}
++
+ void ExtensionSidePanelManager::OnExtensionLoaded(
+     content::BrowserContext* browser_context,
+     const Extension* extension) {

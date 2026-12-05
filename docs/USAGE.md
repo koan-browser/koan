@@ -835,7 +835,17 @@ belongs to a Space, and new tabs open in the active one.
   Unload, Unload Space) reloads in its profile. chrome://settings stays
   Default's for now (per-profile settings are #759), and so does the Space's
   hidden empty tab, which keeps the Space across a restart (a page opened
-  from it opens in a new tab of the profile). Not yet: restoring the tabs into their profiles after a restart
+  from it opens in a new tab of the profile). The window follows the
+  active Space's profile (#755): the URL bar suggests only that profile's
+  history, bookmarks, past picks, most visited sites and open tabs (Switch
+  to Tab never goes to another profile's tab), searches with its default
+  search engine and keyword shortcuts, and records what you pick there;
+  the downloads bubble and the Library's Downloads list that profile's
+  downloads; an extension's side panel is there in its own profile's
+  Spaces. Switching Space switches them all; what you typed stays. (Keep
+  history apart for each profile and the Library's Which profile? filter
+  are for the older profiles and do nothing here: each real profile has
+  its own history.) Not yet: restoring the tabs into their profiles after a restart
   (#752), the toolbar's extensions (#753), moving a tab to a Space of
   another profile (#756), and moving today's profiles over (#757).
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
