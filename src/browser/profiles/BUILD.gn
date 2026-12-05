@@ -1,0 +1,61 @@
+# Copyright 2026 The Koan Authors
+# Use of this source code is governed by the MIT license that can be
+# found in the LICENSE file.
+
+# Koan's real profiles (#749, features::kKoanRealProfiles): the list of them
+# and what a Space stores (koan_profile_list.h). Pure logic, for
+# koan_unittests and chrome/browser/profiles:profile_util_impl (the omitted
+# entries' check in profile_attributes_entry.cc).
+source_set("list") {
+  sources = [
+    "koan_profile_list.cc",
+    "koan_profile_list.h",
+  ]
+  public_deps = [
+    "//base",
+    "//components/tab_groups",
+  ]
+  deps = [
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//koan/browser:prefs",
+  ]
+}
+
+# The hook chrome/browser/chrome_browser_main.cc calls
+# (koan_real_profiles_main_parts.h). Header-only, so //chrome/browser:core
+# depends on nothing more; the definition is in :profiles, linked through
+# //koan/browser/ui/views:impl.
+source_set("main_parts") {
+  sources = [ "koan_real_profiles_main_parts.h" ]
+}
+
+# The browser side (koan_real_profiles.h): profiles made, renamed and deleted
+# through ProfileManager, and loaded at startup (a ChromeBrowserMainExtraParts
+# added in chrome/browser/chrome_browser_main.cc).
+source_set("profiles") {
+  sources = [
+    "koan_real_profiles.cc",
+    "koan_real_profiles.h",
+  ]
+  public_deps = [
+    ":list",
+    ":main_parts",
+    "//base",
+    "//components/tab_groups",
+  ]
+  deps = [
+    "//chrome/browser:browser_process",
+    "//chrome/browser:main_extra_parts",
+    "//chrome/browser/browsing_data:constants",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/profiles:profile_manager",
+    "//chrome/browser/profiles:profile_util",
+    "//chrome/browser/profiles/keep_alive",
+    "//components/prefs",
+    "//content/public/browser",
+    "//koan/browser:features",
+    "//koan/browser:prefs",
+    "//koan/browser/containers:user_containers",
+  ]
+}

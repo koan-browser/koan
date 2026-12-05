@@ -597,3 +597,12 @@ button.profile-change:disabled {
 button.reset-button.destructive {
   color: var(--destructive);
 }
+
+/* New Profile, with real profiles (#749): the name takes the row. */
+.profile-new .container-name {
+  min-width: 0;
+}
+
+.profile-new button.reset-button {
+  flex: none;
+}

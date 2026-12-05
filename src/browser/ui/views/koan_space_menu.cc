@@ -22,6 +22,7 @@
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_space_extensions.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
@@ -92,10 +93,14 @@ KoanSpaceMenu::KoanSpaceMenu(KoanWorkspaceController* controller,
   }
   // Zen's Set Profile (its containers, #318): the Space's new tabs open in
   // the profile picked; the tabs it has keep theirs.
+  // With kKoanRealProfiles, Koan's real profiles (#749).
+  const bool real = real_profiles::IsEnabled();
   profile_menu_ = std::make_unique<KoanSpaceProfileMenu>(
       controller_->browser_view()->browser(),
-      controller_->GetSpaceContainer(space_),
-      base::BindRepeating(&KoanWorkspaceController::SetSpaceContainer,
+      real ? controller_->GetSpaceProfile(space_)
+           : controller_->GetSpaceContainer(space_),
+      base::BindRepeating(real ? &KoanWorkspaceController::SetSpaceProfile
+                               : &KoanWorkspaceController::SetSpaceContainer,
                           controller_->GetWeakPtr(), space_));
   model_.AddSubMenu(kSetProfile, u"Set Profile", profile_menu_->model());
   // The extensions that are off in its profile (#473).

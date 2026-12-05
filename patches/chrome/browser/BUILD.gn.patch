@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index f0f529901a3fcde87402a508a627cdfc2419be42..30d4b5b0ac9de2a92352d63cd825a3424b37e14e 100644
+index f0f529901a3fcde87402a508a627cdfc2419be42..2f99213af1618211820ef4b74b88682e49ba5297 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1436,6 +1436,16 @@ source_set("core") {
+@@ -1436,6 +1436,17 @@ source_set("core") {
      "//components/webui/chrome_urls",
      "//device/base",
      "//device/gamepad/public/cpp:switches",
@@ -13,13 +13,14 @@ index f0f529901a3fcde87402a508a627cdfc2419be42..30d4b5b0ac9de2a92352d63cd825a342
 +    "//koan/browser/agent:tab_hooks",
 +    "//koan/browser/containers:partition",
 +    "//koan/browser/importer:main_parts",
++    "//koan/browser/profiles:main_parts",
 +    "//koan/browser/ui/views",
 +    "//koan/browser/ui/webui:settings_url_handler",
 +    "//koan/common:branding",
      "//media/capture:capture_switches",
      "//media/midi",
      "//media/webrtc",
-@@ -1851,6 +1861,7 @@ source_set("core") {
+@@ -1851,6 +1862,7 @@ source_set("core") {
        "//components/remote_cocoa/app_shim",
        "//components/remote_cocoa/app_shim:features",
        "//components/remote_cocoa/browser",
@@ -27,7 +28,7 @@ index f0f529901a3fcde87402a508a627cdfc2419be42..30d4b5b0ac9de2a92352d63cd825a342
        "//sandbox/mac:seatbelt",
        "//sandbox/policy",
        "//services/video_capture/public/mojom:constants",
-@@ -4051,6 +4062,7 @@ source_set("browser") {
+@@ -4051,6 +4063,7 @@ source_set("browser") {
        "//components/remote_cocoa/app_shim",
        "//components/remote_cocoa/app_shim:features",
        "//components/remote_cocoa/browser",
@@ -35,7 +36,7 @@ index f0f529901a3fcde87402a508a627cdfc2419be42..30d4b5b0ac9de2a92352d63cd825a342
      ]
      frameworks = [
        "Carbon.framework",
-@@ -4631,6 +4643,7 @@ source_set("browser") {
+@@ -4631,6 +4644,7 @@ source_set("browser") {
        "//components/services/app_service",
        "//components/ui_devtools/views",
        "//components/user_education/views",

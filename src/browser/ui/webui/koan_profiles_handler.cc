@@ -11,6 +11,7 @@
 #include "base/check_op.h"
 #include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/extensions/extension_icon_source.h"
 #include "components/prefs/pref_service.h"
@@ -19,6 +20,7 @@
 #include "extensions/common/constants.h"
 #include "extensions/common/icons/extension_icon_set.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_space_profiles.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/color_utils.h"
@@ -66,6 +68,10 @@ void KoanProfilesHandler::RegisterMessages() {
       "koanShowProfileExtensions",
       base::BindRepeating(&KoanProfilesHandler::HandleShowExtensions,
                           base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "koanCreateProfile",
+      base::BindRepeating(&KoanProfilesHandler::HandleCreate,
+                          base::Unretained(this)));
 }
 
 void KoanProfilesHandler::OnJavascriptAllowed() {
@@ -76,10 +82,18 @@ void KoanProfilesHandler::OnJavascriptAllowed() {
                           base::Unretained(this)));
   extension_registry_observation_.Observe(
       extensions::ExtensionRegistry::Get(&*profile_));
+  if (real_profiles::IsEnabled()) {
+    local_state_registrar_.Init(g_browser_process->local_state());
+    local_state_registrar_.Add(
+        prefs::kRealProfiles,
+        base::BindRepeating(&KoanProfilesHandler::OnProfilesChanged,
+                            base::Unretained(this)));
+  }
 }
 
 void KoanProfilesHandler::OnJavascriptDisallowed() {
   pref_change_registrar_.Reset();
+  local_state_registrar_.Reset();
   extension_registry_observation_.Reset();
   // Replies still on their way were for the page that went.
   weak_factory_.InvalidateWeakPtrs();
@@ -152,6 +166,16 @@ void KoanProfilesHandler::HandleShowExtensions(const base::ListValue& args) {
   ResolveJavascriptCallback(
       args[0], id && ShowSpaceProfileExtensions(
                          &*profile_, web_ui()->GetWebContents(), *id));
+}
+
+void KoanProfilesHandler::HandleCreate(const base::ListValue& args) {
+  CHECK_EQ(args.size(), 2u);
+  AllowJavascript();
+  const std::string* name = StringArg(args, 1);
+  const std::optional<std::string> id =
+      name ? CreateSpaceProfile(&*profile_, base::UTF8ToUTF16(*name))
+           : std::nullopt;
+  ResolveJavascriptCallback(args[0], id ? base::Value(*id) : base::Value());
 }
 
 void KoanProfilesHandler::OnExtensionInstalled(
@@ -228,6 +252,7 @@ base::DictValue KoanProfilesHandler::Profiles() {
                         .Set("id", info.id)
                         .Set("name", info.name)
                         .Set("color", info.color)
+                        .Set("real", info.real)
                         .Set("spaces", std::move(spaces))
                         .Set("openTabs", info.open_tabs)
                         .Set("essentials", info.essentials)
@@ -248,7 +273,8 @@ base::DictValue KoanProfilesHandler::Profiles() {
   }
   return base::DictValue()
       .Set("profiles", std::move(profiles))
-      .Set("colors", std::move(colors));
+      .Set("colors", std::move(colors))
+      .Set("real", real_profiles::IsEnabled());
 }
 
 }  // namespace koan

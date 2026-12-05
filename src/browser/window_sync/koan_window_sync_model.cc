@@ -309,12 +309,17 @@ void WindowSyncModel::OnWindowClosed(WindowId window) {
 base::DictValue WindowSyncModel::ToValue() const {
   base::ListValue spaces;
   for (const SpaceRecord& space : spaces_) {
-    spaces.Append(base::DictValue()
-                      .Set("id", space.id)
-                      .Set("name", space.name)
-                      .Set("icon", space.icon)
-                      .Set("theme", space.theme)
-                      .Set("container", space.container));
+    base::DictValue dict = base::DictValue()
+                               .Set("id", space.id)
+                               .Set("name", space.name)
+                               .Set("icon", space.icon)
+                               .Set("theme", space.theme)
+                               .Set("container", space.container);
+    // (Only for a profile: a Space of Default is stored as before #749.)
+    if (!space.profile.empty()) {
+      dict.Set("profile", space.profile);
+    }
+    spaces.Append(std::move(dict));
   }
   base::ListValue items;
   for (const ItemRecord& item : items_) {
@@ -372,7 +377,8 @@ void WindowSyncModel::FromValue(const base::DictValue& value) {
          .name = base::UTF8ToUTF16(string_of(*dict, "name")),
          .icon = base::UTF8ToUTF16(string_of(*dict, "icon")),
          .theme = string_of(*dict, "theme"),
-         .container = string_of(*dict, "container")});
+         .container = string_of(*dict, "container"),
+         .profile = string_of(*dict, "profile")});
   }
   if (!SetSpaces(std::move(space_records))) {
     return;

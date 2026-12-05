@@ -1,0 +1,285 @@
+// End-to-end test of Koan's real profiles (#749), with kKoanRealProfiles on
+// (settings_real_profiles.flags): each Koan profile is a Chromium profile
+// of its own, "User Data/Profile N".
+// - Settings > Tab Management > Profiles has a New Profile row; a name and
+//   Return make a profile, whose folder appears in the profile directory;
+// - a second profile; rename one (type, Return) and recolour it (a dot);
+// - a Space's menu: Set Profile lists the real profiles; picking one gives
+//   the Space that profile (koan.workspaces.list's "profile"), and the row
+//   says the Space uses it;
+// - after a restart: one window (no Chromium profile picker), both folders
+//   still there, Local State lists them, the rows keep name and colour, the
+//   Space still uses its profile;
+// - Delete Profile… (confirmed) takes the other one out; its Space-less row
+//   goes;
+// - nothing fatal in the log.
+// Also the recorded walk-through of the PR: with PRTEST_STEPS set (the
+// pr-test prtest.sh), each step() is a caption and LOOK_MS (default 0) a
+// pause after it; with RD set (prtest.sh's private desktop), names are typed
+// and Return pressed with real keys (.cache/vdesk/rd.py).
+//
+//   scripts/e2e/run.sh settings_real_profiles
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { openSync } from 'node:fs';
+import { CDP_PORT, CTRL, ALT, browserCall, check, connect, evalIn, finish, onPage, openMenus,
+         pages, readPref, sleep, typeInto, viewMouse, viewTree, waitFor } from './lib/koan.mjs';
+import { fatalInLog, key, rootMouse, spaceButtons } from './lib/mac.mjs';
+
+const LOOK_MS = Number(process.env.LOOK_MS || 0);
+function step(text) {
+  console.log(`STEP  ${text}`);
+  if (process.env.PRTEST_STEPS) {
+    fs.appendFileSync(process.env.PRTEST_STEPS, JSON.stringify({ t: Date.now(), text }) + '\n');
+  }
+}
+const look = (ms = LOOK_MS) => sleep(ms);
+const PROFILE = process.env.KOAN_PROFILE;
+const folder = dir => fs.existsSync(path.join(PROFILE, dir));
+
+const settingsPage = async () =>
+  (await pages()).find(p => p.url.startsWith('chrome://settings/koan/tabs'));
+
+async function openProfiles() {
+  const existing = await settingsPage();
+  if (!existing) {
+    await browserCall('Target.createTarget', { url: 'chrome://settings/koan/tabs' });
+  }
+  const page = await waitFor(settingsPage, 10000);
+  await waitFor(() => evalIn(page, `!!koanSettingsRoot?.getElementById('group-profiles')`), 10000);
+  await evalIn(page, `koanSettingsRoot.getElementById('group-profiles').scrollIntoView()`);
+  return page;
+}
+
+// The rows: [{id, name, color (the checked dot's label), summary}].
+const rows = page => evalIn(page, `(() => {
+  const group = koanSettingsRoot.getElementById('group-profiles');
+  return [...group.querySelectorAll('.row.profile:not(.profile-new)')].map(r => {
+    const summary = r.querySelector('[id^=profile-summary-]');
+    return {
+      id: summary?.id.slice('profile-summary-'.length),
+      name: r.querySelector('input.profile-name')?.value,
+      color: r.querySelector('button.profile-color[aria-checked=true]')?.title,
+      summary: summary?.textContent,
+      details: !!r.querySelector('.profile-details'),
+    };
+  });
+})()`);
+
+// Clicks the element `expr` (in the settings root) with trusted mouse events.
+async function clickIn(page, expr) {
+  const box = await evalIn(page, `(() => {
+    const e = ${expr};
+    e.scrollIntoView({block: 'center'});
+    const r = e.getBoundingClientRect();
+    return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+  })()`);
+  await onPage(page, async c => {
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await c.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left',
+                                                 clickCount: 1 });
+    }
+  });
+  await sleep(300);
+}
+
+// Types `text` into the field `expr` and presses Return: real keys on the
+// private desktop (RD), else the DevTools protocol's.
+async function typeAndEnter(page, expr, text) {
+  await clickIn(page, expr);
+  await evalIn(page, `(() => { const e = ${expr}; e.focus(); e.select(); })()`);
+  if (process.env.RD) {
+    execFileSync('python3', ['-I', process.env.RD, 'key:Shift_L', 'wait:0.5', `type:${text}`,
+                             'wait:0.8', 'key:Return', 'wait:1'], { stdio: 'inherit' });
+  } else {
+    await onPage(page, async c => {
+      await c.send('Input.insertText', { text });
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await c.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter',
+                                                 windowsVirtualKeyCode: 13 });
+      }
+    });
+  }
+  await sleep(800);
+}
+
+const NEW_NAME = `koanSettingsRoot.getElementById('profile-new-name')`;
+const nameOf = id => `koanSettingsRoot.getElementById('profile-summary-${id}')` +
+                     `.closest('.row').querySelector('input.profile-name')`;
+
+// --- New Profile in Settings.
+let settings = await openProfiles();
+step('Settings > Tab Management > Profiles: a New Profile row');
+await look();
+check('The New Profile row is there', await evalIn(settings, `!!${NEW_NAME} &&
+    !!koanSettingsRoot.getElementById('profile-create')`));
+check('No profiles yet', (await rows(settings)).length === 0, JSON.stringify(await rows(settings)));
+
+step('Type "Work" and press Return');
+await typeAndEnter(settings, NEW_NAME, 'Work');
+let list = await waitFor(async () => {
+  const r = await rows(settings);
+  return r.length === 1 && r;
+}, 8000) || await rows(settings);
+check('A row Work, the profile "Profile 1"', list.length === 1 && list[0].name === 'Work' &&
+      list[0].id === 'Profile 1', JSON.stringify(list));
+check('...with no container proxy or extension rows', list[0] && !list[0].details,
+      JSON.stringify(list));
+check('Its folder "Profile 1" is made', await waitFor(() => folder('Profile 1'), 8000));
+await look();
+
+step('Type "Home" and press Return: a second profile');
+await typeAndEnter(settings, NEW_NAME, 'Home');
+list = await waitFor(async () => {
+  const r = await rows(settings);
+  return r.length === 2 && r;
+}, 8000) || await rows(settings);
+check('Rows Work and Home ("Profile 2")', JSON.stringify(list.map(r => [r.id, r.name])) ===
+      JSON.stringify([['Profile 1', 'Work'], ['Profile 2', 'Home']]), JSON.stringify(list));
+check('Its folder "Profile 2" is made', await waitFor(() => folder('Profile 2'), 8000));
+check('The two have different colours', list[0]?.color && list[0].color !== list[1]?.color,
+      JSON.stringify(list));
+await look();
+
+step('Rename Work to "Day job", and make it purple');
+await typeAndEnter(settings, nameOf('Profile 1'), 'Day job');
+await clickIn(settings, `koanSettingsRoot.getElementById('profile-summary-Profile 1')` +
+                        `.closest('.row').querySelector('button.profile-color[title=Purple]')`);
+list = await waitFor(async () => {
+  const r = await rows(settings);
+  return r[0]?.name === 'Day job' && r[0]?.color === 'Purple' && r;
+}, 5000) || await rows(settings);
+check('Renamed to Day job and purple', list[0]?.name === 'Day job' && list[0]?.color === 'Purple',
+      JSON.stringify(list));
+await look();
+
+// --- A Space's Set Profile.
+step('The Space\'s menu: Set Profile ▸ Day job');
+const [first] = (await pages()).filter(p => !p.url.startsWith('chrome://'));
+await key(first ?? settings, 'n', CTRL | ALT, 800);
+const spaceName = await waitFor(async () => (await viewTree()).find(
+    v => v.cls === 'Textfield' && v.shown && v.path.includes('KoanSpaceCreationView')), 5000);
+check('The Create-a-Space form opens', !!spaceName);
+if (spaceName) await typeInto(spaceName, 'Office', 13);
+check('The Space Office is made and active',
+      !!await waitFor(async () => spaceButtons(await viewTree()).find(b => b.active)?.name === 'Office',
+                      5000));
+const header = (await viewTree()).find(v => v.cls === 'KoanSpaceHeaderView' && v.shown);
+await viewMouse(header, 'mousePressed', 20, 20, 'right');
+await viewMouse(header, 'mouseReleased', 20, 20, 'right');
+const menu = await waitFor(async () => openMenus(await viewTree())[0], 5000);
+// Change Name…, Change Icon…, Theme…, Set Profile.
+const setProfile = menu?.items[3];
+if (setProfile) {
+  await rootMouse(menu.root, ['mouseMoved'], setProfile.ax + 8, setProfile.ay + setProfile.h / 2,
+                  'none');
+  if (!await waitFor(async () => openMenus(await viewTree()).length > 1, 3000)) {
+    await rootMouse(menu.root, ['mousePressed', 'mouseReleased'], setProfile.ax + 8,
+                    setProfile.ay + setProfile.h / 2);
+  }
+}
+const sub = await waitFor(async () => openMenus(await viewTree()).find(
+    m => m.root?.widget !== menu?.root?.widget), 3000);
+await look(LOOK_MS * 2);
+// (MenuItemView paints its title, so the items are counted: Default, the
+// two profiles in the order they were made, New Profile….)
+check('Set Profile lists Default, the two profiles and New Profile…', sub?.items.length === 4,
+      String(sub?.items.length));
+const dayJob = sub?.items[1];
+if (dayJob) {
+  await rootMouse(sub.root, ['mouseMoved'], dayJob.ax + 20, dayJob.ay + dayJob.h / 2, 'none');
+  await rootMouse(sub.root, ['mousePressed', 'mouseReleased'], dayJob.ax + 20,
+                  dayJob.ay + dayJob.h / 2);
+}
+const stored = await waitFor(async () => ((await readPref('koan.workspaces.list')) ?? [])
+    .find(s => s.title === 'Office' && s.profile === 'Profile 1'), 8000);
+check('The Space Office stores the profile "Profile 1"', !!stored, JSON.stringify(stored));
+check('...and no container', stored && !stored.container, JSON.stringify(stored));
+settings = await openProfiles();
+await onPage(settings, c => c.send('Page.bringToFront'));
+// (The list is fetched again when the page is shown.)
+list = await waitFor(async () => {
+  const r = await rows(settings);
+  return r[0]?.summary?.includes('Office') && r;
+}, 5000) || await rows(settings);
+check('Day job\'s row says Office uses it', list[0]?.summary?.includes('Used by “Office”'),
+      JSON.stringify(list));
+await look(LOOK_MS * 2);
+
+// --- Restart.
+const args = process.env.KOAN_CHROME_ARGS.split('\n').filter(Boolean);
+let relaunched = null;
+process.on('exit', () => relaunched?.kill());
+const up = async () => !!await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).catch(() => null);
+step('Quit Koan and start it again');
+{
+  const v = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json();
+  const browser = await connect(v.webSocketDebuggerUrl);
+  await browser.send('Browser.close');
+  browser.close();
+  for (let i = 0; i < 60 && await up(); i++) await sleep(500);
+  await sleep(2000);
+  const localState = JSON.parse(fs.readFileSync(path.join(PROFILE, 'Local State'), 'utf8'));
+  const real = localState.koan?.profiles?.real ?? [];
+  check('Local State lists both: Profile 1 Day job, Profile 2 Home',
+        JSON.stringify(real.map(p => [p.dir, p.name])) ===
+            JSON.stringify([['Profile 1', 'Day job'], ['Profile 2', 'Home']]), JSON.stringify(real));
+  const cache = localState.profile?.info_cache ?? {};
+  check('Chromium has the two profiles too', !!cache['Profile 1'] && !!cache['Profile 2'],
+        JSON.stringify(Object.keys(cache)));
+  const log = process.env.KOAN_LOG ? openSync(process.env.KOAN_LOG, 'a') : 'ignore';
+  relaunched = spawn(args[0], args.slice(1), { stdio: ['ignore', log, log] });
+  for (let i = 0; i < 60 && !await up(); i++) await sleep(500);
+  await sleep(5000);
+}
+const targets = (await browserCall('Target.getTargets')).result.targetInfos;
+check('A normal window, not Chromium\'s profile picker',
+      !targets.some(t => t.url.startsWith('chrome://profile-picker')) &&
+      !!spaceButtons(await viewTree()).length, JSON.stringify(targets.map(t => t.url)));
+check('Both folders are still there', folder('Profile 1') && folder('Profile 2'));
+settings = await openProfiles();
+step('After the restart: Day job (purple) and Home, Office still uses Day job');
+list = await waitFor(async () => {
+  const r = await rows(settings);
+  return r.length === 2 && r;
+}, 8000) || await rows(settings);
+check('Rows Day job (purple) and Home', list[0]?.name === 'Day job' &&
+      list[0]?.color === 'Purple' && list[1]?.name === 'Home', JSON.stringify(list));
+const after = ((await readPref('koan.workspaces.list')) ?? []).find(s => s.title === 'Office');
+check('The Space Office still stores "Profile 1"', after?.profile === 'Profile 1',
+      JSON.stringify(after));
+await look(LOOK_MS * 2);
+
+// --- Delete Home.
+step('Delete Profile… on Home, and confirm');
+const deleteHome = `koanSettingsRoot.getElementById('profile-summary-Profile 2')` +
+                   `.closest('.row').querySelector('button.destructive')`;
+if (process.env.RD) {
+  // The question shows; Return answers OK, with a real key.
+  await clickIn(settings, deleteHome).catch(() => {});
+  await sleep(1500);
+  execFileSync('python3', ['-I', process.env.RD, 'key:Shift_L', 'wait:0.5', 'key:Return',
+                           'wait:1'], { stdio: 'inherit' });
+} else {
+  // (A confirm() would block the page and the protocol's calls into it.)
+  await evalIn(settings, 'window.confirm = () => true');
+  await clickIn(settings, deleteHome);
+}
+list = await waitFor(async () => {
+  const r = await rows(settings).catch(() => null);
+  return r?.length === 1 && r;
+}, 8000) || await rows(settings).catch(() => []);
+check('Only Day job is left', list?.length === 1 && list[0].name === 'Day job',
+      JSON.stringify(list));
+const lastState = await waitFor(async () => {
+  const r = await readPref('koan.workspaces.list');
+  return r?.find(s => s.title === 'Office') && r;
+}, 3000);
+check('Office still uses Day job', lastState?.find(s => s.title === 'Office')?.profile === 'Profile 1',
+      JSON.stringify(lastState));
+await look();
+
+check('Nothing fatal in the log', !fatalInLog(), fatalInLog());
+relaunched?.kill();
+finish();

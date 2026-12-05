@@ -55,7 +55,8 @@ KoanWorkspaceController::SpaceData ToSpaceData(
   return {.name = record.name,
           .icon = record.icon,
           .theme = {.stored = record.theme},
-          .container = record.container};
+          .container = record.container,
+          .profile = record.profile};
 }
 
 }  // namespace
@@ -290,7 +291,8 @@ std::vector<window_sync::SpaceRecord> KoanWindowSyncClient::LocalSpaces(
                        .name = space.name,
                        .icon = space.icon,
                        .theme = space.theme.stored,
-                       .container = space.container});
+                       .container = space.container,
+                       .profile = space.profile});
   }
   // Groups that are gone (or are an agent's) lose their id.
   if (assign_ids && (assigned || ids.size() != space_ids_.size())) {

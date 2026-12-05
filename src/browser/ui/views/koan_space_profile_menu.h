@@ -40,6 +40,11 @@ std::string SpaceContainerIfListed(Profile* profile, std::string_view stored);
 // list no longer has.
 std::u16string SpaceProfileName(Profile* profile, const std::string& container);
 
+// The name of a real profile (#749, a listed folder, koan_real_profiles.h):
+// "Default" for none, else its name, or "Profile" for one the list no
+// longer has.
+std::u16string RealSpaceProfileName(const std::string& dir);
+
 // The colour id of a container's line on a tab (Zen's .tab-context-line) or
 // its dot in a menu.
 ui::ColorId ContainerLineColorId(Profile* profile,
@@ -50,7 +55,10 @@ ui::ColorId ContainerLineColorId(Profile* profile,
 // Space form's Profile button. Default, the user's containers (each with its
 // colour), New Profile... (which asks for a name, makes the container and
 // picks it). `current` (a Space's container, empty for none) is checked.
-// `on_pick` gets the picked container, after the menu closed.
+// `on_pick` gets the picked container, after the menu closed. With
+// kKoanRealProfiles on, the same over Koan's real profiles (#749): they are
+// listed, New Profile... makes one, and `current` and the pick are a
+// profile's folder (SpaceData::profile).
 class KoanSpaceProfileMenu : public ui::SimpleMenuModel::Delegate {
  public:
   using PickCallback = base::RepeatingCallback<void(const std::string&)>;
@@ -81,7 +89,8 @@ class KoanSpaceProfileMenu : public ui::SimpleMenuModel::Delegate {
 };
 
 // New Profile...: asks for the new profile's name in a dialog of `browser`'s
-// window, makes the container and runs `done` with it (Serialize()d). Create
+// window, makes the container and runs `done` with it (Serialize()d), or
+// with kKoanRealProfiles on the real profile, with its folder. Create
 // is off while the name is empty or only spaces; a name the container can't
 // take (containers::CheckUserContainerName()), or a failure, keeps the
 // dialog open with a message. Never runs `done` if the dialog is cancelled.

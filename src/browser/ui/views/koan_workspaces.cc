@@ -83,6 +83,7 @@
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_space_title.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/vector_icons/vector_icons.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
@@ -253,6 +254,11 @@ constexpr char kDefaultThemeData[] = "{}";
 // user container, "none" for none.
 constexpr char kSpaceContainerSessionKey[] = "koan.space_container";
 constexpr char kNoSpaceContainer[] = "none";
+
+// Where a Space's real profile is kept (#749), in the same way: a listed
+// profile's folder. A Space that uses Default has none, so its tabs' data is
+// as it was before kKoanRealProfiles.
+constexpr char kSpaceProfileSessionKey[] = "koan.space_profile";
 
 // A Space's container as SpaceData has it: a valid saved user container,
 // Serialize()d, or empty.
@@ -854,6 +860,7 @@ KoanWorkspaceController::GetSpace(const tab_groups::TabGroupId& space) const {
                    .icon = data->icon,
                    .theme = data->theme,
                    .container = data->container,
+                   .profile = data->profile,
                    .active = GetActiveSpace() == space};
 }
 
@@ -979,7 +986,8 @@ PrefService* KoanWorkspaceController::GetPrefs() const {
 void KoanWorkspaceController::CreateSpace(const std::u16string& name,
                                           const std::u16string& icon,
                                           const SpaceTheme& theme,
-                                          const std::string& container) {
+                                          const std::string& container,
+                                          const std::string& profile) {
   // Zen's new Space shows its empty state: the empty tab, with no row.
   tabs::TabInterface* tab =
       EnsureEmptyTab(browser_view_->browser(), std::nullopt,
@@ -988,9 +996,12 @@ void KoanWorkspaceController::CreateSpace(const std::u16string& name,
   if (!tab) {
     return;
   }
-  CreateSpaceFromTabs(
-      {tab_strip_model()->GetIndexOfTab(tab)},
-      {.name = name, .icon = icon, .theme = theme, .container = container});
+  CreateSpaceFromTabs({tab_strip_model()->GetIndexOfTab(tab)},
+                      {.name = name,
+                       .icon = icon,
+                       .theme = theme,
+                       .container = container,
+                       .profile = profile});
   // Its empty tab, made before the Space had its container, moves into it
   // now, not with the next update: a tab opened or a link dropped on the
   // empty tab in between would load in another partition (#543).
@@ -1099,6 +1110,10 @@ KoanWorkspaceController::ReadSpace(const tab_groups::TabGroupId& space) const {
           browser_view_->GetProfile(),
           SessionValueOfTabs(space, kSpaceContainerSessionKey,
                              /*except=*/nullptr)
+              .value_or(std::string())),
+      .profile = real_profiles::SpaceProfileIfListed(
+          SessionValueOfTabs(space, kSpaceProfileSessionKey,
+                             /*except=*/nullptr)
               .value_or(std::string()))};
 }
 
@@ -1148,6 +1163,7 @@ void KoanWorkspaceController::WriteSpace(const tab_groups::TabGroupId& space,
   const std::string normalized = NormalizeSpaceContainer(data.container);
   const std::string container =
       normalized.empty() ? kNoSpaceContainer : normalized;
+  const std::string profile = real_profiles::SpaceProfileIfListed(data.profile);
   TabStripModel* model = tab_strip_model();
   const gfx::Range range = groups->GetTabGroup(space)->ListTabs();
   bool container_changed = false;
@@ -1159,6 +1175,9 @@ void KoanWorkspaceController::WriteSpace(const tab_groups::TabGroupId& space,
     }
     if (GetTabSessionData(contents, kSpaceThemeSessionKey) != theme) {
       SetTabSessionData(contents, kSpaceThemeSessionKey, theme);
+    }
+    if (GetTabSessionData(contents, kSpaceProfileSessionKey) != profile) {
+      SetTabSessionData(contents, kSpaceProfileSessionKey, profile);
     }
     const std::string old_container =
         GetTabSessionData(contents, kSpaceContainerSessionKey);
@@ -1244,6 +1263,32 @@ void KoanWorkspaceController::SetSpaceContainer(
   WriteSpace(space, *data);
   // Its empty tab follows now, as in CreateSpace().
   MatchEmptyTabsToSpaceContainers();
+}
+
+std::string KoanWorkspaceController::GetSpaceProfile(
+    const tab_groups::TabGroupId& space) const {
+  std::optional<SpaceData> data = ReadSpace(space);
+  return data ? data->profile : std::string();
+}
+
+void KoanWorkspaceController::SetSpaceProfile(
+    const tab_groups::TabGroupId& space,
+    const std::string& profile) {
+  std::optional<SpaceData> data = ReadSpace(space);
+  if (!data) {
+    return;
+  }
+  if (data->name.empty()) {
+    data->name = kDefaultSpaceName;
+  }
+  data->profile = real_profiles::SpaceProfileIfListed(profile);
+  // A profile in place of a container (#757 moves the others).
+  const bool had_container = !data->container.empty();
+  data->container.clear();
+  WriteSpace(space, *data);
+  if (had_container) {
+    MatchEmptyTabsToSpaceContainers();
+  }
 }
 
 KoanWorkspaceController::SpaceTheme KoanWorkspaceController::GetSpaceTheme(
@@ -2398,14 +2443,17 @@ bool KoanWorkspaceController::RecreateStoredSpaces(
     // The Space's theme (Zen's theme object, as in its tabs' session data;
     // none before #62, whose group colours were only a stand-in tint).
     const std::string* theme = dict->FindString("theme");
-    // Its profile (#318; none before).
-    const std::string* container = dict->FindString("container");
+    // Its profile (#318; none before), and its real profile (#749).
+    const real_profiles::StoredSpaceProfile stored_profile =
+        real_profiles::ReadSpaceProfile(*dict);
     stored.emplace_back(
         SpaceData{.name = std::move(name),
                   .icon = std::move(icon),
                   .theme = {.stored = theme ? *theme : std::string()},
-                  .container = SpaceContainerIfListed(
-                      profile, container ? *container : std::string())},
+                  .container =
+                      SpaceContainerIfListed(profile, stored_profile.container),
+                  .profile = real_profiles::SpaceProfileIfListed(
+                      stored_profile.profile)},
         dict->FindBool("active").value_or(false));
     // Its id (none in an entry stored before Spaces had ids; a duplicate in
     // a hand-edited pref is dropped).
@@ -2471,14 +2519,17 @@ void KoanWorkspaceController::StoreSpaces() {
   });
   base::ListValue list;
   for (const auto& [id, data] : spaces_snapshot_) {
-    list.Append(base::DictValue()
-                    .Set("id", GetStoredSpaceId(id))
-                    .Set("title", JoinTitle(data.icon, data.name))
-                    .Set("color", static_cast<int>(kSpaceGroupColor))
-                    .Set("theme", data.theme.stored)
-                    .Set("container", data.container)
-                    .Set("active", GetActiveSpace() == id)
-                    .Set("pinned", StoredPinnedTabs(model, id)));
+    base::DictValue entry =
+        base::DictValue()
+            .Set("id", GetStoredSpaceId(id))
+            .Set("title", JoinTitle(data.icon, data.name))
+            .Set("color", static_cast<int>(kSpaceGroupColor))
+            .Set("theme", data.theme.stored)
+            .Set(real_profiles::kSpaceContainerKey, data.container)
+            .Set("active", GetActiveSpace() == id)
+            .Set("pinned", StoredPinnedTabs(model, id));
+    real_profiles::WriteSpaceProfile(entry, data.profile);
+    list.Append(std::move(entry));
   }
   if (list.empty()) {
     return;
@@ -3392,6 +3443,16 @@ void KoanWorkspaceController::TabGroupedStateChanged(
             container) {
       SetTabSessionData(tab->GetContents(), kSpaceContainerSessionKey,
                         container);
+    }
+    // And its real profile (#749): Default (none) where the Space's other
+    // tabs carry none, except for the first tab of a Space being restored.
+    const std::optional<std::string> space_profile =
+        SessionValueOfTabs(*new_group, kSpaceProfileSessionKey, tab);
+    if ((space_profile || (group && group->tab_count() > 1)) &&
+        GetTabSessionData(tab->GetContents(), kSpaceProfileSessionKey) !=
+            space_profile.value_or(std::string())) {
+      SetTabSessionData(tab->GetContents(), kSpaceProfileSessionKey,
+                        space_profile.value_or(std::string()));
     }
   }
   ScheduleUpdate();

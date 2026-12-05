@@ -805,6 +805,20 @@ belongs to a Space, and new tabs open in the active one.
     are kept. A folder still in use goes at the next start, and so do
     visits a crash kept. A closed tab of a deleted profile reopens as a
     blank tab and closes, so the profile never comes back.
+- **Real profiles (in progress, off by default; #749, tracker #742).** With
+  chrome://flags **Koan real profiles** on (or
+  `--enable-features=KoanRealProfiles`), each profile is a Chromium profile
+  of its own, a folder `Profile N` in Koan's "User Data", with its own
+  cookies, site data, history, passwords, bookmarks and extensions. Make one
+  with **New Profile** in Settings > Tab Management > Profiles (type a name,
+  press Return or the button) or with New Profile… in a Space's Set Profile
+  menu; rename, recolour, Clear Data… and Delete Profile… work as above
+  (deleting removes the whole folder, bookmarks and passwords included). Set
+  Profile and the Create-a-Space form list these profiles, and the Space
+  remembers its profile across restarts. Every profile loads when Koan
+  starts and stays loaded; none shows in Chromium's own profile menus or
+  picker. Not yet: a Space's tabs opening in its profile (#750), and moving
+  today's profiles over (#757).
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
   Privacy and security > Delete browsing data) clears every profile too:
   "Cookies and other site data" and "Cached images and files", for the time

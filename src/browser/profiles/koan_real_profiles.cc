@@ -1,0 +1,340 @@
+// Copyright 2026 The Koan Authors
+// Use of this source code is governed by the MIT license that can be
+// found in the LICENSE file.
+
+#include "koan/browser/profiles/koan_real_profiles.h"
+
+#include <memory>
+
+#include <algorithm>
+#include <map>
+#include <set>
+#include <utility>
+
+#include "base/functional/bind.h"
+#include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
+#include "base/logging.h"
+#include "base/memory/raw_ptr.h"
+#include "base/no_destructor.h"
+#include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h"
+#include "chrome/browser/chrome_browser_main_extra_parts.h"
+#include "chrome/browser/profiles/delete_profile_helper.h"
+#include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
+#include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_avatar_icon_util.h"
+#include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/profiles/profile_metrics.h"
+#include "components/prefs/pref_service.h"
+#include "components/prefs/scoped_user_pref_update.h"
+#include "content/public/browser/browsing_data_remover.h"
+#include "koan/browser/containers/koan_user_containers.h"
+#include "koan/browser/koan_features.h"
+#include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles_main_parts.h"
+
+namespace koan::real_profiles {
+
+namespace {
+
+PrefService* LocalState() {
+  return g_browser_process->local_state();
+}
+
+const base::ListValue& List() {
+  return LocalState()->GetList(prefs::kRealProfiles);
+}
+
+ProfileAttributesEntry* EntryOf(std::string_view dir) {
+  return g_browser_process->profile_manager()
+      ->GetProfileAttributesStorage()
+      .GetProfileAttributesWithPath(PathOf(dir));
+}
+
+// Each listed profile, kept loaded while Koan runs (as Arc keeps its
+// profiles): no Koan window is one of its browsers, so nothing else holds
+// it. (No keep-alive origin is Koan's: kHeadlessCommand is upstream's for a
+// profile that belongs to no window.)
+std::map<base::FilePath, std::unique_ptr<ScopedProfileKeepAlive>>&
+KeepAlives() {
+  static base::NoDestructor<
+      std::map<base::FilePath, std::unique_ptr<ScopedProfileKeepAlive>>>
+      keep_alives;
+  return *keep_alives;
+}
+
+void KeepLoaded(Profile* profile) {
+  std::unique_ptr<ScopedProfileKeepAlive>& keep_alive =
+      KeepAlives()[profile->GetPath()];
+  if (!keep_alive) {
+    keep_alive = std::make_unique<ScopedProfileKeepAlive>(
+        profile, ProfileKeepAliveOrigin::kHeadlessCommand);
+  }
+}
+
+// A profile Chromium made but Koan doesn't list: deleted, so it never shows
+// up (its omitted mark isn't stored) and brings up the launch picker.
+void DeleteUnlisted(const base::FilePath& path) {
+  g_browser_process->profile_manager()
+      ->GetDeleteProfileHelper()
+      .MaybeScheduleProfileForDeletion(path, base::DoNothing(),
+                                       ProfileMetrics::DELETE_PROFILE_SETTINGS);
+}
+
+// `dir`: the new profile's folder, filled in once CreateProfile() found it.
+void OnProfileCreated(const std::string* dir, Profile* profile) {
+  if (dir->empty() || !FindProfile(*dir)) {
+    // Deleted while it was being made: Chromium is deleting it.
+    return;
+  }
+  if (!profile) {
+    LOG(ERROR) << "Koan profiles: couldn't make " << *dir;
+    // Its Spaces read as Default.
+    {
+      ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+      RemoveProfile(update.Get(), *dir);
+    }
+    DeleteUnlisted(PathOf(*dir));
+    return;
+  }
+  KeepLoaded(profile);
+}
+
+// Takes the listed profiles out of Chromium's lists. Omitted isn't stored
+// (ProfileAttributesStorage reads every entry as shown), so this runs at
+// each start, before ProfilePicker::GetStartupMode() counts the profiles
+// (koan_visible_profiles.h). A listed profile Chromium no longer has (deleted
+// while Koan wasn't running) leaves the list.
+void OmitListedProfiles() {
+  std::vector<std::string> gone;
+  for (const KoanProfile& profile : GetProfiles()) {
+    if (ProfileAttributesEntry* entry = EntryOf(profile.dir)) {
+      entry->SetIsOmitted(true);
+    } else {
+      gone.push_back(profile.dir);
+    }
+  }
+  if (!gone.empty()) {
+    ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+    for (const std::string& dir : gone) {
+      RemoveProfile(update.Get(), dir);
+    }
+  }
+}
+
+// Loads every listed profile, synchronously: this runs as the initial
+// profile is set up, before the windows are restored, while the UI thread
+// may still block (as ProfileManager::AutoloadProfiles() loads background
+// mode's profiles at the same point).
+void LoadListedProfiles(Profile* initial_profile) {
+  ProfileManager* manager = g_browser_process->profile_manager();
+  for (const KoanProfile& listed : GetProfiles()) {
+    const base::FilePath path = PathOf(listed.dir);
+    if (initial_profile && initial_profile->GetPath() == path) {
+      continue;
+    }
+    if (Profile* profile = manager->GetProfile(path)) {
+      KeepLoaded(profile);
+    } else {
+      LOG(ERROR) << "Koan profiles: couldn't load " << listed.dir;
+    }
+  }
+}
+
+// Runs `done` once the removal it observes is done (or the remover goes
+// with its profile), then goes. RemoveAndReply() tells only a registered
+// observer.
+class ClearObserver : public content::BrowsingDataRemover::Observer {
+ public:
+  ClearObserver(content::BrowsingDataRemover* remover, base::OnceClosure done)
+      : remover_(remover), done_(std::move(done)) {
+    remover_->AddObserver(this);
+  }
+  ClearObserver(const ClearObserver&) = delete;
+  ClearObserver& operator=(const ClearObserver&) = delete;
+  ~ClearObserver() override = default;
+
+  // content::BrowsingDataRemover::Observer:
+  void OnBrowsingDataRemoverDone(uint64_t failed_data_types) override {
+    remover_->RemoveObserver(this);
+    std::move(done_).Run();
+    delete this;
+  }
+
+ private:
+  const raw_ptr<content::BrowsingDataRemover> remover_;
+  base::OnceClosure done_;
+};
+
+class RealProfilesMainParts : public ChromeBrowserMainExtraParts {
+ public:
+  RealProfilesMainParts() = default;
+  RealProfilesMainParts(const RealProfilesMainParts&) = delete;
+  RealProfilesMainParts& operator=(const RealProfilesMainParts&) = delete;
+  ~RealProfilesMainParts() override = default;
+
+  // ChromeBrowserMainExtraParts:
+  void PreProfileInit() override {
+    if (IsEnabled()) {
+      OmitListedProfiles();
+    }
+  }
+  void PostProfileInit(Profile* profile, bool is_initial_profile) override {
+    if (IsEnabled() && is_initial_profile) {
+      LoadListedProfiles(profile);
+    }
+  }
+};
+
+}  // namespace
+
+bool IsEnabled() {
+  return features::IsRealProfilesEnabled();
+}
+
+base::span<const tab_groups::TabGroupColorId> Palette() {
+  return containers::UserContainerColors();
+}
+
+std::vector<KoanProfile> GetProfiles() {
+  return ParseProfiles(List());
+}
+
+std::optional<KoanProfile> FindProfile(std::string_view dir) {
+  return real_profiles::FindProfile(List(), dir);
+}
+
+std::string SpaceProfileIfListed(std::string_view stored) {
+  return stored.empty() ? std::string() : ListedSpaceProfile(List(), stored);
+}
+
+base::FilePath PathOf(std::string_view dir) {
+  return g_browser_process->profile_manager()->user_data_dir().Append(
+      base::FilePath::FromUTF8Unsafe(dir));
+}
+
+Profile* GetLoadedProfile(std::string_view dir) {
+  return FindProfile(dir)
+             ? g_browser_process->profile_manager()->GetProfileByPath(
+                   PathOf(dir))
+             : nullptr;
+}
+
+std::string DirOf(const Profile* profile) {
+  if (!profile) {
+    return std::string();
+  }
+  const std::string dir =
+      profile->GetOriginalProfile()->GetBaseName().AsUTF8Unsafe();
+  return FindProfile(dir) ? dir : std::string();
+}
+
+std::optional<std::string> CreateProfile(std::u16string_view name) {
+  if (!IsEnabled() || !IsValidProfileName(name)) {
+    return std::nullopt;
+  }
+  ProfileAttributesStorage& storage =
+      g_browser_process->profile_manager()->GetProfileAttributesStorage();
+  std::set<base::FilePath> before;
+  for (const ProfileAttributesEntry* entry :
+       storage.GetAllProfilesAttributes()) {
+    before.insert(entry->GetPath());
+  }
+  const std::u16string trimmed(base::TrimWhitespace(name, base::TRIM_ALL));
+  // Its folder and attributes entry are made now (the one entry that wasn't
+  // there before); the profile loads in the background.
+  auto pending = std::make_unique<std::string>();
+  std::string* dir = pending.get();
+  ProfileManager::CreateMultiProfileAsync(
+      trimmed, ::profiles::GetPlaceholderAvatarIndex(), /*is_hidden=*/false,
+      base::BindOnce(&OnProfileCreated, base::Owned(std::move(pending))));
+  for (ProfileAttributesEntry* entry : storage.GetAllProfilesAttributes()) {
+    if (before.contains(entry->GetPath())) {
+      continue;
+    }
+    const std::string found = entry->GetPath().BaseName().AsUTF8Unsafe();
+    // Listed first: only Koan's profiles may be omitted without being
+    // ephemeral (the patch to profile_attributes_entry.cc).
+    {
+      ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+      if (!AddProfile(update.Get(), found, trimmed, Palette())) {
+        DeleteUnlisted(entry->GetPath());
+        return std::nullopt;
+      }
+    }
+    entry->SetIsOmitted(true);
+    *dir = found;
+    return found;
+  }
+  return std::nullopt;
+}
+
+bool RenameProfile(std::string_view dir, std::u16string_view name) {
+  {
+    ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+    if (!real_profiles::RenameProfile(update.Get(), dir, name)) {
+      return false;
+    }
+  }
+  // Chromium's own name for it too (its folder's shortcuts, chrome://
+  // pages that name the profile).
+  if (ProfileAttributesEntry* entry = EntryOf(dir)) {
+    entry->SetLocalProfileName(
+        std::u16string(base::TrimWhitespace(name, base::TRIM_ALL)),
+        /*is_default_name=*/false);
+  }
+  return true;
+}
+
+bool SetProfileColor(std::string_view dir, tab_groups::TabGroupColorId color) {
+  if (!std::ranges::contains(Palette(), color)) {
+    return false;
+  }
+  ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+  return real_profiles::SetProfileColor(update.Get(), dir, color);
+}
+
+bool ClearProfileData(std::string_view dir, base::OnceClosure done) {
+  Profile* profile = GetLoadedProfile(dir);
+  if (!profile) {
+    return false;
+  }
+  content::BrowsingDataRemover* remover = profile->GetBrowsingDataRemover();
+  remover->RemoveAndReply(
+      base::Time(), base::Time::Max(),
+      chrome_browsing_data_remover::IMPORTANT_SITES_DATA_TYPES,
+      chrome_browsing_data_remover::ALL_ORIGIN_TYPES,
+      new ClearObserver(remover, std::move(done)));
+  return true;
+}
+
+bool DeleteProfile(std::string_view dir) {
+  if (!FindProfile(dir)) {
+    return false;
+  }
+  {
+    ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+    RemoveProfile(update.Get(), dir);
+  }
+  const base::FilePath path = PathOf(dir);
+  // Chromium's deletion holds the profile while it deletes it.
+  KeepAlives().erase(path);
+  g_browser_process->profile_manager()
+      ->GetDeleteProfileHelper()
+      .MaybeScheduleProfileForDeletion(path, base::DoNothing(),
+                                       ProfileMetrics::DELETE_PROFILE_SETTINGS);
+  return true;
+}
+
+std::unique_ptr<ChromeBrowserMainExtraParts> CreateMainParts() {
+  return std::make_unique<RealProfilesMainParts>();
+}
+
+}  // namespace koan::real_profiles

@@ -27,6 +27,7 @@ BASE_FEATURE(kKoanNewTab, base::FEATURE_ENABLED_BY_DEFAULT);
 BASE_FEATURE(kKoanSpaceExtensions, base::FEATURE_ENABLED_BY_DEFAULT);
 BASE_FEATURE(kKoanManifestV2Extensions, base::FEATURE_ENABLED_BY_DEFAULT);
 BASE_FEATURE(kKoanBuiltInUBlockOrigin, base::FEATURE_ENABLED_BY_DEFAULT);
+BASE_FEATURE(kKoanRealProfiles, base::FEATURE_DISABLED_BY_DEFAULT);
 
 bool IsSidebarEnabled() {
   return base::FeatureList::IsEnabled(kKoanSidebar);
@@ -78,6 +79,10 @@ bool AreManifestV2ExtensionsAllowed() {
 
 bool IsBuiltInUBlockOriginEnabled() {
   return base::FeatureList::IsEnabled(kKoanBuiltInUBlockOrigin);
+}
+
+bool IsRealProfilesEnabled() {
+  return base::FeatureList::IsEnabled(kKoanRealProfiles);
 }
 
 bool IsGlanceActivationClick(bool ctrl, bool shift, bool alt, bool meta) {

@@ -210,6 +210,7 @@ void RegisterLocalStatePrefDefaults(PrefRegistrySimple* registry) {
   registry->RegisterTimePref(kUpdatesLatestCommitTimeObsolete, base::Time());
   registry->RegisterStringPref(kUpdatesNotifiedCommitObsolete, "");
   registry->RegisterBooleanPref(kAgentControlEnabled, AgentReadyByDefault());
+  registry->RegisterListPref(kRealProfiles);
   registry->RegisterIntegerPref(kAgentControlMaxLeasedTabs,
                                 agent::kLeasedTabsLimit.default_value);
   registry->RegisterBooleanPref(kAgentControlLowPowerHalves, true);
