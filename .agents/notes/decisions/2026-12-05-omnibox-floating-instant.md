@@ -25,8 +25,10 @@ values in AGENTS.md:
   mode, as in Chrome's omnibox. The core uses Chromium's `RealboxHandler` with keyword mode turned on
   (`src/browser/koan_searchbox_handler.cc`, a subclass, since upstream enables it only in its Views-bound
   `WebuiOmniboxHandler`); the shell's searchbox keeps keyword mode itself and sends the keyword with each query.
-  Tab that enters no keyword moves through the results (Shift+Tab back), so focus never leaves the bar. Missing: the
-  bar shows no chip for the active engine while in keyword mode.
+  Tab that enters no keyword moves through the results (Shift+Tab back), so focus never leaves the bar. In keyword mode
+  the bar shows upstream's chip (`cr-searchbox-input`'s `inputKeywordModel`): "Search Microsoft Bing" in the
+  floating bar, the keyword ("bing.com") in the narrow sidebar bar. Narrow rows cut the description before the
+  query (`shell/src/searchbox_rows.ts`).
 - An edit in progress survives the page loading or retitling (Webium overwrote it on every tab update); closing the
   bar drops what was typed and shows the address again.
 

@@ -21,6 +21,7 @@ export function getHtml(this: WebuiBrowserSearchboxElement) {
       searchbox-aria-description="${this.searchboxAriaDescription}"
       searchbox-icon="${this.searchboxIcon_}"
       .selectedMatch="${this.selectedMatch}"
+      .inputKeywordModel="${this.chipKeywordModel_()}"
       ?input-has-matches="${this.hasMatches()}"
       @focusin="${this.onInputFocusin_}"
       @searchbox-input-text-updated="${this.onSearchboxInputTextUpdated_}"

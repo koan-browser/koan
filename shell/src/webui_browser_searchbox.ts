@@ -15,7 +15,7 @@ import {WebUiListenerMixinLit} from '//resources/cr_elements/web_ui_listener_mix
 import {loadTimeData} from '//resources/js/load_time_data.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
-import type {AutocompleteResult, PageCallbackRouter, PageHandlerInterface} from '//resources/mojo/components/omnibox/browser/searchbox.mojom-webui.js';
+import type {AutocompleteResult, InputKeywordModel, PageCallbackRouter, PageHandlerInterface} from '//resources/mojo/components/omnibox/browser/searchbox.mojom-webui.js';
 import {SelectionLineState} from '//resources/mojo/components/omnibox/browser/searchbox.mojom-webui.js';
 import {mojoTimeTicks} from '//resources/cr_components/searchbox/utils.js';
 
@@ -356,6 +356,17 @@ export class WebuiBrowserSearchboxElement extends
       }));
     }
     return handled;
+  }
+
+  // Keyword mode's chip: the engine's name ("Search Microsoft Bing") in the
+  // floating bar; in the sidebar's narrow pill, its keyword ("bing.com"), so
+  // the query keeps room.
+  protected chipKeywordModel_(): InputKeywordModel|null {
+    const model = this.inputKeywordModel;
+    if (!model || this.parentElement?.hasAttribute('popover')) {
+      return model;
+    }
+    return {...model, displayText: model.keyword};
   }
 
   // Commands ----------------------------------------------------------------

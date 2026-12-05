@@ -17,6 +17,12 @@ rowSheet.replaceSync(`
     margin-inline-end: 0;
     border-radius: var(--koan-radius-row);
   }
+  /* The query keeps its room in a narrow row; the description ("- Microsoft
+     Bing Search") is cut first. Title-and-URL rows keep upstream's split. */
+  #primaryText {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
   /* Upstream shows it with a more specific selector. */
   #focusIndicator {
     display: none !important;
