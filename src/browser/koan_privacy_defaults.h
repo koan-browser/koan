@@ -9,14 +9,17 @@ class PrefRegistrySimple;
 
 namespace koan {
 
-// Koan's privacy defaults for a profile: Safe Browsing off, and no saving of
-// passwords, addresses, cards or form entries unless the user turns it on.
-// Defaults only: the user's own choice in Settings and enterprise policy
-// still win. Decision:
+// Koan's privacy defaults for a profile: Safe Browsing off, no saving of
+// passwords, addresses, cards or form entries unless the user turns it on,
+// Brave Search as the search engine, and about:blank instead of the new tab
+// page. Defaults only: the user's own choice in Settings and enterprise policy
+// still win. Decisions:
 // .agents/notes/decisions/2026-12-05-safe-browsing-passwords-off.md
+// .agents/notes/decisions/2026-12-06-owner-answers-shell-base.md
 //
-// Called at the end of chrome's RegisterProfilePrefs(), after upstream has
-// registered every pref it changes.
+// Called at the end of the profile's RegisterProfilePrefs()
+// (chrome/browser/profiles/pref_service_builder_utils.cc), after upstream and
+// every keyed service have registered the prefs it changes.
 void SetPrivacyPrefDefaults(PrefRegistrySimple* registry);
 
 }  // namespace koan

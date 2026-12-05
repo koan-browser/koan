@@ -158,8 +158,9 @@ source_set("find_bar") {
 }
 
 # Privacy defaults for a profile: Safe Browsing off, no saving of passwords
-# or autofill data unless the user turns it on. Called from chrome's
-# RegisterProfilePrefs().
+# or autofill data unless the user turns it on, Brave Search, no new tab
+# page. Called from the profile's RegisterProfilePrefs()
+# (chrome/browser/profiles/pref_service_builder_utils.cc).
 source_set("privacy_defaults") {
   sources = [
     "koan_privacy_defaults.cc",
@@ -167,9 +168,11 @@ source_set("privacy_defaults") {
   ]
   deps = [
     "//base",
+    "//chrome/common:constants",
     "//components/autofill/core/common",
     "//components/password_manager/core/common",
     "//components/prefs",
     "//components/safe_browsing/core/common:safe_browsing_prefs",
+    "//components/search_engines",
   ]
 }

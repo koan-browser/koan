@@ -25,6 +25,10 @@ ffmpeg_branding = "Chrome"
 # Ship stable feature defaults, not Chromium's experiment config (which, for
 # example, turns on the WebUI toolbar).
 disable_fieldtrial_testing_config = true
+# Brave Search is the default search engine (a pref default,
+# src/browser/koan_privacy_defaults.cc); Chromium's search engine choice
+# screen (EEA) would ask again on first start. Android's setting.
+choice_screen_in_chrome = false
 # Widevine DRM (issue #315). The CDM itself is Google's: Chromium can't bundle
 # it unbranded, so the component updater downloads it into the profile's
 # WidevineCdm/ on first run (chrome://components). Host verification makes

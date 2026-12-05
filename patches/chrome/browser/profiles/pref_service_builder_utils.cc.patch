@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/profiles/pref_service_builder_utils.cc b/chrome/browser/profiles/pref_service_builder_utils.cc
+index 8986f4d47cc58ab13493cbafea52e91673e25144..24962291e09056a15e90cb32b899ace33f20c5f0 100644
+--- a/chrome/browser/profiles/pref_service_builder_utils.cc
++++ b/chrome/browser/profiles/pref_service_builder_utils.cc
+@@ -36,6 +36,7 @@
+ #include "components/sync_preferences/pref_service_syncable.h"
+ #include "components/variations/service/variations_service.h"
+ #include "content/public/browser/network_service_instance.h"
++#include "koan/browser/koan_privacy_defaults.h"
+ #include "services/preferences/public/mojom/tracked_preference_validation_delegate.mojom.h"
+ #include "ui/base/l10n/l10n_util.h"
+ 
+@@ -77,6 +78,9 @@ void RegisterProfilePrefs(bool is_signin_profile,
+       pref_registry);
+   BrowserContextDependencyManager::GetInstance()
+       ->RegisterProfilePrefsForServices(pref_registry);
++
++  // Koan: its profile pref defaults, after every profile pref is registered.
++  koan::SetPrivacyPrefDefaults(pref_registry);
+ }
+ 
+ std::unique_ptr<sync_preferences::PrefServiceSyncable> CreateProfilePrefService(

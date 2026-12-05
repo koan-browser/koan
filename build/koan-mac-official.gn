@@ -63,6 +63,10 @@ ffmpeg_branding = "Chrome"
 # Ship stable feature defaults, not Chromium's experiment config (which, for
 # example, turns on the WebUI toolbar).
 disable_fieldtrial_testing_config = true
+# Brave Search is the default search engine (a pref default,
+# src/browser/koan_privacy_defaults.cc); Chromium's search engine choice
+# screen (EEA) would ask again on first start. Android's setting.
+choice_screen_in_chrome = false
 
 # Widevine, as in build/koan-mac.gn (issue #315). Official builds fail when
 # Google's signing cert is missing unless this is set; Koan's placeholder
