@@ -17,6 +17,7 @@
 #include "base/functional/bind.h"
 #include "base/run_loop.h"
 #include "base/strings/strcat.h"
+#include "base/strings/string_util.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/values.h"
@@ -289,13 +290,21 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   ASSERT_TRUE(window);
   EXPECT_EQ(host(), window->GetProfile());
   // Its new tab page is the window's Space's empty tab, the host's until #752
-  // (#750), and the Space shown is the profile's.
+  // (#750), and the window has a Space of the profile. (Which Space it shows
+  // is window sync's once the window joins it.)
   EXPECT_TRUE(base::test::RunUntil([&] {
     KoanWorkspaceController* spaces = GetSpaces(window);
-    const std::optional<tab_groups::TabGroupId> active =
-        spaces ? spaces->GetActiveSpace() : std::nullopt;
-    return active && spaces->GetSpaceProfile(*active) == dir;
-  }));
+    if (!spaces) {
+      return false;
+    }
+    for (const KoanWorkspaceController::SpaceInfo& space :
+         spaces->GetSpaces()) {
+      if (space.profile == dir) {
+        return true;
+      }
+    }
+    return false;
+  })) << base::JoinString(SpaceNames(window), u",");
   EXPECT_EQ(0u, NormalWindows(work));
 }
 
