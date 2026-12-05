@@ -147,6 +147,9 @@ constexpr Group kGroups[] = {
      "With workspaces, you can have multiple browsing sessions at once!"},
     {"pinned-tabs", "tabs", "Pinned Tabs", "General settings for pinned tabs",
      "Manage additional behavior of pinned tabs"},
+    // Shown inside the page's own Profiles section (renderProfiles() in
+    // koan_settings_page.js), under the profiles.
+    {"profiles", "tabs", "Profiles", "Profiles", ""},
     // Chromium's (under Appearance before #685): Firefox keeps the same
     // switches in General > Tabs and Browsing.
     {"browsing", "tabs", "Browsing", "Tabs, windows and pages",
@@ -725,6 +728,14 @@ constexpr Row kRows[] = {
      .label = "Links from other apps open in",
      .options = kExternalLinkTargets,
      .note = kExternalLinkTargetsNote},
+    // Arc's bypass of its ConfirmInterProfileMoveDialog (#756).
+    {.group = "profiles",
+     .control = Control::kCheckbox,
+     .pref = prefs::kAskBeforeProfileMove,
+     .label = "Ask before moving a tab to a Space with another profile",
+     .is_available = features::IsWorkspacesEnabled,
+     .note = "The tab reopens in that profile, so you might get logged out "
+             "or lose your progress in it."},
     {.group = "pinned-tabs",
      .control = Control::kCheckbox,
      .pref = prefs::kPinnedTabRestoreToPinnedUrl,

@@ -150,8 +150,11 @@ class KoanQuickWindowController : public ui::AcceleratorTarget,
   void ShowMoveMenu(ui::mojom::MenuSourceType source_type);
   // Moves the page (the same WebContents: no reload, its state kept) to
   // `space` of the window that has it, or to the most recent window's most
-  // recent Space for none; shows it there and closes this window.
-  void MoveToSpace(std::optional<tab_groups::TabGroupId> space);
+  // recent Space for none; shows it there and closes this window. Into a
+  // Space of another profile, where it reopens, after Arc's question (#756),
+  // over this window (`confirmed` then); Cancel leaves it here.
+  void MoveToSpace(std::optional<tab_groups::TabGroupId> space,
+                   bool confirmed = false);
   void Close();
 
   views::Widget* buttons_widget() const { return buttons_.get(); }

@@ -445,6 +445,12 @@ KoanTabState* GetTabState(content::WebContents* contents) {
   return data ? &data->state() : nullptr;
 }
 
+void CopyTabState(content::WebContents* from, content::WebContents* to) {
+  if (KoanTabState* state = GetTabState(from)) {
+    GetOrCreateTabState(to) = *state;
+  }
+}
+
 KoanTabState* GetTabState(const tabs::TabInterface* tab) {
   return tab ? GetTabState(tab->GetContents()) : nullptr;
 }

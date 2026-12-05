@@ -95,13 +95,14 @@ of its profile still don't come back after a restart until #752.
 | Window sync's placeholder (`koan_window_sync_items.cc`) | Koan code | made in the live page's profile, so the swap passes `TabModel::DiscardContents()`'s check (the audit's crash row 2; restoring one with no live page into its profile is #752) |
 | Glance, the quick window | Koan code | `ProfileForSpaceTab()`; Glance in its tab's profile |
 | `OpenTabHelper::OpenTab()` (`chrome.tabs.create`) | **hook** (new patch, 4 lines) | `PlaceExtensionTab()`: a Space of the extension's profile |
-| #744's reopen in place (`ReopenInSpaceProfile()`, its catch-all `MatchTabsToSpaceProfiles()`) | Koan code | it swaps in contents of the tab's own profile, so `MustReopenInSpaceProfile()` is false for a tab of another real profile than its Space's (`ProfileForSpaceTab()`): no swap across profiles (`TabModel::DiscardContents()`'s check), and no host container partition made inside a real profile. Containers still reopen within the host. Moving across profiles is #756's |
+| #744's reopen in place (`ReopenInSpaceProfile()`, its catch-all `MatchTabsToSpaceProfiles()`) | Koan code | it swaps in contents of the tab's own profile, so `MustReopenInSpaceProfile()` is false for a tab of another real profile than its Space's (`ProfileForSpaceTab()`): no swap across profiles (`TabModel::DiscardContents()`'s check), and no host container partition made inside a real profile. Containers still reopen within the host. Moving across profiles is #756's. **Since #756:** a tab of another real profile than its Space's reopens across, as a new tab in its place (insert + `DetachAndDeleteWebContentsAt()`, never a swap), also from the catch-all; see `space-containers.md`, "Arc's question, and moves across real profiles (#756)" |
 
 Left for the other issues, with their seams: the session (P tabs restored into
 the host after a restart; fixed in step 5, #752), the toolbar's extensions on a P tab (#753),
 the tabs API's view of windows (a P extension's background page finds no
 window, #754), and moving a tab to a Space of
-another profile, also by a route or a quick window's Move (#756).
+another profile, also by a route or a quick window's Move (#756, done:
+`space-containers.md`).
 
 ## Step 3: the window's UI follows the active Space's profile (#755)
 

@@ -92,15 +92,14 @@ KoanSpaceMenu::KoanSpaceMenu(KoanWorkspaceController* controller,
     model_.AddItem(kEditTheme, u"Theme\u2026");
   }
   // Zen's Set Profile (its containers, #318): the Space's tabs reopen in the
-  // profile picked (#744), after asking if one would lose what it holds.
-  // With kKoanRealProfiles, Koan's real profiles (#749).
+  // profile picked (#744), after Arc's question (#756). With
+  // kKoanRealProfiles, Koan's real profiles (#749).
   const bool real = real_profiles::IsEnabled();
   profile_menu_ = std::make_unique<KoanSpaceProfileMenu>(
       controller_->browser_view()->browser(),
       real ? controller_->GetSpaceProfile(space_)
            : controller_->GetSpaceContainer(space_),
-      base::BindRepeating(real ? &KoanWorkspaceController::SetSpaceProfile
-                               : &KoanWorkspaceController::ChangeSpaceProfile,
+      base::BindRepeating(&KoanWorkspaceController::ChangeSpaceProfile,
                           controller_->GetWeakPtr(), space_));
   model_.AddSubMenu(kSetProfile, u"Set Profile", profile_menu_->model());
   // The extensions that are off in its profile (#473).

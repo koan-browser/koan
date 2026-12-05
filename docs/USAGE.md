@@ -674,9 +674,18 @@ belongs to a Space, and new tabs open in the active one.
   history; a `window.open()` tab a route sends there reloads with its
   page, and loses its link to the page that opened it. A blank page
   (about:blank) becomes a new tab page there. Changing a Space's
-  profile (Set Profile) reloads its tabs in the new one; if one of them
-  holds something a reload loses (text typed into a form, media playing,
-  a camera or screen capture), Koan asks first. Settings pages (chrome://) stay where
+  profile (Set Profile) reloads its tabs in the new one. As in Arc, Koan
+  asks first ("Work uses a different profile, so the tab reopens there
+  and you might get logged out or lose your progress in it"), for Move
+  To, a drop on a Space, a split by drag, a route, the quick window's
+  Move to Space and Set Profile, and says so when a tab holds something a
+  reload loses (text typed into a form, media playing, a camera or
+  screen capture). Cancel leaves the tab where it was. Tick **Don't ask
+  again** to stop asking, and turn it back on with Settings > Tab
+  Management > Profiles > **Ask before moving a tab to a Space with
+  another profile**. New tabs, tabs coming back after a restart, and a
+  tab that lands in such a Space some other way (a folder moved there,
+  another window's move) reopen without asking. Settings pages (chrome://) stay where
   they opened. Bookmarks, passwords, autofill, site permissions,
   extensions and downloads stay shared. History is kept apart (below).
   Deleting a Space closes its tabs and keeps its profile and its data, so another Space can

@@ -697,6 +697,88 @@ chrome:// stays), and a restart (`PRE_`). Updated for the rule: `KoanSpaceContai
 OffInAProfileOnlyThere`, `KoanSpaceHistoryBrowserTest.SwitchToTabStaysInProfile`,
 `KoanEssentialsProfilesBrowserTest` (the Essentials limit).
 
+## Arc's question, and moves across real profiles (#756)
+
+Date: 2026-12-05. Tracker #742; audit rows in `profiles-arc-audit.md` ("#756").
+
+### What Arc, upstream and Zen do
+
+- **Arc** (`profiles-arc.md` §1.5) asks before a tab moves to a Space of another profile
+  (`ConfirmInterProfileMoveDialog`: "… is using a different Profile, so you might get logged out or
+  lose your progress in …") with a bypass setting, then `cloneWebContent(from:to:)` makes a new
+  WebContents in the destination profile.
+- **Upstream** has no in-place profile change: `TabModel::DiscardContents()` CHECKs that the new
+  contents has the tab's browser context (`tab_model.cc:444`), and a `TabModel`'s features are bound
+  to its profile when it is made. Moving a WebContents between `TabModel`s of different profiles is
+  what `TabDragController` does between windows; Koan's windows are all the host's, so the only way
+  is a new tab: `InsertWebContentsAt()` + `DetachAndDeleteWebContentsAt()` (a kDeleted removal deletes the tab in its own notifications, so `DetachWebContentsAtForInsertion(kDeleted)` returns nothing to take: the first CI run crashed there).
+  `RemoveSplit()`/`RestoreSplit(id, indices, visuals)` keep a split's id and look around the swap.
+- **Zen** keeps a moved tab's container and never asks (it never reopens).
+
+### Design
+
+- **The question** (`koan_profile_move_question.{h,cc}`): a browser-modal `ui::DialogModel`
+  (title, Arc's sentence, a "Don't ask again" checkbox, Move / Cancel; Esc is Cancel). An OK with
+  the box ticked turns `koan.workspaces.ask_before_profile_move` (`prefs::kAskBeforeProfileMove`,
+  on by default) off, Arc's bypass; Settings > Tab Management > Profiles has the row to turn it on
+  again (the "profiles" settings group, drawn inside the page's own Profiles section).
+- **When** (`KoanWorkspaceController::AsksBeforeMove()` / `ConfirmMoveToSpace()`): one of the tabs a
+  user moves would reopen in the target Space (`koan::MustReopenInSpaceProfile(tab, space_profile,
+  space_container)`, the rule of #744 against a Space the tab isn't in yet) and the pref is on. The
+  question is shown from a task (never inside a menu's or a tab drag's callbacks); the move runs on
+  Move only if the Space is still there. Cancel changes nothing: the tabs are not moved before the
+  answer. Paths: Move To (`koan_move_to_space.cc`), a drop on a Space and a split by drag
+  (`KoanTabDrag::Drop()`: the tabs go back to where the drag started, `RestoreOrigin()`, and the drop
+  is replayed on Move, `DropInSpaceConfirmed()`), a route (`KoanSpaceRouting::RouteTab()`, which in
+  practice is `window.open()`'s tab: every other routed tab is made in its Space's profile), the
+  quick window's Move to Space (the question shows over the quick window) and Set Profile
+  (`ChangeSpaceProfile()`, both modes; the old "loses what it holds" question is now a sentence of
+  this one).
+- **Never asked:** new tabs (made in their Space's profile, #750), restores, and
+  `MatchTabsToSpaceProfiles()`'s repairs (folders, a tab from another window, upstream's group API,
+  window sync). Window sync only mirrors a move that was asked about in the window it was made in;
+  asking again in every other window would ask once per window.
+- **Across real profiles** (`ReopenInSpaceProfile()`, flag on): `MustReopenInSpaceProfile()` now says
+  yes for a tab of another real profile than its Space's (`SpaceTabFacts::other_profile`), unless
+  either profile isn't hosted (being deleted, or shutting down). The new WebContents is made in the
+  Space's profile (and the host's container for a Default Space that still has one), with the
+  serialized history as before; `ReplaceAcrossProfiles()` inserts it at the tab's index in its Space
+  (active if the old one was), deletes the old tab, puts the split back, and restores the selection.
+  Koan's per-tab state travels with it: the session data (folder token, window sync item, the Space's
+  data) and `KoanTabState` (`CopyTabState()`: pinned to its Space, label, icon), so the folder
+  controller and pinned tabs take the new tab as theirs. The old tab's Koan session data is cleared
+  first, so window sync doesn't take its delete for a close. `ReopenTabInSpaceProfile()` returns the
+  tab in the old one's place; callers that hold tabs (Move To, routing, the Space's last active tab)
+  use it. Routing skips a reopened tab (`WasReopenedInSpace()`).
+- **Not a tab on its way** (`SetAwaitingSpace()`): a new tab a route sends on, or a tab of a real
+  profile that #775's placement (`PlaceTabSoon()`: windows.create, Open in Koan, a new window) puts in
+  a Space of its profile once the window has its Spaces, is left alone by the repair until then.
+  Without it, CI showed the repair reopening such tabs in the Space they only passed through.
+- **Set Profile with real profiles** (`SetSpaceProfile()`) reopens the Space's tabs now (kReopen);
+  deleting a profile passes kKeep (its tabs close next).
+
+### Costs and decisions
+
+- Across profiles the tab is a new tab: extensions see `tabs.onRemoved` + `tabs.onCreated` (not
+  `onReplaced`), and the old page's beforeunload doesn't run (the question said so, as a discard).
+- A Space whose profile was just made (New Profile… in Set Profile) isn't loaded yet when the
+  question would be decided, so it doesn't ask; its tabs reopen when the profile has loaded (the
+  update's repair).
+- A tab dragged in from another window into a Space of another profile is repaired without asking
+  (upstream's `TabDragController` owns that drop; a Cancel would have to send it back to a window
+  that may be gone).
+
+### Tests
+
+`SpaceTabProfileTest.OnlyAUserTabInAnotherPartitionReopens` (`other_profile`);
+`KoanProfileMoveBrowserTest` (containers: Move To with Cancel and Move, back/forward and cookies,
+"Don't ask again" across a restart (`PRE_`), a drop, a split by drag, a route, the quick window, no
+question for new tabs, repairs or an empty Space's Set Profile); `KoanProfileMoveRealBrowserTest`
+(real profiles: Move To there and back with cookies, history and a discard, Set Profile keeping
+pinned, folder, split, selection and index, a drop, the repair, the quick window);
+`KoanRealProfileTabsBrowserTest.MovesAcrossProfilesReopenInANewTab`; updated
+`KoanSpaceProfileTabsBrowserTest.{SetProfileReopensEveryTabInPlace,SetProfileAsksFirstWhenATabHoldsState,RoutedTabsAreInTheRoutesProfile}`.
+
 ## The first page after a start (#776)
 
 Date: 2026-12-05. Reported as "right after a start on about:blank, a Space's first tab shares another

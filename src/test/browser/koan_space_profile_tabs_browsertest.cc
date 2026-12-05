@@ -23,7 +23,6 @@
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
-#include "chrome/browser/ui/simple_message_box_internal.h"
 #include "chrome/browser/ui/tabs/split_tab_metrics.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -402,10 +401,12 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
       [&] { return linked_tab->GetGroup() == work_space; }));
   EXPECT_EQ(linked, linked_tab->GetContents());
 
-  // window.open(): routed on its first navigation, and reopened in Work.
+  // window.open(): routed on its first navigation, after Arc's question
+  // (#756: it shares its opener's profile), and reopened in Work.
   const int count = tab_strip()->count();
   ASSERT_TRUE(content::ExecJs(opener->GetContents(),
                               "window.open('/title1.html?routed=popup');"));
+  ASSERT_TRUE(AnswerProfileMoveQuestion(ProfileMoveAnswer::kMove));
   tabs::TabInterface* popup = nullptr;
   ASSERT_TRUE(base::test::RunUntil([&] {
     if (tab_strip()->count() <= count) {
@@ -499,7 +500,9 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
   }
   EXPECT_EQ(0, spaces_->CountTabsLosingState(space, work));
 
+  // (After Arc's question, #756.)
   spaces_->ChangeSpaceProfile(space, work);
+  ASSERT_TRUE(AnswerProfileMoveQuestion(ProfileMoveAnswer::kMove));
   EXPECT_EQ(work, spaces_->GetSpaceContainer(space));
   for (size_t i = 0; i < all.size(); ++i) {
     EXPECT_EQ(work, ProfileOf(all[i])) << i;
@@ -524,6 +527,7 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
 
   // Back to Default: the default profile's cookie, and its history.
   spaces_->ChangeSpaceProfile(space, std::string());
+  ASSERT_TRUE(AnswerProfileMoveQuestion(ProfileMoveAnswer::kMove));
   EXPECT_TRUE(ShowsProfile(with_history, "", "who=default"));
   with_history->GetContents()->GetController().GoBack();
   ASSERT_TRUE(content::WaitForLoadStop(with_history->GetContents()));
@@ -531,10 +535,11 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
   EXPECT_EQ("", ProfileOf(with_history));
 }
 
-// Set Profile asks first when a tab would lose what it holds (here a camera
-// capture; also unsaved form input, media playing, ...): nothing changes
-// until the answer is yes. A DevTools client attached to it (agent control,
-// automation, this test's own harness) isn't a reason.
+// Set Profile asks first (Arc's question, #756) and says when a tab would
+// lose what it holds (here a camera capture; also unsaved form input, media
+// playing, ...): nothing changes until the answer is Move. A DevTools client
+// attached to it (agent control, automation, this test's own harness) isn't
+// such a reason.
 IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
                        SetProfileAsksFirstWhenATabHoldsState) {
   const std::string work = AddProfile(u"Work");
@@ -559,15 +564,17 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
 
   // The question shows: nothing changed yet.
   spaces_->ChangeSpaceProfile(space, work);
-  base::RunLoop().RunUntilIdle();
+  ASSERT_TRUE(ProfileMoveQuestionShows());
   EXPECT_EQ("", spaces_->GetSpaceContainer(space));
   EXPECT_EQ(busy_contents, busy->GetContents());
   EXPECT_EQ("", ProfileOf(busy));
+  ASSERT_TRUE(AnswerProfileMoveQuestion(ProfileMoveAnswer::kCancel));
+  EXPECT_EQ("", spaces_->GetSpaceContainer(space));
+  EXPECT_EQ(busy_contents, busy->GetContents());
 
-  // Yes.
-  chrome::internal::g_should_skip_message_box_for_test = true;
+  // Change Profile.
   spaces_->ChangeSpaceProfile(space, work);
-  chrome::internal::g_should_skip_message_box_for_test = false;
+  ASSERT_TRUE(AnswerProfileMoveQuestion(ProfileMoveAnswer::kMove));
   EXPECT_EQ(work, spaces_->GetSpaceContainer(space));
   EXPECT_EQ(work, ProfileOf(busy));
 }

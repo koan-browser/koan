@@ -298,6 +298,18 @@ TEST(SpaceTabProfileTest, OnlyAUserTabInAnotherPartitionReopens) {
   // A deleted profile's tab is closing.
   EXPECT_FALSE(MustReopenInSpaceProfile(
       {.deleted_profile = true, .tab_container = home}));
+
+  // #756, real profiles: a tab of another profile reopens even in the same
+  // (default) partition of it, unless something above keeps it.
+  EXPECT_TRUE(MustReopenInSpaceProfile({.other_profile = true}));
+  EXPECT_FALSE(
+      MustReopenInSpaceProfile({.agent = true, .other_profile = true}));
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      {.container_url = false, .other_profile = true}));
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      {.opener_waiting = true, .other_profile = true}));
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      {.deleted_profile = true, .other_profile = true}));
 }
 
 TEST(ContainerLineTest, OnlyAnotherUserContainerShows) {

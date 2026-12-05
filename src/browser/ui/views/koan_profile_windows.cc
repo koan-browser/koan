@@ -47,6 +47,7 @@
 #include "koan/browser/profiles/koan_profile_list.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
+#include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_window_sync_hooks.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
@@ -241,6 +242,9 @@ void PlaceTabSoon(base::WeakPtr<content::WebContents> contents,
                   int hops,
                   int checks = 5,
                   base::WeakPtr<BrowserWindowInterface> window = nullptr) {
+  // Until it is placed, #756's repair (MatchTabsToSpaceProfiles()) leaves it
+  // in whatever Space it is in now.
+  SetAwaitingSpace(contents.get(), true);
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE,
       base::BindOnce(
@@ -260,6 +264,8 @@ void PlaceTabSoon(base::WeakPtr<content::WebContents> contents,
                            hops - 1, checks, window);
               return;
             }
+            // Placed now, or not at all: the repair may look at it again.
+            SetAwaitingSpace(contents.get(), false);
             if (!tab) {
               if (window && show) {
                 ShowProfileSpace(window.get(), dir);

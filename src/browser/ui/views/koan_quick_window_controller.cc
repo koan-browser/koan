@@ -689,12 +689,14 @@ void KoanQuickWindowController::ExecuteCommand(int command_id,
   }
   // After the menu has gone.
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(&KoanQuickWindowController::MoveToSpace,
-                                weak_factory_.GetWeakPtr(), space));
+      FROM_HERE,
+      base::BindOnce(&KoanQuickWindowController::MoveToSpace,
+                     weak_factory_.GetWeakPtr(), space, /*confirmed=*/false));
 }
 
 void KoanQuickWindowController::MoveToSpace(
-    std::optional<tab_groups::TabGroupId> space) {
+    std::optional<tab_groups::TabGroupId> space,
+    bool confirmed) {
   if (destroying_) {
     return;
   }
@@ -708,6 +710,15 @@ void KoanQuickWindowController::MoveToSpace(
   KoanWorkspaceController* spaces = SpacesOf(home);
   if (!space && spaces) {
     space = spaces->GetActiveSpace();
+  }
+  if (!confirmed && space && spaces &&
+      spaces->AsksBeforeMove({from->GetActiveTab()}, *space)) {
+    spaces->ConfirmMoveToSpace(
+        {from->GetActiveTab()}, *space,
+        base::BindOnce(&KoanQuickWindowController::MoveToSpace,
+                       weak_factory_.GetWeakPtr(), space, /*confirmed=*/true),
+        browser_view_->GetWidget());
+    return;
   }
   TabStripModel* to = home->GetTabStripModel();
   int index = to->count();
@@ -769,7 +780,8 @@ bool KoanQuickWindowController::AcceleratorPressed(
     // Arc's Cmd+O ("Open in"): to the most recent Space at once.
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&KoanQuickWindowController::MoveToSpace,
-                                  weak_factory_.GetWeakPtr(), std::nullopt));
+                                  weak_factory_.GetWeakPtr(), std::nullopt,
+                                  /*confirmed=*/false));
     return true;
   }
   return false;

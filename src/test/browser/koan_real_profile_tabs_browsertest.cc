@@ -827,14 +827,14 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileTabsBrowserTest,
   EXPECT_EQ(Page(), page->GetLastCommittedURL());
 }
 
-// #744's reopen in place (ReopenInSpaceProfile()) swaps a tab's contents for
-// one of the same profile, so it never takes a tab across real profiles
-// (TabModel::DiscardContents() would CHECK): a Work tab moved to a Space of
-// the host, with or without a container, and a host container's tab moved to
-// Work, stay as they are, on the move and on the next Spaces update. Moving
-// a tab across profiles is #756's.
+// #756: a tab moved into a Space of another real profile reopens there, as
+// a new tab in its place (TabModel::DiscardContents() can't take another
+// profile's contents: tab_model.cc's CHECK). A Work tab moved to a Space of
+// the host, then to one with a host container, and a host container's tab
+// moved to Work, each end in the Space's profile and partition with their
+// page; a host tab moved between host Spaces still reopens in place (#744).
 IN_PROC_BROWSER_TEST_F(KoanRealProfileTabsBrowserTest,
-                       ReopenInPlaceNeverCrossesProfiles) {
+                       MovesAcrossProfilesReopenInANewTab) {
   std::string box;
   {
     ScopedListPrefUpdate update(host()->GetPrefs(), prefs::kUserContainers);
@@ -850,44 +850,58 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileTabsBrowserTest,
   ASSERT_TRUE(in_box);
   ASSERT_TRUE(content::WaitForLoadStop(in_box));
   EXPECT_EQ(host(), ProfileOf(in_box));
-  EXPECT_EQ(containers::SpaceContainerFromString(box),
-            containers::ContainerOf(in_box));
 
   spaces_->SwitchTo(office_);
   content::WebContents* in_work = OpenNewTab(Page());
   ASSERT_TRUE(in_work);
   ASSERT_TRUE(content::WaitForLoadStop(in_work));
   tabs::TabInterface* work_tab = tabs::TabInterface::GetFromContents(in_work);
-  tabs::TabInterface* box_tab = tabs::TabInterface::GetFromContents(in_box);
   // In their own Spaces, nothing to reopen.
   EXPECT_FALSE(MustReopenInSpaceProfile(work_tab, std::string()));
-  EXPECT_FALSE(MustReopenInSpaceProfile(box_tab, box));
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      tabs::TabInterface::GetFromContents(in_box), box));
 
-  // Work's tab to the Default Space, then to the boxed one.
+  // Work's tab to the Default Space (across profiles: a new tab), then to
+  // the boxed one (within the host: the same tab, reopened in place); each
+  // time active, in the host and the Space's partition there.
   for (const tab_groups::TabGroupId& to : {default_space_, boxed}) {
+    const tabs::TabHandle before = work_tab->GetHandle();
     spaces_->MoveTabsToSpace({work_tab}, to);
-    ASSERT_EQ(to, work_tab->GetGroup());
+    if (to == default_space_) {
+      EXPECT_FALSE(before.Get());
+    } else {
+      EXPECT_EQ(work_tab, before.Get());
+    }
+    work_tab = tabs()->GetActiveTab();
+    ASSERT_TRUE(work_tab);
+    EXPECT_EQ(to, work_tab->GetGroup());
+    EXPECT_EQ(host(), ProfileOf(work_tab->GetContents()));
+    EXPECT_EQ(
+        containers::SpaceContainerFromString(spaces_->GetSpaceContainer(to)),
+        containers::ContainerOf(work_tab->GetContents()));
     EXPECT_FALSE(
         MustReopenInSpaceProfile(work_tab, spaces_->GetSpaceContainer(to)));
-    EXPECT_FALSE(spaces_->ReopenTabInSpaceProfile(work_tab));
+    ASSERT_TRUE(content::WaitForLoadStop(work_tab->GetContents()));
+    EXPECT_EQ(Page(), work_tab->GetContents()->GetLastCommittedURL());
+    // The next updates leave it.
     content::RunAllTasksUntilIdle();
-    EXPECT_EQ(in_work, work_tab->GetContents());
-    EXPECT_EQ(work(), ProfileOf(work_tab->GetContents()));
+    EXPECT_EQ(work_tab, tabs()->GetActiveTab());
   }
 
-  // The host container's tab to Work: not reopened in the host's default
-  // partition, nor swapped into Work.
+  // The host container's tab to Work: in Work's profile.
+  tabs::TabInterface* box_tab = tabs::TabInterface::GetFromContents(in_box);
   spaces_->MoveTabsToSpace({box_tab}, office_);
-  ASSERT_EQ(office_, box_tab->GetGroup());
-  EXPECT_FALSE(MustReopenInSpaceProfile(box_tab, std::string()));
-  content::RunAllTasksUntilIdle();
-  EXPECT_EQ(in_box, box_tab->GetContents());
-  EXPECT_EQ(host(), ProfileOf(box_tab->GetContents()));
-  EXPECT_EQ(containers::SpaceContainerFromString(box),
-            containers::ContainerOf(box_tab->GetContents()));
+  box_tab = tabs()->GetActiveTab();
+  ASSERT_TRUE(box_tab);
+  EXPECT_EQ(office_, box_tab->GetGroup());
+  EXPECT_EQ(work(), ProfileOf(box_tab->GetContents()));
+  EXPECT_EQ(std::nullopt, containers::ContainerOf(box_tab->GetContents()));
+  ASSERT_TRUE(content::WaitForLoadStop(box_tab->GetContents()));
+  EXPECT_EQ(Page("/title2.html"),
+            box_tab->GetContents()->GetLastCommittedURL());
 
-  // A host tab moved between host Spaces still reopens in place, as #744 has
-  // it: into the boxed Space's container.
+  // A host tab moved between host Spaces still reopens in place, as #744
+  // has it: into the boxed Space's container.
   spaces_->SwitchTo(default_space_);
   content::WebContents* plain = OpenNewTab(Page("/title3.html"));
   ASSERT_TRUE(plain);

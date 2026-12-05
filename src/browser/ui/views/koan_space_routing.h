@@ -69,10 +69,15 @@ class KoanSpaceRouting {
  private:
   class FirstNavigationWatcher;
 
+  // Moves the tab to the Space a route sends `url` to. One that would reopen
+  // in another profile there (window.open()'s, which shares its opener's)
+  // goes after Arc's question (#756), `confirmed` then; Cancel leaves it in
+  // its Space.
   void RouteTab(tabs::TabHandle handle,
                 const GURL& url,
                 bool from_external,
-                tabs::TabHandle previous);
+                tabs::TabHandle previous,
+                bool confirmed);
   void OnFirstNavigation(content::WebContents* contents, const GURL& url);
   void StopWatching(content::WebContents* contents);
   std::optional<tab_groups::TabGroupId> SpaceNamed(

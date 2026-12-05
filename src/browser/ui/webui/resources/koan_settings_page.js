@@ -247,6 +247,10 @@ function renderGroups(pane, query) {
   const out = [];
   let section = null;
   for (const group of settings.groups.filter(g => g.pane === pane.id)) {
+    // In the Profiles section (renderProfiles()).
+    if (group.id === 'profiles') {
+      continue;
+    }
     let rows = rowsOf(group);
     if (query && !matches(query, group.header, group.description, group.section)) {
       rows = rows.filter(row => matches(query, row.label,
@@ -1095,11 +1099,15 @@ function renderNewProfile() {
 }
 
 function renderProfiles(query) {
+  // The section's settings (the "profiles" group's rows: Ask before moving
+  // a tab to a Space with another profile, #756).
+  const settingRows = rowsOf({id: 'profiles'});
   if (!profiles ||
       (query && !matches(query, 'profiles', 'containers', 'cookies',
                          'site data', 'logins', 'delete profile',
                          'extensions off',
-                         ...profiles.profiles.map(p => p.name)))) {
+                         ...profiles.profiles.map(p => p.name),
+                         ...settingRows.map(row => row.label)))) {
     return [];
   }
   const status = h('span', {
@@ -1131,6 +1139,7 @@ function renderProfiles(query) {
                                       'Profile… in a Space’s Set Profile ' +
                                       'menu.')]),
       ...(real ? [renderNewProfile()] : []),
+      ...settingRows.map(renderRow),
       h('div', {class: 'row theme-paste'},
         h('div', {class: 'theme-actions'}, status)))];
 }

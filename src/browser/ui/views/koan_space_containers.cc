@@ -4,6 +4,7 @@
 
 #include "koan/browser/ui/views/koan_space_containers.h"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
@@ -13,6 +14,7 @@
 
 #include "base/functional/bind.h"
 #include "base/logging.h"
+#include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
@@ -26,7 +28,10 @@
 #include "components/prefs/pref_service.h"
 #include "components/sessions/content/content_serialized_navigation_builder.h"
 #include "components/sessions/core/serialized_navigation_entry.h"
+#include "components/split_tabs/split_tab_id.h"
+#include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tab_groups/tab_group_id.h"
+#include "components/tabs/public/split_tab_data.h"
 #include "components/tabs/public/tab_group.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_controller.h"
@@ -46,6 +51,7 @@
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switch_to_tab.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
+#include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
@@ -74,27 +80,49 @@ bool IsContainerUrl(const GURL& url) {
          url == GURL(chrome::kChromeUINewTabURL);
 }
 
-// The container a tab was reopened in (ReopenInSpaceProfile()). A tab that
-// is still in another one is never reopened in it again: whatever kept it
-// out would do so each time, and every update would reload it.
+// The profile and container a tab was reopened in (ReopenInSpaceProfile()).
+// A tab that is still in another one is never reopened in it again: whatever
+// kept it out would do so each time, and every update would reload it.
 class ReopenedInSpace : public content::WebContentsUserData<ReopenedInSpace> {
  public:
   ~ReopenedInSpace() override = default;
 
-  const std::string& container() const { return container_; }
+  bool Is(const Profile* profile, const std::string& container) const {
+    return profile == profile_ && container == container_;
+  }
   // Whether the mismatch was logged already.
   bool logged = false;
 
  private:
   friend WebContentsUserData;
-  ReopenedInSpace(content::WebContents* contents, std::string container)
-      : WebContentsUserData(*contents), container_(std::move(container)) {}
+  ReopenedInSpace(content::WebContents* contents,
+                  const Profile* profile,
+                  std::string container)
+      : WebContentsUserData(*contents),
+        profile_(profile),
+        container_(std::move(container)) {}
   WEB_CONTENTS_USER_DATA_KEY_DECL();
 
+  // Compared only, never used: a profile outlives its tabs.
+  const raw_ptr<const Profile, DisableDanglingPtrDetection> profile_;
   const std::string container_;
 };
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(ReopenedInSpace);
+
+// SetAwaitingSpace()'s mark.
+class AwaitingSpace : public content::WebContentsUserData<AwaitingSpace> {
+ public:
+  ~AwaitingSpace() override = default;
+
+ private:
+  friend WebContentsUserData;
+  explicit AwaitingSpace(content::WebContents* contents)
+      : WebContentsUserData(*contents) {}
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+};
+
+WEB_CONTENTS_USER_DATA_KEY_IMPL(AwaitingSpace);
 
 // Whether `navigation` has committed a page (or has restored ones): not
 // only the initial blank entry a new tab starts with.
@@ -501,19 +529,35 @@ scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
 bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
                               const std::string& space_container) {
   content::WebContents* contents = tab ? tab->GetContents() : nullptr;
+  BrowserWindowInterface* window =
+      contents ? tab->GetBrowserWindowInterface() : nullptr;
+  return window &&
+         MustReopenInSpaceProfile(tab,
+                                  ProfileForSpaceTab(window, tab->GetGroup(),
+                                                     contents->GetVisibleURL()),
+                                  space_container);
+}
+
+bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
+                              Profile* space_profile,
+                              const std::string& space_container) {
+  content::WebContents* contents = tab ? tab->GetContents() : nullptr;
+  BrowserWindowInterface* window =
+      contents ? tab->GetBrowserWindowInterface() : nullptr;
   // (Its page comes from another window, which has the tab in its Space's
   // profile; a reopen would lose what the placeholder is.)
-  if (!contents || IsWindowSyncPlaceholder(contents)) {
+  if (!window || !space_profile || IsWindowSyncPlaceholder(contents)) {
     return false;
   }
-  // Real profiles (#750): the swap below keeps the tab's profile
-  // (TabModel::DiscardContents() checks it), so a tab of another profile
-  // than its Space's stays where it is; moving it across is #756's.
-  if (BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
-      window && HasRealProfiles(window->GetProfile()) &&
-      ProfileOf(contents->GetBrowserContext()) !=
-          ProfileForSpaceTab(window, tab->GetGroup(),
-                             contents->GetVisibleURL())) {
+  Profile* tab_profile = ProfileOf(contents->GetBrowserContext());
+  // Real profiles (#756): a tab of another profile than the Space's reopens
+  // across (a new tab, ReopenInSpaceProfile()). Not a profile's tab while it
+  // is being deleted (no longer listed): it is closing.
+  const bool other_profile = tab_profile != space_profile;
+  if (other_profile &&
+      (!HasRealProfiles(window->GetProfile()) ||
+       !IsHostedProfile(tab_profile, window->GetProfile()) ||
+       !IsHostedProfile(space_profile, window->GetProfile()))) {
     return false;
   }
   const std::optional<containers::ContainerId> container =
@@ -521,11 +565,11 @@ bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
   const std::string tab_container =
       container ? containers::Serialize(*container) : std::string();
   // (Most tabs: in their Space's profile.)
-  if (tab_container == space_container) {
+  if (!other_profile && tab_container == space_container) {
     return false;
   }
   if (ReopenedInSpace* reopened = ReopenedInSpace::FromWebContents(contents);
-      reopened && reopened->container() == space_container) {
+      reopened && reopened->Is(space_profile, space_container)) {
     if (!reopened->logged) {
       reopened->logged = true;
       LOG(WARNING) << "Koan: a tab reopened in its Space's profile ("
@@ -542,33 +586,108 @@ bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
       .container_url = IsContainerUrl(contents->GetVisibleURL()),
       .opener_waiting = contents->HasOpener() && !HasPages(navigation) &&
                         !navigation.GetPendingEntry(),
+      .other_profile = other_profile,
       .space_container = space_container};
   if (container) {
     facts.tab_container = tab_container;
     facts.deleted_profile =
         container->kind == containers::ContainerKind::kUser &&
-        SpaceContainerIfListed(
-            Profile::FromBrowserContext(contents->GetBrowserContext()),
-            facts.tab_container)
-            .empty();
+        SpaceContainerIfListed(tab_profile, facts.tab_container).empty();
   }
   return containers::MustReopenInSpaceProfile(facts);
 }
 
-bool ReopenInSpaceProfile(tabs::TabInterface* tab,
-                          const std::string& space_container) {
-  if (!MustReopenInSpaceProfile(tab, space_container) ||
-      !tab->GetBrowserWindowInterface()) {
-    return false;
-  }
-  TabStripModel* model = tab->GetBrowserWindowInterface()->GetTabStripModel();
+namespace {
+
+// ReopenInSpaceProfile() across real profiles (#756): `contents`, of the
+// Space's profile, goes into a new tab at the place of `tab` (its Space,
+// index, selection, split, folder and Koan state), and `tab` is deleted.
+// Returns the new tab.
+tabs::TabInterface* ReplaceAcrossProfiles(
+    TabStripModel* model,
+    tabs::TabInterface* tab,
+    std::unique_ptr<content::WebContents> contents) {
   content::WebContents* old_contents = tab->GetContents();
+  const std::optional<tab_groups::TabGroupId> space = tab->GetGroup();
+  const bool active = model->GetActiveTab() == tab;
+  // The selection's indices are the same once the new tab has taken the old
+  // one's place.
+  const ui::ListSelectionModel selection =
+      model->selection_model().GetListSelectionModel();
+  // A split is made again around the new tab, with its id and its look.
+  const std::optional<split_tabs::SplitTabId> split = tab->GetSplit();
+  std::optional<split_tabs::SplitTabVisualData> split_look;
+  tabs::TabHandle other_pane;
+  if (split) {
+    const split_tabs::SplitTabData* data = model->GetSplitData(*split);
+    split_look = *data->visual_data();
+    for (tabs::TabInterface* pane : data->ListTabs()) {
+      if (pane != tab) {
+        other_pane = pane->GetHandle();
+      }
+    }
+    model->RemoveSplit(*split);
+  }
+  // Koan's state of the tab (pinned to its Space, its label and icon), as a
+  // discard's replace carries it over. Its session data, with its folder and
+  // window sync item, was copied already: KoanFolderController puts the new
+  // tab in its folder when it is added.
+  CopyTabState(old_contents, contents.get());
+  content::WebContents* raw_contents = contents.get();
+  model->InsertWebContentsAt(
+      model->GetIndexOfTab(tab), std::move(contents),
+      active ? AddTabTypes::ADD_ACTIVE : AddTabTypes::ADD_NONE, space);
+  // The old tab leaves no Koan data behind: its delete is no close (window
+  // sync would close its item in the other windows, a folder would keep it).
+  for (const auto& [key, data] : GetTabSessionData(old_contents)) {
+    SetTabSessionData(old_contents, key, std::string());
+  }
+  // Deleted, not closed: no beforeunload (the question said so, as a discard
+  // has none), no Recently Closed entry. (kDeleted: the removal's
+  // notifications delete the tab and its contents.)
+  model->DetachAndDeleteWebContentsAt(
+      model->GetIndexOfWebContents(old_contents));
+  tabs::TabInterface* new_tab =
+      tabs::TabInterface::GetFromContents(raw_contents);
+  if (tabs::TabInterface* pane = other_pane.Get();
+      split && pane && !pane->IsSplit() &&
+      model->GetIndexOfTab(pane) != TabStripModel::kNoTab) {
+    std::vector<int> indices = {model->GetIndexOfTab(new_tab),
+                                model->GetIndexOfTab(pane)};
+    std::ranges::sort(indices);
+    model->RestoreSplit(*split, indices, *split_look);
+  }
+  if (!selection.empty() && selection.active() &&
+      *selection.active() < static_cast<size_t>(model->count())) {
+    model->SetSelectionFromModel(selection);
+  }
+  return new_tab;
+}
+
+}  // namespace
+
+tabs::TabInterface* ReopenInSpaceProfile(tabs::TabInterface* tab,
+                                         const std::string& space_container) {
+  BrowserWindowInterface* window =
+      tab ? tab->GetBrowserWindowInterface() : nullptr;
+  if (!window) {
+    return nullptr;
+  }
+  content::WebContents* old_contents = tab->GetContents();
+  // The Space's profile: the tab's own, or with real profiles another one
+  // (#756).
+  Profile* profile = ProfileForSpaceTab(window, tab->GetGroup(),
+                                        old_contents->GetVisibleURL());
+  if (!MustReopenInSpaceProfile(tab, profile, space_container)) {
+    return nullptr;
+  }
+  TabStripModel* model = window->GetTabStripModel();
   if (model->closing_all() ||
       model->GetIndexOfTab(tab) == TabStripModel::kNoTab) {
-    return false;
+    return nullptr;
   }
-  Profile* profile =
-      Profile::FromBrowserContext(old_contents->GetBrowserContext());
+  const bool across_profiles =
+      profile != ProfileOf(old_contents->GetBrowserContext());
   content::NavigationController& old_navigation = old_contents->GetController();
   // A new document on its way: where the reopened tab goes.
   content::NavigationEntry* pending = old_navigation.GetPendingEntry();
@@ -594,7 +713,8 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
   params.last_active_time_ticks = old_contents->GetLastActiveTimeTicks();
   std::unique_ptr<content::WebContents> contents =
       content::WebContents::Create(params);
-  ReopenedInSpace::CreateForWebContents(contents.get(), space_container);
+  ReopenedInSpace::CreateForWebContents(contents.get(), profile,
+                                        space_container);
 
   // Its pages, as a session restore brings them back: serialized, so that no
   // entry keeps a SiteInstance (and so the partition) of the old profile. Not
@@ -646,8 +766,12 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
   }
 
   content::WebContents* raw_contents = contents.get();
-  std::unique_ptr<content::WebContents> replaced =
-      model->DiscardWebContents(old_contents, std::move(contents));
+  std::unique_ptr<content::WebContents> replaced;
+  if (across_profiles) {
+    tab = ReplaceAcrossProfiles(model, tab, std::move(contents));
+  } else {
+    replaced = model->DiscardWebContents(old_contents, std::move(contents));
+  }
   containers::OnTabInserted(raw_contents);
   RecordTabProfile(raw_contents);
   RewriteSessionDataSoon(raw_contents);
@@ -670,9 +794,30 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
     model->SetSelectionFromModel(std::move(selection));
   }
   // After whatever the replace's notifications posted for it.
-  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
-      FROM_HERE, std::move(replaced));
-  return true;
+  if (replaced) {
+    base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
+        FROM_HERE, std::move(replaced));
+  }
+  return tab;
+}
+
+bool WasReopenedInSpace(content::WebContents* contents) {
+  return contents && ReopenedInSpace::FromWebContents(contents);
+}
+
+void SetAwaitingSpace(content::WebContents* contents, bool awaiting) {
+  if (!contents) {
+    return;
+  }
+  if (awaiting) {
+    AwaitingSpace::CreateForWebContents(contents);
+  } else {
+    contents->RemoveUserData(AwaitingSpace::UserDataKey());
+  }
+}
+
+bool IsAwaitingSpace(content::WebContents* contents) {
+  return contents && AwaitingSpace::FromWebContents(contents);
 }
 
 }  // namespace koan

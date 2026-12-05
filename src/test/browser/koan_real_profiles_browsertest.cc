@@ -341,9 +341,13 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfilesBrowserTest, SetProfileMenuPicksOne) {
   ASSERT_TRUE(Create(u"Work", &dir));
   KoanWorkspaceController* spaces = GetSpaces(browser());
   const tab_groups::TabGroupId space = spaces->GetSpaces()[0].id;
+  // (Arc's question before the Space's tabs reopen in the profile is
+  // koan_profile_move_browsertest.cc's.)
+  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kAskBeforeProfileMove,
+                                                  false);
   KoanSpaceProfileMenu menu(
       browser(), spaces->GetSpaceProfile(space),
-      base::BindRepeating(&KoanWorkspaceController::SetSpaceProfile,
+      base::BindRepeating(&KoanWorkspaceController::ChangeSpaceProfile,
                           spaces->GetWeakPtr(), space));
   ui::SimpleMenuModel* model = menu.model();
   // Default (checked), a separator, Work, a separator, New Profile....

@@ -26,6 +26,18 @@ namespace koan {
 
 namespace {
 
+// The tabs of `handles` that are still open.
+std::vector<tabs::TabInterface*> TabsOf(
+    const std::vector<tabs::TabHandle>& handles) {
+  std::vector<tabs::TabInterface*> tabs;
+  for (const tabs::TabHandle& handle : handles) {
+    if (tabs::TabInterface* tab = handle.Get()) {
+      tabs.push_back(tab);
+    }
+  }
+  return tabs;
+}
+
 // Zen's "Move To" submenu: the other Spaces, each "<icon>  <name>".
 class KoanMoveToSpaceMenuModel : public ui::SimpleMenuModel,
                                  public ui::SimpleMenuModel::Delegate {
@@ -75,23 +87,30 @@ class KoanMoveToSpaceMenuModel : public ui::SimpleMenuModel,
       return;
     }
     // After the menu has gone: showing the other Space takes down the tab
-    // context menu, and this with it.
+    // context menu, and this with it. Into a Space of another profile, after
+    // Arc's question (#756).
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(
-                       [](base::WeakPtr<KoanWorkspaceController> spaces,
-                          const std::vector<tabs::TabHandle>& handles,
-                          const tab_groups::TabGroupId& space) {
-                         std::vector<tabs::TabInterface*> tabs;
-                         for (const tabs::TabHandle& handle : handles) {
-                           if (tabs::TabInterface* tab = handle.Get()) {
-                             tabs.push_back(tab);
-                           }
-                         }
-                         if (spaces) {
-                           spaces->MoveTabsToSpace(tabs, space);
-                         }
-                       },
-                       spaces_->GetWeakPtr(), tabs_, it->second));
+        FROM_HERE,
+        base::BindOnce(
+            [](base::WeakPtr<KoanWorkspaceController> spaces,
+               const std::vector<tabs::TabHandle>& handles,
+               const tab_groups::TabGroupId& space) {
+              if (!spaces) {
+                return;
+              }
+              spaces->ConfirmMoveToSpace(
+                  TabsOf(handles), space,
+                  base::BindOnce(
+                      [](base::WeakPtr<KoanWorkspaceController> spaces,
+                         const std::vector<tabs::TabHandle>& handles,
+                         const tab_groups::TabGroupId& space) {
+                        if (spaces) {
+                          spaces->MoveTabsToSpace(TabsOf(handles), space);
+                        }
+                      },
+                      spaces, handles, space));
+            },
+            spaces_->GetWeakPtr(), tabs_, it->second));
   }
 
  private:

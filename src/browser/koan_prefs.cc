@@ -50,6 +50,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kWorkspacesSwipeEdgeActions, true);
   registry->RegisterBooleanPref(kWorkspacesSeparateEssentials, true);
   registry->RegisterBooleanPref(kSpacesSeparateHistory, true);
+  registry->RegisterBooleanPref(kAskBeforeProfileMove, true);
   registry->RegisterIntegerPref(kWorkspaceTintApplied, 0);
   registry->RegisterIntegerPref(kWorkspaceTintSavedColor, 0);
   registry->RegisterIntegerPref(kWorkspaceTintSavedVariant, 0);

@@ -48,6 +48,16 @@ void FlushSession(BrowserWindowInterface* browser);
 std::vector<int> TabsOfSpace(TabStripModel* tab_strip,
                              const tab_groups::TabGroupId& space);
 
+// Arc's question before a move into a Space of another profile (#756,
+// koan_profile_move_question.h): waits until it shows (from a task), then
+// answers it as a click would, Move (first ticking "Don't ask again" if
+// `dont_ask`) or Cancel. Returns false if it never showed.
+enum class ProfileMoveAnswer { kMove, kMoveDontAsk, kCancel };
+[[nodiscard]] bool AnswerProfileMoveQuestion(ProfileMoveAnswer answer);
+
+// Whether Arc's question shows, after the tasks posted so far ran.
+bool ProfileMoveQuestionShows();
+
 // What a history deletion notice (history::DeletionInfo) told the observers.
 struct HistoryDeletionNotice {
   // IsAllHistory(): observers drop everything they keep.

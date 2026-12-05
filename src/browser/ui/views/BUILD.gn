@@ -556,6 +556,8 @@ source_set("impl") {
     "koan_pinned_tabs.h",
     "koan_profile_extensions.cc",
     "koan_profile_extensions.h",
+    "koan_profile_move_question.cc",
+    "koan_profile_move_question.h",
     "koan_profile_window.cc",
     "koan_profile_window.h",
     "koan_profile_windows.cc",

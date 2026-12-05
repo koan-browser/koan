@@ -26,6 +26,7 @@
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
+#include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_space_routes.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_toast.h"
@@ -350,9 +351,11 @@ void KoanSpaceRouting::OnTabInserted(tabs::TabInterface* tab,
     return;
   }
   // A new page only: not a restored, duplicated or moved tab (they have
-  // their history), nor one placed in another Space on purpose.
+  // their history), nor one placed in another Space on purpose, nor one
+  // reopened in its Space's profile (koan::ReopenInSpaceProfile()).
   content::NavigationController& navigation = contents->GetController();
-  if (navigation.NeedsReload() || !navigation.IsInitialNavigation()) {
+  if (navigation.NeedsReload() || !navigation.IsInitialNavigation() ||
+      WasReopenedInSpace(contents)) {
     return;
   }
   const std::optional<tab_groups::TabGroupId> space = tab->GetGroup();
@@ -362,12 +365,15 @@ void KoanSpaceRouting::OnTabInserted(tabs::TabInterface* tab,
   content::NavigationEntry* pending = navigation.GetPendingEntry();
   const GURL url = pending ? pending->GetURL() : contents->GetVisibleURL();
   if (url.SchemeIsHTTPOrHTTPS()) {
+    // (Not repaired in the Space it passes through, #756.)
+    SetAwaitingSpace(contents, true);
     // Not from inside the tab strip's notification.
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
         base::BindOnce(&KoanSpaceRouting::RouteTab, weak_factory_.GetWeakPtr(),
                        tab->GetHandle(), url, from_external,
-                       previous ? previous->GetHandle() : tabs::TabHandle()));
+                       previous ? previous->GetHandle() : tabs::TabHandle(),
+                       /*confirmed=*/false));
     return;
   }
   // window.open() and target=_blank tabs start empty: their first
@@ -386,11 +392,12 @@ void KoanSpaceRouting::OnFirstNavigation(content::WebContents* contents,
   if (tabs::TabInterface* tab =
           tabs::TabInterface::MaybeGetFromContents(contents);
       tab && url.SchemeIsHTTPOrHTTPS()) {
+    SetAwaitingSpace(contents, true);
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
         base::BindOnce(&KoanSpaceRouting::RouteTab, weak_factory_.GetWeakPtr(),
                        tab->GetHandle(), url, /*from_external=*/false,
-                       tabs::TabHandle()));
+                       tabs::TabHandle(), /*confirmed=*/false));
   }
   StopWatching(contents);
 }
@@ -433,9 +440,13 @@ std::optional<tab_groups::TabGroupId> KoanSpaceRouting::RouteFor(
 void KoanSpaceRouting::RouteTab(tabs::TabHandle handle,
                                 const GURL& url,
                                 bool from_external,
-                                tabs::TabHandle previous) {
+                                tabs::TabHandle previous,
+                                bool confirmed) {
   tabs::TabInterface* tab = handle.Get();
   TabStripModel* model = controller_->tab_strip_model();
+  if (tab) {
+    SetAwaitingSpace(tab->GetContents(), false);
+  }
   if (destroying_ || !tab || tab->IsPinned() || IsPinnedInSpace(tab)) {
     return;
   }
@@ -446,6 +457,14 @@ void KoanSpaceRouting::RouteTab(tabs::TabHandle handle,
   const std::optional<tab_groups::TabGroupId> target =
       RouteFor(url, from_external);
   if (!target || tab->GetGroup() == target) {
+    return;
+  }
+  if (!confirmed && controller_->AsksBeforeMove({tab}, *target)) {
+    controller_->ConfirmMoveToSpace(
+        {tab}, *target,
+        base::BindOnce(&KoanSpaceRouting::RouteTab, weak_factory_.GetWeakPtr(),
+                       handle, url, from_external, previous,
+                       /*confirmed=*/true));
     return;
   }
   const std::u16string name = controller_->GetSpace(*target)->name;
@@ -470,8 +489,12 @@ void KoanSpaceRouting::RouteTab(tabs::TabHandle handle,
                             /*add_to_end=*/true);
   // In the routed Space's profile (#744). A new tab already is
   // (koan::SiteInstanceForNewTab()); window.open()'s shares its opener's
-  // partition, and reopens there with the page it asked for.
-  controller_->ReopenTabInSpaceProfile(tab);
+  // partition, and reopens there with the page it asked for (a new tab
+  // across real profiles, #756).
+  if (tabs::TabInterface* reopened =
+          controller_->ReopenTabInSpaceProfile(tab)) {
+    tab = reopened;
+  }
   if (stays_in_front) {
     controller_->SwitchTo(*target);
     return;

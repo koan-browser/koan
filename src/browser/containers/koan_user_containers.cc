@@ -242,7 +242,8 @@ std::optional<std::string> NewTabContainer(const NewTabFacts& facts) {
 
 bool MustReopenInSpaceProfile(const SpaceTabFacts& facts) {
   return !facts.agent && facts.container_url && !facts.opener_waiting &&
-         !facts.deleted_profile && facts.tab_container != facts.space_container;
+         !facts.deleted_profile &&
+         (facts.other_profile || facts.tab_container != facts.space_container);
 }
 
 bool ShowsContainerLine(const std::optional<ContainerId>& tab_container,
