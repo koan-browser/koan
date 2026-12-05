@@ -861,12 +861,17 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileTabsBrowserTest,
   EXPECT_FALSE(MustReopenInSpaceProfile(
       tabs::TabInterface::GetFromContents(in_box), box));
 
-  // Work's tab to the Default Space, then to the boxed one: a new tab each
-  // time, active, at the Space's end, in the host and its partition there.
+  // Work's tab to the Default Space (across profiles: a new tab), then to
+  // the boxed one (within the host: the same tab, reopened in place); each
+  // time active, in the host and the Space's partition there.
   for (const tab_groups::TabGroupId& to : {default_space_, boxed}) {
     const tabs::TabHandle before = work_tab->GetHandle();
     spaces_->MoveTabsToSpace({work_tab}, to);
-    EXPECT_FALSE(before.Get());
+    if (to == default_space_) {
+      EXPECT_FALSE(before.Get());
+    } else {
+      EXPECT_EQ(work_tab, before.Get());
+    }
     work_tab = tabs()->GetActiveTab();
     ASSERT_TRUE(work_tab);
     EXPECT_EQ(to, work_tab->GetGroup());

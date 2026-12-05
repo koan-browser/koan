@@ -476,8 +476,8 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMoveBrowserTest,
   const tab_groups::TabGroupId space = AddSpace(u"Empty", "");
   EXPECT_TRUE(spaces_->TabsReopenedBySetProfile(space, work).empty());
   spaces_->ChangeSpaceProfile(space, work);
-  EXPECT_EQ(work, spaces_->GetSpaceContainer(space));
   EXPECT_FALSE(ProfileMoveQuestionShows());
+  EXPECT_EQ(work, spaces_->GetSpaceContainer(space));
 }
 
 // --- Real profiles (kKoanRealProfiles on) ---

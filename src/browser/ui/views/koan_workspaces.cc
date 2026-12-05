@@ -1327,7 +1327,9 @@ void KoanWorkspaceController::ChangeSpaceProfile(
       TabsReopenedBySetProfile(space, profile);
   if (reopened.empty() ||
       !GetPrefs()->GetBoolean(prefs::kAskBeforeProfileMove)) {
-    std::move(set).Run();
+    // After the menu has gone: the reopen inserts and deletes tabs.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+                                                             std::move(set));
     return;
   }
   const bool one = reopened.size() == 1;
