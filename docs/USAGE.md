@@ -2204,7 +2204,9 @@ Intel Macs aren't supported.
   the `nightly` release on the
   [Releases page](https://github.com/koan-browser/koan/releases/tag/nightly),
   `Koan-<version>-<commit>-arm64.dmg` and its `.sha256`. Each new nightly
-  replaces it.
+  replaces it. Once the nightly signing is set up, it is signed with Koan's
+  own nightly certificate and carries the nightly channel's update manifest
+  ([RELEASING.md, "Nightlies"](RELEASING.md#nightlies)).
 - **Any run** (also of a branch): open a run of the
   [macOS nightly workflow](https://github.com/koan-browser/koan/actions/workflows/macos.yml)
   and click the `Koan-….dmg` under "Artifacts" (you need to be signed in to
@@ -2312,6 +2314,15 @@ flatpak install --user --reinstall ./Koan-*.flatpak
 `flatpak info --user dev.koan.Koan` says where yours comes from (Origin:
 `koan-origin` or `koan` with the repository, under `flatpak remotes --user
 --show-details`).
+
+**Nightlies** have a repository of their own,
+`https://koan-browser.github.io/koan/nightly/`, once the nightly signing is
+set up: `flatpak install --user
+https://koan-browser.github.io/koan/nightly/dev.koan.Koan.flatpakref` for a
+first install. A Koan moves between the releases and the nightlies with
+`flatpak remote-add` and `flatpak install --user --reinstall <remote>
+dev.koan.Koan`, which keeps the profile and never goes back to an older
+build ([RELEASING.md, "Nightlies"](RELEASING.md#nightlies) has the commands).
 
 To remove it, `flatpak uninstall dev.koan.Koan` (add `--delete-data` to
 remove the profile too).

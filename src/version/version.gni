@@ -2,6 +2,23 @@
 # Use of this source code is governed by the MIT license that can be
 # found in the LICENSE file.
 
+declare_args() {
+  # A develop nightly: Koan's version is the nightly's (koan_version.py
+  # nightly(), from VERSION and the commit's time), so every nightly is newer
+  # than the one before it (docs/RELEASING.md, "Versions"). scripts/build.sh
+  # sets it when KOAN_NIGHTLY=1, which CI's nightlies alone set
+  # (scripts/ci/mac_env.sh, linux_env.sh). A GN arg, not an environment
+  # variable, so that a release built on a nightly's out dir (or the other way
+  # round) regenerates the version: the actions' command lines differ.
+  koan_nightly = false
+}
+
+# koan_version.py's arguments after its command.
+koan_version_args = []
+if (koan_nightly) {
+  koan_version_args += [ "--nightly" ]
+}
+
 # Puts Koan's version (VERSION, koan_version.py) into the Mac app's
 # Info.plist: CFBundleShortVersionString, CFBundleVersion and KoanVersion.
 # Chromium's tweak_info_plist() sets both keys from chrome/VERSION; this runs
@@ -38,5 +55,6 @@ template("koan_app_version_plist") {
       "--chromium-version-file",
       rebase_path("//chrome/VERSION", root_build_dir),
     ]
+    args += koan_version_args
   }
 }

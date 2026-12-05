@@ -77,8 +77,9 @@
 # Signing: the release's secrets (KOAN_CODESIGN_P12, KOAN_CODESIGN_P12_PASSWORD,
 # KOAN_UPDATE_SIGNING_KEY, KOAN_FLATPAK_GPG_KEY) belong to the "release"
 # environment and are only readable in the flatpak-repo and publish jobs. There is no Developer ID and no notarization,
-# so Gatekeeper still asks the user to allow the app. The nightly stays ad
-# hoc (macos.yml). .agent/notes/macos-ci.md, "Release signing".
+# so Gatekeeper still asks the user to allow the app. Develop nightlies are
+# signed with keys of their own, never these (macos.yml, linux.yml; the
+# "nightly" environment). .agent/notes/macos-ci.md, "Release signing".
 name: Release
 
 on:

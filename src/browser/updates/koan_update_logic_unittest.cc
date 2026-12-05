@@ -482,8 +482,33 @@ TEST(KoanUpdateLogicTest, Urls) {
             "https://github.com/koan-browser/koan/releases/tag/v0.0.3-alpha.1");
   EXPECT_TRUE(IsReleasesPageUrl(ReleasePageUrl("0.0.3")));
   EXPECT_TRUE(ReleasePageUrl("../../evil").is_empty());
+  EXPECT_EQ(ReleasePageUrl("0.0.4", kPlatformLinuxX8664).spec(),
+            "https://github.com/koan-browser/koan/releases/tag/v0.0.4");
   EXPECT_EQ(IssuesUrl().spec(), "https://github.com/koan-browser/koan/issues");
   EXPECT_EQ(BuildStamp("0.0.3", "158.0.8127.18"), "0.0.3/158.0.8127.18");
+}
+
+// Nightlies have no tag of their own (v<nightly version> is a 404): their
+// page is the platform's rolling pre-release.
+TEST(KoanUpdateLogicTest, NightlyReleasePageUrl) {
+  constexpr char kNightly[] = "0.0.4-alpha.1.nightly.20261205012300";
+  EXPECT_TRUE(IsNightlyVersion(kNightly));
+  EXPECT_TRUE(IsNightlyVersion("0.0.4-rc.99.nightly.20261205012300"));
+  EXPECT_FALSE(IsNightlyVersion("0.0.4-alpha.1"));
+  EXPECT_FALSE(IsNightlyVersion("0.0.4"));
+  // Build metadata isn't a pre-release identifier.
+  EXPECT_FALSE(IsNightlyVersion("0.0.4+nightly"));
+  EXPECT_FALSE(IsNightlyVersion("nightly"));
+  EXPECT_EQ(ReleasePageUrl(kNightly, kPlatformMacArm64).spec(),
+            "https://github.com/koan-browser/koan/releases/tag/nightly");
+  EXPECT_EQ(ReleasePageUrl(kNightly, kPlatformLinuxX8664).spec(),
+            "https://github.com/koan-browser/koan/releases/tag/nightly-linux");
+  EXPECT_EQ(ReleasePageUrl(kNightly, std::nullopt).spec(),
+            "https://github.com/koan-browser/koan/releases/");
+  EXPECT_EQ(ReleasePageUrl(kNightly, "windows-x86_64").spec(),
+            "https://github.com/koan-browser/koan/releases/");
+  EXPECT_TRUE(IsReleasesPageUrl(ReleasePageUrl(kNightly, kPlatformMacArm64)));
+  EXPECT_TRUE(IsReleasesPageUrl(ReleasePageUrl(kNightly, kPlatformLinuxX8664)));
 }
 
 TEST(KoanUpdateLogicTest, FlatpakInstallCommand) {

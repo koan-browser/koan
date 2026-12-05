@@ -370,9 +370,27 @@ std::string BuildStamp(std::string_view koan_version,
   return base::StrCat({koan_version, "/", chromium_version});
 }
 
-GURL ReleasePageUrl(std::string_view version) {
+bool IsNightlyVersion(std::string_view version) {
+  const std::optional<SemVer> parsed = ParseSemVer(version);
+  return parsed && std::ranges::find(parsed->pre_release, "nightly") !=
+                       parsed->pre_release.end();
+}
+
+GURL ReleasePageUrl(std::string_view version,
+                    std::optional<std::string_view> platform) {
   if (!IsValidVersion(version)) {
     return GURL();
+  }
+  if (IsNightlyVersion(version)) {
+    // Every nightly has its own version, but only the newest one is
+    // published, in the platform's rolling pre-release.
+    if (platform == kPlatformMacArm64) {
+      return GURL(base::StrCat({kReleasesUrlPrefix, "tag/nightly"}));
+    }
+    if (platform == kPlatformLinuxX8664) {
+      return GURL(base::StrCat({kReleasesUrlPrefix, "tag/nightly-linux"}));
+    }
+    return GURL(kReleasesUrlPrefix);
   }
   return GURL(base::StrCat({kReleasesUrlPrefix, "tag/v", version}));
 }

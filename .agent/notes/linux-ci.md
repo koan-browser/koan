@@ -26,6 +26,9 @@ flatpak-check ┘                (.flatpak)          (nightly-linux)
   request from the same repository), then `linux-chain.yml`, then the
   `nightly-linux` pre-release on develop. A tag of its own, because the
   macOS release job deletes and recreates `nightly` with only the .dmg.
+  With the `nightly` environment's secrets, a `sign` job first adds the
+  nightly to the nightly Flatpak repository and makes its `koan-update.json`,
+  and `pages` deploys that repository (docs/RELEASING.md, "Nightlies", #763).
 - `linux-chain.yml`: fetch (`scripts/ci/linux_fetch.sh`: bootstrap with
   `target_os = ["linux"]`, `mac_check_deps.py`, prune, patches, branding,
   `.git` removed, `gn gen`, `.cache/ci-toolchain`), up to 8 slices of

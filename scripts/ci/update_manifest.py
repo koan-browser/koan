@@ -2,7 +2,7 @@
 # Copyright 2026 The Koan Authors
 # Use of this source code is governed by the MIT license that can be
 # found in the LICENSE file.
-"""The signed update manifest of a release (koan-update.json).
+"""The signed update manifest of a release or a nightly (koan-update.json).
 
 Each tagged release carries koan-update.json. The app fetches
 https://github.com/koan-browser/koan/releases/latest/download/koan-update.json,
@@ -11,9 +11,18 @@ verifies against the public key built into the app
 (src/browser/updates/koan_update_public_key.txt). The private key is the
 KOAN_UPDATE_SIGNING_KEY secret of the `release` environment.
 
+Each develop nightly carries one too, for the nightly channel (#763, #764):
+releases/download/nightly/koan-update.json (mac-arm64, macos.yml) and
+releases/download/nightly-linux/koan-update.json (linux-x86_64, linux.yml),
+signed with a key of its own (KOAN_NIGHTLY_UPDATE_SIGNING_KEY, the `nightly`
+environment; public key src/browser/updates/koan_update_nightly_public_key.txt)
+and over messages of their own (--channel nightly, below), so that nothing a
+nightly key signs verifies as a release, whichever key the app holds.
+
   update_manifest.py make --platform mac-arm64 --file Koan.dmg --url <url>
       --version 0.0.3-alpha.1 --chromium 158.0.8127.18 --notes-url <url>
       --key-file <ed25519 private key, PEM> --output koan-update.json
+      [--channel release|nightly]
       Writes the manifest (a second `make` into the same file, with the same
       version and Chromium, adds or replaces just its platform). The new
       signature is verified with the public key derived from --key-file
@@ -23,10 +32,11 @@ KOAN_UPDATE_SIGNING_KEY secret of the `release` environment.
 
   update_manifest.py verify --manifest koan-update.json --file Koan.dmg
       --platform mac-arm64 --public-key-file koan_update_public_key.txt
+      [--channel release|nightly]
       Recomputes the file's size and SHA-256 and checks the signature, and
       the Flatpak commit's signature if the entry has one (with
       --flatpak-commit, it must have that one). Exits non-zero, saying what
-      differs, on any mismatch.
+      differs, on any mismatch. The manifest must be of that channel.
 
   update_manifest.py check-release --manifest koan-update.json
       --version <v> --repo owner/name --tag v<v> --platform mac-arm64
@@ -36,12 +46,25 @@ KOAN_UPDATE_SIGNING_KEY secret of the `release` environment.
       release (https://github.com/<repo>/releases/download/<tag>/<file>), a
       plain file name ending in the platform's suffix (.dmg, .flatpak), as
       the app accepts it (koan_update_logic.cc: IsReleaseDownloadUrl,
-      FlatpakInstallCommand).
+      FlatpakInstallCommand). A nightly's manifest fails it.
+
+  update_manifest.py check-nightly --manifest koan-update.json
+      --repo owner/name --tag nightly --platform mac-arm64 [--version <v>]
+      The same for a nightly (macos.yml: tag nightly, mac-arm64; linux.yml:
+      tag nightly-linux, linux-x86_64): channel nightly, a nightly version
+      (and that one, with --version), exactly that platform, the notes URL
+      releases/tag/<tag> and a plain file under releases/download/<tag>/.
+
+  update_manifest.py newer --version <a> --than <b>
+      Exits 0 if SemVer version <a> is newer than <b>, as the app compares
+      them (koan_update_logic.cc: CompareVersions), else 1 (2 if either
+      isn't a version).
 
   update_manifest.py message --platform mac-arm64 --version <v>
       --sha256 <hex> --size <n>
   update_manifest.py message --platform linux-x86_64 --version <v>
       --flatpak-commit <hex>
+      [--channel nightly]
       Prints the exact bytes that get signed (for the app's test vectors).
 
 Manifest (schema 1; JSON with sorted keys, 2-space indent):
@@ -59,6 +82,26 @@ with sha256 as 64 lowercase hex digits and size in decimal. The version is in
 the message so that nobody can serve an older, genuinely signed disk image
 labelled as a newer version: the signature would not match the label. The
 platform is in it so an image of one platform can't be served for another.
+
+A nightly's manifest has "channel": "nightly" next to "schema" (a release's
+has no "channel": it is the release channel, and stays byte for byte what
+builds already installed read), a nightly version (src/version/
+koan_version.py, nightly(): X.Y.Z-<stage>.<N>.nightly.<YYYYMMDDhhmmss>), and
+its entries sign
+
+  "koan-update-nightly-v1\\n" + platform + "\\n" + version + "\\n" + sha256
+  + "\\n" + size + "\\n"
+
+and, for the Flatpak's commit (in the nightly repository,
+https://koan-browser.github.io/koan/nightly/repo/),
+
+  "koan-update-flatpak-nightly-v1\\n" + platform + "\\n" + version + "\\n"
+  + commit + "\\n"
+
+The first line names the channel, so a nightly signature never verifies as a
+release one (or the other way round) even if the keys were ever mixed up:
+builds before the nightly channel know only the release prefixes, and later
+ones check each channel's manifest with its own key and prefixes only.
 
 The linux-x86_64 entry may also have "flatpak_commit" (the release's OSTree
 commit in Koan's Flatpak repository, 64 lowercase hex digits) and
@@ -95,6 +138,19 @@ SCHEMA = 1
 PLATFORMS = ('mac-arm64', 'linux-x86_64')
 MESSAGE_PREFIX = 'koan-update-v1\n'
 FLATPAK_MESSAGE_PREFIX = 'koan-update-flatpak-v1\n'
+# The channels and their messages' first lines. A release's manifest has no
+# "channel" field (builds already installed read it as it always was).
+RELEASE = 'release'
+NIGHTLY = 'nightly'
+CHANNELS = (RELEASE, NIGHTLY)
+MESSAGE_PREFIXES = {
+    RELEASE: MESSAGE_PREFIX,
+    NIGHTLY: 'koan-update-nightly-v1\n',
+}
+FLATPAK_MESSAGE_PREFIXES = {
+    RELEASE: FLATPAK_MESSAGE_PREFIX,
+    NIGHTLY: 'koan-update-flatpak-nightly-v1\n',
+}
 # Only the Flatpak has a commit to sign.
 FLATPAK_PLATFORMS = ('linux-x86_64',)
 # DER of an Ed25519 SubjectPublicKeyInfo up to the 32 raw key bytes.
@@ -118,14 +174,64 @@ def check_platform(platform):
   return platform
 
 
-def check_version(text):
+def check_channel(channel):
+  if channel not in CHANNELS:
+    raise ManifestError('unknown channel %r (one of %s)' %
+                        (channel, ', '.join(CHANNELS)))
+  return channel
+
+
+def check_version(text, channel=RELEASE):
+  """A release's version (VERSION's form), or a nightly's (koan_version.py,
+  nightly())."""
+  check_channel(channel)
+  if not isinstance(text, str):
+    raise ManifestError('%r is not a Koan version' % (text,))
   try:
+    if channel == NIGHTLY:
+      return koan_version.parse_nightly(text)
     version = koan_version.parse(text)
   except ValueError as e:
     raise ManifestError(str(e))
   if version.text != text:
     raise ManifestError('%r is not a Koan version: no spaces around it' % text)
   return text
+
+
+def manifest_channel(manifest):
+  """The channel a parsed manifest says it is of (no field: release)."""
+  if 'channel' not in manifest:
+    return RELEASE
+  channel = manifest['channel']
+  if channel == RELEASE or channel not in CHANNELS:
+    # A release's manifest never names its channel.
+    raise ManifestError('%r is not a channel a manifest names' % (channel,))
+  return channel
+
+
+_SEMVER = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+                     r'(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?'
+                     r'(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')
+
+
+def semver_key(text):
+  """A key that sorts SemVer 2.0 versions by precedence, as the app does
+  (koan_update_logic.cc: CompareVersions; build metadata doesn't count).
+  ManifestError if `text` isn't one."""
+  match = _SEMVER.match(text) if isinstance(text, str) else None
+  pre = match.group(4).split('.') if match and match.group(4) else []
+  if not match or any(p.isdigit() and len(p) > 1 and p[0] == '0'
+                      for p in pre):
+    raise ManifestError('%r is not a SemVer version' % (text,))
+  core = tuple(int(match.group(i)) for i in (1, 2, 3))
+  # A release is higher than its pre-releases; numeric identifiers are lower
+  # than alphanumeric ones; more identifiers, all else equal, are higher.
+  return core, (not pre, [(0, int(p), '') if p.isdigit() else (1, 0, p)
+                          for p in pre])
+
+
+def is_newer(candidate, current):
+  return semver_key(candidate) > semver_key(current)
 
 
 def check_chromium(text):
@@ -156,14 +262,14 @@ def check_url(url):
   return url
 
 
-def message(platform, version, sha256, size):
+def message(platform, version, sha256, size, channel=RELEASE):
   """The bytes that are signed."""
   check_platform(platform)
-  check_version(version)
+  check_version(version, channel)
   check_sha256(sha256)
   check_size(size)
-  return ('%s%s\n%s\n%s\n%d\n' % (MESSAGE_PREFIX, platform, version, sha256,
-                                  size)).encode('utf-8')
+  return ('%s%s\n%s\n%s\n%d\n' % (MESSAGE_PREFIXES[channel], platform,
+                                  version, sha256, size)).encode('utf-8')
 
 
 def check_flatpak_platform(platform):
@@ -180,13 +286,13 @@ def check_commit(text):
   return text
 
 
-def flatpak_message(platform, version, commit):
+def flatpak_message(platform, version, commit, channel=RELEASE):
   """The bytes signed for the Flatpak commit."""
   check_flatpak_platform(platform)
-  check_version(version)
+  check_version(version, channel)
   check_commit(commit)
-  return ('%s%s\n%s\n%s\n' % (FLATPAK_MESSAGE_PREFIX, platform, version,
-                               commit)).encode('utf-8')
+  return ('%s%s\n%s\n%s\n' % (FLATPAK_MESSAGE_PREFIXES[channel], platform,
+                               version, commit)).encode('utf-8')
 
 
 def file_digest(path):
@@ -297,17 +403,19 @@ def _signed(key_file, data):
   return base64.b64encode(signature).decode('ascii')
 
 
-def entry(platform, file, url, version, key_file, flatpak_commit=None):
+def entry(platform, file, url, version, key_file, flatpak_commit=None,
+          channel=RELEASE):
   """The manifest entry of one platform's file, signed (and its Flatpak
   commit, if there is one)."""
   if flatpak_commit is not None:
-    data = flatpak_message(platform, version, flatpak_commit)
+    data = flatpak_message(platform, version, flatpak_commit, channel)
   size, sha256 = file_digest(file)
   new_entry = {
       'url': check_url(url),
       'size': size,
       'sha256': sha256,
-      'signature': _signed(key_file, message(platform, version, sha256, size)),
+      'signature': _signed(key_file,
+                           message(platform, version, sha256, size, channel)),
   }
   if flatpak_commit is not None:
     new_entry['flatpak_commit'] = flatpak_commit
@@ -315,25 +423,31 @@ def entry(platform, file, url, version, key_file, flatpak_commit=None):
   return new_entry
 
 
-def merge(existing, version, chromium, notes_url, platform, new_entry):
+def merge(existing, version, chromium, notes_url, platform, new_entry,
+          channel=RELEASE):
   """The manifest with `platform` added or replaced.
 
-  Another platform's entry stays only if `existing` is the same release.
+  Another platform's entry stays only if `existing` is the same release (or
+  nightly) of the same channel.
   """
   platforms = {}
   if (isinstance(existing, dict) and existing.get('schema') == SCHEMA and
+      existing.get('channel', RELEASE) == channel and
       existing.get('version') == version and
       existing.get('chromium') == chromium and
       isinstance(existing.get('platforms'), dict)):
     platforms.update(existing['platforms'])
   platforms[platform] = new_entry
-  return {
+  manifest = {
       'schema': SCHEMA,
       'version': version,
       'chromium': chromium,
       'notes_url': notes_url,
       'platforms': platforms,
   }
+  if channel != RELEASE:
+    manifest['channel'] = channel
+  return manifest
 
 
 def dump(manifest):
@@ -351,7 +465,8 @@ def _decode_signature(text, what):
   return signature
 
 
-def verify_flatpak_commit(item, platform, version, public_key, expected=None):
+def verify_flatpak_commit(item, platform, version, public_key, expected=None,
+                          channel=RELEASE):
   """Raises ManifestError unless the entry's Flatpak commit, if it has one,
   is signed (and is `expected`, which it must then have)."""
   if 'flatpak_commit' not in item and 'flatpak_signature' not in item:
@@ -364,16 +479,14 @@ def verify_flatpak_commit(item, platform, version, public_key, expected=None):
   if expected is not None and commit != expected:
     raise ManifestError('the Flatpak commit is %s, not %s' % (commit, expected))
   if not signature_is_valid(public_key,
-                            flatpak_message(platform, version, commit),
+                            flatpak_message(platform, version, commit, channel),
                             signature):
     raise ManifestError('the Flatpak commit signature does not verify for %s '
                         '%s %s with this public key' %
                         (platform, version, commit))
 
 
-def verify(manifest_path, file, platform, public_key, flatpak_commit=None):
-  """Raises ManifestError unless `file` is what the manifest signed."""
-  check_platform(platform)
+def _load(manifest_path):
   try:
     manifest = json.loads(pathlib.Path(manifest_path).read_text())
   except ValueError as e:
@@ -381,6 +494,24 @@ def verify(manifest_path, file, platform, public_key, flatpak_commit=None):
   if not isinstance(manifest, dict) or manifest.get('schema') != SCHEMA:
     raise ManifestError('%s is not a schema %d manifest' %
                         (manifest_path, SCHEMA))
+  return manifest
+
+
+def _check_manifest_channel(manifest, channel):
+  found = manifest_channel(manifest)
+  if found != channel:
+    raise ManifestError('the manifest is of the %s channel, not %s' %
+                        (found, channel))
+
+
+def verify(manifest_path, file, platform, public_key, flatpak_commit=None,
+           channel=RELEASE):
+  """Raises ManifestError unless `file` is what the manifest of `channel`
+  signed."""
+  check_platform(platform)
+  check_channel(channel)
+  manifest = _load(manifest_path)
+  _check_manifest_channel(manifest, channel)
   platforms = manifest.get('platforms')
   item = platforms.get(platform) if isinstance(platforms, dict) else None
   if not isinstance(item, dict):
@@ -388,7 +519,7 @@ def verify(manifest_path, file, platform, public_key, flatpak_commit=None):
   version = manifest.get('version')
   if not isinstance(version, str):
     raise ManifestError('the manifest has no version')
-  check_version(version)
+  check_version(version, channel)
   sha256 = item.get('sha256')
   size = item.get('size')
   if not isinstance(sha256, str):
@@ -410,11 +541,12 @@ def verify(manifest_path, file, platform, public_key, flatpak_commit=None):
     raise ManifestError('SHA-256 mismatch: %s is %s, the manifest says %s' %
                         (file, actual_sha256, sha256))
   if not signature_is_valid(public_key,
-                            message(platform, version, sha256, size),
+                            message(platform, version, sha256, size, channel),
                             signature):
     raise ManifestError('the signature does not verify for %s %s %s with '
                         'this public key' % (platform, version, sha256))
-  verify_flatpak_commit(item, platform, version, public_key, flatpak_commit)
+  verify_flatpak_commit(item, platform, version, public_key, flatpak_commit,
+                        channel)
 
 
 def check_release(manifest_path, version, repo, tag, platforms):
@@ -422,16 +554,32 @@ def check_release(manifest_path, version, repo, tag, platforms):
   check_version(version)
   for platform in platforms:
     check_platform(platform)
-  try:
-    manifest = json.loads(pathlib.Path(manifest_path).read_text())
-  except ValueError as e:
-    raise ManifestError('%s is not JSON: %s' % (manifest_path, e))
-  if not isinstance(manifest, dict) or manifest.get('schema') != SCHEMA:
-    raise ManifestError('%s is not a schema %d manifest' %
-                        (manifest_path, SCHEMA))
+  manifest = _load(manifest_path)
+  _check_manifest_channel(manifest, RELEASE)
   if manifest.get('version') != version:
     raise ManifestError('the manifest is of version %r, not %s' %
                         (manifest.get('version'), version))
+  _check_published(manifest, repo, tag, platforms)
+
+
+def check_nightly(manifest_path, repo, tag, platform, version=None):
+  """Raises ManifestError unless the manifest is the nightly's that `tag`
+  (nightly, nightly-linux) publishes for `platform`, as above."""
+  check_platform(platform)
+  if version is not None:
+    check_version(version, NIGHTLY)
+  manifest = _load(manifest_path)
+  _check_manifest_channel(manifest, NIGHTLY)
+  check_version(manifest.get('version'), NIGHTLY)
+  if version is not None and manifest.get('version') != version:
+    raise ManifestError('the manifest is of version %r, not %s' %
+                        (manifest.get('version'), version))
+  _check_published(manifest, repo, tag, [platform])
+
+
+def _check_published(manifest, repo, tag, platforms):
+  """The notes URL, the platforms and their files, as release.yml and the
+  nightlies publish them."""
   notes_url = 'https://github.com/%s/releases/tag/%s' % (repo, tag)
   if manifest.get('notes_url') != notes_url:
     raise ManifestError('the notes URL is %r, not %s' %
@@ -458,11 +606,12 @@ def check_release(manifest_path, version, repo, tag, platforms):
 
 def _make(args):
   platform = check_platform(args.platform)
-  version = check_version(args.version)
+  channel = check_channel(args.channel)
+  version = check_version(args.version, channel)
   chromium = check_chromium(args.chromium)
   check_url(args.notes_url)
   new_entry = entry(platform, args.file, args.url, version, args.key_file,
-                    args.flatpak_commit)
+                    args.flatpak_commit, channel)
   existing = None
   output = pathlib.Path(args.output)
   if output.exists():
@@ -471,7 +620,7 @@ def _make(args):
     except ValueError:
       existing = None
   manifest = merge(existing, version, chromium, args.notes_url, platform,
-                   new_entry)
+                   new_entry, channel)
   output.write_text(dump(manifest))
   print('%s: %s %s, %d bytes, sha256 %s' %
         (output, platform, version, new_entry['size'], new_entry['sha256']))
@@ -490,24 +639,36 @@ def main(argv):
   p.add_argument('--key-file', required=True)
   p.add_argument('--output', required=True)
   p.add_argument('--flatpak-commit')
+  p.add_argument('--channel', default=RELEASE)
   p = sub.add_parser('verify')
   p.add_argument('--manifest', required=True)
   p.add_argument('--file', required=True)
   p.add_argument('--platform', required=True)
   p.add_argument('--public-key-file', required=True)
   p.add_argument('--flatpak-commit')
+  p.add_argument('--channel', default=RELEASE)
   p = sub.add_parser('check-release')
   p.add_argument('--manifest', required=True)
   p.add_argument('--version', required=True)
   p.add_argument('--repo', required=True)
   p.add_argument('--tag', required=True)
   p.add_argument('--platform', required=True, action='append')
+  p = sub.add_parser('check-nightly')
+  p.add_argument('--manifest', required=True)
+  p.add_argument('--repo', required=True)
+  p.add_argument('--tag', required=True)
+  p.add_argument('--platform', required=True)
+  p.add_argument('--version')
+  p = sub.add_parser('newer')
+  p.add_argument('--version', required=True)
+  p.add_argument('--than', required=True)
   p = sub.add_parser('message')
   p.add_argument('--platform', required=True)
   p.add_argument('--version', required=True)
   p.add_argument('--sha256')
   p.add_argument('--size', type=int)
   p.add_argument('--flatpak-commit')
+  p.add_argument('--channel', default=RELEASE)
   args = parser.parse_args(argv)
 
   try:
@@ -515,23 +676,40 @@ def main(argv):
       _make(args)
     elif args.command == 'verify':
       verify(args.manifest, args.file, args.platform,
-             read_public_key(args.public_key_file), args.flatpak_commit)
-      print('%s: %s matches the manifest and its signature' %
-            (args.file, args.platform))
+             read_public_key(args.public_key_file), args.flatpak_commit,
+             args.channel)
+      print('%s: %s matches the %s manifest and its signature' %
+            (args.file, args.platform, args.channel))
     elif args.command == 'check-release':
       check_release(args.manifest, args.version, args.repo, args.tag,
                     args.platform)
       print('%s: %s %s for %s' % (args.manifest, args.version,
                                   ', '.join(args.platform), args.tag))
+    elif args.command == 'newer':
+      try:
+        newer = is_newer(args.version, args.than)
+      except ManifestError as e:
+        print('update_manifest.py: %s' % e, file=sys.stderr)
+        return 2
+      print('%s is %snewer than %s' % (args.version, '' if newer else 'not ',
+                                       args.than))
+      return 0 if newer else 1
+    elif args.command == 'check-nightly':
+      check_nightly(args.manifest, args.repo, args.tag, args.platform,
+                    args.version)
+      print('%s: the nightly for %s in %s' % (args.manifest, args.platform,
+                                             args.tag))
     elif args.flatpak_commit is not None:
       sys.stdout.buffer.write(
-          flatpak_message(args.platform, args.version, args.flatpak_commit))
+          flatpak_message(args.platform, args.version, args.flatpak_commit,
+                          args.channel))
     else:
       if args.sha256 is None or args.size is None:
         raise ManifestError('message needs --sha256 and --size, or '
                             '--flatpak-commit')
       sys.stdout.buffer.write(
-          message(args.platform, args.version, args.sha256, args.size))
+          message(args.platform, args.version, args.sha256, args.size,
+                  args.channel))
   except (ManifestError, OSError) as e:
     print('update_manifest.py: %s' % e, file=sys.stderr)
     return 1

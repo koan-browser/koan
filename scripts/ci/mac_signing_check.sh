@@ -7,8 +7,10 @@
 # dummy-app: makes <dest dir>/Koan.app, a copy of /usr/bin/true with an
 #   Info.plist that carries the version VERSION wants, so mac_package.sh
 #   (KOAN_PACKAGE_APP) passes its version check on it, and a nested
-#   "Koan Framework.framework" like the real app's. Prints app=<path> (and
-#   writes it to $GITHUB_OUTPUT when set).
+#   "Koan Framework.framework" like the real app's. With KOAN_NIGHTLY=1 the
+#   version is this commit's nightly version (koan_version.py --nightly), as
+#   a develop nightly's. Prints app=<path> (and writes it to $GITHUB_OUTPUT
+#   when set).
 # check-image: mounts the .dmg read-only and runs the checks users' Macs
 #   would: codesign --verify --deep --strict on the app in it. With a
 #   SHA-1 it also requires the app, nested code included, to be signed by
@@ -23,22 +25,28 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 dummy_app() {
-  local dest="${1:?usage: $0 dummy-app <dest dir>}" app plist chromium
+  local dest="${1:?usage: $0 dummy-app <dest dir>}" app plist chromium nightly=()
+  local version short bundle
+  [[ ${KOAN_NIGHTLY:-0} != 1 ]] || nightly=(--nightly)
+  chromium="$(sed -n 1p "$ROOT/CHROMIUM_VERSION")"
+  # The versions first, each its own command, so that a failure stops here
+  # (inside a plutil argument it would leave an empty string for
+  # mac_package.sh to trip on). ${a[@]+"${a[@]}"}: macOS's bash 3.2 calls an
+  # empty array unbound under set -u.
+  version="$(python3 -I "$ROOT/src/version/koan_version.py" show full ${nightly[@]+"${nightly[@]}"})"
+  short="$(python3 -I "$ROOT/src/version/koan_version.py" show short)"
+  bundle="$(python3 -I "$ROOT/src/version/koan_version.py" show bundle --chromium "$chromium")"
   app="$dest/Koan.app"
   plist="$app/Contents/Info.plist"
-  chromium="$(sed -n 1p "$ROOT/CHROMIUM_VERSION")"
   mkdir -p "$app/Contents/MacOS"
   cp /usr/bin/true "$app/Contents/MacOS/Koan"
   plutil -create xml1 "$plist"
   plutil -insert CFBundleExecutable -string Koan "$plist"
   plutil -insert CFBundleIdentifier -string dev.koan.Koan.ci-check "$plist"
   plutil -insert CFBundlePackageType -string APPL "$plist"
-  plutil -insert KoanVersion -string \
-    "$(python3 -I "$ROOT/src/version/koan_version.py" show full)" "$plist"
-  plutil -insert CFBundleShortVersionString -string \
-    "$(python3 -I "$ROOT/src/version/koan_version.py" show short)" "$plist"
-  plutil -insert CFBundleVersion -string \
-    "$(python3 -I "$ROOT/src/version/koan_version.py" show bundle --chromium "$chromium")" "$plist"
+  plutil -insert KoanVersion -string "$version" "$plist"
+  plutil -insert CFBundleShortVersionString -string "$short" "$plist"
+  plutil -insert CFBundleVersion -string "$bundle" "$plist"
   # A nested framework laid out like the real one (Versions/A, Current and
   # the top-level links): the Widevine VMP step looks for its binary, and
   # codesign --deep has to sign it with the same identity.

@@ -10,7 +10,7 @@ build, the packaging and the release workflow all use.
 
 | Channel | What it is | Where |
 |---|---|---|
-| **Nightly** | An ad hoc signed dev build of `develop`, every night that something changed. Replaced each time. | The rolling [`nightly`](https://github.com/koan-browser/koan/releases/tag/nightly) pre-release (`macos.yml`), and [`nightly-linux`](https://github.com/koan-browser/koan/releases/tag/nightly-linux) for the Linux Flatpak (`linux.yml`) |
+| **Nightly** | A dev build of `develop`, every night that something changed, with a version of its own. Signed with the nightly keys (once the owner has set them up), with a manifest that installed nightlies update from ([Nightlies](#nightlies)). Replaced each time. | The rolling [`nightly`](https://github.com/koan-browser/koan/releases/tag/nightly) pre-release (`macos.yml`), and [`nightly-linux`](https://github.com/koan-browser/koan/releases/tag/nightly-linux) for the Linux Flatpak (`linux.yml`) |
 | **Alpha** | Tagged releases for early testers: `vX.Y.Z-alpha.N`. The Mac app and the Linux Flatpak. | [Releases](https://github.com/koan-browser/koan/releases), marked **Latest** |
 | Beta, Stable | Later. Alphas update in the app first ([Signing and updates](#signing-and-updates)). | |
 
@@ -53,8 +53,12 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
     still around.
   - The User-Agent, client hints, the component updater and anything else a
     site or server sees keep Chromium's version.
-- **Nightlies** carry the same `VERSION` as `develop` (the next release's),
-  and their disk image names add the commit:
+- **Nightlies** carry a version of their own, made from `develop`'s
+  `VERSION` (the next release's) and the commit's time, e.g.
+  `0.0.4-alpha.1.nightly.20261205012300` for `VERSION` `0.0.4-alpha.2`: it
+  sorts after the release before `VERSION` and before `VERSION` itself
+  ([Nightlies](#nightlies)). Their disk image names keep `VERSION` and add
+  the commit:
   `Koan-0.0.2-alpha.1-1a2b3c4-arm64.dmg` (Linux:
   `Koan-0.0.2-alpha.1-1a2b3c4-x86_64.flatpak`). Releases are
   `Koan-0.0.2-alpha.1-arm64.dmg` and `Koan-0.0.2-alpha.1-x86_64.flatpak`.
@@ -153,7 +157,11 @@ since, then becomes the base for the next one.
   install.
 - A release's tree and `out/` are a nightly's: the same gn args
   (`build/koan-mac.gn`), the update test hooks off in both (checked by
-  `scripts/ci/check_update_test_hooks.sh`), the version from `VERSION`.
+  `scripts/ci/check_update_test_hooks.sh`), the version from `VERSION`,
+  but for `koan_nightly`, which only a nightly sets: it changes the version
+  the build reports ([Nightlies](#nightlies)), and being a GN arg it makes
+  a release built on a nightly's `out/` (or the other way round) write its
+  version again.
   What makes it a release, the `.dmg`'s name (`KOAN_RELEASE`) and the
   signing in the publish job, happens after the build is packed as a base.
   So a nightly built on a release (or the other way round) carries nothing
@@ -233,9 +241,12 @@ An OSTree repository on this repository's GitHub Pages,
   latest release's `koan-flatpak-repo.tar` as it is with
   `actions/upload-pages-artifact` and `actions/deploy-pages` (the
   `github-pages` environment). It deploys only what `releases/latest`
-  serves, needs no secret or token beyond its own, and signs nothing:
-  everything it serves was signed in the `release` environment. No
-  schedule: the site changes only with a release. The release keeps the
+  serves at the root, and the signed nightly's repository under
+  `nightly/` ([Nightlies](#nightlies)), needs no secret or token beyond its
+  own, and signs nothing: everything it serves was signed in the `release`
+  (or `nightly`) environment. No schedule: the site changes with a release
+  or a signed Linux nightly. If both repositories together would pass
+  950 MB, it leaves the nightly's out. The release keeps the
   tar as an asset, since the next release builds on it.
 - **Trust:** Flatpak installs only commits signed with the repository key,
   checks the summary's signature, and refuses a commit older than the
@@ -279,7 +290,8 @@ with one fixed, self-signed certificate, "Koan Release Signing" (SHA-1
 passwords, to the signing identity. A fixed identity means an update doesn't
 bring the keychain prompt back. It is not a Developer ID certificate and the
 app isn't notarised, so Gatekeeper still warns on the first install.
-Nightlies stay ad hoc signed.
+Nightlies are signed with a certificate of their own, never this one
+([Nightlies](#nightlies)).
 
 **The update manifest.** Each release carries `koan-update.json`, made by
 [`scripts/ci/update_manifest.py`](../scripts/ci/update_manifest.py). The app
@@ -400,6 +412,212 @@ public key it shipped with, so **losing `KOAN_UPDATE_SIGNING_KEY` means every
 user has to reinstall by hand**: never rotate it casually. Never commit a
 private key or a `.p12`, or paste one into a log, an issue or a pull request.
 
+## Nightlies
+
+A develop nightly (`macos.yml`, `linux.yml`) is something an installed
+nightly can update itself to, on the nightly channel that the app's
+**Releases / Nightly** switch picks (#764; the app side). This section is
+the CI side (#763).
+
+**What a signed nightly is.**
+
+- **Its version** is its own (`src/version/koan_version.py`, `nightly()`;
+  the `koan_nightly` GN arg, which only a develop nightly's build sets): the
+  release before `VERSION` plus the commit's UTC committer time, so it sorts
+  after that release and before `VERSION`, and every later commit's nightly
+  sorts after it, in plain SemVer order (what the app's `CompareVersions`
+  and Flatpak's commit timestamps already do):
+
+  | `VERSION` on develop | The nightly of a commit made 2026-12-05 01:23 UTC |
+  |---|---|
+  | `0.0.4-alpha.2` | `0.0.4-alpha.1.nightly.20261205012300` |
+  | `0.0.4-alpha.1` | `0.0.4-alpha.0.nightly.20261205012300` |
+  | `0.0.4-beta.1` | `0.0.4-beta.0.nightly.20261205012300` |
+  | `0.0.4` | `0.0.4-rc.99.nightly.20261205012300` (N stays below 100) |
+
+  So `0.0.4-alpha.1` < `0.0.4-alpha.1.nightly.20261205012300` <
+  `0.0.4-alpha.1.nightly.20261206013000` < `0.0.4-alpha.2` <
+  `0.0.4-alpha.2.nightly.…`. A nightly built after a release but before
+  `VERSION` was bumped sorts below that release: bump `VERSION` right after
+  tagging ([Making a release](#making-a-release), step 1). The app's
+  `KoanVersion`, `koan --version` and About show it (About says
+  "0.0.4 (Nightly)"); `CFBundleShortVersionString`, `CFBundleVersion` and
+  the file names stay `VERSION`'s.
+- **The Mac app** is signed with a certificate of its own, "Koan Nightly
+  Signing" (self-signed like the release one; its SHA-1 is
+  `scripts/ci/codesign_identity_nightly.txt`), so the keychain keeps
+  trusting Koan from one nightly to the next. The installer is to pin it
+  the way it pins the release certificate (`codesign -R '=certificate leaf
+  = H"<SHA-1>"'`), and only for nightly-channel updates (#764).
+- **The update manifest:** `koan-update.json` next to the file, in the
+  rolling pre-release: `releases/download/nightly/koan-update.json`
+  (`mac-arm64`) and `releases/download/nightly-linux/koan-update.json`
+  (`linux-x86_64`). It has `"channel": "nightly"`, the nightly version, and
+  each entry signs `"koan-update-nightly-v1\n" + platform + "\n" + version
+  + "\n" + sha256 + "\n" + size + "\n"` (the Flatpak's commit
+  `"koan-update-flatpak-nightly-v1\n" + platform + "\n" + version + "\n" +
+  commit + "\n"`) with the nightly update key (its public key is
+  `src/browser/updates/koan_update_nightly_public_key.txt`). The first line
+  names the channel, so nothing the nightly key signs verifies as a release,
+  even if the keys were ever mixed up; release manifests are unchanged
+  (`scripts/ci/update_manifest.py`'s docstring is the spec).
+- **The download URL** is `releases/download/<tag>/<file>`, with the
+  commit in the file's name (`Koan-<VERSION>-<sha>-arm64.dmg`). The tags
+  are deleted and made again every night, together with their release, so
+  the manifest and the file it names always come and go together: the
+  release job uploads the manifest last, after the file, and then downloads
+  both from those public addresses and verifies them
+  (`scripts/ci/check_published_nightly.sh`). In between (while the file
+  uploads, a minute or so) the manifest is a 404, which the app treats as "nothing new, check later"; an
+  app that read the old manifest just before finds its file gone and tries
+  again at the next check. The app's URL checks (`IsReleaseDownloadUrl`,
+  `FlatpakInstallCommand`) take these URLs as they are.
+- **Linux:** the nightly goes into a Flatpak repository of its own,
+  `https://koan-browser.github.io/koan/nightly/repo/` (with
+  `koan-nightly.flatpakrepo`, `dev.koan.Koan.flatpakref` and its key next to
+  it), GPG-signed with the nightly repository key
+  (`scripts/ci/flatpak_repo_nightly_key.asc`); only the newest nightly is
+  kept. It serves the same ref as the release repository
+  (`app/dev.koan.Koan/x86_64/master`), so one Koan is installed, from one of
+  the two remotes, and the portal keeps updating it from that remote. The
+  nightly's `.flatpak` is made from that commit, with the nightly repository
+  as its origin.
+
+- **Until the app's switch lands (#764)**, a nightly's version only
+  matters to the release channel, which every build follows today: a
+  nightly is offered the release it comes before (`VERSION`) once that is
+  out, and the Mac installs it, as the release's own certificate passes the
+  installer's check. That release has everything the nightly had (bump
+  `VERSION` right after tagging).
+
+**Moving between channels on Linux.** From inside the sandbox the portal
+only updates the installed ref from its own origin, so a move is one
+command, which the app is to show (#764). Flatpak keeps each remote's key to
+itself, and refuses a commit older than the installed one:
+
+```sh
+# Releases → Nightly (keeps the profile)
+flatpak remote-add --user --if-not-exists koan-nightly https://koan-browser.github.io/koan/nightly/koan-nightly.flatpakrepo
+flatpak install --user --reinstall koan-nightly dev.koan.Koan
+# Nightly → Releases: refused ("Update is older than current version") until
+# a release newer than the installed nightly is out, so never a downgrade
+flatpak remote-add --user --if-not-exists koan https://koan-browser.github.io/koan/koan.flatpakrepo
+flatpak install --user --reinstall koan dev.koan.Koan
+```
+
+Not with the `.flatpak` files: `flatpak install --reinstall` of a bundle
+keeps the installed app's origin remote, points it at the bundle's
+repository and adds the bundle's key to the one it had, so that remote ends
+up trusting both keys. The files are for a first install, and
+`flatpak install --reinstall` of a release's file over a nightly is only
+the fallback the release channel had before (#764 replaces it with the
+commands above). A `.flatpakref` can't move an installed Koan either
+(`--reinstall` stops at "already installed").
+
+**How it is published.** In each nightly workflow, after the build:
+
+1. `sign` (the `nightly` environment; a macOS runner for the Mac, Ubuntu
+   for Linux; read-only token): looks for the nightly secrets. Without them
+   it warns in the run's summary and the nightly is published exactly as
+   before (ad hoc, no manifest, no repository). With them it signs (Mac:
+   takes Koan.app out of the build's ad hoc `.dmg`, checks its
+   `KoanVersion`, signs it with the nightly certificate through
+   `mac_codesign.sh` and `mac_package.sh`, and checks the signer; Linux:
+   `flatpak_repo.sh` with `KOAN_FLATPAK_CHANNEL=nightly`, on top of the
+   published nightly's `koan-flatpak-nightly-repo.tar`), makes the manifest,
+   verifies it against the committed public key and checks it
+   (`update_manifest.py check-nightly`). If signing fails, nothing is
+   published.
+2. `release` (no secrets): replaces the rolling pre-release with the file,
+   its `.sha256` (Linux: and `koan-flatpak-nightly-repo.tar`), then the
+   manifest, and checks the published nightly.
+3. Linux only, `pages` (a signed nightly only): `flatpak-pages.yml` deploys
+   the latest release's site and the nightly's under `nightly/`.
+
+**The `nightly` environment** holds the nightly keys: develop only, no
+required reviewers, so a nightly never waits for a click. Only the `sign`
+jobs name it, and only for a run that builds develop itself (scheduled, or
+run by hand on develop without another `ref`); pull requests, forks and
+other refs never reach it (the jobs' conditions, and the environment's
+branch rule). None of its keys can make something a release-channel Koan
+accepts: another update key and message, another certificate, another
+repository key.
+
+| Secret | What |
+|---|---|
+| `KOAN_NIGHTLY_UPDATE_SIGNING_KEY` | The nightly Ed25519 private key (PEM) that signs the nightlies' `koan-update.json` |
+| `KOAN_NIGHTLY_CODESIGN_P12` | The "Koan Nightly Signing" certificate and its private key, as a base64 `.p12` made with 3DES/SHA-1 (`security import` can't read OpenSSL 3's default) |
+| `KOAN_NIGHTLY_CODESIGN_P12_PASSWORD` | The password of that `.p12` |
+| `KOAN_NIGHTLY_FLATPAK_GPG_KEY` | The nightly repository's GPG private key (ASCII-armored, no passphrase) |
+
+Losing a nightly key costs less than a release key (nightly users reinstall
+from a file), but it still means everyone on the nightly channel does: keep
+an offline backup too.
+
+**Setting it up** (once, the owner; agents never make or handle these keys):
+
+1. Make the keys on your own machine, offline:
+   ```sh
+   openssl genpkey -algorithm ed25519 -out nightly-update.pem
+   openssl pkey -in nightly-update.pem -pubout -outform DER | tail -c 32 | base64 \
+     > src/browser/updates/koan_update_nightly_public_key.txt
+   cat > nightly-cert.cnf <<'EOF'
+   [req]
+   distinguished_name = dn
+   x509_extensions = ext
+   prompt = no
+   [dn]
+   CN = Koan Nightly Signing
+   [ext]
+   basicConstraints = critical,CA:false
+   keyUsage = critical,digitalSignature
+   extendedKeyUsage = critical,codeSigning
+   subjectKeyIdentifier = hash
+   EOF
+   openssl req -x509 -newkey rsa:3072 -nodes -days 10950 -config nightly-cert.cnf \
+     -keyout nightly-cert.key -out nightly-cert.pem
+   openssl pkcs12 -export -inkey nightly-cert.key -in nightly-cert.pem \
+     -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out nightly-cert.p12
+   openssl x509 -in nightly-cert.pem -noout -fingerprint -sha1 | cut -d= -f2 | tr -d : \
+     > scripts/ci/codesign_identity_nightly.txt
+   # RSA 4096 and no passphrase, like the release repository's key.
+   gpg --batch --pinentry-mode loopback --passphrase '' \
+     --quick-gen-key "Koan Nightly Flatpak repository" rsa4096 sign never
+   gpg --armor --export "Koan Nightly Flatpak repository" > scripts/ci/flatpak_repo_nightly_key.asc
+   ```
+2. **Commit the three public files first** (in a pull request):
+   `src/browser/updates/koan_update_nightly_public_key.txt`,
+   `scripts/ci/codesign_identity_nightly.txt`,
+   `scripts/ci/flatpak_repo_nightly_key.asc`. Without the secrets they
+   change nothing; a `sign` job that has the secrets but not these files
+   fails, and then no nightly is published.
+3. **Make the `nightly` environment** (Settings → Environments): no
+   required reviewers, deployment branches "Selected branches and tags"
+   with only `develop`. **Set that branch rule before adding any secret.**
+   A job that names an environment which doesn't exist creates it, with no
+   protection, so a nightly run after this lands may already have made an
+   unprotected `nightly`: check its rules either way. Then its four secrets:
+   ```sh
+   gh secret set KOAN_NIGHTLY_UPDATE_SIGNING_KEY --env nightly < nightly-update.pem
+   base64 < nightly-cert.p12 | gh secret set KOAN_NIGHTLY_CODESIGN_P12 --env nightly
+   gh secret set KOAN_NIGHTLY_CODESIGN_P12_PASSWORD --env nightly   # prompts
+   gpg --armor --export-secret-keys "Koan Nightly Flatpak repository" |
+     gh secret set KOAN_NIGHTLY_FLATPAK_GPG_KEY --env nightly
+   ```
+4. **Let the `github-pages` environment deploy from `develop`** too (its
+   deployment branch and tag rules: `v*` tags, as for releases, and now the
+   `develop` branch), or the Linux nightly's `pages` job fails.
+5. Back up the private keys offline, delete the local copies, and run both
+   nightlies by hand on develop (`gh workflow run macos.yml`, `gh workflow
+   run linux.yml`): their summaries say "Signed nightly <version>", and the
+   `release` jobs' "Check the published nightly" passes.
+
+**Testing it** without the secrets: `scripts/tests/test_update_manifest.py`
+and `scripts/tests/test_nightly_channel.py` (throwaway Ed25519 and GPG
+keys: the messages, versions and their order, manifests, `flatpak_repo.sh`
+in nightly mode, `check_published_nightly.sh`), and `mac-signing-check.yml`,
+whose throwaway job signs a dummy nightly with a made-up certificate.
+
 ## What "Alpha" promises
 
 - Settings and profile formats may change between alphas, without a
@@ -468,5 +686,5 @@ margin before the deadline for the bigger archive.
   signing identity and notarisation credentials go into the release
   workflow's secrets. Changing the signing identity brings the keychain
   prompt back once, so it would come with an update.
-- **Beta and Stable update feeds,** next to the Alpha one. Nightlies stay
-  outside updates.
+- **Beta and Stable update feeds,** next to the Alpha one. Nightlies have
+  their own channel ([Nightlies](#nightlies)).
