@@ -10,7 +10,9 @@
 
 // What the Library's open progress does to the panel and the sidebar, with
 // compact mode on and off, and Zen's spring; where its widget goes and what of
-// it shows while its width eases between sections (#729).
+// it shows while its width eases between sections (#729), also with the
+// widget kept at one width (the Mac, the Library on the right: #733), and when
+// its window lets the mouse through.
 
 #include "koan/browser/ui/views/koan_library_motion.h"
 
@@ -21,6 +23,7 @@
 
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/gfx/geometry/cubic_bezier.h"
+#include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -35,6 +38,8 @@ constexpr int kNarrow = 418;
 constexpr int kWide = 988;
 // The window below the toolbar, from x = 0 to 1040.
 constexpr gfx::Rect kArea(0, 40, 1040, 700);
+// 95% of it, the widest the panel can be.
+constexpr int kMax = 988;
 
 // The widget's bounds and clip on each step of a resize from `from` to `to`
 // (Zen's easing over 18 frames), as KoanLibraryController sets them, and
@@ -43,20 +48,28 @@ struct ResizeStep {
   gfx::Rect widget;
   gfx::Rect clip;
 };
-std::vector<ResizeStep> Resize(int from, int to, bool on_screen_right) {
+// `fixed_width`: the width the widget keeps (0 for none).
+std::vector<ResizeStep> Resize(int from,
+                               int to,
+                               bool on_screen_right,
+                               int fixed_width = 0) {
   std::vector<ResizeStep> steps;
-  const int widget_width = GetLibraryResizeWidgetWidth(from, from, to);
+  // (The widget is `from` wide, or the fixed width, as the resize starts.)
+  const int resize_width = GetLibraryResizeWidgetWidth(
+      GetLibraryWidgetWidth(from, 0, fixed_width), from, to);
   const gfx::CubicBezier ease(0.36, 0.06, 0, 0.94);
   for (int frame = 0; frame <= 18; ++frame) {
     const int width = static_cast<int>(
         std::lround(from + (to - from) * ease.Solve(frame / 18.0)));
-    const gfx::Rect widget =
-        GetLibraryWidgetBounds(kArea, widget_width, on_screen_right);
+    const gfx::Rect widget = GetLibraryWidgetBounds(
+        kArea, GetLibraryWidgetWidth(width, resize_width, fixed_width),
+        on_screen_right);
     steps.push_back(
         {widget, GetLibraryClip(widget.size(), width, 0, on_screen_right)});
   }
-  // Ended: the widget is the new width, all of it shown.
-  const gfx::Rect widget = GetLibraryWidgetBounds(kArea, to, on_screen_right);
+  // Ended: the widget is the new width (or the fixed one), and shows `to`.
+  const gfx::Rect widget = GetLibraryWidgetBounds(
+      kArea, GetLibraryWidgetWidth(to, 0, fixed_width), on_screen_right);
   steps.push_back(
       {widget, GetLibraryClip(widget.size(), to, 0, on_screen_right)});
   return steps;
@@ -161,6 +174,13 @@ TEST(KoanLibraryMotionTest, WidgetSitsAgainstTheLibrarysEdge) {
   EXPECT_EQ(GetLibraryResizeWidgetWidth(kNarrow, kNarrow, kWide), kWide);
   EXPECT_EQ(GetLibraryResizeWidgetWidth(kWide, kWide, kNarrow), kWide);
   EXPECT_EQ(GetLibraryResizeWidgetWidth(kWide, 700, kNarrow), kWide);
+  // The widget's width: the panel's, the resize's if wider, and at least the
+  // fixed width.
+  EXPECT_EQ(GetLibraryWidgetWidth(kNarrow, 0, 0), kNarrow);
+  EXPECT_EQ(GetLibraryWidgetWidth(kNarrow, kWide, 0), kWide);
+  EXPECT_EQ(GetLibraryWidgetWidth(kWide, kNarrow, 0), kWide);
+  EXPECT_EQ(GetLibraryWidgetWidth(kNarrow, 0, kMax), kMax);
+  EXPECT_EQ(GetLibraryWidgetWidth(kNarrow, kWide, kMax), kMax);
 }
 
 TEST(KoanLibraryMotionTest, ClipShowsThePanelFromTheLibrarysEdge) {
@@ -221,6 +241,60 @@ TEST(KoanLibraryMotionTest, ResizeMovesTheWidgetOnceAndKeepsItsEdge) {
       EXPECT_EQ(last, to);
     }
   }
+}
+
+// With the widget kept at the widest width (the Mac with the Library on the
+// screen's right), a switch never moves or resizes it, and what shows is the
+// same as with the widget resized (#733).
+TEST(KoanLibraryMotionTest, FixedWidgetNeverMovesAndShowsTheSame) {
+  for (const auto [from, to] :
+       {std::pair(kNarrow, kMax), std::pair(kMax, kNarrow),
+        std::pair(kNarrow, 700), std::pair(700, kNarrow)}) {
+    SCOPED_TRACE(testing::Message() << "from " << from << " to " << to);
+    const std::vector<ResizeStep> fixed = Resize(from, to, true, kMax);
+    const std::vector<ResizeStep> resized = Resize(from, to, true);
+    ASSERT_EQ(fixed.size(), resized.size());
+    const gfx::Rect widget = GetLibraryWidgetBounds(kArea, kMax, true);
+    EXPECT_EQ(widget, gfx::Rect(1040 - kMax, 40, kMax, 700));
+    for (size_t i = 0; i < fixed.size(); ++i) {
+      EXPECT_EQ(fixed[i].widget, widget);
+      EXPECT_EQ(Shown(fixed[i]), Shown(resized[i]));
+    }
+    // At rest on a narrower section, only the panel shows; on the widest,
+    // all of the widget.
+    EXPECT_EQ(fixed.back().clip.IsEmpty(), to == kMax);
+  }
+}
+
+TEST(KoanLibraryMotionTest, WindowPassesTheMouseOnlyBesideThePanel) {
+  // The panel at rest on History, the widget 988 wide on the right.
+  const gfx::Rect shown =
+      GetLibraryClip(gfx::Size(kMax, 700), kNarrow, 0, true);
+  ASSERT_EQ(shown, gfx::Rect(kMax - kNarrow, 0, kNarrow, 700));
+  const gfx::PointF beside(kMax - kNarrow - 4, 300);
+  const gfx::PointF inside(kMax - kNarrow + 4, 300);
+  EXPECT_TRUE(LibraryPassesMouse(shown, beside, true, false, false));
+  EXPECT_FALSE(LibraryPassesMouse(shown, inside, true, false, true));
+  // The panel's edge is the panel's.
+  EXPECT_FALSE(LibraryPassesMouse(shown, gfx::PointF(kMax - kNarrow, 300), true,
+                                  false, true));
+  // Outside the window: let through (nothing to take there).
+  EXPECT_TRUE(
+      LibraryPassesMouse(shown, gfx::PointF(-10, 300), true, false, false));
+  // All of the window shows the panel (Spaces at its widest), or none of it
+  // does: the window takes its events.
+  EXPECT_FALSE(LibraryPassesMouse(gfx::Rect(), beside, true, false, true));
+  // A held button keeps it as it was, either way.
+  EXPECT_TRUE(LibraryPassesMouse(shown, inside, true, true, true));
+  EXPECT_FALSE(LibraryPassesMouse(shown, beside, true, true, false));
+  // Koan in the background: the window takes its events.
+  EXPECT_FALSE(LibraryPassesMouse(shown, beside, false, false, true));
+  // While the panel slides in, only what of it shows takes them.
+  const gfx::Rect sliding =
+      GetLibraryClip(gfx::Size(kMax, 700), kNarrow, 300, true);
+  EXPECT_TRUE(LibraryPassesMouse(sliding, inside, true, false, false));
+  EXPECT_FALSE(LibraryPassesMouse(sliding, gfx::PointF(kMax - 10, 300), true,
+                                  false, true));
 }
 
 }  // namespace koan

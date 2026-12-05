@@ -62,6 +62,10 @@
 #include "ui/views/widget/root_view.h"
 #include "ui/views/widget/widget.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "koan/browser/ui/views/koan_library_mouse_mac.h"
+#endif
+
 namespace koan {
 
 namespace {
@@ -458,11 +462,17 @@ void KoanLibraryController::CreateWidget() {
   }
   widget_->GetRootView()->AddPreTargetHandler(
       swipe_handler_.get(), ui::EventTarget::Priority::kSystem);
+#if BUILDFLAG(IS_MAC)
+  mouse_ = KoanLibraryMouse::Create(widget_->GetNativeWindow());
+#endif
 }
 
 void KoanLibraryController::DestroyWidget() {
   cleanup_timer_.Stop();
   view_ = nullptr;
+#if BUILDFLAG(IS_MAC)
+  mouse_.reset();
+#endif
   if (widget_) {
     widget_->GetRootView()->RemovePreTargetHandler(swipe_handler_.get());
     widget_->CloseNow();
@@ -537,6 +547,13 @@ void KoanLibraryController::SetProgress(double progress) {
                                         motion.panel_offset, on_screen_right_);
   widget_->GetLayer()->SetClipRect(clip);
   view_->SetShownBounds(clip);
+#if BUILDFLAG(IS_MAC)
+  // (On the left the widget is wider than the panel only while the width
+  // eases, as on Linux, and takes all its events.)
+  if (mouse_) {
+    mouse_->SetShownBounds(on_screen_right_ ? clip : gfx::Rect());
+  }
+#endif
   if (sidebar) {
     MoveSidebar(sidebar, motion);
   }
@@ -649,9 +666,13 @@ gfx::Rect KoanLibraryController::GetArea() const {
   return area;
 }
 
+int KoanLibraryController::GetMaxWidth() const {
+  return std::lround(GetArea().width() * kMaxWidthFraction);
+}
+
 int KoanLibraryController::GetTargetWidth() const {
   const int preferred = view_ ? view_->GetPreferredWidth() : library::kMinWidth;
-  const int max = std::lround(GetArea().width() * kMaxWidthFraction);
+  const int max = GetMaxWidth();
   return std::max(std::min(library::kMinWidth, max), std::min(preferred, max));
 }
 
@@ -666,9 +687,18 @@ void KoanLibraryController::LayoutWidget() {
   view_->SetSide(on_right, on_screen_right_);
   // While the width eases the widget keeps the width the resize needs: the
   // resize's steps don't come here (GetLibraryResizeWidgetWidth()).
+  const int resize_width = resize_.is_animating() ? resize_widget_width_ : 0;
+  // On the Mac with the Library on the screen's right it stays as wide as the
+  // panel can be, so that a section switch doesn't move its window's origin
+  // (GetLibraryWidgetWidth(), #733). Elsewhere the origin doesn't move, or the
+  // window shows its frame and content together (Linux).
+#if BUILDFLAG(IS_MAC)
+  const int fixed_width = on_screen_right_ ? GetMaxWidth() : 0;
+#else
+  const int fixed_width = 0;
+#endif
   widget_bounds_ = GetLibraryWidgetBounds(
-      GetArea(),
-      resize_.is_animating() ? std::max(resize_widget_width_, width_) : width_,
+      GetArea(), GetLibraryWidgetWidth(width_, resize_width, fixed_width),
       on_screen_right_);
   widget_->SetBounds(widget_bounds_);
   SetProgress(progress_);

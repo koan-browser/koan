@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ui/gfx/geometry/rect_f.h"
+
 namespace koan {
 
 namespace {
@@ -65,6 +67,10 @@ int GetLibraryResizeWidgetWidth(int current, int from, int to) {
   return std::max({current, from, to});
 }
 
+int GetLibraryWidgetWidth(int width, int resize_width, int fixed_width) {
+  return std::max({width, resize_width, fixed_width});
+}
+
 gfx::Rect GetLibraryWidgetBounds(const gfx::Rect& area,
                                  int width,
                                  bool on_screen_right) {
@@ -88,6 +94,17 @@ gfx::Rect GetLibraryClip(const gfx::Size& widget_size,
   }
   return gfx::Rect(on_screen_right ? widget_size.width() - shown : 0, 0, shown,
                    widget_size.height());
+}
+
+bool LibraryPassesMouse(const gfx::Rect& shown,
+                        const gfx::PointF& pointer,
+                        bool active,
+                        bool button_down,
+                        bool passing) {
+  if (button_down) {
+    return passing;
+  }
+  return active && !shown.IsEmpty() && !gfx::RectF(shown).Contains(pointer);
 }
 
 }  // namespace koan

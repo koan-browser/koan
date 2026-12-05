@@ -918,6 +918,8 @@ source_set("impl") {
     sources += [
       "koan_haptics_mac.mm",
       "koan_keyboard_state_mac.mm",
+      "koan_library_mouse_mac.h",
+      "koan_library_mouse_mac.mm",
       "koan_scroll_capture_mac.mm",
       "koan_scroll_direction_mac.mm",
       "koan_system_accent_mac.mm",
