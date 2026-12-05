@@ -26,6 +26,7 @@
 #include "base/auto_reset.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
+#include "base/scoped_observation.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
@@ -97,6 +98,7 @@
 #include "ui/compositor/layer.h"
 #include "ui/compositor/layer_animator.h"
 #include "ui/events/event.h"
+#include "ui/events/event_handler.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
@@ -117,6 +119,9 @@
 #include "ui/views/style/platform_style.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
+#include "ui/views/view_observer.h"
+#include "ui/views/view_targeter.h"
+#include "ui/views/view_targeter_delegate.h"
 #include "ui/views/widget/widget.h"
 #include "url/gurl.h"
 
@@ -173,14 +178,29 @@ constexpr base::TimeDelta kKeepLastSearch = base::Seconds(45);
 }  // namespace
 
 // Behind the floating card, over the whole window: paints the card's shadow
-// and border and closes the URL bar when clicked (Zen: a click outside closes
-// it without opening anything).
-class KoanUrlBarBackdrop : public views::View {
+// and border, and closes the URL bar on a click outside the card. Over the
+// page the click only closes it (nothing opens). Elsewhere (the sidebar, a
+// Space's button, the toolbar) the click also does what it does, as in Zen,
+// whose floating bar is a popover with no backdrop: a click on a Space's
+// button that only closed the bar left the user in the Space they were
+// leaving, where their next page opened in its profile (#776).
+class KoanUrlBarBackdrop : public views::View,
+                           public views::ViewTargeterDelegate,
+                           public views::ViewObserver {
   METADATA_HEADER(KoanUrlBarBackdrop, views::View)
 
  public:
-  explicit KoanUrlBarBackdrop(base::RepeatingClosure on_press)
-      : on_press_(std::move(on_press)) {
+  // `browser_view`: its page's container is where this takes clicks, and
+  // its presses elsewhere close the bar through `on_press_elsewhere`.
+  KoanUrlBarBackdrop(base::RepeatingClosure on_press,
+                     base::RepeatingClosure on_press_elsewhere,
+                     BrowserView* browser_view)
+      : on_press_(std::move(on_press)),
+        on_press_elsewhere_(std::move(on_press_elsewhere)),
+        browser_view_(browser_view) {
+    SetEventTargeter(std::make_unique<views::ViewTargeter>(this));
+    browser_view_->AddPreTargetHandler(&press_watcher_);
+    browser_view_observation_.Observe(browser_view_);
     GetViewAccessibility().SetIsIgnored(true);
     frame_border_ = AddChildView(std::make_unique<views::View>());
     frame_border_->SetCanProcessEventsWithinSubtree(false);
@@ -222,6 +242,10 @@ class KoanUrlBarBackdrop : public views::View {
     SchedulePaint();
   }
 
+  KoanUrlBarBackdrop(const KoanUrlBarBackdrop&) = delete;
+  KoanUrlBarBackdrop& operator=(const KoanUrlBarBackdrop&) = delete;
+  ~KoanUrlBarBackdrop() override { StopWatching(); }
+
   // The controller puts it on a layer of its own, which a theme change (the
   // Mode, or the system's light/dark) doesn't repaint (#564).
   void OnThemeChanged() override {
@@ -235,6 +259,47 @@ class KoanUrlBarBackdrop : public views::View {
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
                                                              on_press_);
     return true;
+  }
+
+  // views::ViewTargeterDelegate: only over the page (the whole window if it
+  // has none); elsewhere the views under it take the click.
+  bool DoesIntersectRect(const views::View* target,
+                         const gfx::Rect& rect) const override {
+    const views::View* page =
+        browser_view_ ? browser_view_->contents_container() : nullptr;
+    // (macOS's immersive fullscreen puts this in the top container's widget,
+    // and views can't convert a rect across widgets: the whole of it then.)
+    if (!page || !page->GetVisible() || page->bounds().IsEmpty() ||
+        page->GetWidget() != GetWidget()) {
+      return GetLocalBounds().Intersects(rect);
+    }
+    return views::View::ConvertRectToTarget(page, this, page->GetLocalBounds())
+        .Intersects(rect);
+  }
+
+  // views::ViewObserver: the browser view can go first (macOS's immersive
+  // fullscreen puts the top container, and this, in a widget of its own).
+  void OnViewIsDeleting(views::View* observed_view) override { StopWatching(); }
+
+  // A press in the window that another view takes, outside the card (whose
+  // own views keep the bar open).
+  void OnPressInWindow(ui::MouseEvent* event) {
+    views::View* target = static_cast<views::View*>(event->target());
+    if (!target || target == this) {
+      return;
+    }
+    // (Through the screen: in macOS's immersive fullscreen the target can be
+    // in another widget.)
+    gfx::Point point = event->location();
+    views::View::ConvertPointToScreen(target, &point);
+    views::View::ConvertPointFromScreen(this, &point);
+    if (card_.Contains(point)) {
+      return;
+    }
+    // After the press, which may have moved the focus out of the bar (and so
+    // closed it) itself.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, on_press_elsewhere_);
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
@@ -275,7 +340,34 @@ class KoanUrlBarBackdrop : public views::View {
   }
 
  private:
+  void StopWatching() {
+    if (browser_view_) {
+      browser_view_->RemovePreTargetHandler(&press_watcher_);
+      browser_view_observation_.Reset();
+      browser_view_ = nullptr;
+    }
+  }
+
+  // The window's presses, before the view they are for has them.
+  class PressWatcher : public ui::EventHandler {
+   public:
+    explicit PressWatcher(KoanUrlBarBackdrop* backdrop) : backdrop_(backdrop) {}
+    void OnMouseEvent(ui::MouseEvent* event) override {
+      if (event->type() == ui::EventType::kMousePressed) {
+        backdrop_->OnPressInWindow(event);
+      }
+    }
+
+   private:
+    const raw_ptr<KoanUrlBarBackdrop> backdrop_;
+  };
+
   base::RepeatingClosure on_press_;
+  base::RepeatingClosure on_press_elsewhere_;
+  raw_ptr<BrowserView> browser_view_;
+  PressWatcher press_watcher_{this};
+  base::ScopedObservation<views::View, views::ViewObserver>
+      browser_view_observation_{this};
   gfx::Rect card_;
   float radius_ = 0;
   bool frame_look_ = false;
@@ -807,6 +899,20 @@ void KoanUrlBarController::Close() {
   if (bar && focus_manager && focus_manager->GetFocusedView() &&
       bar->Contains(focus_manager->GetFocusedView())) {
     focus_manager->ClearFocus();
+  }
+}
+
+void KoanUrlBarController::CloseIfStillEditing() {
+  LocationBarView* bar = location_bar();
+  views::FocusManager* focus_manager = browser_view_->GetFocusManager();
+  views::Widget* widget = browser_view_->GetWidget();
+  // Not when the press opened a bubble (the site panel): Close() focuses the
+  // page, which would take the window's activation back and close it. The
+  // bar then stays, as when the window loses the focus.
+  if (is_open() && bar && widget && widget->IsActive() && focus_manager &&
+      focus_manager->GetFocusedView() &&
+      bar->Contains(focus_manager->GetFocusedView())) {
+    Close();
   }
 }
 
@@ -1396,8 +1502,12 @@ void KoanUrlBarController::ApplyCardStyle() {
   if (zen_card && !backdrop_ && top_container->parent()) {
     views::View* overlay = top_container->parent();
     backdrop_ = overlay->AddChildViewAt(
-        std::make_unique<KoanUrlBarBackdrop>(base::BindRepeating(
-            &KoanUrlBarController::Close, weak_factory_.GetWeakPtr())),
+        std::make_unique<KoanUrlBarBackdrop>(
+            base::BindRepeating(&KoanUrlBarController::Close,
+                                weak_factory_.GetWeakPtr()),
+            base::BindRepeating(&KoanUrlBarController::CloseIfStillEditing,
+                                weak_factory_.GetWeakPtr()),
+            browser_view_),
         overlay->GetIndexOf(top_container).value());
     backdrop_->SetPaintToLayer();
     backdrop_->layer()->SetFillsBoundsOpaquely(false);

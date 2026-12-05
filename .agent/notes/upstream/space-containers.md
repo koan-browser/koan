@@ -696,3 +696,28 @@ chrome:// stays), and a restart (`PRE_`). Updated for the rule: `KoanSpaceContai
 {PagesAndMovedTabsTakeTheSpacesProfile,SetProfileReopensTheSpacesTabs}`, `KoanSpaceExtensionsBrowserTest.
 OffInAProfileOnlyThere`, `KoanSpaceHistoryBrowserTest.SwitchToTabStaysInProfile`,
 `KoanEssentialsProfilesBrowserTest` (the Essentials limit).
+
+## The first page after a start (#776)
+
+Date: 2026-12-05. Reported as "right after a start on about:blank, a Space's first tab shares another
+profile's cookies". No tab was in the wrong partition. A start on about:blank opens the floating URL
+bar for that empty page (`KoanUrlBarController::OpenOnStartup()`), and its backdrop
+(`KoanUrlBarBackdrop`, over the whole window) took the click on A's Space button and only closed the
+bar: Start stayed shown, the page typed next opened in Start (the default profile), and its cookie
+was the one Start's page then overwrote. A start on a page opens no bar, so the click switched.
+Found with real input on the private desktop (nightly `fc7fbbb`: "active Start" after the click on A);
+UI DevTools' `viewMouse()` sends a click straight to the button and never reproduced it; a click
+through the window's root view (`clickThroughRoot()`) does.
+
+The suspects ruled out on the way: `MatchEmptyTabsToSpaceContainers()` does run on such a start (no
+session restore is running) and the empty tabs are in their profiles; the typed page opens in a new
+tab (`MaybeAdjustOmniboxDisposition()`: the empty tab never navigates) through
+`koan::SiteInstanceForNewTab()`, which takes the active Space's container at that moment.
+
+The fix is the URL bar's: the backdrop takes clicks only over the page (where a click still just
+closes the bar); elsewhere the click reaches the sidebar, a Space's button or the toolbar, as in Zen
+(its floating bar is a `popover="manual"`, with nothing behind it), and a press outside the card
+closes the bar after it (a pre-target handler on the BrowserView). The same applies with
+`kKoanRealProfiles` (it is the click, not the partition). Tests: `KoanSpaceFirstTab*BrowserTest.*`
+(about:blank, a page, a page with the bar open, session restore; a real click through Aura) and e2e
+`space_first_tab_profile` (restarts in each mode).

@@ -284,7 +284,9 @@ when you open something from it, in a new tab next to the current one.
 (With Chromium's horizontal tabs, the tab strip's **+** still opens a
 new-tab page.) Esc, a click outside or ⌘T again closes it without
 creating anything; what you had typed comes back if you press ⌘T again
-within 45 seconds.
+within 45 seconds. A click on the sidebar (a Space's button, a tab) also
+does what it does: a click on a Space's button closes the bar and shows
+that Space.
 
 Hover the pill (or Tab to it) for the **copy** button: it copies the page's
 URL, without tracking parameters (utm_*, fbclid ...: Firefox's list, as in
