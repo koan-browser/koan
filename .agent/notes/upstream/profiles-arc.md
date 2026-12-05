@@ -1,13 +1,28 @@
 # Profiles as in Arc: separate extensions per profile (#745, tracker #742)
 
 Date: 2026-12-05. Chromium 158 (pristine `git show HEAD:`), Arc 1.173.1 for macOS (Chromium 157.0.8103.79).
-Research only. No product code changed.
+Research only. No product code changed. Updated 2026-12-05 with the user's decisions and the
+session split found in the review.
 
 The user decided on 2026-12-05 that Koan profiles get separate extensions per profile, as Arc does.
 This note covers how Arc does it, the options Koan has, and the recommended plan. It builds on
 `containers.md` and `space-containers.md` (a Koan profile today is a container: a StoragePartition
 in the one Chromium profile), `space-extensions.md` (#473: per-container off-lists),
 `importer.md` (#642/#656: source profiles mapped onto containers) and `agent-control.md` (#180).
+
+## Decisions (user, 2026-12-05)
+
+- **Option (a2)** (section 3): every Koan profile is a real Chromium profile (`User Data/Profile N`).
+  `Default` is also the host profile that owns every Koan window: one `Browser`, one
+  `TabStripModel`. A Space has a profile, and its tabs are WebContents of that profile in the
+  window's tab strip. Everything lands behind `kKoanRealProfiles` until tracker #742 is done.
+- **Every profile loads at startup**, as in Arc (no lazy loading of idle profiles).
+- **Migrated profiles get a copy of today's shared passwords, autofill and bookmarks** (section 4,
+  migration step 5).
+- **Implementation issues #749–#762** (section 4, "Implementation issues", in the order in
+  #742). The audit of window-profile assumptions (#761) is
+  [`profiles-arc-audit.md`](profiles-arc-audit.md).
+- Not in the plan: Dia's "share logins and history with another profile" (section 5).
 
 ## Sources
 
@@ -188,7 +203,8 @@ host's):
 | Surface | Upstream point | Hook |
 |---|---|---|
 | New tabs, Navigate from the UI (omnibox, bookmarks, history, Essentials) | `CreateTargetContents` / `NavigateImpl`'s `initiating_profile` | reuse C2 (containers): create the WebContents in the Space's profile |
-| Restore | `CreateRestoredTab` | reuse the container restore override: the session extra data names the profile; wait for the profile to load (unloaded tabs already restore lazily) |
+| Session commands | `GetSessionTabHelperDelegate()` (`session_tab_helper_factory.cc:27-36`), `BrowserTabStripModelDelegate::CreateHistoricalTab` | route every tab in a Koan window to the **window's** (host) `SessionService`, with the tab's profile in its extra data (see "Session restore" below) |
+| Restore | `CreateRestoredTab`, `BrowserLiveTabContext::AddRestoredTab` | create the WebContents in the profile the extra data names (today's container override creates it in `browser->GetProfile()` and only swaps the SiteInstance); all profiles are loaded before windows restore; drop tabs whose profile is gone |
 | Extensions toolbar/menu, Koan's URL-pill extensions view | `ExtensionsToolbarDesktop`, `KoanSidebarExtensionsView` | rebuild against `ToolbarActionsModel::Get(active profile)` on Space/tab switch |
 | Extension popup | `ExtensionPopup::ShowPopup` → `ExtensionViewHostFactory::CreatePopupHost(url, browser)` | host made in the extension's profile, anchored in the host window |
 | Commands | `ExtensionKeybindingRegistry` | one registry per loaded profile in each window, active only while that profile's tab is active (replaces #473's `CommandExecuted` hook) |
@@ -199,6 +215,31 @@ host's):
 | Downloads bubble | `DownloadBubbleUIController` (browser profile) | follow the active profile, or show every profile's |
 | Chromium's profile UI | profile picker at launch, avatar menu, `last_active_profiles` startup | **lock**: no Chromium profile picker or per-profile normal windows. Secondary profiles are omitted (`ProfileAttributesEntry::SetIsOmitted`) and only the host is in `last_active_profiles` |
 | Tab move across profiles (#744) | `TabModel` CHECK (no in-place swap) | Arc's way: confirm, then reopen in the target profile with the serialized navigation entries, and close the source |
+
+**Session restore: the split (found in the review of PR #746).** Session commands go to two
+profiles today:
+
+- Window and tab-strip commands go to the window's profile: `Browser` writes to
+  `SessionServiceFactory::GetForProfile(profile_)` (`browser.cc:644`), and the full rebuild
+  (`SessionServiceBase::BuildCommandsFromBrowsers`) walks the host's windows and all of their
+  tabs.
+- Per-tab commands (navigations, title, pinned, user agent, extra data, tab closed) go to the
+  **tab's** profile: `GetSessionTabHelperDelegate()` returns
+  `SessionServiceFactory::GetForProfile(Profile::FromBrowserContext(web_contents->GetBrowserContext()))`
+  (`chrome/browser/sessions/session_tab_helper_factory.cc:27-36`).
+- Profile P's `SessionService` tracks no Koan window, so it **drops** every one of those
+  commands (`ShouldTrackChangesToWindow`, `session_service_base.cc:855`). The host's file gets
+  P's tabs' navigations only when it rebuilds its commands, so a restore can bring P's tabs back
+  at stale URLs or without their latest navigations.
+- Recently Closed is the reverse: `BrowserTabStripModelDelegate::CreateHistoricalTab` records a
+  closed P tab in the **host's** `TabRestoreService` (`browser_tab_strip_model_delegate.cc:234`),
+  which is right, but `chrome::AddRestoredTab` / `CreateRestoredTab` reopen it in
+  `browser->GetProfile()` (the host), with the session storage namespace looked up in the host.
+
+So #752 adds a hook: the session delegate for a tab in a Koan window is the window's (host)
+`SessionService`, the tab's profile goes into its extra data, and both restore paths create the
+tab in that profile. Crash restore, startup restore, Recently Closed (Cmd+Shift+T, the
+`chrome.sessions` API) and window sync (`koan_window_sync_items.cc`) are covered by it.
 
 - **Patch cost.** About 25-35 hunks. Roughly half are #473's existing extension hook sites with a
   new predicate, so the per-container off-list code (19 patch files that use it) goes away as
@@ -251,12 +292,12 @@ host's):
 | Migration of containers | needed | needed (below) | none |
 | Import (#642) | one source profile → one profile | same, and simpler than today's routing (D17) | as today, plus on-lists |
 | Agent control (#180) | unchanged | agent containers stay partitions of the host profile; "saved profile" agent tabs need a per-tab extension block (below) | unchanged |
-| Session restore | one session per window group | host profile's session, with the profile in each tab's extra data (exists) | unchanged |
+| Session restore | one session per window group | host profile's session, with the profile in each tab's extra data; needs a hook, because per-tab commands go to the tab's profile's `SessionService` today (#752) | unchanged |
 | Window sync | mirror across hidden windows | unchanged (same host profile) | unchanged |
 | Essentials | per profile | per profile (Arc's Favorites) | per container (today) |
 | Mac + Linux | Wayland can't; Mac fullscreen breaks | same code on both | same code on both |
 
-## 4. Recommendation: (a2)
+## 4. Recommendation: (a2), chosen by the user on 2026-12-05
 
 (a2) gives Arc's semantics: separate extension installs, storage and logins, and per-profile
 history, passwords and settings. It keeps Koan's one-window UI, Space animations, window sync and
@@ -280,8 +321,9 @@ the flag on, and remove the container off-lists once it is the default.
 4. **Extensions.** Every extension on in the container is installed into `Profile N` through
    #645's installer path, with its `chrome.storage` copied from Default. Extensions off in
    Default stay off there.
-5. **Passwords, autofill and bookmarks** stay in Default. Copying them into each profile is an
-   open question for the user (Arc starts a new profile empty).
+5. **Passwords, autofill and bookmarks** are copied from Default into each migrated profile
+   (user decision, 2026-12-05; Arc starts a new profile empty, but Koan's users have them shared
+   today). Default keeps its own.
 6. **Open tabs.** The session's container key is mapped to the profile.
 
 ### Import (#642)
@@ -300,51 +342,56 @@ merges. The main source profile goes to Default.
   BrowsingInstance with process isolation), and `RendererStartupHelper` skips P's extensions for
   it. This is its own issue.
 
-### Proposed implementation issues (not filed)
+### Implementation issues (filed 2026-12-05)
 
-1. **Profiles: real Chromium profile per Koan profile (core, flag).** `kKoanRealProfiles`; create,
+Filed as #749–#762; #742 lists the order (#749 first, #761 in parallel with it, #762 last).
+
+1. #749 **Profiles: real Chromium profile per Koan profile (core, flag).** `kKoanRealProfiles`; create,
    rename, delete and colour profiles through `ProfileManager` with entries omitted from the
    picker; Spaces store a profile; load every Koan profile at startup.
-2. **Profiles: tabs of a Space open in its profile.** C2 and `NavigateImpl` create contents in
+2. #750 **Profiles: tabs of a Space open in its profile.** C2 and `NavigateImpl` create contents in
    the Space's profile, covering the omnibox, NTP, bookmarks, Essentials, links from other apps,
    the quick window and Air Traffic Control.
-3. **Profiles: lock Chromium's own profile UI and windows.** No picker at launch, no avatar
+3. #751 **Profiles: lock Chromium's own profile UI and windows.** No picker at launch, no avatar
    menu, only the host in `last_active_profiles`; normal `Browser`s of a secondary profile go into
    a Koan window.
-4. **Profiles: session restore of tabs in their profile.** Restore into profile P from the
-   extra data, wait for the profile to load, and drop tabs whose profile is gone (as containers
-   do).
-5. **Profiles: extensions toolbar, menu, popups and commands follow the active Space's
+4. #752 **Profiles: session restore of tabs in their profile.** Route every tab in a Koan window
+   to the host's `SessionService` (per-tab commands go to the tab's profile's today, which drops
+   them: "Session restore: the split" above), with the tab's profile in its extra data. Restore
+   into profile P from the extra data (session restore and Recently Closed), and drop tabs whose
+   profile is gone (as containers do).
+5. #753 **Profiles: extensions toolbar, menu, popups and commands follow the active Space's
    profile.** `ExtensionsToolbarDesktop`, `KoanSidebarExtensionsView`, the popup host and the
    keybinding registries.
-6. **Profiles: tabs and windows APIs see only their profile's tabs in Koan windows.** Re-point
+6. #754 **Profiles: tabs and windows APIs see only their profile's tabs in Koan windows.** Re-point
    #473/#544's hook sites to the tab's profile; `windows.create` / `tabs.create` from P land in a
    Space of P.
-7. **Profiles: omnibox, downloads bubble and side panel follow the active Space's profile.**
+7. #755 **Profiles: omnibox, downloads bubble and side panel follow the active Space's profile.**
    Provider client per profile, downloads per profile, and the extension side panel.
-8. **Profiles: move a tab to a Space of another profile (#744 on the new model).** Arc's confirm
-   dialog, then reopen in the target with its navigation entries; drag, Space menu and window
-   sync.
-9. **Profiles: migrate existing containers to real profiles.** Partition folders, tagged
+8. #756 **Profiles: move a tab to a Space of another profile (#744 on the new model).** Arc's confirm
+   dialog with a "don't ask again" bypass for every cross-profile move (not only Set Profile),
+   then reopen in the target with its navigation entries, reusing #744's reopen helper; drag,
+   Space menu, routing, Space delete and window sync.
+9. #757 **Profiles: migrate existing containers to real profiles.** Partition folders, tagged
    history, Spaces and Essentials, and extension installs with storage. Idempotent, with a
    fixture test and a rollback note.
-10. **Import: one source profile into one Koan profile (#642 on the new model).** Everything
+10. #758 **Import: one source profile into one Koan profile (#642 on the new model).** Everything
     into the target profile; retire D17's routing and the "Default gets the main profile's
     extensions" special case.
-11. **Settings: per-profile settings page.** Search engine, downloads folder, extensions
+11. #759 **Settings: per-profile settings page.** Search engine, downloads folder, extensions
     ("Extensions…" opens the profile's `chrome://extensions`), passwords and autofill, and
     delete-profile (Arc's rules: Default can't be deleted, and only a profile no Space uses).
-12. **Agent control: extensions for agent tabs in a saved profile (#180).** A per-tab extension
+12. #760 **Agent control: extensions for agent tabs in a saved profile (#180).** A per-tab extension
     block for agent tabs of profile P.
-13. **Audit: `browser->profile()` uses that should be the tab's profile.** A list with a verdict
-    each, and browser tests for cross-profile leaks.
-14. **Cleanup: remove the container extension off-lists (#473, #544) once the flag is default.**
+13. #761 **Audit: `browser->profile()` uses that should be the tab's profile.** A list with a verdict
+    each, and browser tests for cross-profile leaks: [`profiles-arc-audit.md`](profiles-arc-audit.md).
+14. #762 **Cleanup: remove the container extension off-lists (#473, #544) once the flag is default.**
 
-## 5. Open questions for the user
+## 5. Questions for the user
 
-- Should passwords, autofill and bookmarks be copied into each migrated profile, or stay in
-  Default only (Arc's behaviour for a new profile)?
-- Should Dia's "share logins and history with another profile" be offered later (as a container
-  inside a profile)? It isn't in this plan.
-- Memory: every Koan profile loads at startup with its own extension background pages, as in
-  Arc. Is that acceptable, or should idle profiles load lazily (their Spaces then open slower)?
+- ~~Should passwords, autofill and bookmarks be copied into each migrated profile?~~ **Answered
+  2026-12-05: yes, copied** (migration step 5, #757).
+- ~~Memory: should idle profiles load lazily?~~ **Answered 2026-12-05: no, every profile loads at
+  startup, as in Arc** (#749).
+- Open: should Dia's "share logins and history with another profile" be offered later (as a
+  container inside a profile)? It isn't in this plan.
