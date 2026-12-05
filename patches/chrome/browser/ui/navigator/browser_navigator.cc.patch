@@ -1,11 +1,12 @@
 diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
 --- a/chrome/browser/ui/navigator/browser_navigator.cc
 +++ b/chrome/browser/ui/navigator/browser_navigator.cc
-@@ -77,6 +77,11 @@
+@@ -77,6 +77,12 @@
  #include "content/public/browser/site_isolation_policy.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/buildflags/buildflags.h"
 +#include "koan/browser/containers/koan_container_partition.h"
++#include "koan/browser/ui/views/koan_extensions_hooks.h"
 +#include "koan/browser/ui/views/koan_profile_windows.h"
 +#include "koan/browser/ui/views/koan_quick_window.h"
 +#include "koan/browser/ui/views/koan_space_containers.h"
@@ -13,7 +14,7 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
  #include "third_party/blink/public/common/features_generated.h"
  #include "third_party/blink/public/common/permissions/permission_utils.h"
  #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
-@@ -464,6 +469,8 @@
+@@ -464,6 +470,8 @@
        BrowserWindowInterface* browser = nullptr;
        if (GetBrowserWindowCreationStatusForProfile(*profile) ==
            BrowserWindowInterface::CreationStatus::kOk) {
@@ -22,7 +23,7 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
          BrowserWindowCreateParams browser_params(profile, params.user_gesture);
          browser_params.should_trigger_session_restore =
              should_trigger_session_restore;
-@@ -579,9 +586,20 @@
+@@ -579,9 +587,20 @@
        params.opener ? params.opener->GetSiteInstance()
                      : tab_util::GetSiteInstanceForNewTab(
                            params.browser->GetProfile(), url);
@@ -44,7 +45,7 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
    create_params.main_frame_name = params.frame_name;
    if (params.opener) {
      create_params.opener_id = params.opener->GetGlobalId();
-@@ -600,7 +618,13 @@
+@@ -600,7 +619,13 @@
    }
  #endif
  
@@ -59,7 +60,17 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
  }
  
  }  // namespace
-@@ -732,6 +756,14 @@
+@@ -669,6 +694,9 @@
+   TRACE_EVENT1("navigation", "chrome::Navigate", "disposition",
+                params->disposition);
+   CHECK(params);
++  // Koan: a real profile's view of a window is that window here
++  // (koan_extensions_hooks.h).
++  params->browser = koan::UnwrapProfileWindow(params->browser);
+   BrowserWindowInterface* source_browser = params->browser;
+   if (source_browser) {
+     params->initiating_profile = source_browser->GetProfile();
+@@ -732,6 +760,14 @@
      return nullptr;
    }
  
@@ -74,7 +85,7 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
  #if BUILDFLAG(IS_CHROMEOS)
    // Block navigation requests when in locked fullscreen mode. We allow
    // navigation requests in the webapp when locked for OnTask (only relevant for
-@@ -864,6 +896,15 @@
+@@ -864,6 +900,15 @@
  
    std::unique_ptr<web_app::NavigationCapturingProcess> app_navigation =
        web_app::NavigationCapturingProcess::MaybeHandleAppNavigation(*params);
@@ -90,7 +101,7 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
  
    std::optional<web_app::NavigationCapturingOverride> override_params =
        app_navigation
-@@ -939,7 +980,10 @@
+@@ -939,7 +984,10 @@
  
    // Navigate() must not return early after this point.
  
@@ -102,7 +113,7 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
      // A tab is being opened from a link from a different profile, we must reset
      // source information that may cause state to be shared.
      params->opener = nullptr;
-@@ -968,6 +1012,8 @@
+@@ -968,6 +1016,8 @@
        params->user_gesture == false) {
      params->window_action = NavigateParams::WindowAction::kShowWindowInactive;
    }

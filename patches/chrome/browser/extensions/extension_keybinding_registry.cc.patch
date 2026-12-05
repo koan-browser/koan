@@ -1,16 +1,16 @@
 diff --git a/chrome/browser/extensions/extension_keybinding_registry.cc b/chrome/browser/extensions/extension_keybinding_registry.cc
-index caf04de..0a0fce2 100644
 --- a/chrome/browser/extensions/extension_keybinding_registry.cc
 +++ b/chrome/browser/extensions/extension_keybinding_registry.cc
-@@ -27,6 +27,7 @@
+@@ -27,6 +27,8 @@
  #include "extensions/common/extension_set.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/mojom/context_type.mojom.h"
 +#include "koan/browser/containers/koan_container_extensions.h"
++#include "koan/browser/ui/views/koan_extensions_hooks.h"
  
  #if BUILDFLAG(IS_CHROMEOS)
  #include "chrome/browser/ui/ash/media_client/media_client_impl.h"
-@@ -245,6 +246,13 @@ void ExtensionKeybindingRegistry::CommandExecuted(
+@@ -245,6 +247,13 @@
      auto* active_tab = tab_list_interface_->GetActiveTab();
      content::WebContents* web_contents =
          active_tab ? active_tab->GetContents() : nullptr;
@@ -24,3 +24,15 @@ index caf04de..0a0fce2 100644
      // Grant before sending the event so that the permission is granted before
      // the extension acts on the command. NOTE: The Global Commands handler does
      // not set the TabListInterface as it deals only with named commands (not
+@@ -429,6 +438,11 @@
+   if (!browser_context_) {
+     return false;
+   }
++  // Koan: passed on while the window's active tab is another real profile's
++  // (koan/browser/ui/views/koan_extensions_hooks.h).
++  if (koan::IsCommandOffInWindow(browser_context_, tab_list_interface_)) {
++    return false;
++  }
+   auto targets = event_targets_.find(accelerator);
+   if (targets == event_targets_.end() || targets->second.empty())
+     return false;

@@ -1,0 +1,11 @@
+diff --git a/chrome/browser/ui/extensions/BUILD.gn b/chrome/browser/ui/extensions/BUILD.gn
+--- a/chrome/browser/ui/extensions/BUILD.gn
++++ b/chrome/browser/ui/extensions/BUILD.gn
+@@ -247,6 +247,7 @@
+       "//content/public/browser",
+       "//extensions/browser/install",
+       "//extensions/common",
++      "//koan/browser/ui/views",
+       "//ui/base",
+     ]
+   }

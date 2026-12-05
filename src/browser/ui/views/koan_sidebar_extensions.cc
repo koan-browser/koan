@@ -34,6 +34,7 @@
 #include "koan/browser/ui/views/koan_compact_mode_controller.h"
 #include "koan/browser/ui/views/koan_extension_drop.h"
 #include "koan/browser/ui/views/koan_extensions_hooks.h"
+#include "koan/browser/ui/views/koan_profile_extensions.h"
 #include "koan/browser/ui/views/koan_sidebar_metrics.h"
 #include "koan/browser/ui/views/koan_sidebar_nav_view.h"
 #include "koan/browser/ui/views/koan_url_bar.h"
@@ -234,8 +235,7 @@ KoanSidebarExtensionsView::KoanSidebarExtensionsView(BrowserView* browser_view)
   SetPaintToLayer();
   layer()->SetFillsBoundsOpaquely(false);
   layer()->SetOpacity(0.0f);
-  if (ToolbarActionsModel* model =
-          ToolbarActionsModel::Get(browser_view_->GetProfile())) {
+  if (ToolbarActionsModel* model = ToolbarActionsModel::Get(GetProfile())) {
     model_observation_.Observe(model);
   }
   browser_view_->browser()->GetTabStripModel()->AddObserver(this);
@@ -273,6 +273,15 @@ KoanSidebarExtensionsView::GetWeakPtr() {
   return weak_factory_.GetWeakPtr();
 }
 
+std::vector<std::string> KoanSidebarExtensionsView::GetActionIdsForTesting()
+    const {
+  std::vector<std::string> ids;
+  for (const Button* button : buttons_) {
+    ids.push_back(button->action_id());
+  }
+  return ids;
+}
+
 base::CallbackListSubscription
 KoanSidebarExtensionsView::AddSidebarHoverCallback(
     base::RepeatingClosure callback) {
@@ -283,7 +292,7 @@ views::Widget* KoanSidebarExtensionsView::ShowExtensionsMenuAt(
     views::View* anchor) {
   KoanBrowserViewController* controller =
       KoanBrowserViewController::From(browser_view_);
-  BrowserWindowInterface* browser = browser_view_->browser();
+  BrowserWindowInterface* browser = GetWindow();
   ExtensionsContainer* container = GetContainer();
   ExtensionsContainerViews* container_views =
       browser_view_->toolbar_button_provider()
@@ -396,7 +405,7 @@ bool KoanSidebarExtensionsView::AreDropTypesRequired() {
 }
 
 bool KoanSidebarExtensionsView::CanDrop(const ui::OSExchangeData& data) {
-  return BrowserActionDragData::CanDrop(data, browser_view_->GetProfile());
+  return BrowserActionDragData::CanDrop(data, GetProfile());
 }
 
 int KoanSidebarExtensionsView::OnDragUpdated(const ui::DropTargetEvent& event) {
@@ -453,7 +462,7 @@ void KoanSidebarExtensionsView::WriteDragDataForView(views::View* sender,
   }
   BrowserActionDragData(button->action_id(),
                         static_cast<size_t>(it - buttons_.begin()))
-      .Write(browser_view_->GetProfile(), data);
+      .Write(GetProfile(), data);
   // Shown until the drag ends, wherever the pointer goes.
   dragged_id_ = button->action_id();
   UpdateReveal();
@@ -462,9 +471,8 @@ void KoanSidebarExtensionsView::WriteDragDataForView(views::View* sender,
 int KoanSidebarExtensionsView::GetDragOperationsForView(views::View* sender,
                                                         const gfx::Point& p) {
   // As the toolbar: Incognito doesn't change the profile's order.
-  return browser_view_->GetProfile()->IsOffTheRecord()
-             ? ui::DragDropTypes::DRAG_NONE
-             : ui::DragDropTypes::DRAG_MOVE;
+  return GetProfile()->IsOffTheRecord() ? ui::DragDropTypes::DRAG_NONE
+                                        : ui::DragDropTypes::DRAG_MOVE;
 }
 
 bool KoanSidebarExtensionsView::CanStartDragForView(views::View* sender,
@@ -478,8 +486,7 @@ bool KoanSidebarExtensionsView::CanStartDragForView(views::View* sender,
   const ToolbarActionsModel* model = model_observation_.IsObserving()
                                          ? model_observation_.GetSource()
                                          : nullptr;
-  return it != buttons_.end() && model &&
-         !browser_view_->GetProfile()->IsOffTheRecord() &&
+  return it != buttons_.end() && model && !GetProfile()->IsOffTheRecord() &&
          !model->IsActionForcePinned((*it)->action_id());
 }
 
@@ -515,8 +522,8 @@ void KoanSidebarExtensionsView::MovePinnedAction(
   ToolbarActionsModel* model = model_observation_.IsObserving()
                                    ? model_observation_.GetSource()
                                    : nullptr;
-  if (!model || browser_view_->GetProfile()->IsOffTheRecord() ||
-      slot >= fitting_ || !FittingIndexOf(action_id)) {
+  if (!model || GetProfile()->IsOffTheRecord() || slot >= fitting_ ||
+      !FittingIndexOf(action_id)) {
     ClearDropPreview();
     return;
   }
@@ -591,6 +598,28 @@ void KoanSidebarExtensionsView::OnPopupClosed() {
   UpdateReveal();
 }
 
+void KoanSidebarExtensionsView::WillResetContainer() {
+  menu_coordinator_.reset();
+  if (ExtensionsMenuView::IsShowing()) {
+    ExtensionsMenuView::Hide();
+  }
+  for (Button* button : buttons_) {
+    button->ResetMenu();
+  }
+  model_observation_.Reset();
+  dragged_id_.reset();
+  drop_preview_.reset();
+  buttons_.clear();
+  RemoveAllChildViews();
+}
+
+void KoanSidebarExtensionsView::OnContainerReset() {
+  if (ToolbarActionsModel* model = ToolbarActionsModel::Get(GetProfile())) {
+    model_observation_.Observe(model);
+  }
+  Rebuild();
+}
+
 void KoanSidebarExtensionsView::OnSidebarHovered(bool hovered) {
   sidebar_hovered_ = hovered;
   UpdateReveal();
@@ -604,6 +633,22 @@ void KoanSidebarExtensionsView::OnViewBoundsChanged(
 
 ExtensionsContainer* KoanSidebarExtensionsView::GetContainer() const {
   return ExtensionsContainer::From(*browser_view_->browser());
+}
+
+Profile* KoanSidebarExtensionsView::GetProfile() const {
+  KoanBrowserViewController* controller =
+      KoanBrowserViewController::From(browser_view_);
+  return controller && controller->profile_extensions()
+             ? controller->profile_extensions()->profile()
+             : browser_view_->GetProfile();
+}
+
+BrowserWindowInterface* KoanSidebarExtensionsView::GetWindow() const {
+  KoanBrowserViewController* controller =
+      KoanBrowserViewController::From(browser_view_);
+  return controller && controller->profile_extensions()
+             ? controller->profile_extensions()->window()
+             : browser_view_->browser();
 }
 
 content::WebContents* KoanSidebarExtensionsView::GetActiveContents() const {
@@ -637,7 +682,9 @@ void KoanSidebarExtensionsView::Rebuild() {
   // In the toolbar's order (the user's).
   std::vector<ToolbarActionsModel::ActionId> ids;
   content::WebContents* contents = GetActiveContents();
-  if (model && model->actions_initialized()) {
+  // None while the container is still another profile's than the tab's.
+  if (model && model->actions_initialized() &&
+      !ShowsOtherProfile(GetWindow())) {
     for (const ToolbarActionsModel::ActionId& id : model->pinned_action_ids()) {
       if (GetModel(id) && !containers::IsExtensionOffInContents(contents, id)) {
         ids.push_back(id);

@@ -40,6 +40,7 @@ class KoanQuickWindowController;
 class KoanLibraryController;
 class KoanLoadingIndicator;
 class KoanMediaController;
+class KoanProfileExtensions;
 class KoanShortcutController;
 class KoanSplitHeaderController;
 #if BUILDFLAG(IS_LINUX)
@@ -116,6 +117,10 @@ class KoanBrowserViewController : public views::ViewObserver,
   KoanLibraryController* library() const { return library_.get(); }
   KoanShortcutController* shortcuts() const { return shortcuts_.get(); }
   KoanMediaController* media() const { return media_.get(); }
+  // The extensions UI's profile: the active tab's (koan_profile_extensions.h).
+  KoanProfileExtensions* profile_extensions() const {
+    return profile_extensions_.get();
+  }
   KoanTabAutoCloser* tab_auto_closer() const { return tab_auto_closer_.get(); }
   KoanDownloadAnimation* download_animation() const {
     return download_animation_.get();
@@ -187,6 +192,7 @@ class KoanBrowserViewController : public views::ViewObserver,
   std::unique_ptr<KoanTabAutoCloser> tab_auto_closer_;
   // Extensions off in a Space's profile: the side panel and toolbar (#473).
   std::unique_ptr<KoanSpaceExtensionsGuard> space_extensions_;
+  std::unique_ptr<KoanProfileExtensions> profile_extensions_;
   std::unique_ptr<KoanMediaController> media_;
   std::unique_ptr<KoanDownloadAnimation> download_animation_;
   std::unique_ptr<KoanActiveProfileController> active_profile_;

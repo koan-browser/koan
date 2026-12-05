@@ -52,6 +52,7 @@
 #include "koan/browser/ui/views/koan_loading_indicator.h"
 #include "koan/browser/ui/views/koan_media_controller.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
+#include "koan/browser/ui/views/koan_profile_extensions.h"
 #include "koan/browser/ui/views/koan_quick_window_controller.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_session_titles.h"
@@ -119,6 +120,8 @@ KoanBrowserViewController::KoanBrowserViewController(BrowserView* browser_view)
       tab_auto_closer_(std::make_unique<KoanTabAutoCloser>(browser_view)),
       space_extensions_(
           std::make_unique<KoanSpaceExtensionsGuard>(browser_view)),
+      profile_extensions_(
+          std::make_unique<KoanProfileExtensions>(browser_view)),
       media_(std::make_unique<KoanMediaController>(browser_view)),
       download_animation_(
           std::make_unique<KoanDownloadAnimation>(browser_view)),
@@ -221,6 +224,7 @@ void KoanBrowserViewController::TearDown() {
   window_drag_->OnBrowserViewDestroying();
   welcome_->OnBrowserViewDestroying();
   agent_indicator_->OnBrowserViewDestroying();
+  profile_extensions_->OnBrowserViewDestroying();
   if (quick_window_) {
     quick_window_->OnBrowserViewDestroying();
   }
@@ -265,6 +269,8 @@ void KoanBrowserViewController::OnViewAddedToWidget(
     theme_->OnAddedToWidget();
     shortcuts_->OnAddedToWidget();
     command_palette_->OnAddedToWidget();
+    // Once the sidebar's URL pill is there: its extensions follow too.
+    profile_extensions_->OnAddedToWidget();
     // After the workspace switcher: the media cards go above it.
     media_->OnAddedToWidget();
     // The agent chip too.

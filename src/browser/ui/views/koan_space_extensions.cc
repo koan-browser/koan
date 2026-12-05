@@ -54,6 +54,7 @@
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_extensions_hooks.h"
+#include "koan/browser/ui/views/koan_profile_extensions.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "ui/base/interaction/element_identifier.h"
@@ -476,7 +477,8 @@ void RestartProfileTabs(Profile* profile,
 bool HidesExtensionAction(BrowserWindowInterface* browser,
                           std::string_view action_id) {
   return containers::IsExtensionOffInContents(ActiveContents(browser),
-                                              action_id);
+                                              action_id) ||
+         ShowsOtherProfile(browser);
 }
 
 base::RepeatingCallback<bool(const extensions::MenuItem*)>
