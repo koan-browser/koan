@@ -20,7 +20,7 @@ feature gets designed again from what it is for, and the current build is only e
    [research](../research/shell-architecture.md)).
    - [x] Clean M159 base, Linux in a container, Webium on, `--koan-shell-source` working
      ([finding](../findings/shell-dev-loop-2026-12-05.md))
-   - [ ] Shell survives a reload or crash (today a reload crashes the browser)
+   - [x] Shell survives a reload or crash ([finding](../findings/shell-reload-crash-2026-12-05.md))
    - [x] Zen/Arc layout, compact mode, frameless window on Linux, URL bar with Ctrl+L
    - [x] Vertical tab drag, tab close animation, Chrome tab groups (collapse), pinned tiles
    - [x] ~~Spaces as profiles~~: spiked, then dropped ([decision](../decisions/2026-12-05-no-spaces.md))

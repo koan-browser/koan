@@ -2,6 +2,8 @@
 # Use of this source code is governed by the MIT license that can be found in
 # the LICENSE file.
 
+import("//build/config/ui.gni")
+
 # Koan's feature defaults (Webium on). Called from
 # ChromeBrowserFieldTrials::RegisterFeatureOverrides.
 source_set("feature_overrides") {
@@ -46,17 +48,23 @@ source_set("frameless_frame_view") {
   ]
 }
 
-# Events from the core to the shell (Ctrl+T opens the URL bar for a new tab).
+# Events from the core to the shell (Ctrl+T opens the URL bar for a new tab),
+# and reloading the shell after its renderer crashes.
 source_set("shell_events") {
   sources = [
     "koan_shell_events.cc",
     "koan_shell_events.h",
+    "koan_shell_recovery.cc",
+    "koan_shell_recovery.h",
   ]
   public_deps = [
     "//base",
     "//content/public/browser",
   ]
   deps = [ "//chrome/app:command_ids" ]
+  if (use_aura) {
+    deps += [ "//ui/aura" ]
+  }
 }
 
 source_set("searchbox_handler") {

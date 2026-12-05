@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_ui.cc b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
-index a334f467b158c77378e264e8a259a938651618cf..f45926ff752e96e31aceabe5d087b4436b621db6 100644
+index a334f467b158c77378e264e8a259a938651618cf..12ab4ece399e00b0b7a9cdb76ca33e32dd4c9e37 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_ui.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
 @@ -13,6 +13,7 @@
@@ -10,17 +10,18 @@ index a334f467b158c77378e264e8a259a938651618cf..f45926ff752e96e31aceabe5d087b443
  #include "chrome/browser/ui/browser_element_identifiers.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-@@ -49,6 +50,9 @@
+@@ -49,6 +50,10 @@
  #include "content/public/browser/web_contents.h"
  #include "content/public/browser/web_ui.h"
  #include "content/public/browser/web_ui_data_source.h"
 +#include "koan/browser/koan_searchbox_handler.h"
 +#include "koan/browser/koan_shell_events.h"
++#include "koan/browser/koan_shell_recovery.h"
 +#include "koan/browser/koan_shell_source.h"
  #include "services/network/public/mojom/content_security_policy.mojom.h"
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/views/interaction/element_tracker_views.h"
-@@ -117,6 +121,26 @@ WebUIBrowserUI::WebUIBrowserUI(content::WebUI* web_ui)
+@@ -117,6 +122,28 @@ WebUIBrowserUI::WebUIBrowserUI(content::WebUI* web_ui)
                                IDR_WEBUI_BROWSER_WEBUI_BROWSER_HTML);
    source->AddResourcePaths(kTabStripApiResources);
    source->AddResourcePaths(kWebuiToolbarSharedResources);
@@ -40,6 +41,8 @@ index a334f467b158c77378e264e8a259a938651618cf..f45926ff752e96e31aceabe5d087b443
 +          },
 +          base::Unretained(browser_.get())),
 +  }));
++  // Koan: a crashed shell reloads instead of leaving a blank window.
++  koan::ReloadShellAfterCrash(web_ui->GetWebContents());
 +  // Koan: --koan-shell-source serves the shell from a folder.
 +  koan::MaybeServeShellFromFolder(
 +      source, {kWebuiBrowserResources, kTabStripApiResources,
@@ -47,7 +50,7 @@ index a334f467b158c77378e264e8a259a938651618cf..f45926ff752e96e31aceabe5d087b443
  
    static constexpr webui::LocalizedString kStrings[] = {
        // Localized strings (alphabetical order).
-@@ -203,7 +227,8 @@ void WebUIBrowserUI::CreatePageHandler(
+@@ -203,7 +230,8 @@ void WebUIBrowserUI::CreatePageHandler(
    content::WebContents* web_contents = web_ui()->GetWebContents();
    // TODO(crbug.com/445510209): Pass `metrics_reporter_` after installing a
    // WebUIOmniboxHandler.

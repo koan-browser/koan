@@ -13,7 +13,7 @@ Koan for Linux, Chromium 159.0.8154.59, built in an x86-64 container under Roset
 | First full build | About 4.5 h for ~89k steps at 12 jobs (3-11 steps/s; Blink slowest). One transient compiler crash under Rosetta (`exit=-1`); re-running the same command passed in 1.6 s |
 | Koan C++ change | Seconds (one file plus relink). A one-line patch to `content/browser/webui/web_ui_data_source_impl.h` rebuilt 9 steps in 25 s |
 | Shell change | `pnpm build` about 1 s, then restart Koan (15-20 s in the container) |
-| Shell reload in place | Crashes the browser: upstream Webium assumes its document never reloads |
+| Shell reload in place | Crashed the browser in the container; on the native machine a reload works ([shell-reload-crash](shell-reload-crash-2026-12-05.md)) |
 
 Found on the way:
 

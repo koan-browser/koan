@@ -41,8 +41,8 @@ chromium/src/out/Koan/chrome --user-data-dir="$HOME/.koan-dev-profile" --no-firs
 ```
 
 Chromium's build dependencies are Ubuntu-oriented (`install-build-deps.py`); on an Arch-based system most come from the
-sysroot that `gclient sync` already fetched, and anything missing shows up as a link or runtime error. Restart Koan to
-see shell changes (an in-place reload crashes the browser). Add `--remote-debugging-port=9222` to inspect the shell
+sysroot that `gclient sync` already fetched, and anything missing shows up as a link or runtime error. Reload the shell
+(CDP `Page.reload` on the `browser_ui` target, or Ctrl+R in its DevTools) to see shell changes. Add `--remote-debugging-port=9222` to inspect the shell
 over DevTools.
 
 ## First build on the native machine (2026-12-05)

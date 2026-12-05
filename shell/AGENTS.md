@@ -150,8 +150,9 @@ The shell starts as a copy of Chromium 159's Webium frontend (`chrome/browser/re
 
 - `pnpm dev` builds `src/` into `out/` and rebuilds a file when it changes.
 - Koan started with `--koan-shell-source=<absolute path to out/>` serves those files instead of its own
-  (`src/browser/koan_shell_source.cc`). Restart Koan to see a change (about 15-20 s in the Mac container): reloading
-  the shell document in place crashes the browser today, since upstream Webium assumes it never reloads.
+  (`src/browser/koan_shell_source.cc`). Reload the shell (Ctrl+R in its DevTools, or CDP
+  `Page.reload` on the `browser_ui` target) to see a change; tabs and the page come back. A crashed shell renderer
+  reloads itself (`src/browser/koan_shell_recovery.cc`).
 - Day to day, Koan builds and runs on a native Linux machine
   ([linux-native-dev](../.agents/notes/architecture/linux-native-dev.md)). On a Mac it can build and run in a
   container instead: `scripts/linux-dev/koan-dev.sh up | fetch | build | run`, viewed at http://localhost:3000
