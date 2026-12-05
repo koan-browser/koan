@@ -42,6 +42,7 @@
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_window_sync.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "ui/base/models/list_selection_model.h"
 #include "ui/base/page_transition_types.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
@@ -320,11 +321,14 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
   // The other pane of the split shown: upstream puts a split's pages in its
   // panes again only when the active tab changes
   // (BrowserView::OnActiveTabChanged(), which a replaced active tab gets).
+  // The selection (several tabs moved at once) stays as it was.
   if (tabs::TabInterface* active = model->GetActiveTab();
       active && active != tab && tab->IsSplit() &&
       active->GetSplit() == tab->GetSplit()) {
+    ui::ListSelectionModel selection =
+        model->selection_model().GetListSelectionModel();
     model->ActivateTabAt(model->GetIndexOfTab(tab));
-    model->ActivateTabAt(model->GetIndexOfTab(active));
+    model->SetSelectionFromModel(std::move(selection));
   }
   // After whatever the replace's notifications posted for it.
   base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(

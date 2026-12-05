@@ -2406,13 +2406,26 @@ void KoanWorkspaceController::MatchTabsToSpaceProfiles() {
     containers.emplace(space.id, space.container);
   }
   std::vector<tabs::TabHandle> handles;
+  opener_tabs_.clear();
   for (tabs::TabInterface* tab : *model) {
     const std::optional<tab_groups::TabGroupId> group = tab->GetGroup();
     const auto found = group ? containers.find(*group) : containers.end();
     // (The empty tab: MatchEmptyTabsToSpaceContainers().)
-    if (found != containers.end() && !IsEmptyTab(tab) &&
-        koan::MustReopenInSpaceProfile(tab, found->second)) {
+    if (found == containers.end() || IsEmptyTab(tab)) {
+      continue;
+    }
+    if (koan::MustReopenInSpaceProfile(tab, found->second)) {
       handles.push_back(tab->GetHandle());
+      continue;
+    }
+    // window.open()'s tab of another profile, left alone until it asks for
+    // its first page: OnTabChangedAt() looks at it again then.
+    content::WebContents* contents = tab->GetContents();
+    const std::optional<containers::ContainerId> container =
+        containers::ContainerOf(contents);
+    if (contents->HasOpener() && (container ? containers::Serialize(*container)
+                                            : std::string()) != found->second) {
+      opener_tabs_.insert(tab->GetHandle());
     }
   }
   if (handles.empty()) {
@@ -3431,11 +3444,9 @@ void KoanWorkspaceController::OnTabChangedAt(tabs::TabInterface* tab,
   if (change_type == TabChangeType::kAll) {
     ClearEmptyTabMarkIfNavigated(tab);
     // window.open()'s tab of another profile, left alone until it asked for
-    // its first page (MustReopenInSpaceProfile()): now it reopens in its
-    // Space's (#744).
-    if (IsEnabled() && tab->GetGroup() && tab->GetContents()->HasOpener() &&
-        koan::MustReopenInSpaceProfile(tab,
-                                       GetSpaceContainer(*tab->GetGroup()))) {
+    // its first page (MatchTabsToSpaceProfiles()): it may reopen in its
+    // Space's now (#744).
+    if (opener_tabs_.contains(tab->GetHandle())) {
       ScheduleUpdate();
     }
     // A pinned tab's page is part of its Space's stored entry: stored by

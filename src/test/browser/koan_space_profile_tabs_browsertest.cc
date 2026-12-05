@@ -71,7 +71,9 @@ class KoanSpaceProfileTabsBrowserTest : public InProcessBrowserTest {
     ASSERT_TRUE(embedded_test_server()->Start());
     spaces_ = GetSpaces(browser());
     ASSERT_TRUE(spaces_);
-    ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+    // One Space, or after a restart those the session brings back.
+    ASSERT_TRUE(
+        base::test::RunUntil([&] { return !spaces_->GetSpaces().empty(); }));
     first_ = spaces_->GetSpaces()[0].id;
   }
 

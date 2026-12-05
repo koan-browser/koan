@@ -678,6 +678,9 @@ class KoanWorkspaceController : public TabStripModelObserver,
   std::unique_ptr<ExpandOnHoverLock> create_form_lock_;
 
   bool update_pending_ = false;
+  // window.open()'s tabs in another profile than their Space's, left alone
+  // until they ask for their first page (MatchTabsToSpaceProfiles()).
+  std::set<tabs::TabHandle> opener_tabs_;
   // Update() is running (its own changes to the model notify the
   // observers).
   bool updating_ = false;
