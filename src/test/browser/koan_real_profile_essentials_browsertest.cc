@@ -485,12 +485,14 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
       [&] { return tabs()->IndexOfFirstNonPinnedTab() == 2; }));
   tabs::TabInterface* news = nullptr;
   tabs::TabInterface* mail = nullptr;
+  // By path: the test server's port is another one after the restart.
   for (int i = 0; i < 2; ++i) {
     tabs::TabInterface* each = tabs()->GetTabAtIndex(i);
-    (CurrentTabUrl(each->GetContents()) == Page("/title2.html") ? mail : news) =
-        each;
+    (CurrentTabUrl(each->GetContents()).path() == "/title2.html" ? mail
+                                                                 : news) = each;
   }
-  ASSERT_TRUE(news && mail);
+  ASSERT_TRUE(news && mail) << CurrentTabUrl(tabs()->GetWebContentsAt(0)) << " "
+                            << CurrentTabUrl(tabs()->GetWebContentsAt(1));
   EXPECT_EQ(host(), ProfileOf(news->GetContents()));
   EXPECT_EQ(real_profiles::GetLoadedProfile(work_dir),
             ProfileOf(mail->GetContents()));
