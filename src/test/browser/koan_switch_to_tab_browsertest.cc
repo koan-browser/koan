@@ -250,16 +250,19 @@ IN_PROC_BROWSER_TEST_F(KoanSwitchToTabBrowserTest,
   EXPECT_EQ(default_space_, spaces_->GetActiveSpace());
   EXPECT_EQ(std::nullopt, containers::ContainerOf(opened));
 
-  // Navigate()'s own lookup doesn't take Work's tab either (upstream then
-  // loads the page in the current tab).
+  // Navigate()'s own lookup doesn't take Work's tab either: upstream then
+  // opens the page as a singleton tab, a new one here, in this Space's
+  // profile.
   tab_strip()->CloseWebContentsAt(tab_strip()->GetIndexOfWebContents(opened),
                                   TabCloseTypes::CLOSE_NONE);
   ASSERT_EQ(count, tab_strip()->count());
   ASSERT_NO_FATAL_FAILURE(ShowInSpace(default_space_, default_other_));
   NavigateTo(work_only_url_, WindowOpenDisposition::kSwitchToTab);
-  EXPECT_EQ(default_other_, active());
+  EXPECT_NE(work_only_, active());
+  EXPECT_NE(default_other_, active());
   EXPECT_EQ(default_space_, spaces_->GetActiveSpace());
-  EXPECT_EQ(count, tab_strip()->count());
+  EXPECT_EQ(count + 1, tab_strip()->count());
+  EXPECT_EQ(std::nullopt, containers::ContainerOf(active()));
 }
 
 // The other kSingletonTab callers: a chrome:// page is in no profile, so
