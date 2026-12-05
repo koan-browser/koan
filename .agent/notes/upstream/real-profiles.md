@@ -274,14 +274,14 @@ per profile". With the flag off every helper says no.
 |---|---|---|
 | `windows_util::CanOperateOnWindow`, `GetCurrentWindowController`, `ExtensionTabUtil::GetControllerFromWindowID` (a window id), `TabsQueryFunction::MatchesWindow`, `GetLastActiveBrowserWithProfile` in `tabs.query({lastFocusedWindow})` and `tabCapture` | **override** | a Koan window is also P's (`ShowsWindowToExtensionsOf()`, `FindWindowForExtensionsOf()`, `LastActiveWindowForExtensionsOf()`): windows.get/getAll/getCurrent/getLastFocused, `currentWindow`, `windowId` work for P. This is #775's noted gap: `tabs.create` from P's background found no current window |
 | `GetControllerInProfileWithId()`, `GetLastActiveBrowserWithProfile()` themselves | **reuse** | their other callers (the action and side panel APIs, the CRX prompt) are #753's: a P extension's popup in a Koan window needs #753's popup hosts first |
-| `ExtensionTabUtil::GetTabById` | **override** (B3's hunk grows) | also looks in a Koan window, and refuses another profile's tab (by the original profiles), for every caller: the extension functions, and the lookups by a tab's own context (webNavigation's cached `onBeforeNavigate`, messaging), which now find P's tabs |
+| `ExtensionTabUtil::GetTabById` | **override** (B3's hunk grows) | also looks in a Koan window, and refuses another profile's tab (by the original profiles), for every caller but a WebUI page's function (it sees every tab, as in the listings): the extension functions, and the lookups by a tab's own context (webNavigation's cached `onBeforeNavigate`, messaging), which now find P's tabs |
 | `TabsQueryFunction::BuildTabList`, `CreateTabList`, `GetScrubTabBehavior` | **override** (#473's hunks grow) | another profile's tab isn't listed (scrubbed fully in any other tab object). `CreateTabList` and the scrub know only the `Extension`: its profile is the one whose `ExtensionRegistry` holds that object (each profile loads its own copy of an extension installed in several, same id) |
 | The active-tab defaults (`tabs.update/reload/getZoom/detectLanguage` with no id), `captureVisibleTab`, `tabs.highlight` by index, `tabCapture` | **override** (#473's hunks grow) | "No selected tab" / `kOtherProfileTabError` / "No tab at index" for another profile's tab |
 | `windows.remove` of a Koan window from P | **lock** | `kSharedWindowError`: the window holds the host's and other profiles' tabs. The host's extensions can still close it (it is the host's window) |
 | `windows.create` from P | **reuse** #751 | `Browser::Create()` makes it a Koan window whose new tabs are P's, in a Space of P; its result lists P's tabs |
-| `tabs.create` from P with no Space of P in the window (or no Spaces) | **Koan code** | `PlaceExtensionTab()` marks the window as hosting P's tabs until `OpenTab()` has navigated (`HostProfileTabsInScope()`), so `NavigateInHostWindow()` makes the tab in P and a new Space named after P |
+| `tabs.create` from P with no Space of P in the window (or no Spaces), or pinned | **Koan code** | `PlaceExtensionTab()` marks the window as hosting P's tabs until `OpenTab()` has navigated (`HostProfileTabsInScope()`), so `NavigateInHostWindow()` makes the tab in P and a new Space named after P (an Essential: in P, in no Space) |
 | `TabsEventRouter`, `WindowsEventRouter`, `TabGroupsEventRouter`, `WebNavigationEventRouter` | **override** | each is one profile's and tracked only its profile's windows, so P's tracked none. Each now tracks the Koan windows too and sends only its own profile's tabs (and Spaces), to its own `EventRouter`; before, P's `onCreated/onUpdated` came from the host's router only when a host extension listened, and nothing else reached P |
-| `tabGroups` (Spaces) | **override** | a Space is shown to the extensions of its profile (`SpaceInfo::profile`, Default's for a Space without one); `tabGroups.get/query`, `tabs.group({groupId})`, the events |
+| `tabGroups` (Spaces) | **override** | a Space is shown to the extensions of its profile (`SpaceInfo::profile`, Default's for a Space without one); `tabGroups.get/query`, `tabs.group({groupId})`, the events. A Space's profile is read from its tabs, so an empty group (upstream's `kCreated` and `kClosed` come with none) has the one Koan last saw with tabs, else the window's |
 | #473/#544's off-lists (containers) | **kept** | with the flag on a tab of P is in P's default partition, so a container's off-list never applies to it; the hooks ask both questions at the same places |
 | webRequest, DNR, content scripts, the debugger, history, downloads, top sites | **reuse** | per `BrowserContext` upstream: P's tabs reach P's extensions only |
 
@@ -290,9 +290,12 @@ Recently Closed with no profile until #752; the host's extensions still list
 them), `GetSplitById()` (P can't address a split view by id), `tabs.discard()`
 with no id (upstream picks the least important tab of any profile; the result
 is scrubbed for another profile's tab), and a tab's `index`, which stays its
-index in the window's one tab strip (other profiles' tabs leave gaps). A tab
-group's events for a Space made with its profile set afterwards go to the
-profile it had when made.
+index in the window's one tab strip (other profiles' tabs leave gaps), so
+`tabs.move`/`tabs.group` with an index can put P's tab into another
+profile's Space (a move across profiles is #756's). A Space's
+`tabGroups.onCreated` comes while the group is empty and before Koan saves
+its profile, so it goes to the window's (the host's) extensions; its
+`onUpdated` and the later events go to its own profile's.
 
 ## Not in this step
 
