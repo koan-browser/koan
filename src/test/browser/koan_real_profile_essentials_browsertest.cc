@@ -302,10 +302,12 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
   EXPECT_EQ("login=work", content::EvalJs(contents, "document.cookie"));
   EXPECT_EQ(0, pinned()->EssentialsCountIn(work_dir));
 
-  // In the Default Space a Work tab can't join Default's grid.
-  spaces()->MoveTabsToSpace({tab}, home);
+  // While the Default Space is shown, a Work tab can't join Default's grid
+  // (a Space's tab is in its Space's profile, #756: one moved to the Default
+  // Space reopens as Default's).
   spaces()->SwitchTo(home);
   ASSERT_TRUE(WaitForGrid(std::string()));
+  ASSERT_EQ(office, tab->GetGroup());
   ASSERT_EQ(work, ProfileOf(tab->GetContents()));
   EXPECT_EQ(work_dir, GetEssentialsGrid(tab));
   EXPECT_FALSE(pinned()->CanAddToEssentials(tab));
