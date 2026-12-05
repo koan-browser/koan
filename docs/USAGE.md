@@ -1955,11 +1955,55 @@ asks Flatpak to update it in the background from Koan's Flatpak repository,
 and the new version starts when you restart Koan. A build
 from your own clone updates with `git pull && scripts/build.sh`
 ([BUILDING-MAC.md](BUILDING-MAC.md#updating)); the check still looks at the
-releases, not at your clone.
+releases, not at your clone. On the **Nightly** update channel (below) it
+follows the newest nightly build instead.
+
+- **Update channel** (Settings > Look and Feel > Updates, under Check for
+  updates; #764): **Releases** (Koan's tagged releases) or **Nightly** (a
+  new build of `develop` every night, with the newest changes, tested less
+  than releases). Every build has it: a nightly build starts on Nightly, a
+  release on Releases. The note under the menu says what the choice means
+  for the Koan you run.
+  - Switching checks the new channel at once. A download from the other
+    channel stops. A release already staged (Mac) still goes in when you
+    restart, since it is newer than what you run; a nightly staged on the
+    Mac is removed when you switch to Releases. In the Flatpak, an update
+    the portal has already installed starts at the next launch.
+  - **Back to Releases never goes back to an older version.** A nightly is
+    usually newer than the latest release, and a profile can't go back to
+    an older Chromium. Koan says "you'll get the next release newer than
+    this build" (in the note and on the About page) and offers nothing
+    until there is one.
+  - **Mac:** nightlies are signed with a certificate of their own ("Koan
+    Nightly Signing"), and Koan installs a nightly only if that certificate
+    signed it, a release only if the release certificate did. Since the
+    signer changes once when you switch, macOS may ask once for your login
+    password so that Koan can keep reading its saved data (its keychain
+    item).
+  - **Linux Flatpak:** Flatpak only updates Koan from the repository it was
+    installed from (`koan` for releases, `koan-nightly` for nightlies), so
+    moving to the other channel is one command, which the note under the
+    menu shows with **Copy** (the About page shows it too, and when the
+    other channel has something newer, "Update Available!" has **Move to
+    nightlies** / **Move to releases**, which copies it). It keeps your
+    profile:
+    ```sh
+    # To nightlies
+    flatpak remote-add --user --if-not-exists koan-nightly https://koan-browser.github.io/koan/nightly/koan-nightly.flatpakrepo && flatpak install --user --reinstall koan-nightly dev.koan.Koan
+    # To releases (Flatpak refuses it until a release newer than your nightly is out)
+    flatpak remote-add --user --if-not-exists koan https://koan-browser.github.io/koan/koan.flatpakrepo && flatpak install --user --reinstall koan dev.koan.Koan
+    ```
+    Not with a downloaded `.flatpak` file: reinstalling one over Koan
+    makes its remote trust both channels' keys. After the move, updates
+    come through the portal again, as below.
+  - Until the nightly signing is set up
+    ([RELEASING.md, "Nightlies"](RELEASING.md#nightlies)), a build has no
+    nightly key, and the note and About page say that it can't check for
+    nightlies yet.
 
 - **Update Available!** A minute after the first window opens, and then at
   most every 12 hours, Koan reads the latest release's update manifest
-  (`koan-update.json`). If that release is newer than yours (by version,
+  (`koan-update.json`; on the Nightly channel, the newest nightly's). If that release is newer than yours (by version,
   pre-releases included: 0.0.3-alpha.1 comes before 0.0.3), the sidebar says
   so once for that version: **What's new** opens the release notes and
   **Download** the release's page. On Linux, **Download** also copies the
@@ -2071,8 +2115,14 @@ releases, not at your clone.
   The signature covers the version and the file's size and SHA-256 for your
   platform. A manifest that isn't signed, or is signed with another key, or
   names a file or release notes anywhere but
-  `github.com/koan-browser/koan/releases/`, is ignored. Pre-releases, drafts
-  and the nightlies are never offered: they aren't the latest release. On
+  `github.com/koan-browser/koan/releases/`, is ignored. On the Releases
+  channel, pre-releases, drafts and the nightlies are never offered: they
+  aren't the latest release. The Nightly channel trusts only the nightly key
+  ([`src/browser/updates/koan_update_nightly_public_key.txt`](RELEASING.md#nightlies)),
+  over messages of its own, and only a file in the `nightly` (Mac) or
+  `nightly-linux` (Linux) pre-release: a nightly's signature never passes
+  as a release's, nor the other way round, and no setting points Koan at
+  another key. On
   Linux the manifest also signs the release's commit in the Flatpak
   repository, and Flatpak installs only commits signed with the
   repository's GPG key
@@ -2096,22 +2146,27 @@ releases, not at your clone.
 - **Update Complete!** After you start a build whose Koan or Chromium
   version differs from the last one you started, the sidebar shows Zen's
   notification for 15 seconds (it waits while you point at it). **What's new
-  in Koan** opens this version's release page; **Something broke?** opens the
+  in Koan** opens this version's release page (a nightly's: the rolling
+  `nightly` or `nightly-linux` pre-release); **Something broke?** opens the
   issues.
 - **Privacy:** the check is one `GET` of
   `https://github.com/koan-browser/koan/releases/latest/download/koan-update.json`
-  (GitHub redirects it to its file host). It sends no cookies or
+  (on the Nightly channel `…/releases/download/nightly/koan-update.json` on
+  the Mac, `…/nightly-linux/…` on Linux; GitHub redirects it to its file
+  host). It sends no cookies or
   credentials, and nothing about you or your build; GitHub sees your IP
   address, as for any page. No telemetry. Incognito windows never start it.
 - **Turn off:** Settings > Look and Feel > Updates: **Check for updates**
   (on the Mac and in the Linux Flatpak, **When a new version is out**
-  chooses between installing automatically and asking first) and **Show a
-  notification after Koan was updated**.
+  chooses between installing automatically and asking first), **Update
+  channel** and **Show a notification after Koan was updated**.
 - **Trying it without a release** (developers): a test build (CI makes one
   for each pull request, never for a release or a nightly) also takes
   `--koan-update-manifest-url=<URL>` and `--koan-update-public-key=<base64>`,
   to read a local manifest signed with a throwaway key
-  (`scripts/ci/update_manifest.py make --key-file <test key>`). On the Mac
+  (`scripts/ci/update_manifest.py make --key-file <test key>`, with
+  `--channel nightly` for the Nightly channel, whose manifest and key they
+  then replace). On the Mac
   it also takes `--koan-update-download-url=<URL>` (fetch the disk image
   from a local server; it must still match the manifest's size and SHA-256)
   and `--koan-update-code-requirement=<requirement>` (check the staged copy's

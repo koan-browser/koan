@@ -474,6 +474,11 @@ void UpdateInstaller::TakeUpdate(const UpdateInfo& update) {
   if (!blocker && IsHeld(ReadHold(), update.version, base::Time::Now())) {
     blocker = Blocker::kHeld;
   }
+  // A nightly, while this build has no nightly certificate to check it
+  // against (not committed yet): never staged.
+  if (!blocker && CodeRequirementFor(source_, update.version).empty()) {
+    blocker = Blocker::kUnsupported;
+  }
   const Step step =
       flow_.OnUpdateFound(update.version, CurrentInstallMode(), blocker);
   if (step != Step::kNone) {
@@ -529,6 +534,30 @@ void UpdateInstaller::OnSettingsChanged() {
   Run(flow_.OnModeChanged(CurrentInstallMode()));
 }
 
+void UpdateInstaller::OnChannelChanged(UpdateChannel channel) {
+  pending_.reset();
+  if (!started_ || rolling_back_) {
+    return;
+  }
+  Run(flow_.OnChannelChanged(channel));
+}
+
+void UpdateInstaller::DiscardStaged() {
+  LOG(WARNING) << "Koan " << update_.version
+               << " was staged for the Nightly channel; removing it";
+  reminder_timer_.Stop();
+  // Chromium's app menu badge and "Relaunch to update" go too.
+  g_browser_process->GetBuildState()->SetUpdate(BuildState::UpdateType::kNone,
+                                                base::Version(), std::nullopt);
+  // After a prepare that may still run on the same sequence.
+  InstallMarker marker;
+  marker.app = location_.app;
+  marker.staged = StagingDir(location_, updates_dir_, update_.version)
+                      .Append(StagedAppName(location_.app));
+  file_runner_->PostTask(FROM_HERE,
+                         base::BindOnce(&RemoveInstall, marker, updates_dir_));
+}
+
 void UpdateInstaller::PrepareRestart(base::OnceCallback<void(bool)> callback) {
   std::move(callback).Run(true);
 }
@@ -550,6 +579,9 @@ void UpdateInstaller::Run(Step step) {
       return;
     case Step::kCancel:
       CancelDownload();
+      return;
+    case Step::kDiscardStaged:
+      DiscardStaged();
       return;
     case Step::kAskUser:
       CancelDownload();
@@ -758,7 +790,8 @@ PrepareRequest UpdateInstaller::MakePrepareRequest() const {
   request.app = location_.app;
   request.version = update_.version;
   request.running_version = std::string(koan::version::Full());
-  request.code_requirement = source_.code_requirement;
+  // The release certificate for a release, the nightly one for a nightly.
+  request.code_requirement = CodeRequirementFor(source_, update_.version);
   return request;
 }
 

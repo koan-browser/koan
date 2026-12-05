@@ -5,6 +5,7 @@
 #ifndef KOAN_BROWSER_UI_WEBUI_KOAN_SETTINGS_ROWS_H_
 #define KOAN_BROWSER_UI_WEBUI_KOAN_SETTINGS_ROWS_H_
 
+#include <string>
 #include <string_view>
 
 #include "base/containers/span.h"
@@ -60,6 +61,14 @@ struct Option {
   const char* preview = nullptr;
 };
 
+// A note under a kMenu row that depends on the option chosen (Row::
+// option_note), e.g. the update channel's.
+struct OptionNote {
+  std::string text;
+  // A command to run in a terminal, shown with a Copy button; may be empty.
+  std::string command;
+};
+
 struct Row {
   // Group::id.
   const char* group;
@@ -92,6 +101,9 @@ struct Row {
   const char* note_pref = nullptr;
   // For kButton: the IDC_ command it runs (chrome/app/chrome_command_ids.h).
   int command = 0;
+  // For kMenu with string options: the note shown under the row while the
+  // option of `value` is chosen (none if its text is empty). Null: none.
+  OptionNote (*option_note)(std::string_view value) = nullptr;
 };
 
 // The shortcut editor's pane; the page fills it from the shortcut table.

@@ -344,6 +344,15 @@ base::DictValue KoanSettingsHandler::Settings() const {
       if (option.preview) {
         entry.Set("preview", option.preview);
       }
+      if (row.option_note) {
+        settings::OptionNote note = row.option_note(option.value);
+        if (!note.text.empty()) {
+          entry.Set("note", std::move(note.text));
+        }
+        if (!note.command.empty()) {
+          entry.Set("command", std::move(note.command));
+        }
+      }
       options.Append(std::move(entry));
     }
     base::DictValue entry = base::DictValue()

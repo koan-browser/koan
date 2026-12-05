@@ -46,7 +46,8 @@ struct PrepareRequest {
   // The version the manifest signs, and this build's.
   std::string version;
   std::string running_version;
-  // codesign -R's argument (UpdateSource::code_requirement).
+  // codesign -R's argument: CodeRequirementFor(source, version), the
+  // release or the nightly certificate's.
   std::string code_requirement;
 };
 
@@ -73,7 +74,10 @@ struct HelperRequest {
   // Swap the old copy back in (the new version failed to start).
   bool roll_back = false;
   // What the helper requires of the copy's signature right before it swaps
-  // (UpdateSource's code_requirement; CodeRequirementSwitchValue()).
+  // (UpdateSource's code_requirement; CodeRequirementSwitchValue()): passed
+  // on only in a test hook build. Otherwise the helper requires the release
+  // or the nightly certificate by itself, by the channel of the version it
+  // swaps in (CodeRequirementFor()).
   std::string code_requirement;
 };
 

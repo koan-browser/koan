@@ -345,7 +345,8 @@ class MacInstallPlatform : public InstallPlatform {
     }
     // A test hook build's requirement (the helper takes it only in one).
     if (const std::optional<std::string> requirement =
-            CodeRequirementSwitchValue(request.code_requirement)) {
+            CodeRequirementSwitchValue(request.code_requirement,
+                                       NightlyCodeRequirement())) {
       argv.push_back(std::string("--") + kCodeRequirementSwitch + "=" +
                      *requirement);
     }
@@ -413,6 +414,12 @@ ToolResult RunTool(const std::vector<std::string>& argv,
 ToolResult VerifyCodeSignature(const base::FilePath& app,
                                const std::string& requirement,
                                std::string* output) {
+  // No requirement (a nightly, before its certificate is built in): nothing
+  // passes.
+  if (requirement.empty()) {
+    *output = "no code requirement for this version's channel";
+    return ToolResult::kFailed;
+  }
   // -R pins the certificate; the designated requirement's text isn't
   // compared (the release certificate's reads `certificate root`, #458).
   return RunTool({kCodesign, "--verify", "--deep", "--strict", "-R",

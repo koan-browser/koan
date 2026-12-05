@@ -66,6 +66,7 @@ class FlatpakInstaller : public Installer {
   // Starts the relauncher.
   void PrepareRestart(base::OnceCallback<void(bool)> callback) override;
   void OnSettingsChanged() override;
+  void OnChannelChanged(UpdateChannel channel) override;
   InstallStatus GetStatus() const override;
 
  private:

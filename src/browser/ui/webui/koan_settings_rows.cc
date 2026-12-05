@@ -10,6 +10,7 @@
 
 #include "koan/browser/ui/webui/koan_settings_rows.h"
 
+#include "base/command_line.h"
 #include "base/feature_list.h"
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
@@ -24,6 +25,9 @@
 #include "koan/browser/containers/koan_agent_access_prefs.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/updates/koan_about_status.h"
+#include "koan/browser/updates/koan_update_logic.h"
+#include "koan/browser/updates/koan_update_source.h"
 #include "ui/base/ui_base_features.h"
 
 #if BUILDFLAG(IS_LINUX)
@@ -47,6 +51,31 @@ bool InstallsUpdates() {
 #else
   return koan::agent::RunsInFlatpak();
 #endif
+}
+
+// The update channel's note (#764): what the channel chosen means for this
+// build, and in the Linux Flatpak the command that moves it to the other
+// channel's repository.
+OptionNote UpdateChannelNote(std::string_view value) {
+  const std::optional<updates::UpdateChannel> channel =
+      updates::ChannelFromName(value);
+  if (!channel) {
+    return {};
+  }
+#if BUILDFLAG(IS_LINUX)
+  const bool flatpak = koan::agent::RunsInFlatpak();
+#else
+  const bool flatpak = false;
+#endif
+  // The updater's own source for the nightly channel: its key, or a test
+  // hook build's --koan-update-public-key (koan_update_source.h).
+  const bool nightly_available =
+      updates::GetUpdateSource(*base::CommandLine::ForCurrentProcess(),
+                               updates::UpdateChannel::kNightly)
+          .public_key.has_value();
+  updates::ChannelNote note = updates::GetChannelNote(
+      *channel, updates::BuildChannel(), nightly_available, IsMacOS(), flatpak);
+  return {std::move(note.text), std::move(note.command)};
 }
 
 // Whether Koan can make windows translucent on this platform at all: macOS
@@ -210,6 +239,12 @@ constexpr char kZenLookOnlyNote[] =
 constexpr Option kLayouts[] = {
     {"true", "Only Sidebar", "single"},
     {"false", "Sidebar and Top Toolbar", "multiple"},
+};
+
+// Where updates come from (#764; prefs::kUpdatesChannel).
+constexpr Option kUpdateChannels[] = {
+    {updates::kReleaseChannelName, "Releases"},
+    {updates::kNightlyChannelName, "Nightly"},
 };
 
 // How updates install (Firefox's app.update.auto, as Zen shows it).
@@ -637,6 +672,17 @@ constexpr Row kRows[] = {
      .is_available = InstallsUpdates,
      .indent = true,
      .local_state = true},
+    // Koan's own (Zen has no channels in its settings): releases or
+    // nightlies, in every build.
+    {.group = "updates",
+     .control = Control::kMenu,
+     .pref = prefs::kUpdatesChannel,
+     .label = "Update channel",
+     .options = kUpdateChannels,
+     .depends_on = prefs::kUpdatesCheckEnabled,
+     .indent = true,
+     .local_state = true,
+     .option_note = UpdateChannelNote},
     {.group = "updates",
      .control = Control::kCheckbox,
      .pref = prefs::kUpdatesShowUpdateNotification,

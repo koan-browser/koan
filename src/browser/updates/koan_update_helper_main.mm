@@ -477,8 +477,12 @@ int HelperMain() {
     return 1;
   }
   const base::FilePath app = marker->app;
-  const std::string requirement =
-      GetUpdateSource(command_line).code_requirement;
+  // The certificate of the copy that goes in: the release's for a release,
+  // the nightly's for a nightly (#764), so a move between channels swaps in
+  // either one, and a roll-back puts back whichever the old version was.
+  const std::string requirement = CodeRequirementFor(
+      GetUpdateSource(command_line),
+      roll_back ? marker->from_version : marker->version);
   if (!WaitUntilNothingRunsFrom(app)) {
     // Another Koan still runs from it: an install is tried again at the
     // next quit; a roll-back is given up (the new version does start).
@@ -491,8 +495,8 @@ int HelperMain() {
     return 1;
   }
   // Read before the swap, while the old app is still the installed one; a
-  // roll-back doesn't need it (the release certificate checks the old copy,
-  // as it checked it when it was installed).
+  // roll-back doesn't need it (its channel's certificate checks the old
+  // copy, as it checked it when it was installed).
   if (!roll_back) {
     marker->old_requirement = ReadOwnRequirement(app);
   }

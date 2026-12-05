@@ -183,8 +183,14 @@ bool MatchesRelease(const UpdateInfo& update,
 inline constexpr char kReleaseCertificateSha1[] =
     "41c53b537255ba68d030856528bdaccd559e0b50";
 
-// `=certificate leaf = H"<kReleaseCertificateSha1>"`: the requirement a
-// staged copy must meet (codesign --verify --deep --strict -R).
+// `=certificate leaf = H"<sha1>"`: the requirement a copy signed with the
+// certificate of that SHA-1 (40 hex digits) meets (codesign --verify --deep
+// --strict -R).
+std::string CertificateCodeRequirement(std::string_view sha1);
+
+// CertificateCodeRequirement(kReleaseCertificateSha1): what a staged release
+// must meet. A nightly must meet the nightly certificate's instead
+// (NightlyCodeRequirement(), koan_update_source.h; #764).
 std::string ReleaseCodeRequirement();
 
 // `codesign -R`'s argument for `requirement`, a requirement's text with or
@@ -403,12 +409,14 @@ bool BlocksSwap(const base::FilePath& app, std::string_view process_path);
 
 // The code requirement switch's value (kCodeRequirementSwitch,
 // koan_update_source.h) that passes `requirement` (UpdateSource's
-// code_requirement) to the helper: none for ReleaseCodeRequirement(), which
-// the helper requires by itself, else the test hooks' text. The helper reads
-// it back with GetUpdateSource(), which takes it only in a build with
-// koan_update_test_hooks.
+// code_requirement) to the helper: none for ReleaseCodeRequirement() or
+// `nightly_requirement` (NightlyCodeRequirement()), which the helper requires
+// by itself (by the channel of the version it swaps in), else the test
+// hooks' text. The helper reads it back with GetUpdateSource(), which takes
+// it only in a build with koan_update_test_hooks.
 std::optional<std::string> CodeRequirementSwitchValue(
-    std::string_view requirement);
+    std::string_view requirement,
+    std::string_view nightly_requirement);
 
 // ---------------------------------------------------------------------------
 // Holding a version back after a rollback or a failed install.
@@ -487,6 +495,9 @@ enum class Step {
   kOfferManual,
   // Stop the download or the wait for a retry (the settings changed).
   kCancel,
+  // Remove the copy staged or being prepared, and take back "Restart to
+  // update": it is a nightly, and Koan now follows Releases.
+  kDiscardStaged,
 };
 
 class InstallFlow {
@@ -520,6 +531,12 @@ class InstallFlow {
   // stops (the partial file stays). A staged copy stays ready, as Firefox
   // still installs an update it has staged.
   Step OnChecksTurnedOff();
+  // The update channel changed to `channel` (#764): as when checks are
+  // turned off, a download, or the wait for Update, stops. A staged copy (or
+  // one being prepared) stays if it is a release: it is newer than this
+  // build. A nightly is discarded on the way to Releases, which only ever
+  // install releases. The new channel's check finds what comes next.
+  Step OnChannelChanged(UpdateChannel channel);
 
   Stage stage() const { return stage_; }
   const std::string& version() const { return version_; }

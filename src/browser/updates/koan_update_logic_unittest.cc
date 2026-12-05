@@ -103,8 +103,87 @@ constexpr char kFlatpakManifest[] = R"({
 }
 )";
 
+// A nightly's manifests (#764), made with a third throwaway key, the
+// nightly channel's:
+//
+//   update_manifest.py make --channel nightly --platform mac-arm64 \
+//     --file Koan.dmg \
+//     --url .../download/nightly/Koan-0.0.4-alpha.2-0123456-arm64.dmg \
+//     --version 0.0.4-alpha.1.nightly.20261205012300 \
+//     --chromium 158.0.8127.18 --notes-url .../tag/nightly \
+//     --key-file nightly-test-key.pem --output koan-update.json
+//   (and linux-x86_64 with Koan.flatpak, .../download/nightly-linux/
+//   Koan-0.0.4-alpha.2-0123456-x86_64.flatpak, .../tag/nightly-linux and
+//   --flatpak-commit 3f5b...6e7f)
+constexpr char kNightlyTestPublicKey[] =
+    "uDv0co7wPHeXRcAjGFT++KooWWu+puv+hxPzPhzbOkE=";
+constexpr char kNightlyVersion[] = "0.0.4-alpha.1.nightly.20261205012300";
+constexpr char kNightlyManifest[] = R"({
+  "channel": "nightly",
+  "chromium": "158.0.8127.18",
+  "notes_url": "https://github.com/koan-browser/koan/releases/tag/nightly",
+  "platforms": {
+    "mac-arm64": {
+      "sha256": "ed3ffc9d9043597e7be30114781cb4652fcf0c19fb842cd37f9fb8ff57b76a38",
+      "signature": "qBUdzMfMTkLywkFEC4OVOoJIaPScLVHIjtQ2q0uD+PaFDhTlt9Z3M3Guhqua52HsWoxmCBqvYUbVQF0FlNVoBg==",
+      "size": 17,
+      "url": "https://github.com/koan-browser/koan/releases/download/nightly/Koan-0.0.4-alpha.2-0123456-arm64.dmg"
+    }
+  },
+  "schema": 1,
+  "version": "0.0.4-alpha.1.nightly.20261205012300"
+}
+)";
+constexpr char kNightlyLinuxManifest[] = R"({
+  "channel": "nightly",
+  "chromium": "158.0.8127.18",
+  "notes_url": "https://github.com/koan-browser/koan/releases/tag/nightly-linux",
+  "platforms": {
+    "linux-x86_64": {
+      "flatpak_commit": "3f5b0c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f",
+      "flatpak_signature": "P4j9JH5wtIsc1d/54YFFBs8vzG3MwyGNumYDQqlfwc29rAyYtoduROAZj52MuAg4MJ8QHtzefUtO2YtH6jcVCQ==",
+      "sha256": "fb316f014d5a5c91a0f7dfb5d6ee73124e4db6cf3de9b05a676c8058d8684133",
+      "signature": "bPWyLZO5yWh7ySuYuEfleL8k7kgOwjGKnD9aqz2NGS3cV1cT8L0PgWp7uBlcR3dBCM8kPuyG4x/zReaN12WSDA==",
+      "size": 21,
+      "url": "https://github.com/koan-browser/koan/releases/download/nightly-linux/Koan-0.0.4-alpha.2-0123456-x86_64.flatpak"
+    }
+  },
+  "schema": 1,
+  "version": "0.0.4-alpha.1.nightly.20261205012300"
+}
+)";
+// The nightly key's signatures over the other channel's messages (openssl
+// pkeyutl -sign -rawin): kNightlyManifest's mac-arm64 entry over
+// "koan-update-v1\n...", and kManifest's over "koan-update-nightly-v1\n...".
+constexpr char kNightlyEntrySignedAsRelease[] =
+    "TK7DLvIGr9bifbvJdmei+XcbshbxrnF2m8Bw3vVjVJdxhXqroYcpWr3D5NM9QR2t0bOiKiP+"
+    "IAEI/x4JOw7uCA==";
+constexpr char kReleaseEntrySignedAsNightly[] =
+    "8x68CW8V+IFTp6lForvqP8c80x13yDBHSlFmLgQ5rerOxdO49RxiXcD3MPapMG17PL/"
+    "qW86GtzqmdVrppKcBAw==";
+
 PublicKey TestKey() {
   return ParsePublicKey(kTestPublicKey).value();
+}
+
+PublicKey NightlyTestKey() {
+  return ParsePublicKey(kNightlyTestPublicKey).value();
+}
+
+// `json` with `edit` applied.
+std::string EditedJson(std::string_view json,
+                       base::OnceCallback<void(base::DictValue&)> edit) {
+  base::Value value =
+      base::JSONReader::Read(json, base::JSON_PARSE_RFC).value();
+  std::move(edit).Run(value.GetDict());
+  return base::WriteJson(value).value();
+}
+
+base::expected<UpdateInfo, ManifestError> ParseNightly(
+    std::string_view json,
+    std::string_view platform = kPlatformMacArm64) {
+  return ParseManifest(json, platform, NightlyTestKey(),
+                       UpdateChannel::kNightly);
 }
 
 base::expected<UpdateInfo, ManifestError> Parse(
@@ -115,10 +194,7 @@ base::expected<UpdateInfo, ManifestError> Parse(
 
 // kManifest with `edit` applied.
 std::string Edited(base::OnceCallback<void(base::DictValue&)> edit) {
-  base::Value value =
-      base::JSONReader::Read(kManifest, base::JSON_PARSE_RFC).value();
-  std::move(edit).Run(value.GetDict());
-  return base::WriteJson(value).value();
+  return EditedJson(kManifest, std::move(edit));
 }
 
 ManifestError ErrorOf(std::string_view json,
@@ -602,6 +678,202 @@ TEST(KoanUpdateLogicTest, TakesTheFlatpakCommitOnlyIfItsSignatureVerifies) {
   EXPECT_EQ(
       ParseManifest(kFlatpakManifest, kPlatformLinuxX8664, TestKey()).error(),
       ManifestError::kBadSignature);
+}
+
+TEST(KoanUpdateLogicTest, NamesTheChannels) {
+  EXPECT_EQ(ChannelFromName("release"), UpdateChannel::kRelease);
+  EXPECT_EQ(ChannelFromName("nightly"), UpdateChannel::kNightly);
+  EXPECT_FALSE(ChannelFromName(""));
+  EXPECT_FALSE(ChannelFromName("Nightly"));
+  EXPECT_EQ(ChannelName(UpdateChannel::kRelease), "release");
+  EXPECT_EQ(ChannelName(UpdateChannel::kNightly), "nightly");
+}
+
+TEST(KoanUpdateLogicTest, EachChannelHasItsManifest) {
+  EXPECT_EQ(ManifestUrl(UpdateChannel::kRelease, kPlatformMacArm64),
+            GURL(kManifestUrl));
+  EXPECT_EQ(ManifestUrl(UpdateChannel::kRelease, kPlatformLinuxX8664),
+            GURL(kManifestUrl));
+  // Next to the file, in each platform's rolling pre-release (macos.yml,
+  // linux.yml).
+  EXPECT_EQ(ManifestUrl(UpdateChannel::kNightly, kPlatformMacArm64).spec(),
+            "https://github.com/koan-browser/koan/releases/download/nightly/"
+            "koan-update.json");
+  EXPECT_EQ(ManifestUrl(UpdateChannel::kNightly, kPlatformLinuxX8664).spec(),
+            "https://github.com/koan-browser/koan/releases/download/"
+            "nightly-linux/koan-update.json");
+  EXPECT_TRUE(ManifestUrl(UpdateChannel::kNightly, "win-x64").is_empty());
+}
+
+TEST(KoanUpdateLogicTest, KnowsNightlyVersions) {
+  // koan_version.py's nightly(), and the releases around them.
+  EXPECT_TRUE(IsNightlyVersion(kNightlyVersion));
+  EXPECT_TRUE(IsNightlyVersion("0.0.4-rc.99.nightly.20261205012300"));
+  EXPECT_TRUE(IsNightlyVersion("1.2.3-beta.0.nightly.20270101000000"));
+  for (const char* version :
+       {"0.0.4", "0.0.4-alpha.1", "0.0.4-alpha.1.nightly",
+        "0.0.4-alpha.1.nightly.2026120501230",    // 13 digits
+        "0.0.4-alpha.1.nightly.020261205012300",  // a leading zero
+        "0.0.4-alpha.100.nightly.20261205012300",
+        "0.0.4-gamma.1.nightly.20261205012300",
+        "0.0.4-alpha.1.nightly.20261205012300+meta",
+        "0.0.4-alpha.1.nightly.20261205012300.1", "nightly", ""}) {
+    EXPECT_FALSE(IsNightlyVersion(version)) << version;
+  }
+  EXPECT_EQ(ChannelOfVersion(kNightlyVersion), UpdateChannel::kNightly);
+  EXPECT_EQ(ChannelOfVersion("0.0.4-alpha.2"), UpdateChannel::kRelease);
+  // Between the release before VERSION and VERSION, in commit order.
+  EXPECT_TRUE(IsNewerVersion(kNightlyVersion, "0.0.4-alpha.1"));
+  EXPECT_TRUE(IsNewerVersion("0.0.4-alpha.2", kNightlyVersion));
+  EXPECT_TRUE(
+      IsNewerVersion("0.0.4-alpha.1.nightly.20261206013000", kNightlyVersion));
+}
+
+TEST(KoanUpdateLogicTest, NamesNightliesByTheirTime) {
+  EXPECT_EQ(NightlyBuildTime(kNightlyVersion), "2026-12-05 01:23 UTC");
+  EXPECT_EQ(NightlyBuildTime("0.0.4"), "");
+  EXPECT_EQ(VersionDisplayName(kNightlyVersion),
+            u"Koan Nightly 2026-12-05 01:23 UTC");
+  EXPECT_EQ(VersionDisplayName("0.0.4-alpha.2"), u"Koan 0.0.4-alpha.2");
+}
+
+TEST(KoanUpdateLogicTest, NightlyTags) {
+  EXPECT_EQ(NightlyTag(kPlatformMacArm64), "nightly");
+  EXPECT_EQ(NightlyTag(kPlatformLinuxX8664), "nightly-linux");
+  EXPECT_FALSE(NightlyTag("win-x64"));
+}
+
+TEST(KoanUpdateLogicTest, SignsWhatUpdateManifestPySignsForNightlies) {
+  // `update_manifest.py message --channel nightly ...`, byte for byte.
+  EXPECT_EQ(SignedMessage(kPlatformMacArm64, kNightlyVersion, kBigSha256, 17,
+                          UpdateChannel::kNightly),
+            base::StrCat({"koan-update-nightly-v1\nmac-arm64\n",
+                          kNightlyVersion, "\n", kBigSha256, "\n17\n"}));
+  EXPECT_EQ(FlatpakSignedMessage(kPlatformLinuxX8664, kNightlyVersion,
+                                 kFlatpakCommit, UpdateChannel::kNightly),
+            base::StrCat({"koan-update-flatpak-nightly-v1\nlinux-x86_64\n",
+                          kNightlyVersion, "\n", kFlatpakCommit, "\n"}));
+}
+
+TEST(KoanUpdateLogicTest, ParsesANightlyManifest) {
+  const base::expected<UpdateInfo, ManifestError> mac =
+      ParseNightly(kNightlyManifest);
+  ASSERT_TRUE(mac.has_value()) << static_cast<int>(mac.error());
+  EXPECT_EQ(mac->version, kNightlyVersion);
+  EXPECT_EQ(mac->size, 17);
+  EXPECT_EQ(mac->notes_url.spec(),
+            "https://github.com/koan-browser/koan/releases/tag/nightly");
+  const base::expected<UpdateInfo, ManifestError> linux =
+      ParseNightly(kNightlyLinuxManifest, kPlatformLinuxX8664);
+  ASSERT_TRUE(linux.has_value()) << static_cast<int>(linux.error());
+  // Its commit's signature is over the nightly Flatpak message.
+  EXPECT_EQ(linux->flatpak_commit, kFlatpakCommit);
+}
+
+// The release key only for release manifests, the nightly key only for
+// nightly ones, and each channel's messages only on that channel.
+TEST(KoanUpdateLogicTest, KeepsTheChannelsApart) {
+  // Another channel's manifest, whatever the key.
+  for (const PublicKey& key : {TestKey(), NightlyTestKey()}) {
+    EXPECT_EQ(ParseManifest(kNightlyManifest, kPlatformMacArm64, key,
+                            UpdateChannel::kRelease)
+                  .error(),
+              ManifestError::kWrongChannel);
+    EXPECT_EQ(ParseManifest(kManifest, kPlatformMacArm64, key,
+                            UpdateChannel::kNightly)
+                  .error(),
+              ManifestError::kWrongChannel);
+  }
+  // A nightly's manifest without its "channel": still a nightly version.
+  const std::string unlabelled = EditedJson(
+      kNightlyManifest,
+      base::BindOnce([](base::DictValue& m) { m.Remove("channel"); }));
+  EXPECT_EQ(ParseManifest(unlabelled, kPlatformMacArm64, NightlyTestKey(),
+                          UpdateChannel::kRelease)
+                .error(),
+            ManifestError::kWrongChannel);
+  // A release's manifest labelled nightly: not a nightly version.
+  const std::string labelled = Edited(
+      base::BindOnce([](base::DictValue& m) { m.Set("channel", "nightly"); }));
+  EXPECT_EQ(ParseNightly(labelled).error(), ManifestError::kWrongChannel);
+  for (const char* channel : {"release", "Nightly", ""}) {
+    EXPECT_EQ(ParseNightly(
+                  EditedJson(kNightlyManifest,
+                             base::BindOnce(
+                                 [](const char* channel, base::DictValue& m) {
+                                   m.Set("channel", channel);
+                                 },
+                                 channel)))
+                  .error(),
+              ManifestError::kWrongChannel)
+        << channel;
+  }
+  // The right channel, the other channel's key.
+  EXPECT_EQ(ParseManifest(kNightlyManifest, kPlatformMacArm64, TestKey(),
+                          UpdateChannel::kNightly)
+                .error(),
+            ManifestError::kBadSignature);
+  EXPECT_EQ(ParseManifest(kManifest, kPlatformMacArm64, NightlyTestKey(),
+                          UpdateChannel::kRelease)
+                .error(),
+            ManifestError::kBadSignature);
+  EXPECT_EQ(ParseManifest(kNightlyManifest, kPlatformMacArm64,
+                          ParsePublicKey(kReleasePublicKey).value(),
+                          UpdateChannel::kNightly)
+                .error(),
+            ManifestError::kBadSignature);
+  // The right key, a signature over the other channel's message: even if
+  // the keys were ever mixed up, nothing crosses over.
+  const std::string release_signed =
+      EditedJson(kNightlyManifest, base::BindOnce([](base::DictValue& m) {
+                   m.FindDictByDottedPath("platforms.mac-arm64")
+                       ->Set("signature", kNightlyEntrySignedAsRelease);
+                 }));
+  EXPECT_EQ(ParseNightly(release_signed).error(), ManifestError::kBadSignature);
+  const std::string nightly_signed =
+      Edited(base::BindOnce([](base::DictValue& m) {
+        m.FindDictByDottedPath("platforms.mac-arm64")
+            ->Set("signature", kReleaseEntrySignedAsNightly);
+      }));
+  EXPECT_EQ(ParseManifest(nightly_signed, kPlatformMacArm64, NightlyTestKey(),
+                          UpdateChannel::kRelease)
+                .error(),
+            ManifestError::kBadSignature);
+}
+
+TEST(KoanUpdateLogicTest, TakesANightlyOnlyFromItsRollingRelease) {
+  // A file of a tagged release, or of the other platform's nightlies: not
+  // what check-nightly publishes.
+  for (const char* url :
+       {"https://github.com/koan-browser/koan/releases/download/v0.0.4/"
+        "Koan-0.0.4-alpha.2-0123456-arm64.dmg",
+        "https://github.com/koan-browser/koan/releases/download/"
+        "nightly-linux/Koan-0.0.4-alpha.2-0123456-arm64.dmg",
+        "https://github.com/koan-browser/koan/releases/download/nightlyx/"
+        "Koan-0.0.4-alpha.2-0123456-arm64.dmg"}) {
+    const std::string moved = EditedJson(
+        kNightlyManifest,
+        base::BindOnce(
+            [](const char* url, base::DictValue& m) {
+              m.FindDictByDottedPath("platforms.mac-arm64")->Set("url", url);
+            },
+            url));
+    EXPECT_EQ(ParseNightly(moved).error(), ManifestError::kBadUrl) << url;
+  }
+}
+
+TEST(KoanUpdateLogicTest, FlatpakChannelMoveCommand) {
+  // docs/RELEASING.md, "Moving between channels on Linux": the remote, not
+  // the bundle or the .flatpakref.
+  EXPECT_EQ(FlatpakChannelMoveCommand(UpdateChannel::kNightly),
+            "flatpak remote-add --user --if-not-exists koan-nightly "
+            "https://koan-browser.github.io/koan/nightly/"
+            "koan-nightly.flatpakrepo && flatpak install --user --reinstall "
+            "koan-nightly dev.koan.Koan");
+  EXPECT_EQ(FlatpakChannelMoveCommand(UpdateChannel::kRelease),
+            "flatpak remote-add --user --if-not-exists koan "
+            "https://koan-browser.github.io/koan/koan.flatpakrepo && flatpak "
+            "install --user --reinstall koan dev.koan.Koan");
 }
 
 TEST(KoanUpdateLogicTest, KnowsThisPlatform) {

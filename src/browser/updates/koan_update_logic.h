@@ -16,11 +16,15 @@
 #include "base/types/expected.h"
 #include "url/gurl.h"
 
-// Koan's updates come from its tagged GitHub releases. Each one carries a
+// Koan's updates come from its tagged GitHub releases, or, on the nightly
+// channel (#764), from the rolling nightly pre-releases. Each one carries a
 // signed manifest, koan-update.json, written by scripts/ci/update_manifest.py
-// (its docstring is the spec this follows). The app reads the latest
-// release's manifest and trusts only what verifies against the Ed25519 key
-// built into it (koan_update_public_key.txt).
+// (its docstring is the spec this follows). The app reads its channel's
+// manifest and trusts only what verifies against that channel's Ed25519 key
+// built into it (koan_update_public_key.txt for releases,
+// koan_update_nightly_public_key.txt for nightlies), over that channel's
+// signed messages: a nightly's signature never verifies as a release's, nor
+// the other way round.
 //
 // Pure and platform-neutral, so the unit tests need nothing else: the check
 // and the notices (koan_updates.cc), and the Mac's download and install
@@ -45,12 +49,36 @@ inline constexpr char kDownloadUrlPrefix[] =
 inline constexpr char kReleasesUrlPrefix[] =
     "https://github.com/koan-browser/koan/releases/";
 
-// update_manifest.py's SCHEMA and MESSAGE_PREFIX.
+// update_manifest.py's SCHEMA and MESSAGE_PREFIXES.
 inline constexpr int kManifestSchema = 1;
 inline constexpr char kSignedMessagePrefix[] = "koan-update-v1\n";
-// update_manifest.py's FLATPAK_MESSAGE_PREFIX.
+inline constexpr char kNightlySignedMessagePrefix[] =
+    "koan-update-nightly-v1\n";
+// update_manifest.py's FLATPAK_MESSAGE_PREFIXES.
 inline constexpr char kFlatpakSignedMessagePrefix[] =
     "koan-update-flatpak-v1\n";
+inline constexpr char kFlatpakNightlySignedMessagePrefix[] =
+    "koan-update-flatpak-nightly-v1\n";
+
+// Where updates come from (Settings > Look and Feel > Updates > Update
+// channel; prefs::kUpdatesChannel).
+enum class UpdateChannel {
+  // Koan's tagged releases (kManifestUrl), checked with the release key.
+  kRelease,
+  // The newest develop nightly (NightlyManifestUrl()), checked with the
+  // nightly key.
+  kNightly,
+};
+
+// update_manifest.py's channel names, which are also prefs::kUpdatesChannel's
+// values. A release's manifest has no "channel" field.
+inline constexpr char kReleaseChannelName[] = "release";
+inline constexpr char kNightlyChannelName[] = "nightly";
+
+// The rolling pre-releases the nightlies are published in, by platform
+// (macos.yml, linux.yml).
+inline constexpr char kNightlyTagMac[] = "nightly";
+inline constexpr char kNightlyTagLinux[] = "nightly-linux";
 
 // update_manifest.py's PLATFORMS.
 inline constexpr char kPlatformMacArm64[] = "mac-arm64";
@@ -71,6 +99,22 @@ using PublicKey = std::array<uint8_t, 32>;
 // format; surrounding whitespace is ignored), or nullopt.
 std::optional<PublicKey> ParsePublicKey(std::string_view base64);
 
+// The channel prefs::kUpdatesChannel's `value` names, or nullopt.
+std::optional<UpdateChannel> ChannelFromName(std::string_view value);
+std::string_view ChannelName(UpdateChannel channel);
+
+// The rolling pre-release of `platform`'s nightlies ("nightly",
+// "nightly-linux"), or nullopt for a platform without them.
+std::optional<std::string_view> NightlyTag(std::string_view platform);
+
+// The nightly's manifest for `platform`, next to its file in the rolling
+// pre-release (releases/download/<NightlyTag()>/koan-update.json); empty for
+// a platform without nightlies.
+GURL NightlyManifestUrl(std::string_view platform);
+
+// `channel`'s manifest for `platform`.
+GURL ManifestUrl(UpdateChannel channel, std::string_view platform);
+
 // This build's platform in the manifest ("mac-arm64", "linux-x86_64"), or
 // nullopt on one that has no releases: then Koan doesn't check.
 std::optional<std::string_view> CurrentPlatform();
@@ -89,19 +133,42 @@ std::optional<int> CompareVersions(std::string_view a, std::string_view b);
 // isn't a version).
 bool IsNewerVersion(std::string_view candidate, std::string_view current);
 
+// Whether `version` is a nightly's, as src/version/koan_version.py's
+// nightly() makes them: X.Y.Z-<alpha|beta|rc>.<N>.nightly.<YYYYMMDDhhmmss>.
+bool IsNightlyVersion(std::string_view version);
+
+// The channel a version belongs to: a nightly's (IsNightlyVersion()) or a
+// release's.
+UpdateChannel ChannelOfVersion(std::string_view version);
+
+// When a nightly version's commit was made, "YYYY-MM-DD hh:mm UTC" (the
+// commit's UTC time, which the version carries); empty for any other
+// version.
+std::string NightlyBuildTime(std::string_view version);
+
+// How a version is named to people: "Koan 0.0.4" for a release, "Koan
+// Nightly 2026-12-05 01:23 UTC" for a nightly, whose version alone would be
+// long and hard to tell from the one before.
+std::u16string VersionDisplayName(std::string_view version);
+
 // The bytes a platform's entry signs (update_manifest.py's message()):
-// "koan-update-v1\n" platform "\n" version "\n" sha256 "\n" size "\n".
+// "koan-update-v1\n" platform "\n" version "\n" sha256 "\n" size "\n", with
+// "koan-update-nightly-v1\n" first on the nightly channel.
 std::string SignedMessage(std::string_view platform,
                           std::string_view version,
                           std::string_view sha256,
-                          int64_t size);
+                          int64_t size,
+                          UpdateChannel channel = UpdateChannel::kRelease);
 
 // The bytes an entry's Flatpak commit signs (update_manifest.py's
 // flatpak_message()): "koan-update-flatpak-v1\n" platform "\n" version "\n"
-// commit "\n".
-std::string FlatpakSignedMessage(std::string_view platform,
-                                 std::string_view version,
-                                 std::string_view commit);
+// commit "\n", with "koan-update-flatpak-nightly-v1\n" first on the nightly
+// channel.
+std::string FlatpakSignedMessage(
+    std::string_view platform,
+    std::string_view version,
+    std::string_view commit,
+    UpdateChannel channel = UpdateChannel::kRelease);
 
 // Whether `url` is a file of one of Koan's releases
 // (https://github.com/koan-browser/koan/releases/download/<tag>/<file>, no
@@ -146,6 +213,9 @@ enum class ManifestError {
   kNotJson,
   // No "schema", or one other than kManifestSchema.
   kUnknownSchema,
+  // Another channel's manifest: a "channel" field on the release channel,
+  // none (or another) on the nightly one, or a version of the other channel.
+  kWrongChannel,
   // A field missing or of the wrong form (version, sizes, hashes, the
   // signature's base64).
   kMalformed,
@@ -158,12 +228,15 @@ enum class ManifestError {
 };
 
 // The release `json` describes for `platform`, if it is a schema 1 manifest
-// and that platform's entry is signed by `public_key` (Ed25519, BoringSSL),
-// and its URLs are Koan's releases. Other platforms' entries aren't looked at.
+// of `channel` and that platform's entry is signed by `public_key` (Ed25519,
+// BoringSSL) over `channel`'s messages, and its URLs are Koan's releases (a
+// nightly's: its platform's rolling pre-release). Other platforms' entries
+// aren't looked at.
 base::expected<UpdateInfo, ManifestError> ParseManifest(
     std::string_view json,
     std::string_view platform,
-    const PublicKey& public_key);
+    const PublicKey& public_key,
+    UpdateChannel channel = UpdateChannel::kRelease);
 
 // Whether to show "Update Available!" for `latest`: it is newer than this
 // build's `current` version, and than `notified`, the version it was last
@@ -185,10 +258,6 @@ base::TimeDelta NextCheckDelay(base::Time last_check, base::Time now);
 std::string BuildStamp(std::string_view koan_version,
                        std::string_view chromium_version);
 
-// Whether `version` is a develop nightly's (a pre-release with a "nightly"
-// identifier, e.g. "0.0.4-alpha.1.nightly.20261205012300").
-bool IsNightlyVersion(std::string_view version);
-
 // A version's release page (releases/tag/v<version>), or an empty URL if
 // `version` isn't one. Nightlies have no release of their own: theirs is the
 // rolling pre-release of `platform` (releases/tag/nightly on mac-arm64,
@@ -207,6 +276,27 @@ GURL IssuesUrl();
 // file isn't a plainly named .flatpak.
 std::optional<std::string> FlatpakInstallCommand(const UpdateInfo& update,
                                                  std::string_view download_dir);
+
+// The Linux Flatpak's repositories, one per channel, which serve the same
+// ref (docs/RELEASING.md, "Nightlies"): the portal updates Koan only from the
+// remote it was installed from.
+inline constexpr char kFlatpakAppId[] = "dev.koan.Koan";
+inline constexpr char kFlatpakReleaseRemote[] = "koan";
+inline constexpr char kFlatpakReleaseRepoFile[] =
+    "https://koan-browser.github.io/koan/koan.flatpakrepo";
+inline constexpr char kFlatpakNightlyRemote[] = "koan-nightly";
+inline constexpr char kFlatpakNightlyRepoFile[] =
+    "https://koan-browser.github.io/koan/nightly/koan-nightly.flatpakrepo";
+
+// On Linux, what moves the installed Koan Flatpak to `channel`'s repository,
+// keeping the profile: "flatpak remote-add --user --if-not-exists <remote>
+// <.flatpakrepo> && flatpak install --user --reinstall <remote>
+// dev.koan.Koan". Not the release's .flatpak file (`flatpak install
+// --reinstall` of a bundle adds its key to the installed remote, which then
+// trusts both channels' keys), nor a .flatpakref (it stops at "already
+// installed"). Flatpak refuses a commit older than the installed one, so a
+// move to Releases waits for a release newer than the running nightly.
+std::string FlatpakChannelMoveCommand(UpdateChannel channel);
 
 }  // namespace koan::updates
 

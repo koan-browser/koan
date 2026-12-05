@@ -125,6 +125,11 @@ source_set("settings_rows") {
     "//koan/browser:prefs",
     "//koan/browser/agent:platform",
     "//koan/browser/containers:access_prefs",
+
+    # The update channel's note (UpdateChannelNote()).
+    "//koan/browser/updates:about_status",
+    "//koan/browser/updates:update_logic",
+    "//koan/browser/updates:update_source",
     "//ui/base:features",
   ]
   if (is_linux) {
