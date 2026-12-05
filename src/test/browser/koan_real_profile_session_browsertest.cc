@@ -491,23 +491,43 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
                        WindowSyncKeepsAWorkTabInWork) {
   Profile* work = real_profiles::GetLoadedProfile(kWorkDir);
   ASSERT_TRUE(work);
-  // Both windows have the synced tab, each in Work.
-  BrowserWindowInterface* windows[2] = {browser(), nullptr};
+  // Two windows again.
+  BrowserWindowInterface* other = nullptr;
   ASSERT_TRUE(base::test::RunUntil([&] {
     ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
         [&](BrowserWindowInterface* each) {
           if (each != browser() && each->GetProfile() == host()) {
-            windows[1] = each;
+            other = each;
           }
           return true;
         });
-    return windows[1] && TabAt(windows[0], VersionUrl()) &&
-           TabAt(windows[1], VersionUrl());
+    return other != nullptr;
   }));
-  for (BrowserWindowInterface* window : windows) {
-    content::WebContents* tab = TabAt(window, VersionUrl());
-    EXPECT_EQ(work, ProfileOf(tab));
-    EXPECT_FALSE(GetTabSessionData(tab, kItemIdSessionKey).empty());
+  // Each has the synced tab (the page in one, its placeholder in the other),
+  // and each copy is Work's.
+  for (BrowserWindowInterface* window : {browser(), other}) {
+    content::WebContents* synced = nullptr;
+    const bool found = base::test::RunUntil([&] {
+      TabStripModel* model = window->GetTabStripModel();
+      for (int i = 0; i < model->count(); ++i) {
+        content::WebContents* each = model->GetWebContentsAt(i);
+        if (!GetTabSessionData(each, kItemIdSessionKey).empty()) {
+          synced = each;
+          return true;
+        }
+      }
+      return false;
+    });
+    std::string tabs_seen;
+    TabStripModel* model = window->GetTabStripModel();
+    for (int i = 0; i < model->count(); ++i) {
+      content::WebContents* each = model->GetWebContentsAt(i);
+      tabs_seen += each->GetVisibleURL().spec() + " (" +
+                   real_profiles::DirOf(ProfileOf(each)) + ") ";
+    }
+    ASSERT_TRUE(found) << tabs_seen;
+    EXPECT_EQ(work, ProfileOf(synced)) << tabs_seen;
+    EXPECT_EQ(kWorkDir, GetTabSessionData(synced, kTabProfileSessionKey));
   }
 }
 
