@@ -62,15 +62,26 @@ is behind `features::kKoanRealProfiles` (off by default, chrome://flags
 
 One rule, in `koan_space_containers.h` (`ProfileForNewTab()`): a new tab is
 made in, in order, its opener's profile (`window.open()` shares the
-BrowsingInstance); an extension's (`chrome.tabs.create()`: the source is
-`SiteInstance::CreateForURL(extension's context)`, `OpenTabHelper::OpenTab()`),
-which also moves it to the first Space of that profile; in a Spaces window,
+BrowsingInstance); an extension page's (its links, the PDF viewer's tabs); in
+a Spaces window,
 the profile of the Space it lands in (the one asked for, its page's, the
 active one, or a route's: `ProfileForSpaceTab()`); in a normal window without
-Spaces, its page's; else the window's. A Space whose profile hasn't loaded
-yet (just made) gives the window's until it has, and its empty tab follows
-then (`real_profiles::WhenLoaded()`). chrome://settings stays the host's
-until #759 (Koan's settings sections read the host's prefs).
+Spaces, its page's; else the window's. `chrome.tabs.create()` names no
+extension upstream, so `OpenTabHelper::OpenTab()` calls
+`PlaceExtensionTab()`, which moves the tab to the first Space of the calling
+extension's profile. A Space whose profile hasn't loaded yet (just made)
+gives the window's until it has. chrome://settings stays the host's until
+#759 (Koan's settings sections read the host's prefs).
+
+**The Space's empty tab stays the host's.** A tab's per-tab session commands
+go to its own profile's `SessionService`, which tracks no window and drops
+them (`profiles-arc.md`, "Session restore: the split"), so a Space whose only
+tab was of its profile didn't come back after a restart (#749's
+`CreateRenameRecolourAndReload` caught it). Until #752 routes them, the
+hidden empty tab is the window's (`MatchEmptyTabsToSpaceContainers()` also
+matches the window's profile), and a page loaded in it opens in a new tab of
+the Space's profile instead (`ProfileForNavigation()`). A Space's other tabs
+of its profile still don't come back after a restart until #752.
 
 | Upstream piece | Verdict | Why |
 |---|---|---|
@@ -82,7 +93,8 @@ until #759 (Koan's settings sections read the host's prefs).
 | `TabFeatures::WillDiscardContents` | **override** (new patch, 2 hunks) | the replacement's autofill, content-settings and other helpers from the tab's profile, as `Init()` does |
 | `GetIndexOfExistingTabMatchingURL` (Switch to Tab, singletons) | **reuse** #743's hook | `IsOutsideSpaceProfile()` also leaves out a tab of another profile than a tab for its page would open in here |
 | Window sync's placeholder (`koan_window_sync_items.cc`) | Koan code | made in the live page's profile, so the swap passes `TabModel::DiscardContents()`'s check (the audit's crash row 2; restoring one with no live page into its profile is #752) |
-| Glance, the quick window, the Space's empty tab | Koan code | `ProfileForSpaceTab()`; Glance in its tab's profile |
+| Glance, the quick window | Koan code | `ProfileForSpaceTab()`; Glance in its tab's profile |
+| `OpenTabHelper::OpenTab()` (`chrome.tabs.create`) | **hook** (new patch, 4 lines) | `PlaceExtensionTab()`: a Space of the extension's profile |
 | #744's reopen in place (`ReopenInSpaceProfile()`, its catch-all `MatchTabsToSpaceProfiles()`) | Koan code | it swaps in contents of the tab's own profile, so `MustReopenInSpaceProfile()` is false for a tab of another real profile than its Space's (`ProfileForSpaceTab()`): no swap across profiles (`TabModel::DiscardContents()`'s check), and no host container partition made inside a real profile. Containers still reopen within the host. Moving across profiles is #756's |
 
 Left for the other issues, with their seams: the session (P tabs restore into

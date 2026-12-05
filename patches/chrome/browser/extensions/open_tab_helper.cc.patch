@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/extensions/open_tab_helper.cc b/chrome/browser/extensions/open_tab_helper.cc
+--- a/chrome/browser/extensions/open_tab_helper.cc
++++ b/chrome/browser/extensions/open_tab_helper.cc
+@@ -29,6 +29,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
++#include "koan/browser/ui/views/koan_space_containers.h"
+ #include "ui/base/base_window.h"
+ #include "ui/base/page_transition_types.h"
+ #include "ui/base/window_open_disposition.h"
+@@ -236,6 +237,10 @@
+     add_types |= AddTabTypes::ADD_PINNED;
+   }
+   navigate_params.tabstrip_add_types = add_types;
++  // Koan: an extension of a Space's real profile opens its tab in a Space of
++  // that profile (#750).
++  koan::PlaceExtensionTab(
++      Profile::FromBrowserContext(function.browser_context()), navigate_params);
+ 
+   // Ensure that this navigation will not get 'captured' into PWA windows, as
+   // this means that `browser` could be ignored. It may be useful/desired in

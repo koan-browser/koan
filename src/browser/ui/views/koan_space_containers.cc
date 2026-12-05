@@ -221,44 +221,6 @@ Landing LandingOf(const NavigateParams& params,
   return landing;
 }
 
-// A new tab an extension of `profile` opens (ProfileForNewTab()) goes to the
-// first Space of `profile` when the one it would land in has another: at the
-// top of it, as PlaceUnindexedTab() puts a new tab (its end with
-// zen.view.show-newtab-button-top off). Nothing when no Space has it.
-void PlaceInSpaceOf(NavigateParams& params, Profile* profile) {
-  KoanWorkspaceController* spaces =
-      KoanWorkspaceController::FromTabStrip(params.browser->GetTabStripModel());
-  if (!spaces || !IsExtensionSite(params.source_site_instance.get()) ||
-      (params.tabstrip_add_types & AddTabTypes::ADD_PINNED)) {
-    return;
-  }
-  const Landing landing = LandingOf(params, *spaces, params.url);
-  const std::optional<tab_groups::TabGroupId> space =
-      landing.routed
-          ? landing.routed
-          : (landing.space ? landing.space : spaces->GetActiveSpace());
-  if (ProfileForSpaceTab(params.browser, space, params.url) == profile) {
-    return;
-  }
-  TabStripModel* tab_strip = params.browser->GetTabStripModel();
-  for (const KoanWorkspaceController::SpaceInfo& info : spaces->GetSpaces()) {
-    if (ProfileForSpaceTab(params.browser, info.id, params.url) != profile ||
-        !tab_strip->group_model() ||
-        !tab_strip->group_model()->ContainsTabGroup(info.id)) {
-      continue;
-    }
-    const gfx::Range tabs =
-        tab_strip->group_model()->GetTabGroup(info.id)->ListTabs();
-    params.group = info.id;
-    params.tabstrip_index =
-        static_cast<int>(params.browser->GetProfile()->GetPrefs()->GetBoolean(
-                             prefs::kShowNewTabButtonTop)
-                             ? tabs.start()
-                             : tabs.end());
-    return;
-  }
-}
-
 }  // namespace
 
 bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
@@ -364,11 +326,61 @@ Profile* ProfileForNavigation(NavigateParams& params,
   // with a source in a window with tabs).
   if (params.disposition == WindowOpenDisposition::kCurrentTab &&
       params.source_contents && !params.browser->GetTabStripModel()->empty()) {
-    return ProfileOf(params.source_contents->GetBrowserContext());
+    Profile* tab_profile =
+        ProfileOf(params.source_contents->GetBrowserContext());
+    // The Space's empty tab is the window's, whatever the Space's profile:
+    // until the session keeps a Space's tabs in their profile (#752), it is
+    // what brings the Space back after a restart. A page loaded in it (a
+    // bookmark, a dropped link) opens in a new tab of the Space's profile.
+    tabs::TabInterface* tab =
+        tabs::TabInterface::MaybeGetFromContents(params.source_contents);
+    if (!tab || !IsEmptyTab(tab) ||
+        tab->GetBrowserWindowInterface() != params.browser ||
+        ProfileForSpaceTab(params.browser, tab->GetGroup(), params.url) ==
+            tab_profile) {
+      return tab_profile;
+    }
+    params.disposition = WindowOpenDisposition::kNewForegroundTab;
   }
-  Profile* profile = ProfileForNewTab(params, params.url);
-  PlaceInSpaceOf(params, profile);
-  return profile;
+  return ProfileForNewTab(params, params.url);
+}
+
+void PlaceExtensionTab(Profile* profile, NavigateParams& params) {
+  if (!params.browser || !HasRealProfiles(params.browser->GetProfile()) ||
+      !IsHostedProfile(profile, params.browser->GetProfile()) ||
+      (params.tabstrip_add_types & AddTabTypes::ADD_PINNED)) {
+    return;
+  }
+  KoanWorkspaceController* spaces =
+      KoanWorkspaceController::FromTabStrip(params.browser->GetTabStripModel());
+  if (!spaces) {
+    return;
+  }
+  const Landing landing = LandingOf(params, *spaces, params.url);
+  const std::optional<tab_groups::TabGroupId> space =
+      landing.routed
+          ? landing.routed
+          : (landing.space ? landing.space : spaces->GetActiveSpace());
+  if (ProfileForSpaceTab(params.browser, space, params.url) == profile) {
+    return;
+  }
+  TabStripModel* tab_strip = params.browser->GetTabStripModel();
+  for (const KoanWorkspaceController::SpaceInfo& info : spaces->GetSpaces()) {
+    if (ProfileForSpaceTab(params.browser, info.id, params.url) != profile ||
+        !tab_strip->group_model() ||
+        !tab_strip->group_model()->ContainsTabGroup(info.id)) {
+      continue;
+    }
+    const gfx::Range tabs =
+        tab_strip->group_model()->GetTabGroup(info.id)->ListTabs();
+    params.group = info.id;
+    params.tabstrip_index =
+        static_cast<int>(params.browser->GetProfile()->GetPrefs()->GetBoolean(
+                             prefs::kShowNewTabButtonTop)
+                             ? tabs.start()
+                             : tabs.end());
+    return;
+  }
 }
 
 content::BrowserContext* BrowserContextForNewTab(

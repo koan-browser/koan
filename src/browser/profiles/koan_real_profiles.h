@@ -49,12 +49,6 @@ std::string SpaceProfileIfListed(std::string_view stored);
 base::FilePath PathOf(std::string_view dir);
 // The loaded profile in `dir`, or null.
 Profile* GetLoadedProfile(std::string_view dir);
-// Runs `loaded` with the profile in `dir` once it is loaded: at once if it
-// is, or when ProfileManager has loaded it (a profile CreateProfile() just
-// made loads in the background), with null if it couldn't. Never runs it for
-// a profile the list doesn't have.
-void WhenLoaded(std::string_view dir,
-                base::OnceCallback<void(Profile*)> loaded);
 // The Koan profile `profile` (or its off-the-record profile) is, by folder;
 // empty for Default and any profile Koan doesn't list.
 std::string DirOf(const Profile* profile);

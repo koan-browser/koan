@@ -53,7 +53,8 @@ scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
 // The profile a new tab of `space` in `window` is created in: the Space's
 // real profile once it is loaded, else the window's. chrome://settings stays
 // the window's (Koan's settings are the host's until #759). For the tabs Koan
-// makes outside Navigate(): the Space's empty tab, Glance, the quick window.
+// makes outside Navigate(): Glance, the quick window. (Not the Space's empty
+// tab, the window's: ProfileForNavigation().)
 Profile* ProfileForSpaceTab(BrowserWindowInterface* window,
                             const std::optional<tab_groups::TabGroupId>& space,
                             const GURL& url);
@@ -61,8 +62,8 @@ Profile* ProfileForSpaceTab(BrowserWindowInterface* window,
 // The profile of the new tab Navigate() makes for `params` (no tab to
 // navigate yet). In order:
 // - an opener's (window.open() shares its BrowsingInstance);
-// - an extension's (chrome.tabs.create(): its pages load only there), when
-//   Koan hosts that profile;
+// - an extension page's (its links; the PDF viewer's tabs), when Koan hosts
+//   that profile;
 // - in a window with Spaces, ProfileForSpaceTab() of the Space it lands in
 //   (the one asked for, a page's own, else the active one; a route's);
 // - in a normal window without Spaces (a New Blank Window), the source
@@ -70,14 +71,24 @@ Profile* ProfileForSpaceTab(BrowserWindowInterface* window,
 // - else the window's (Incognito, popups, app windows).
 Profile* ProfileForNewTab(const NavigateParams& params, const GURL& url);
 
+// OpenTabHelper::OpenTab() (chrome.tabs.create()), before it navigates: a
+// new tab an extension of `profile` opens goes to the first Space of
+// `profile` when the Space it would land in has another profile (at the top
+// of it, as PlaceUnindexedTab() puts a new tab; its end with
+// zen.view.show-newtab-button-top off), and so is made in `profile`. Upstream
+// names no extension in the NavigateParams. Nothing when no Space has it, for
+// an Essential, or with real profiles off.
+void PlaceExtensionTab(Profile* profile, NavigateParams& params);
+
 // NavigateImpl() in browser_navigator.cc, where upstream drops the source
 // (opener, referrer, source contents) of a navigation from another profile
 // than the window's: the profile the navigation's tab is in. `target` is the
 // tab already chosen (a singleton, the contents to insert) or null; the
 // current tab's, or ProfileForNewTab() for a new one. So a link or the URL
 // bar in a Space's tab keeps its source, and only a tab that lands in
-// another profile loses it. A new tab an extension opens goes to a Space of
-// the extension's profile when the one it would land in has another.
+// another profile loses it. The Space's empty tab stays the window's (it
+// holds the Space across a restart until #752): a page loaded in it opens in
+// a new tab of the Space's profile instead (`params.disposition`).
 Profile* ProfileForNavigation(NavigateParams& params,
                               content::WebContents* target);
 
