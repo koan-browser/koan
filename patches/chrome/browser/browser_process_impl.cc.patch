@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
+index f0c512664f53a8aeda397756dad0d7d5101f654d..3b144c5db2af32830cce8832d51808b58b45c3f3 100644
+--- a/chrome/browser/browser_process_impl.cc
++++ b/chrome/browser/browser_process_impl.cc
+@@ -157,6 +157,7 @@
+ #include "content/public/common/buildflags.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/constants.h"
++#include "koan/browser/koan_component_filter.h"
+ #include "media/media_buildflags.h"
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "printing/buildflags/buildflags.h"
+@@ -1527,6 +1528,9 @@ BrowserProcessImpl::component_updater() {
+       /*update_checks_disabled=*/
+       base::CommandLine::ForCurrentProcess()->HasSwitch(
+           switches::kDisableComponentUpdate));
++  // Koan: without the components Koan doesn't use.
++  component_updater_ =
++      koan::FilterComponentUpdates(std::move(component_updater_));
+ 
+   return component_updater_.get();
+ }

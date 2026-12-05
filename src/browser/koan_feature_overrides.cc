@@ -7,6 +7,9 @@
 #include "chrome/common/chrome_features.h"
 #include "components/network_time/network_time_tracker.h"
 #include "components/omnibox/browser/aim_eligibility_service_features.h"
+#include "components/omnibox/common/omnibox_features.h"
+#include "components/optimization_guide/core/optimization_guide_features.h"
+#include "components/permissions/features.h"
 #include "components/search/ntp_features.h"
 #include "components/surface_embed/common/features.h"
 #include "components/variations/feature_overrides.h"
@@ -37,6 +40,25 @@ void RegisterFeatureOverrides(variations::FeatureOverrides& overrides) {
   // play.google.com. (kNtpLogo only hides the logo; the doodle is fetched
   // anyway.)
   overrides.DisableFeature(ntp_features::kNtpOneGoogleBar);
+
+  // Components Koan doesn't download at first start (the rest, which no
+  // feature gates, are in koan_component_filter.cc). Owner's decision:
+  // .agents/notes/decisions/2026-12-06-owner-answers-shell-base.md
+  //
+  // Optimization Guide: its hints component, and with it the whole
+  // optimization guide service (Google's page hints and the on-device AI
+  // features built on it; their models come through the manifest Koan cuts).
+  overrides.DisableFeature(optimization_guide::features::kOptimizationHints);
+  // Permission prediction models (the geolocation one is downloaded as a
+  // component; notifications would be next). They only quiet prompts.
+  overrides.DisableFeature(
+      permissions::features::kPermissionOnDeviceGeolocationPredictions);
+  overrides.DisableFeature(
+      permissions::features::kPermissionOnDeviceNotificationPredictions);
+  // On-device head suggest: its model component is registered unless both
+  // are off, and the provider only runs with Google as the search engine.
+  overrides.DisableFeature(omnibox::kOnDeviceHeadProviderIncognito);
+  overrides.DisableFeature(omnibox::kOnDeviceHeadProviderNonIncognito);
 }
 
 }  // namespace koan
