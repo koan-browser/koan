@@ -22,6 +22,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "koan/browser/ui/views/koan_library_ui.h"
 #include "ui/base/accelerators/accelerator.h"
@@ -50,6 +51,9 @@ namespace koan {
 
 class KoanLibraryView;
 struct LibraryMotion;
+#if BUILDFLAG(IS_MAC)
+class KoanLibraryMouse;
+#endif
 
 // Zen's Library for one window (zen/library/ZenLibrary.mjs): a full-height
 // panel that slides in over the sidebar, with section tabs (Downloads,
@@ -159,13 +163,10 @@ class KoanLibraryController : public TabStripModelObserver,
   // The space the library covers: the window below any toolbar row, from
   // the sidebar's edge.
   gfx::Rect GetArea() const;
+  // The widest the panel can be: 95% of the window.
+  int GetMaxWidth() const;
   int GetTargetWidth() const;
   void LayoutWidget();
-  // LayoutWidget() for a change of the panel's width: on the Mac, with the
-  // Library on the screen's right, the widget's window shows its new frame
-  // only with content drawn at the new size
-  // (ShowNextWindowResizeWithItsFrame(), #733).
-  void ResizeWidget();
   void SetEscapeRegistered(bool registered);
 
   const raw_ptr<BrowserView> browser_view_;
@@ -174,6 +175,11 @@ class KoanLibraryController : public TabStripModelObserver,
   std::unique_ptr<ui::EventHandler> swipe_handler_;
   std::unique_ptr<views::Widget> widget_;
   raw_ptr<KoanLibraryView> view_ = nullptr;
+#if BUILDFLAG(IS_MAC)
+  // Lets the mouse through the widget's window beside the panel, which it
+  // covers with the Library on the screen's right (GetLibraryWidgetWidth()).
+  std::unique_ptr<KoanLibraryMouse> mouse_;
+#endif
   LibrarySection section_;
   bool open_ = false;
   bool keeping_open_ = false;

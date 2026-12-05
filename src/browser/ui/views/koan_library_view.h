@@ -351,8 +351,10 @@ class KoanLibraryView : public views::View, public views::ViewTargeterDelegate {
 
   // What of the widget shows (its layer's clip, in the widget's coordinates;
   // empty when all of it does): the panel takes no events outside it. On Aura
-  // the clip keeps them from the widget already; on the Mac they still come
-  // to it, while the panel's width eases (GetLibraryClip()).
+  // the clip keeps them from the widget already. On the Mac, with the Library
+  // on the screen's right, its window lets them through to the browser window
+  // (KoanLibraryMouse); on the left they still come to it while the panel's
+  // width eases (GetLibraryClip()).
   void SetShownBounds(const gfx::Rect& bounds);
 
   // Shows what a right click on a section's tab offers.

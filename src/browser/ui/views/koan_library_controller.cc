@@ -63,7 +63,7 @@
 #include "ui/views/widget/widget.h"
 
 #if BUILDFLAG(IS_MAC)
-#include "koan/browser/ui/views/koan_window_frame_sync_mac.h"
+#include "koan/browser/ui/views/koan_library_mouse_mac.h"
 #endif
 
 namespace koan {
@@ -347,13 +347,13 @@ void KoanLibraryController::OnPreferredWidthChanged() {
   if (!open_ || slide_.is_animating() || !widget_->IsVisible()) {
     resize_.Stop();
     width_ = target;
-    ResizeWidget();
+    LayoutWidget();
     return;
   }
   resize_.Stop();
   if (gfx::Animation::PrefersReducedMotion()) {
     width_ = target;
-    ResizeWidget();
+    LayoutWidget();
     return;
   }
   width_from_ = width_;
@@ -364,7 +364,7 @@ void KoanLibraryController::OnPreferredWidthChanged() {
                                                      width_from_, width_to_);
   UseCompositorFrames();
   resize_.Start();
-  ResizeWidget();
+  LayoutWidget();
 }
 
 void KoanLibraryController::OnBrowserViewLayout() {
@@ -420,7 +420,7 @@ void KoanLibraryController::AnimationEnded(const gfx::Animation* animation) {
   } else if (animation == &resize_) {
     // The widget takes the new width (it shrinks only now).
     width_ = width_to_;
-    ResizeWidget();
+    LayoutWidget();
   }
 }
 
@@ -462,11 +462,17 @@ void KoanLibraryController::CreateWidget() {
   }
   widget_->GetRootView()->AddPreTargetHandler(
       swipe_handler_.get(), ui::EventTarget::Priority::kSystem);
+#if BUILDFLAG(IS_MAC)
+  mouse_ = KoanLibraryMouse::Create(widget_->GetNativeWindow());
+#endif
 }
 
 void KoanLibraryController::DestroyWidget() {
   cleanup_timer_.Stop();
   view_ = nullptr;
+#if BUILDFLAG(IS_MAC)
+  mouse_.reset();
+#endif
   if (widget_) {
     widget_->GetRootView()->RemovePreTargetHandler(swipe_handler_.get());
     widget_->CloseNow();
@@ -541,6 +547,13 @@ void KoanLibraryController::SetProgress(double progress) {
                                         motion.panel_offset, on_screen_right_);
   widget_->GetLayer()->SetClipRect(clip);
   view_->SetShownBounds(clip);
+#if BUILDFLAG(IS_MAC)
+  // (On the left the widget is wider than the panel only while the width
+  // eases, as on Linux, and takes all its events.)
+  if (mouse_) {
+    mouse_->SetShownBounds(on_screen_right_ ? clip : gfx::Rect());
+  }
+#endif
   if (sidebar) {
     MoveSidebar(sidebar, motion);
   }
@@ -653,9 +666,13 @@ gfx::Rect KoanLibraryController::GetArea() const {
   return area;
 }
 
+int KoanLibraryController::GetMaxWidth() const {
+  return std::lround(GetArea().width() * kMaxWidthFraction);
+}
+
 int KoanLibraryController::GetTargetWidth() const {
   const int preferred = view_ ? view_->GetPreferredWidth() : library::kMinWidth;
-  const int max = std::lround(GetArea().width() * kMaxWidthFraction);
+  const int max = GetMaxWidth();
   return std::max(std::min(library::kMinWidth, max), std::min(preferred, max));
 }
 
@@ -670,27 +687,21 @@ void KoanLibraryController::LayoutWidget() {
   view_->SetSide(on_right, on_screen_right_);
   // While the width eases the widget keeps the width the resize needs: the
   // resize's steps don't come here (GetLibraryResizeWidgetWidth()).
+  const int resize_width = resize_.is_animating() ? resize_widget_width_ : 0;
+  // On the Mac with the Library on the screen's right it stays as wide as the
+  // panel can be, so that a section switch doesn't move its window's origin
+  // (GetLibraryWidgetWidth(), #733). Elsewhere the origin doesn't move, or the
+  // window shows its frame and content together (Linux).
+#if BUILDFLAG(IS_MAC)
+  const int fixed_width = on_screen_right_ ? GetMaxWidth() : 0;
+#else
+  const int fixed_width = 0;
+#endif
   widget_bounds_ = GetLibraryWidgetBounds(
-      GetArea(),
-      resize_.is_animating() ? std::max(resize_widget_width_, width_) : width_,
+      GetArea(), GetLibraryWidgetWidth(width_, resize_width, fixed_width),
       on_screen_right_);
   widget_->SetBounds(widget_bounds_);
   SetProgress(progress_);
-}
-
-void KoanLibraryController::ResizeWidget() {
-  LayoutWidget();
-#if BUILDFLAG(IS_MAC)
-  // With the Library on the screen's right a new width moves the window's
-  // origin. Until content at the new size arrives, the window would show the
-  // old content at its left edge for a frame: a grow drew the old panel far
-  // from the side column, a shrink showed none of it (#733). (The clip
-  // SetProgress() set for the new bounds is part of that content.) On the
-  // left only the width changes and the old content lines up as it is.
-  if (on_screen_right_ && widget_ && widget_->IsVisible()) {
-    ShowNextWindowResizeWithItsFrame();
-  }
-#endif
 }
 
 void KoanLibraryController::SetEscapeRegistered(bool registered) {

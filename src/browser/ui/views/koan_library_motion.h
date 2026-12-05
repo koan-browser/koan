@@ -11,6 +11,7 @@
 #ifndef KOAN_BROWSER_UI_VIEWS_KOAN_LIBRARY_MOTION_H_
 #define KOAN_BROWSER_UI_VIEWS_KOAN_LIBRARY_MOTION_H_
 
+#include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect.h"
 
 namespace koan {
@@ -72,6 +73,22 @@ LibraryMotion GetLibraryMotion(float progress,
 // that once as the resize starts and to `to` once as it ends.
 int GetLibraryResizeWidgetWidth(int current, int from, int to);
 
+// The widget's width for a panel `width` wide: `resize_width` while the width
+// eases if that is wider (GetLibraryResizeWidgetWidth(); 0 otherwise), and at
+// least `fixed_width` (0 for none).
+//
+// On the Mac with the Library on the screen's right, KoanLibraryController
+// keeps the widget at the widest the panel can be (95% of the window) for as
+// long as it lives, so a section switch never changes its window's frame
+// (#733). Its right edge stays put but its origin would move, and AppKit
+// shows a child NSWindow's new frame and the content drawn for it in two
+// separate updates (the GPU process commits the content, the browser the
+// frame), in either order: for a frame the panel was drawn far from its
+// place or not at all. With the frame fixed, only the clip changes, in the
+// content. The page beside the panel gets its mouse through the window
+// (LibraryPassesMouse()).
+int GetLibraryWidgetWidth(int width, int resize_width, int fixed_width);
+
 // The widget's bounds in the window's: `width` wide, as tall as `area` (the
 // space the Library covers), against the Library's edge of the window.
 gfx::Rect GetLibraryWidgetBounds(const gfx::Rect& area,
@@ -90,6 +107,21 @@ gfx::Rect GetLibraryClip(const gfx::Size& widget_size,
                          int width,
                          float panel_offset,
                          bool on_screen_right);
+
+// Whether the Library's window lets the mouse through to the browser window
+// under it (macOS, where a layer's clip doesn't bound where a window takes
+// events and views::Widget::SetShape() isn't implemented): while some of the
+// window doesn't show the panel (`shown`, GetLibraryClip(); empty when all of
+// it does or none of the panel does) and the pointer, in the window's
+// coordinates, is outside what shows. Not while a button is held, which keeps
+// it as it was (`passing`): a press goes on to its window until released. Not
+// while Koan isn't the active app, when the pointer's moves may not reach it
+// to say where the pointer is: its window then takes its events, as before.
+bool LibraryPassesMouse(const gfx::Rect& shown,
+                        const gfx::PointF& pointer,
+                        bool active,
+                        bool button_down,
+                        bool passing);
 
 }  // namespace koan
 

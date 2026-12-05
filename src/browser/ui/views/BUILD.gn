@@ -656,8 +656,6 @@ source_set("impl") {
       "koan_glance_controller_mac.mm",
       "koan_native_window_move_mac.mm",
       "koan_traffic_lights_mac.mm",
-      "koan_window_frame_sync_mac.h",
-      "koan_window_frame_sync_mac.mm",
       "koan_workspaces_mac.mm",
     ]
   }
@@ -908,6 +906,8 @@ source_set("impl") {
     sources += [
       "koan_haptics_mac.mm",
       "koan_keyboard_state_mac.mm",
+      "koan_library_mouse_mac.h",
+      "koan_library_mouse_mac.mm",
       "koan_scroll_capture_mac.mm",
       "koan_scroll_direction_mac.mm",
       "koan_system_accent_mac.mm",
@@ -931,10 +931,6 @@ source_set("impl") {
       # window's command-dispatcher delegate (NativeWidgetMacNSWindow,
       # koan_glance_controller_mac.mm).
       "//components/remote_cocoa/app_shim",
-
-      # The Library's window resize waits for its frame at the new size
-      # (ui::CATransactionCoordinator, koan_window_frame_sync_mac.mm).
-      "//ui/accelerated_widget_mac",
     ]
     frameworks = [ "AppKit.framework" ]
   } else {
