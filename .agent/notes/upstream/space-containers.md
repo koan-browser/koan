@@ -657,8 +657,9 @@ inactive pane of the split shown needs the active tab to change and come back.
   reopened). The Space of a page's tab is its source tab's, or the active one for an Essential's page.
 - **Set Profile** (`ChangeSpaceProfile()`, the Space menu): asks first with Koan's small question
   dialog (as Delete Space) when a tab would lose more than its place (`HoldsPageState()`: Memory
-  Saver's form interactions, user edits, audio, picture-in-picture, captures, device connections,
-  DevTools). Window sync's other windows follow through their own update without asking. Deleting a
+  Saver's form interactions, user edits, audio, picture-in-picture, captures, device connections;
+  not DevTools, which Memory Saver sets for any attached DevTools client, agent control's and
+  automation's included, so the e2e suites' and agents' tabs would always ask). Window sync's other windows follow through their own update without asking. Deleting a
   profile sends its Spaces to Default with `SpaceTabs::kKeep`: its tabs close next, as before.
 - **Folder > Convert to Space** gives the new Space the folder's Space's profile, so nothing reopens.
 - **Deleting a Space** closes its tabs (Zen); none moves into another Space, so nothing to reopen.

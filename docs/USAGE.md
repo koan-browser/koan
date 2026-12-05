@@ -673,7 +673,7 @@ belongs to a Space, and new tabs open in the active one.
   page, and loses its link to the page that opened it. Changing a Space's
   profile (Set Profile) reloads its tabs in the new one; if one of them
   holds something a reload loses (text typed into a form, media playing,
-  DevTools open), Koan asks first. Settings pages (chrome://) stay where
+  a camera or screen capture), Koan asks first. Settings pages (chrome://) stay where
   they opened. Bookmarks, passwords, autofill, site permissions,
   extensions and downloads stay shared. History is kept apart (below).
   Deleting a Space closes its tabs and keeps its profile and its data, so another Space can

@@ -293,7 +293,7 @@ class KoanWorkspaceController : public TabStripModelObserver,
                           const std::string& container);
   // The tabs of `space` that reopening in `container` would cost more than
   // their place in their page: unsaved form input or edits, media playing, a
-  // capture or a device connection, DevTools (koan::HoldsPageState()).
+  // capture or a device connection (koan::HoldsPageState()).
   int CountTabsLosingState(const tab_groups::TabGroupId& space,
                            const std::string& container) const;
   // Reopens `tab` in its Space's profile if it is in another

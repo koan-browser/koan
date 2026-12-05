@@ -91,7 +91,6 @@ bool HoldsPageState(content::WebContents* contents) {
       case CannotDiscardReason::kCapturingDisplay:
       case CannotDiscardReason::kConnectedToBluetooth:
       case CannotDiscardReason::kConnectedToUSB:
-      case CannotDiscardReason::kDevToolsOpen:
         return true;
       default:
         return false;

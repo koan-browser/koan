@@ -30,6 +30,8 @@
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "components/performance_manager/public/decorators/page_live_state_decorator.h"
+#include "components/performance_manager/public/graph/page_node.h"
+#include "components/performance_manager/public/performance_manager.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/split_tabs/split_tab_visual_data.h"
@@ -525,9 +527,10 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
   EXPECT_EQ("", ProfileOf(with_history));
 }
 
-// Set Profile asks first when a tab would lose what it holds (here DevTools
-// open on it; also unsaved form input, media playing, ...): nothing changes
-// until the answer is yes.
+// Set Profile asks first when a tab would lose what it holds (here a camera
+// capture; also unsaved form input, media playing, ...): nothing changes
+// until the answer is yes. A DevTools client attached to it (agent control,
+// automation, this test's own harness) isn't a reason.
 IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
                        SetProfileAsksFirstWhenATabHoldsState) {
   const std::string work = AddProfile(u"Work");
@@ -537,6 +540,14 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
   content::WebContents* busy_contents = busy->GetContents();
   performance_manager::PageLiveStateDecorator::SetIsDevToolsOpen(busy_contents,
                                                                  true);
+  EXPECT_EQ(0, spaces_->CountTabsLosingState(space, work));
+  base::WeakPtr<performance_manager::PageNode> page =
+      performance_manager::PerformanceManager::GetPrimaryPageNodeForWebContents(
+          busy_contents);
+  ASSERT_TRUE(page);
+  performance_manager::PageLiveStateDecorator::Data::GetOrCreateForPageNode(
+      page.get())
+      ->SetIsCapturingVideoForTesting(true);
   ASSERT_TRUE(base::test::RunUntil(
       [&] { return spaces_->CountTabsLosingState(space, work) == 1; }));
   // Not if the profile stays.
