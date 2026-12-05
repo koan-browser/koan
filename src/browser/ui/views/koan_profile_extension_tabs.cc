@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/containers/flat_map.h"
@@ -29,9 +30,17 @@
 #include "extensions/common/extension.h"
 #include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
+#include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 
 namespace koan {
+
+// Closed tabs name their profile by folder, the host's by none
+// (containers::IsOtherProfilesClosedTab()).
+static_assert(std::string_view(chrome::kInitialProfile) ==
+              containers::kHostProfileFolder);
+static_assert(std::string_view(kTabProfileSessionKey) ==
+              containers::kTabProfileKey);
 
 namespace {
 

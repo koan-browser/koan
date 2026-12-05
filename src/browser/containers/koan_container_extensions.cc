@@ -282,6 +282,28 @@ bool IsExtensionOffInSessionData(
   return id && IsExtensionOffIn(list, *id, extension_id);
 }
 
+bool IsOtherProfilesClosedTab(
+    std::string_view caller_folder,
+    const std::map<std::string, std::string>& session_data) {
+  if (!features::IsRealProfilesEnabled()) {
+    return false;
+  }
+  const auto recorded = session_data.find(kTabProfileKey);
+  const std::string_view folder =
+      recorded == session_data.end() || recorded->second.empty()
+          ? std::string_view(kHostProfileFolder)
+          : std::string_view(recorded->second);
+  return folder != caller_folder;
+}
+
+bool IsOtherProfilesClosedTab(
+    content::BrowserContext* context,
+    const std::map<std::string, std::string>& session_data) {
+  // (An Incognito profile's path is its original profile's.)
+  return IsOtherProfilesClosedTab(context->GetPath().BaseName().AsUTF8Unsafe(),
+                                  session_data);
+}
+
 bool IsExtensionOffInSessionData(
     content::BrowserContext* context,
     const std::map<std::string, std::string>& session_data,

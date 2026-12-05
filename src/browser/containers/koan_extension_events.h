@@ -115,9 +115,10 @@ bool IsCallingExtensionOffInDownload(const download::DownloadItem& download);
 // --- Recently closed tabs (chrome.sessions) ---
 
 // Whether `extension_id` doesn't see `entry` of the recently closed list: a
-// tab of a profile it is off in, or a window, group or split whose every tab
-// is. SessionsGetRecentlyClosedFunction leaves such tabs and entries out, and
-// SessionsRestoreFunction doesn't restore them.
+// tab of a profile it is off in, or with real profiles another profile's tab
+// (IsOtherProfilesClosedTab(), #754), or a window, group or split whose every
+// tab is. SessionsGetRecentlyClosedFunction leaves such tabs and entries out,
+// and SessionsRestoreFunction doesn't restore them.
 bool HidesClosedEntry(content::BrowserContext* context,
                       std::string_view extension_id,
                       const sessions::tab_restore::Entry& entry);

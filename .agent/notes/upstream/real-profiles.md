@@ -254,7 +254,7 @@ Left for later, with their seams: the pinned-tab startup list
 you left off"), history deletion's tab pruning (`navigation_entry_remover.cc`),
 session sync and saved groups under the host (sync is off in Koan), a real
 profile's extension seeing the host's closed tabs through `chrome.sessions`
-(#754), dropping a deleted profile's Recently Closed entries at deletion (they
+(#754: hidden since; P's extensions don't read them yet), dropping a deleted profile's Recently Closed entries at deletion (they
 restore as dropped tabs), and `kPinnedTabRestoreToPinnedUrl` read through the
 tab's profile (#759's per-profile settings).
 
@@ -286,9 +286,16 @@ per profile". With the flag off every helper says no.
 | #473/#544's off-lists (containers) | **kept** | with the flag on a tab of P is in P's default partition, so a container's off-list never applies to it; the hooks ask both questions at the same places |
 | webRequest, DNR, content scripts, the debugger, history, downloads, top sites | **reuse** | per `BrowserContext` upstream: P's tabs reach P's extensions only |
 
-Left out: the sessions API (P's closed tabs are recorded in the host's
-Recently Closed with no profile until #752; the host's extensions still list
-them), `GetSplitById()` (P can't address a split view by id), `tabs.discard()`
+`chrome.sessions`: #752 records each closed tab's profile
+(`koan.tab_profile`), and #544's `HidesClosedEntry()`, which every sessions
+function already asks, also hides another profile's closed tab
+(`containers::IsOtherProfilesClosedTab()`, by the folder; no patch grows), so
+the host's extensions no longer list P's closed tabs, nor restore them by id.
+
+Left out: P's extensions reading P's closed tabs (they are in the host's
+Recently Closed, while `chrome.sessions` reads P's own, empty, service and
+finds no window of P to restore into; the sessions API's service and window
+lookups would need hooks), `GetSplitById()` (P can't address a split view by id), `tabs.discard()`
 with no id (upstream picks the least important tab of any profile; the result
 is scrubbed for another profile's tab), and a tab's `index`, which stays its
 index in the window's one tab strip (other profiles' tabs leave gaps), so

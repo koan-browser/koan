@@ -190,6 +190,21 @@ bool IsExtensionOffInSessionData(
     const std::map<std::string, std::string>& session_data,
     std::string_view extension_id);
 
+// Real profiles (#754, features::kKoanRealProfiles): a closed tab records
+// its profile's folder under kTabProfileKey (koan_session_data.h's
+// kTabProfileSessionKey, #752; none for the host's tabs, kHostProfileFolder).
+// Whether `session_data` is another profile's tab than the profile in
+// `caller_folder`'s (a profile's folder name). With the flag off, never.
+inline constexpr char kTabProfileKey[] = "koan.tab_profile";
+inline constexpr char kHostProfileFolder[] = "Default";
+bool IsOtherProfilesClosedTab(
+    std::string_view caller_folder,
+    const std::map<std::string, std::string>& session_data);
+// The same for an extension of `context`'s profile.
+bool IsOtherProfilesClosedTab(
+    content::BrowserContext* context,
+    const std::map<std::string, std::string>& session_data);
+
 // Every extension that is off in the profile of a visit with `app_id` (its
 // tag, VisitRow::app_id). Empty for the default profile's visits.
 std::set<std::string> ExtensionsOffForVisit(

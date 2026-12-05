@@ -66,7 +66,8 @@ constexpr char kManifest[] = R"({
   "name": "Koan profile tabs test",
   "version": "1",
   "manifest_version": 3,
-  "permissions": ["tabs", "scripting", "webNavigation", "tabGroups"],
+  "permissions": ["tabs", "scripting", "webNavigation", "tabGroups",
+                  "sessions"],
   "host_permissions": ["<all_urls>"],
   "background": {"service_worker": "background.js"},
   "action": {"default_popup": "popup.html"}
@@ -576,6 +577,32 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
       EXPECT_EQ("opened", result);
     }
   }
+}
+
+// chrome.sessions: the host's Recently Closed holds every profile's closed
+// tabs (#752 records each one's profile); the host's extension lists only
+// the host's, and Work's never lists the host's. (Work's own closed tabs are
+// in the host's list, which Work's extension doesn't read yet.)
+IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
+                       RecentlyClosedListsOnlyItsProfilesTabs) {
+  ASSERT_NO_FATAL_FAILURE(OpenTabsInBothSpaces());
+  for (content::WebContents* contents : {work_tab_.get(), host_tab_.get()}) {
+    tabs()->CloseWebContentsAt(tabs()->GetIndexOfWebContents(contents),
+                               TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
+  }
+  work_tab_ = nullptr;
+  host_tab_ = nullptr;
+  const std::string closed =
+      "chrome.sessions.getRecentlyClosed({}).then((items) => items.flatMap("
+      "(i) => i.tab ? [i.tab] : (i.window ? i.window.tabs : [])))";
+  std::string from_host;
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    from_host = TabUrls(host(), closed);
+    return from_host.find("host-tab") != std::string::npos;
+  })) << from_host;
+  EXPECT_EQ(std::string::npos, from_host.find("work-tab")) << from_host;
+  const std::string from_work = TabUrls(work(), closed);
+  EXPECT_EQ(std::string::npos, from_work.find("host-tab")) << from_work;
 }
 
 // tabGroups: each extension sees the Spaces of its own profile only.
