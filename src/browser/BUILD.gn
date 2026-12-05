@@ -49,8 +49,9 @@ source_set("frameless_frame_view") {
 }
 
 # Events between the core and the shell (Ctrl+T opens the URL bar for a new
-# tab, window and sidebar state, the URL bar's commands), and reloading the
-# shell after its renderer crashes.
+# tab, window and sidebar state, the URL bar's commands, opening bookmarks and
+# Ctrl+D's bookmark editor), and reloading the shell after its renderer
+# crashes.
 source_set("shell_events") {
   sources = [
     "koan_shell_events.cc",
@@ -64,8 +65,15 @@ source_set("shell_events") {
   ]
   deps = [
     "//chrome/app:command_ids",
+    "//chrome/browser/bookmarks",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/bookmarks",
+    "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/tabs",
+    "//components/bookmarks/browser",
+    "//ui/base",
     "//ui/views",
+    "//url",
   ]
   if (use_aura) {
     deps += [ "//ui/aura" ]

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_window.cc b/chrome/browser/ui/webui_browser/webui_browser_window.cc
-index f62a8f30e551dc4fb94c5cfa252053c1c7467137..311e8c84a68af658cabedb25940f5610c37e92f3 100644
+index f62a8f30e551dc4fb94c5cfa252053c1c7467137..dfe6c509394fbe5c0b73e4e5e9531e24ce3406f0 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_window.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_window.cc
 @@ -10,6 +10,8 @@
@@ -46,7 +46,19 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..311e8c84a68af658cabedb25940f5610
    return chrome::ExecuteCommand(browser_.get(), command_id,
                                  accelerator.time_stamp());
  }
-@@ -1312,6 +1326,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
+@@ -961,6 +975,11 @@ void WebUIBrowserWindow::ShowIntentPickerBubble(
+ 
+ void WebUIBrowserWindow::ShowBookmarkBubble(const GURL& url,
+                                             bool already_bookmarked) {
++  // Koan: the shell edits the new bookmark under the URL bar's star.
++  if (koan::ShowBookmarkEditor(web_view_->GetWebContents(), url,
++                               already_bookmarked)) {
++    return;
++  }
+   NOTIMPLEMENTED_LOG_ONCE();
+ }
+ 
+@@ -1312,6 +1331,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
                                      TransferOwnershipOfContentsView());
  }
  

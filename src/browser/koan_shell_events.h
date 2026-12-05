@@ -11,6 +11,7 @@
 #include "content/public/browser/web_ui_message_handler.h"
 
 class BrowserWindowInterface;
+class GURL;
 
 namespace content {
 class WebContents;
@@ -31,7 +32,8 @@ struct BrowserCommands {
 // "koan-window-state" {maximized}, "koan-sidebar" {collapsed}). Shell to
 // core: the URL bar's commands, "koanCommandStates" (which of them are
 // enabled now) and "koanRunCommand" (run one by name), and
-// "koanSetSidebarCollapsed" [collapsed]. Only the commands named in
+// "koanSetSidebarCollapsed" [collapsed], and "koanOpenBookmark" [id,
+// disposition] from the bookmarks panel. Only the commands named in
 // koan_shell_events.cc can be run this way.
 //
 // Compact mode (the sidebar hidden) is upstream's vertical tab strip collapse
@@ -52,6 +54,15 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
 // tab ("koan-new-tab"); the tab is created only when something is picked.
 // False when no shell listens there (Chromium then opens a tab as usual).
 bool OpenUrlBarForNewTab(content::WebContents* shell_contents);
+
+// Ctrl+D and the URL bar's star, after the core has bookmarked the page:
+// asks the shell in `shell_contents` to show its bookmark editor for `url`
+// ("koan-bookmark-editor" {url, alreadyBookmarked}), in place of Chrome's
+// bookmark bubble. False when no shell listens there.
+// Note: .agents/notes/features/bookmarks.md
+bool ShowBookmarkEditor(content::WebContents* shell_contents,
+                        const GURL& url,
+                        bool already_bookmarked);
 
 }  // namespace koan
 

@@ -14,12 +14,21 @@
 #include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/scoped_observation.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/bookmarks/bookmark_model_factory.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/bookmarks/bookmark_utils_desktop.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+#include "components/bookmarks/browser/bookmark_model.h"
+#include "components/bookmarks/browser/bookmark_node.h"
+#include "components/bookmarks/browser/bookmark_utils.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
+#include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_observer.h"
 
@@ -69,6 +78,16 @@ constexpr auto kCommands = base::MakeFixedFlatMap<std::string_view, int>({
     {"zoom-reset", IDC_ZOOM_NORMAL},
 });
 
+// Where the bookmarks panel opens a bookmark, by the names the shell uses
+// (shell/src/bookmarks/bookmarks_panel.ts).
+constexpr auto kDispositions =
+    base::MakeFixedFlatMap<std::string_view, ui::mojom::WindowOpenDisposition>({
+        {"background", ui::mojom::WindowOpenDisposition::kNewBackgroundTab},
+        {"current", ui::mojom::WindowOpenDisposition::kCurrentTab},
+        {"foreground", ui::mojom::WindowOpenDisposition::kNewForegroundTab},
+        {"window", ui::mojom::WindowOpenDisposition::kNewWindow},
+    });
+
 class ShellEventsHandler;
 
 base::flat_map<content::WebContents*, ShellEventsHandler*>& Handlers() {
@@ -106,6 +125,10 @@ class ShellEventsHandler
     web_ui()->RegisterMessageCallback(
         "koanSetSidebarCollapsed",
         base::BindRepeating(&ShellEventsHandler::HandleSetSidebarCollapsed,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanOpenBookmark",
+        base::BindRepeating(&ShellEventsHandler::HandleOpenBookmark,
                             base::Unretained(this)));
   }
 
@@ -154,6 +177,14 @@ class ShellEventsHandler
   }
 
   void Fire(const char* event) { FireWebUIListener(event, base::Value()); }
+
+  void ShowBookmarkEditor(const GURL& url, bool already_bookmarked) {
+    FireWebUIListener(
+        "koan-bookmark-editor",
+        base::Value(base::DictValue()
+                        .Set("url", url.spec())
+                        .Set("alreadyBookmarked", already_bookmarked)));
+  }
 
  private:
   void HandleReady(const base::ListValue&) {
@@ -266,6 +297,31 @@ class ShellEventsHandler
     }
   }
 
+  // [id, disposition]: opens a bookmark the way Chrome's bookmark surfaces
+  // do (a bookmark navigation, not a typed one), so history and the URL bar
+  // rank it as one. `id` is the node's model id as a string (the bookmarks
+  // API's `legacy.id`: its UUIDs are its own, not the model's). A folder
+  // opens nothing.
+  void HandleOpenBookmark(const base::ListValue& args) {
+    int64_t id = 0;
+    if (args.size() < 2 || !args[0].is_string() || !args[1].is_string() ||
+        !base::StringToInt64(args[0].GetString(), &id) || !browser_) {
+      return;
+    }
+    auto disposition = kDispositions.find(args[1].GetString());
+    bookmarks::BookmarkModel* model =
+        BookmarkModelFactory::GetForBrowserContext(browser_->GetProfile());
+    if (disposition == kDispositions.end() || !model || !model->loaded()) {
+      return;
+    }
+    const bookmarks::BookmarkNode* node =
+        bookmarks::GetBookmarkNodeByID(model, id);
+    if (!node || !node->is_url()) {
+      return;
+    }
+    bookmarks::OpenAllIfAllowed(browser_, {node}, disposition->second);
+  }
+
   void Forget() {
     if (contents_) {
       auto it = Handlers().find(contents_.get());
@@ -309,6 +365,17 @@ bool OpenUrlBarForNewTab(content::WebContents* shell_contents) {
     return false;
   }
   it->second->Fire("koan-new-tab");
+  return true;
+}
+
+bool ShowBookmarkEditor(content::WebContents* shell_contents,
+                        const GURL& url,
+                        bool already_bookmarked) {
+  auto it = Handlers().find(shell_contents);
+  if (it == Handlers().end()) {
+    return false;
+  }
+  it->second->ShowBookmarkEditor(url, already_bookmarked);
   return true;
 }
 
