@@ -220,6 +220,14 @@ inline constexpr char kWorkspacesSeparateEssentials[] =
 inline constexpr char kSpacesSeparateHistory[] =
     "koan.workspaces.separate_history";
 
+// Arc's ConfirmInterProfileMoveDialog (#756): Koan asks before a user's move
+// of a tab into a Space of another profile (Move To, a drop on a Space, a
+// split by drag, a route, Set Profile), since the tab reopens there. On by
+// default; the question's "Don't ask again" (or Settings > Tab Management >
+// Profiles) turns it off.
+inline constexpr char kAskBeforeProfileMove[] =
+    "koan.workspaces.ask_before_profile_move";
+
 // Obsolete: until the tint became per window (a window's user colour
 // override, KoanWorkspaceController::ApplySpaceColor()), Koan set the Space's
 // colour as the profile's user colour and kept the user's own here (0: none).

@@ -87,6 +87,16 @@ namespace koan {
 
 namespace {
 
+// The handles of `tabs`, for a task.
+std::vector<tabs::TabHandle> HandlesOf(
+    const std::vector<tabs::TabInterface*>& tabs) {
+  std::vector<tabs::TabHandle> handles;
+  for (tabs::TabInterface* tab : tabs) {
+    handles.push_back(tab->GetHandle());
+  }
+  return handles;
+}
+
 // Zen's failsafe: a dropped tab hidden for its landing shows again after
 // this, landed or not.
 constexpr base::TimeDelta kLandingFailsafe = base::Milliseconds(1000);
@@ -452,6 +462,21 @@ void KoanTabDrag::CancelForTesting() {
   Cancel();
 }
 
+void KoanTabDrag::DropForTesting(tabs::TabInterface* split_with) {
+  if (state_ != State::kDragging) {
+    return;
+  }
+  target_ = DropTarget();
+  if (split_with) {
+    target_.kind = DropTarget::Kind::kSplitTab;
+    target_.split_with = split_with->GetHandle();
+  }
+  if (views::View* region = this->region()) {
+    last_point_ = region->GetLocalBounds().CenterPoint();
+  }
+  Drop();
+}
+
 void KoanTabDrag::OnCaptureDragged(const gfx::Point& screen_point,
                                    const ui::MouseEvent& event) {
   if (state_ == State::kDragging) {
@@ -787,7 +812,18 @@ void KoanTabDrag::Drop() {
       tabs.front()->GetGroup() != active) {
     // Elsewhere on the sidebar (a Space button, the bottom bar) after a
     // switch: the tabs join the Space shown, at its end
-    // (#handle_dropSwitchSpace()).
+    // (#handle_dropSwitchSpace()). Into a Space of another profile, after
+    // Arc's question (#756): back where they were until then.
+    if (controller_->AsksBeforeMove(tabs, *active)) {
+      RestoreOrigin();
+      Land(source_);
+      controller_->ConfirmMoveToSpace(
+          tabs, *active,
+          base::BindOnce(&KoanTabDrag::DropInSpaceConfirmed,
+                         weak_factory_.GetWeakPtr(), HandlesOf(tabs), *active,
+                         DropTarget()));
+      return;
+    }
     controller_->MoveDraggedTabsToSpace(tabs, *active);
     Land(source_);
     return;
@@ -818,6 +854,25 @@ void KoanTabDrag::Drop() {
               dragged) {
         model->ReverseTabsInSplit(*dragged->GetSplit());
       }
+    } else if (dragged && other && other->GetGroup() &&
+               dragged->GetGroup() != other->GetGroup() &&
+               controller_->AsksBeforeMove({dragged}, *other->GetGroup())) {
+      // Into a split in a Space of another profile: Arc's question first
+      // (#756), the tab back where it was until then.
+      RestoreOrigin();
+      controller_->ConfirmMoveToSpace(
+          {dragged}, *other->GetGroup(),
+          base::BindOnce(
+              [](base::WeakPtr<KoanTabDrag> drag, tabs::TabHandle dragged,
+                 tabs::TabHandle other, split_tabs::SplitTabLayout layout,
+                 bool split_first) {
+                if (drag) {
+                  SplitByDrag(drag->browser_view_, dragged.Get(), other.Get(),
+                              layout, split_first);
+                }
+              },
+              weak_factory_.GetWeakPtr(), dragged->GetHandle(),
+              other->GetHandle(), layout, target.split_first));
     } else {
       SplitByDrag(browser_view_, dragged, other, layout, target.split_first);
     }
@@ -833,7 +888,20 @@ void KoanTabDrag::Drop() {
         pinned->DropEssentialInSpace(tab, before, target.pinned);
       }
     } else {
-      // Zen: the tabs join the Space shown (and the dragged one shows).
+      // Zen: the tabs join the Space shown (and the dragged one shows). Into
+      // a Space of another profile, after Arc's question (#756): back where
+      // they were until then.
+      if (active && tabs.front()->GetGroup() != active &&
+          controller_->AsksBeforeMove(tabs, *active)) {
+        RestoreOrigin();
+        Land(source_);
+        controller_->ConfirmMoveToSpace(
+            tabs, *active,
+            base::BindOnce(&KoanTabDrag::DropInSpaceConfirmed,
+                           weak_factory_.GetWeakPtr(), HandlesOf(tabs), *active,
+                           target));
+        return;
+      }
       if (active && tabs.front()->GetGroup() != active) {
         controller_->MoveDraggedTabsToSpace(tabs, *active);
       }
@@ -846,6 +914,35 @@ void KoanTabDrag::Drop() {
     }
   }
   Land(source_);
+}
+
+void KoanTabDrag::DropInSpaceConfirmed(
+    const std::vector<tabs::TabHandle>& handles,
+    const tab_groups::TabGroupId& space,
+    const DropTarget& target) {
+  std::vector<tabs::TabInterface*> tabs;
+  for (const tabs::TabHandle& handle : handles) {
+    if (tabs::TabInterface* tab = handle.Get()) {
+      tabs.push_back(tab);
+    }
+  }
+  if (tabs.empty() || !controller_->GetSpace(space)) {
+    return;
+  }
+  // As the drop would have: into the Space (where the tabs reopen in its
+  // profile soon, MatchTabsToSpaceProfiles()), then at the line the drop
+  // showed, and into its folder. Without a line (the drop after a switch),
+  // at the Space's end.
+  controller_->MoveDraggedTabsToSpace(tabs, space);
+  if (target.kind == DropTarget::Kind::kNone) {
+    return;
+  }
+  if (KoanPinnedTabController* pinned = pinned_tabs()) {
+    pinned->DropTabsInSpace(tabs, target.before.Get(), target.pinned);
+  }
+  if (KoanFolderController* folders = this->folders()) {
+    folders->DropInFolder(tabs, target.pinned ? target.folder : 0);
+  }
 }
 
 void KoanTabDrag::Cancel() {

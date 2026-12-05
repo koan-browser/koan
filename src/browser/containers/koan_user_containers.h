@@ -148,6 +148,9 @@ struct SpaceTabFacts {
   bool opener_waiting = false;
   // In a profile that was deleted: the tab is closing (#477).
   bool deleted_profile = false;
+  // With real profiles (#756): the tab is a WebContents of another profile
+  // than the Space's, whatever its partition in it.
+  bool other_profile = false;
   // The tab's partition and its Space's container, Serialize()d (empty: the
   // default).
   std::string tab_container;
@@ -155,7 +158,7 @@ struct SpaceTabFacts {
 };
 
 // Whether the tab has to be reopened in its Space's profile: it is in
-// another partition, and nothing above keeps it where it is.
+// another profile or partition, and nothing above keeps it where it is.
 bool MustReopenInSpaceProfile(const SpaceTabFacts& facts);
 
 // Zen's container indicator with zen.workspaces.hide-default-container-

@@ -93,6 +93,10 @@ struct KoanTabState {
 // The state of `tab` / `contents`, or null if Koan has none.
 KoanTabState* GetTabState(const tabs::TabInterface* tab);
 KoanTabState* GetTabState(content::WebContents* contents);
+// Gives `to`, a new WebContents about to take the place of `from`'s tab in a
+// new tab (a reopen in another profile, koan::ReopenInSpaceProfile()), the
+// state of `from`, as a discard's replace carries it over.
+void CopyTabState(content::WebContents* from, content::WebContents* to);
 
 // Whether `tab` is one of Zen's pinned tabs that stays in its Space.
 bool IsPinnedInSpace(const tabs::TabInterface* tab);

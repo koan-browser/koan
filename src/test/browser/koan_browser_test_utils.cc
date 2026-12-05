@@ -6,6 +6,7 @@
 
 #include <utility>
 
+#include "base/run_loop.h"
 #include "base/test/run_until.h"
 #include "chrome/browser/sessions/session_service_test_helper.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -14,7 +15,15 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "components/tabs/public/tab_group.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
+#include "koan/browser/ui/views/koan_profile_move_question.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "ui/views/controls/button/checkbox.h"
+#include "ui/views/test/button_test_api.h"
+#include "ui/views/view.h"
+#include "ui/views/view_utils.h"
+#include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_delegate.h"
+#include "ui/views/window/dialog_delegate.h"
 
 namespace koan {
 
@@ -25,7 +34,54 @@ KoanBrowserViewController* ControllerOf(BrowserWindowInterface* browser) {
   return browser_view ? KoanBrowserViewController::From(browser_view) : nullptr;
 }
 
+// The first checkbox in `view`'s tree.
+views::Checkbox* FindCheckbox(views::View* view) {
+  if (auto* checkbox = views::AsViewClass<views::Checkbox>(view)) {
+    return checkbox;
+  }
+  for (views::View* child : view->children()) {
+    if (views::Checkbox* checkbox = FindCheckbox(child)) {
+      return checkbox;
+    }
+  }
+  return nullptr;
+}
+
 }  // namespace
+
+bool AnswerProfileMoveQuestion(ProfileMoveAnswer answer) {
+  if (!base::test::RunUntil(
+          [] { return GetProfileMoveQuestion() != nullptr; })) {
+    return false;
+  }
+  views::Widget* widget = GetProfileMoveQuestion();
+  views::DialogDelegate* dialog = widget->widget_delegate()->AsDialogDelegate();
+  if (!dialog) {
+    return false;
+  }
+  if (answer == ProfileMoveAnswer::kMoveDontAsk) {
+    views::Checkbox* checkbox = FindCheckbox(widget->GetRootView());
+    if (!checkbox) {
+      return false;
+    }
+    views::test::ButtonTestApi(checkbox).NotifyDefaultMouseClick();
+    if (!checkbox->GetChecked()) {
+      return false;
+    }
+  }
+  if (answer == ProfileMoveAnswer::kCancel) {
+    dialog->CancelDialog();
+  } else {
+    dialog->AcceptDialog();
+  }
+  return base::test::RunUntil(
+      [] { return GetProfileMoveQuestion() == nullptr; });
+}
+
+bool ProfileMoveQuestionShows() {
+  base::RunLoop().RunUntilIdle();
+  return GetProfileMoveQuestion() != nullptr;
+}
 
 KoanWorkspaceController* GetSpaces(BrowserWindowInterface* browser) {
   KoanBrowserViewController* controller = ControllerOf(browser);

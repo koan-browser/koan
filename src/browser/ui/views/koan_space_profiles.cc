@@ -222,7 +222,8 @@ bool DeleteRealSpaceProfile(Profile* profile,
   ForEachSpacesWindow(profile, [&](KoanWorkspaceController& spaces) {
     for (const KoanWorkspaceController::SpaceInfo& space : spaces.GetSpaces()) {
       if (space.profile == dir) {
-        spaces.SetSpaceProfile(space.id, std::string());
+        spaces.SetSpaceProfile(space.id, std::string(),
+                               KoanWorkspaceController::SpaceTabs::kKeep);
       }
     }
   });

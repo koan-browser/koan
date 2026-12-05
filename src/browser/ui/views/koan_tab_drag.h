@@ -146,6 +146,9 @@ class KoanTabDrag : public ui::EventObserver {
   bool StartFolderForTesting(int id);
   void SwitchSpaceForTesting(const tab_groups::TabGroupId& space);
   void CancelForTesting();
+  // Lets go: on the sidebar away from any row (the drop after a Space
+  // switch), or onto the row of `split_with` to split with it.
+  void DropForTesting(tabs::TabInterface* split_with = nullptr);
 
  private:
   friend class KoanTabDragCaptureView;
@@ -207,6 +210,12 @@ class KoanTabDrag : public ui::EventObserver {
   void BeginDragging(views::Widget* widget);
   void DragTo(const gfx::Point& screen_point, const ui::MouseEvent* event);
   void Drop();
+  // A drop into a Space of another profile, after Arc's question said Move
+  // (#756): the tabs still there go into `space`, and with a `target` on
+  // its list (kSpace) where it showed them.
+  void DropInSpaceConfirmed(const std::vector<tabs::TabHandle>& handles,
+                            const tab_groups::TabGroupId& space,
+                            const DropTarget& target);
   void Cancel();
   // Stops the drag's feedback, timers and Esc, and the image unless it
   // lands next.

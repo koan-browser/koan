@@ -95,6 +95,7 @@
 #include "koan/browser/ui/views/koan_haptics.h"
 #include "koan/browser/ui/views/koan_library.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
+#include "koan/browser/ui/views/koan_profile_move_question.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_sidebar_animation.h"
 #include "koan/browser/ui/views/koan_sidebar_tabs.h"
@@ -238,6 +239,29 @@ constexpr base::TimeDelta kSwipeIdleTimeout = base::Milliseconds(2000);
 
 // The name Zen gives a Space it creates by itself.
 constexpr char16_t kDefaultSpaceName[] = u"Space";
+
+// Of `tabs`, those a reopen would cost more than their place in their page
+// (koan::HoldsPageState()).
+int CountTabsHoldingState(const std::vector<tabs::TabInterface*>& tabs) {
+  return static_cast<int>(
+      std::ranges::count_if(tabs, [](tabs::TabInterface* tab) {
+        return HoldsPageState(tab->GetContents());
+      }));
+}
+
+// Arc's question's last sentence when `losing` of the tabs (`one` tab, or
+// more) hold what a reload loses (#744's Set Profile question).
+std::u16string LosingStateText(int losing, bool one) {
+  if (losing == 0) {
+    return std::u16string();
+  }
+  return base::StrCat(
+      {one ? u" It holds"
+           : (losing == 1 ? u" One of them holds"
+                          : base::StrCat({u" ", base::NumberToString16(losing),
+                                          u" of them hold"})),
+       u" something a reload loses, like text typed into a form."});
+}
 
 // Spaces' tab groups are grey: the colour doesn't show (a Space's look is
 // its theme).
@@ -1281,69 +1305,236 @@ void KoanWorkspaceController::SetSpaceContainer(
 
 void KoanWorkspaceController::ChangeSpaceProfile(
     const tab_groups::TabGroupId& space,
-    const std::string& container) {
+    const std::string& profile) {
   const std::optional<SpaceInfo> info = GetSpace(space);
   if (!info) {
     return;
   }
-  const int losing = CountTabsLosingState(space, container);
-  if (losing == 0) {
-    SetSpaceContainer(space, container);
+  base::OnceClosure set = base::BindOnce(
+      [](base::WeakPtr<KoanWorkspaceController> controller,
+         tab_groups::TabGroupId space, std::string profile) {
+        if (!controller) {
+          return;
+        }
+        if (real_profiles::IsEnabled()) {
+          controller->SetSpaceProfile(space, profile);
+        } else {
+          controller->SetSpaceContainer(space, profile);
+        }
+      },
+      weak_factory_.GetWeakPtr(), space, profile);
+  const std::vector<tabs::TabInterface*> reopened =
+      TabsReopenedBySetProfile(space, profile);
+  if (reopened.empty() ||
+      !GetPrefs()->GetBoolean(prefs::kAskBeforeProfileMove)) {
+    std::move(set).Run();
     return;
   }
-  // Koan's small dialog, as Delete Space's.
-  Profile* profile = browser_view_->GetProfile();
-  chrome::ShowQuestionMessageBoxAsync(
-      browser_view_->GetWidget()->GetNativeWindow(), u"Change Profile?",
-      base::StrCat(
-          {losing == 1 ? u"A tab in "
-                       : base::NumberToString16(losing) + u" tabs in ",
-           info->name, losing == 1 ? u" reloads in " : u" reload in ",
-           SpaceProfileName(profile, NormalizeSpaceContainer(container)),
-           u" and loses what it holds now, like text typed into a form. "
-           u"Change the profile anyway?"}),
-      base::BindOnce(
-          [](base::WeakPtr<KoanWorkspaceController> controller,
-             tab_groups::TabGroupId space, std::string container,
-             chrome::MessageBoxResult result) {
-            if (controller && result == chrome::MESSAGE_BOX_RESULT_YES) {
-              controller->SetSpaceContainer(space, container);
-            }
-          },
-          weak_factory_.GetWeakPtr(), space, container));
+  const bool one = reopened.size() == 1;
+  AskBeforeProfileMove(
+      space,
+      {.title = u"Change Profile?",
+       .text = base::StrCat(
+           {ProfileName(profile), u" is a different profile, so ",
+            one ? u"the tab in "
+                : base::StrCat({u"the ",
+                                base::NumberToString16(
+                                    static_cast<int>(reopened.size())),
+                                u" tabs in "}),
+            info->name,
+            one ? u" reopens there and you might get logged out or lose your "
+                  u"progress in it."
+                : u" reopen there and you might get logged out or lose your "
+                  u"progress in them.",
+            LosingStateText(CountTabsHoldingState(reopened), one)}),
+       .ok = u"Change Profile"},
+      std::move(set));
+}
+
+std::vector<tabs::TabInterface*>
+KoanWorkspaceController::TabsReopenedBySetProfile(
+    const tab_groups::TabGroupId& space,
+    const std::string& profile) const {
+  // Where the Space's tabs will be: with real profiles, the profile picked
+  // (the window's until it is loaded, as ProfileForSpaceTab() has it), and
+  // no container (SetSpaceProfile() takes the Space out of its own); else
+  // the window's profile and the container picked.
+  Profile* target = browser_view_->GetProfile();
+  std::string container;
+  if (real_profiles::IsEnabled()) {
+    const std::string dir = real_profiles::SpaceProfileIfListed(profile);
+    if (Profile* loaded =
+            dir.empty() ? nullptr : real_profiles::GetLoadedProfile(dir)) {
+      target = loaded;
+    }
+  } else {
+    container = NormalizeSpaceContainer(profile);
+  }
+  std::vector<tabs::TabInterface*> reopened;
+  for (tabs::TabInterface* tab : *tab_strip_model()) {
+    if (tab->GetGroup() == space && !IsEmptyTab(tab) &&
+        koan::MustReopenInSpaceProfile(tab, target, container)) {
+      reopened.push_back(tab);
+    }
+  }
+  return reopened;
 }
 
 int KoanWorkspaceController::CountTabsLosingState(
     const tab_groups::TabGroupId& space,
-    const std::string& container) const {
-  const std::string normalized = NormalizeSpaceContainer(container);
-  int losing = 0;
-  for (tabs::TabInterface* tab : *tab_strip_model()) {
-    if (tab->GetGroup() == space && !IsEmptyTab(tab) &&
-        koan::MustReopenInSpaceProfile(tab, normalized) &&
-        HoldsPageState(tab->GetContents())) {
-      ++losing;
-    }
-  }
-  return losing;
+    const std::string& profile) const {
+  return CountTabsHoldingState(TabsReopenedBySetProfile(space, profile));
 }
 
-bool KoanWorkspaceController::ReopenTabInSpaceProfile(tabs::TabInterface* tab) {
+tabs::TabInterface* KoanWorkspaceController::ReopenTabInSpaceProfile(
+    tabs::TabInterface* tab) {
   const std::optional<tab_groups::TabGroupId> space =
       tab ? tab->GetGroup() : std::nullopt;
   if (!space || !IsEnabled() || IsEmptyTab(tab)) {
-    return false;
+    return nullptr;
   }
-  return koan::ReopenInSpaceProfile(tab, GetSpaceContainer(*space));
+  const tabs::TabHandle old_tab = tab->GetHandle();
+  tabs::TabInterface* reopened =
+      koan::ReopenInSpaceProfile(tab, GetSpaceContainer(*space));
+  // Across real profiles a new tab takes its place (#756): it is the Space's
+  // last active one if the old tab was.
+  if (reopened && reopened->GetHandle() != old_tab) {
+    for (auto& [id, handle] : last_active_tabs_) {
+      if (handle == old_tab) {
+        handle = reopened->GetHandle();
+      }
+    }
+  }
+  return reopened;
 }
 
 void KoanWorkspaceController::ReopenTabsInSpaceProfiles(
-    const std::vector<tabs::TabHandle>& tabs) {
+    std::vector<tabs::TabHandle>& tabs) {
   // The sidebar lays out once, after the last tab.
   const ScopedTabStripBatch batch(tabs.size());
-  for (const tabs::TabHandle& handle : tabs) {
-    ReopenTabInSpaceProfile(handle.Get());
+  for (tabs::TabHandle& handle : tabs) {
+    if (tabs::TabInterface* reopened = ReopenTabInSpaceProfile(handle.Get())) {
+      handle = reopened->GetHandle();
+    }
   }
+}
+
+bool KoanWorkspaceController::AsksBeforeMove(
+    const std::vector<tabs::TabInterface*>& tabs,
+    const tab_groups::TabGroupId& space) const {
+  return GetPrefs()->GetBoolean(prefs::kAskBeforeProfileMove) &&
+         !TabsReopenedByMove(tabs, space).empty();
+}
+
+std::vector<tabs::TabInterface*> KoanWorkspaceController::TabsReopenedByMove(
+    const std::vector<tabs::TabInterface*>& tabs,
+    const tab_groups::TabGroupId& space) const {
+  std::vector<tabs::TabInterface*> reopened;
+  if (!GetSpace(space)) {
+    return reopened;
+  }
+  const std::string container = GetSpaceContainer(space);
+  for (tabs::TabInterface* tab : tabs) {
+    // (Essentials and the Space's empty tab don't move; a tab in the Space
+    // already stays.)
+    if (!tab || tab->IsPinned() || IsEmptyTab(tab) ||
+        (tab->GetGroup() == space &&
+         tab->GetBrowserWindowInterface() == browser_view_->browser())) {
+      continue;
+    }
+    if (koan::MustReopenInSpaceProfile(
+            tab,
+            koan::ProfileForSpaceTab(browser_view_->browser(), space,
+                                     tab->GetContents()->GetVisibleURL()),
+            container)) {
+      reopened.push_back(tab);
+    }
+  }
+  return reopened;
+}
+
+void KoanWorkspaceController::ConfirmMoveToSpace(
+    const std::vector<tabs::TabInterface*>& tabs,
+    const tab_groups::TabGroupId& space,
+    base::OnceClosure move,
+    views::Widget* parent) {
+  const std::vector<tabs::TabInterface*> reopened =
+      TabsReopenedByMove(tabs, space);
+  const std::optional<SpaceInfo> info = GetSpace(space);
+  if (reopened.empty() || !info ||
+      !GetPrefs()->GetBoolean(prefs::kAskBeforeProfileMove)) {
+    std::move(move).Run();
+    return;
+  }
+  const bool one = reopened.size() == 1;
+  const std::u16string count =
+      base::NumberToString16(static_cast<int>(reopened.size()));
+  // Arc's text: "… is using a different Profile, so you might get logged
+  // out or lose your progress in …".
+  AskBeforeProfileMove(
+      space,
+      {.title = one ? base::StrCat({u"Move Tab to ", info->name, u"?"})
+                    : base::StrCat(
+                          {u"Move ", count, u" Tabs to ", info->name, u"?"}),
+       .text = base::StrCat(
+           {info->name, u" uses a different profile (",
+            ProfileName(real_profiles::IsEnabled() ? info->profile
+                                                   : info->container),
+            one ? u"), so the tab reopens there and you might get logged out "
+                  u"or lose your progress in it."
+                : u"), so the tabs reopen there and you might get logged out "
+                  u"or lose your progress in them.",
+            LosingStateText(CountTabsHoldingState(reopened), one)}),
+       .ok = u"Move"},
+      std::move(move), parent);
+}
+
+void KoanWorkspaceController::AskBeforeProfileMove(
+    const tab_groups::TabGroupId& space,
+    const ProfileMoveQuestion& question,
+    base::OnceClosure move,
+    views::Widget* parent) {
+  if (!parent) {
+    parent = browser_view_->GetWidget();
+  }
+  if (!parent) {
+    return;
+  }
+  // From a task: a menu's or a tab drag's callbacks may be on the stack.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<KoanWorkspaceController> controller,
+             base::WeakPtr<views::Widget> parent, tab_groups::TabGroupId space,
+             ProfileMoveQuestion question, base::OnceClosure move) {
+            if (!controller || controller->destroying_ ||
+                !controller->GetSpace(space) || !parent || parent->IsClosed()) {
+              return;
+            }
+            ShowProfileMoveQuestion(
+                parent->GetNativeWindow(), controller->GetPrefs(), question,
+                base::BindOnce(
+                    [](base::WeakPtr<KoanWorkspaceController> controller,
+                       tab_groups::TabGroupId space, base::OnceClosure move,
+                       bool ok) {
+                      if (ok && controller && !controller->destroying_ &&
+                          controller->GetSpace(space)) {
+                        std::move(move).Run();
+                      }
+                    },
+                    controller, space, std::move(move)));
+          },
+          weak_factory_.GetWeakPtr(), parent->GetWeakPtr(), space, question,
+          std::move(move)));
+}
+
+std::u16string KoanWorkspaceController::ProfileName(
+    const std::string& profile) const {
+  return real_profiles::IsEnabled()
+             ? RealSpaceProfileName(
+                   real_profiles::SpaceProfileIfListed(profile))
+             : SpaceProfileName(browser_view_->GetProfile(),
+                                NormalizeSpaceContainer(profile));
 }
 
 std::string KoanWorkspaceController::GetSpaceProfile(
@@ -1354,7 +1545,8 @@ std::string KoanWorkspaceController::GetSpaceProfile(
 
 void KoanWorkspaceController::SetSpaceProfile(
     const tab_groups::TabGroupId& space,
-    const std::string& profile) {
+    const std::string& profile,
+    SpaceTabs tabs) {
   std::optional<SpaceData> data = ReadSpace(space);
   if (!data) {
     return;
@@ -1370,6 +1562,17 @@ void KoanWorkspaceController::SetSpaceProfile(
   if (had_container) {
     MatchEmptyTabsToSpaceContainers();
   }
+  if (tabs == SpaceTabs::kKeep) {
+    return;
+  }
+  // Its other tabs reopen in the profile (#756): new tabs, by handle.
+  std::vector<tabs::TabHandle> handles;
+  for (tabs::TabInterface* tab : *tab_strip_model()) {
+    if (tab->GetGroup() == space) {
+      handles.push_back(tab->GetHandle());
+    }
+  }
+  ReopenTabsInSpaceProfiles(handles);
 }
 
 KoanWorkspaceController::SpaceTheme KoanWorkspaceController::GetSpaceTheme(
@@ -2428,8 +2631,12 @@ void KoanWorkspaceController::MatchTabsToSpaceProfiles() {
     content::WebContents* contents = tab->GetContents();
     const std::optional<containers::ContainerId> container =
         containers::ContainerOf(contents);
-    if (contents->HasOpener() && (container ? containers::Serialize(*container)
-                                            : std::string()) != found->second) {
+    if (contents->HasOpener() &&
+        ((container ? containers::Serialize(*container) : std::string()) !=
+             found->second ||
+         Profile::FromBrowserContext(contents->GetBrowserContext()) !=
+             koan::ProfileForSpaceTab(browser_view_->browser(), group,
+                                      contents->GetVisibleURL()))) {
       opener_tabs_.insert(tab->GetHandle());
     }
   }

@@ -57,7 +57,8 @@ class SimpleMenuModel;
 
 namespace views {
 class View;
-}
+class Widget;
+}  // namespace views
 
 namespace ui {
 class Event;
@@ -68,6 +69,7 @@ class ScrollEvent;
 namespace koan {
 
 class KoanLibraryController;
+struct ProfileMoveQuestion;
 class KoanSpaceAddSwipeView;
 class KoanSpaceSwipe;
 
@@ -286,29 +288,56 @@ class KoanWorkspaceController : public TabStripModelObserver,
   void SetSpaceContainer(const tab_groups::TabGroupId& space,
                          const std::string& container,
                          SpaceTabs tabs = SpaceTabs::kReopen);
-  // The Space menu's Set Profile: SetSpaceContainer(), after asking first
-  // when a tab of the Space would lose what a reload loses
-  // (CountTabsLosingState()).
+  // The Space menu's Set Profile ▸ `profile` (a real profile's folder with
+  // kKoanRealProfiles on, else a container): SetSpaceProfile() or
+  // SetSpaceContainer(), after Arc's question (#756, ConfirmMoveToSpace())
+  // when one of the Space's tabs reopens in another profile.
   void ChangeSpaceProfile(const tab_groups::TabGroupId& space,
-                          const std::string& container);
-  // The tabs of `space` that reopening in `container` would cost more than
-  // their place in their page: unsaved form input or edits, media playing, a
-  // capture or a device connection (koan::HoldsPageState()).
+                          const std::string& profile);
+  // The tabs of `space` that Set Profile ▸ `profile` reopens.
+  std::vector<tabs::TabInterface*> TabsReopenedBySetProfile(
+      const tab_groups::TabGroupId& space,
+      const std::string& profile) const;
+  // Those of them that reopening would cost more than their place in their
+  // page: unsaved form input or edits, media playing, a capture or a device
+  // connection (koan::HoldsPageState()). Set Profile's question says so.
   int CountTabsLosingState(const tab_groups::TabGroupId& space,
-                           const std::string& container) const;
+                           const std::string& profile) const;
   // Reopens `tab` in its Space's profile if it is in another
   // (koan::ReopenInSpaceProfile(), koan_space_containers.h): what every path
   // that puts a tab into a Space ends with (routing, Move To, a drop, a
-  // split, the quick window, ...). Returns whether it did. Not from inside a
-  // tab strip's notifications or a tab drag's callbacks.
-  bool ReopenTabInSpaceProfile(tabs::TabInterface* tab);
+  // split, the quick window, ...). Returns the tab in its place (`tab`, or a
+  // new tab across real profiles, #756), or null if it didn't reopen it. Not
+  // from inside a tab strip's notifications or a tab drag's callbacks.
+  tabs::TabInterface* ReopenTabInSpaceProfile(tabs::TabInterface* tab);
+  // Arc's ConfirmInterProfileMoveDialog (#756, koan_profile_move_question.h):
+  // whether a user's move of `tabs` into `space` asks first: one of them
+  // reopens there in another profile (koan::MustReopenInSpaceProfile()),
+  // and prefs::kAskBeforeProfileMove is on.
+  bool AsksBeforeMove(const std::vector<tabs::TabInterface*>& tabs,
+                      const tab_groups::TabGroupId& space) const;
+  // Runs `move` at once when AsksBeforeMove() is false. Else asks, from a
+  // task (never inside a menu's or a tab drag's callbacks), and runs `move`
+  // on Move, if `space` is still there; Cancel leaves the tabs where they
+  // are. For the paths a user moves tabs by: Move To, a drop on a Space, a
+  // split by drag, a route, the quick window's Move. Not for new tabs (made
+  // in their Space's profile), restores or MatchTabsToSpaceProfiles()'s
+  // repairs, and not for window sync, which follows a move asked about in
+  // the window it was made in. The question shows over this window, or
+  // over `parent` (the quick window the page is in).
+  void ConfirmMoveToSpace(const std::vector<tabs::TabInterface*>& tabs,
+                          const tab_groups::TabGroupId& space,
+                          base::OnceClosure move,
+                          views::Widget* parent = nullptr);
   // The real profile the Space uses (#749, SpaceData::profile; empty for
   // Default). Setting one (with kKoanRealProfiles on: the Set Profile menu)
-  // takes the Space out of its container. Its tabs opening in the profile
-  // is #750.
+  // takes the Space out of its container, and its tabs reopen in the profile
+  // (#756), or with kKeep only its empty tab follows: the profile is being
+  // deleted, and its tabs close next.
   std::string GetSpaceProfile(const tab_groups::TabGroupId& space) const;
   void SetSpaceProfile(const tab_groups::TabGroupId& space,
-                       const std::string& profile);
+                       const std::string& profile,
+                       SpaceTabs tabs = SpaceTabs::kReopen);
   // Zen's container-specific Essentials (#479, koan_essentials_profiles.h):
   // which profile's Essentials this window's grid shows, as of the last
   // update.
@@ -579,8 +608,23 @@ class KoanWorkspaceController : public TabStripModelObserver,
   // restored Space), reopens in it (ReopenTabInSpaceProfile()). Not while a
   // session restore runs or tabs are dragged: once the drag is over.
   void MatchTabsToSpaceProfiles();
-  // Reopens the tabs that are still there, each in its Space's profile.
-  void ReopenTabsInSpaceProfiles(const std::vector<tabs::TabHandle>& tabs);
+  // Reopens the tabs that are still there, each in its Space's profile, and
+  // puts the tab in each one's place into `tabs` (a new one across real
+  // profiles).
+  void ReopenTabsInSpaceProfiles(std::vector<tabs::TabHandle>& tabs);
+  // Of `tabs`, those a move into `space` reopens in another profile.
+  std::vector<tabs::TabInterface*> TabsReopenedByMove(
+      const std::vector<tabs::TabInterface*>& tabs,
+      const tab_groups::TabGroupId& space) const;
+  // Shows Arc's question (#756) from a task; `move` runs on its OK, if
+  // `space` is still there.
+  void AskBeforeProfileMove(const tab_groups::TabGroupId& space,
+                            const ProfileMoveQuestion& question,
+                            base::OnceClosure move,
+                            views::Widget* parent = nullptr);
+  // The name of the profile `profile` names: a real profile's folder with
+  // kKoanRealProfiles on, else a container (empty: Default).
+  std::u16string ProfileName(const std::string& profile) const;
   // Zen's container-specific Essentials (#479), in
   // koan_essentials_profiles.cc. UpdateEssentialsProfiles() works out which
   // profile's Essentials the grid shows (the active Space's) and lays the

@@ -127,26 +127,44 @@ bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
 // (containers::MustReopenInSpaceProfile()). Not an agent's tab or one an
 // agent holds, a page no container holds (chrome://settings), window.open()'s
 // tab before its first page, a deleted profile's tab (it is closing),
-// window sync's placeholder for a page in another window, a tab reopened
+// window sync's placeholder for a page in another window, or a tab reopened
 // there already that still isn't in it (logged once: nothing reopens a tab
-// on every update), or, with real profiles on, a tab of another profile than
-// the Space's (ProfileForSpaceTab()): the reopen keeps the tab's profile, and
-// a move across profiles is #756's.
+// on every update). With real profiles on, a tab of another real profile
+// than its Space's (ProfileForSpaceTab()) has to be reopened too (#756),
+// unless that profile is being deleted.
 bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
                               const std::string& space_container);
+// The same for `tab` to be in `space_profile` (a Space's real profile, or the
+// window's) and its container `space_container`: for a move into a Space it
+// isn't in yet, or a Space whose profile is about to change (Arc's question,
+// #756).
+bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
+                              Profile* space_profile,
+                              const std::string& space_container);
 
-// Reopens `tab` in `space_container` if MustReopenInSpaceProfile(), in place:
-// a new WebContents in that partition takes the place of the tab's
+// Reopens `tab` in its Space's profile and `space_container` if
+// MustReopenInSpaceProfile(). In the same profile, in place: a new
+// WebContents in that partition takes the place of the tab's
 // (TabStripModel::DiscardWebContents(), as a discard does), so the tab keeps
-// its index, Space, selection, split, folder, pinned state and Koan data. Its
-// back/forward list comes along as a session restore brings it back (no
-// SiteInstance of the old partition), and its page loads again with the
-// profile's cookies and storage: at once if it is shown, else when it is. A
-// page still on its way to its first document goes there. Returns whether it
-// reopened the tab. Not from inside a tab strip's notifications or a tab
-// drag's callbacks: post it.
-bool ReopenInSpaceProfile(tabs::TabInterface* tab,
-                          const std::string& space_container);
+// its index, Space, selection, split, folder, pinned state and Koan data.
+// Across real profiles (#756), where a TabModel can't take another profile's
+// WebContents (TabModel::DiscardContents() CHECKs it, and the tab's features
+// are its profile's): a new tab with the new WebContents is inserted at its
+// index, in its Space, split, folder, selection and pinned state, with its
+// Koan data, and the old tab is deleted (no Recently Closed entry; extensions
+// see a tab removed and one created). Either way its back/forward list comes
+// along as a session restore brings it back (no SiteInstance of the old
+// partition), and its page loads again with the profile's cookies and
+// storage: at once if it is shown, else when it is. A page still on its way
+// to its first document goes there. Returns the tab now in its place (`tab`,
+// or the new tab across profiles), or null if it wasn't reopened. Not from
+// inside a tab strip's notifications or a tab drag's callbacks: post it.
+tabs::TabInterface* ReopenInSpaceProfile(tabs::TabInterface* tab,
+                                         const std::string& space_container);
+
+// Whether `contents` was made by ReopenInSpaceProfile(): its history is the
+// tab's it replaced, so it is no new page for Space routing.
+bool WasReopenedInSpace(content::WebContents* contents);
 
 }  // namespace koan
 
