@@ -28,7 +28,7 @@ feature gets designed again from what it is for, and the current build is only e
      [decision](../decisions/2026-12-05-omnibox-floating-instant.md)): floating bar, Ctrl+T without a tab, Enter
      switches to open tabs, theme colours ([finding](../findings/shell-colours-2026-12-05.md)), commands (">", Tab,
      mixed in) and Tab to search with a keyword chip done; next: latency at large history
-     ([#740](https://github.com/koan-browser/koan/issues/740)), learning which commands get used
+     ([#740](https://github.com/koan-browser/koan/issues/740), [measured](../findings/omnibox-latency-2026-12-05.md)), learning which commands get used
    - [ ] Shell resources compiled into the binary (today the new shell runs only from `--koan-shell-source`; the
      binary still ships upstream Webium's)
    - [ ] Zen/Arc pinned tabs
