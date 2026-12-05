@@ -1,0 +1,26 @@
+diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+index 8755288ddf66e32d7a1a79db3ea58db376627a14..12f52e69d724792710d7dba6faeb08d6fd506670 100644
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -160,7 +160,10 @@ export function getHtml(this: SettingsAppearancePageElement) {
+ </if>
+ 
+ 
+-    <div class="cr-row">
++    <!-- Koan: tabs are always in the sidebar, so no tab strip position and
++         none of the vertical tab strip's options (Koan's shell ignores them);
++         .agents/notes/features/sidebar-tabs.md. -->
++    <div class="cr-row" hidden>
+       <div class="flex cr-padded-text" aria-hidden="true">
+         $i18n{tabStripPosition}
+       </div>
+@@ -170,8 +173,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+               this.onTabStripPositionSettingsControlChange_}">
+       </settings-dropdown-menu>
+     </div>
+-    <div class="list-frame indented-toggles"
+-        ?hidden="${!this.verticalTabsEnabledPref_?.value}">
++    <div class="list-frame indented-toggles" hidden>
+       ${this.showVerticalTabsExpandOnHoverSetting_() ? html`
+         <settings-toggle-button id="showVerticalTabsExpandOnHover"
+             pref-key="vertical_tabs.expand_on_hover"

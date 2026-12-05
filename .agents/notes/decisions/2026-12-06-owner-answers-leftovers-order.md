@@ -16,3 +16,7 @@
   3. Agents, CLI first, built on OpenCode Browse's own resources (its CLI and skill) as far as possible. An agent must
      get a screenshot of its tab without bringing the tab or the window to the foreground.
   4. Mac build of the clean base, started by the agent once the rest is done, even if the owner is away.
+
+Done 2026-12-06: "Tab strip position" hidden (with the vertical-tab options under it) and "Add tab to reading list"
+removed ([sidebar-tabs](../features/sidebar-tabs.md)); Ctrl+Shift+B / Cmd+Shift+B opens the bookmarks panel
+([bookmarks](../features/bookmarks.md)).

@@ -18,8 +18,10 @@ unloading, closing unused tabs, and the per-window hub (`KoanBrowserViewControll
 The tab right-click menu is upstream's `TabMenuModel`, shown by `TabContextMenuAdapterImpl`. With upstream's tab
 strip mode kept vertical ([compact-mode](compact-mode.md)), it says "New tab below" / "Close tabs below";
 `koan::AdjustTabMenu()` (`src/browser/koan_menus.cc`) removes its "Show tabs horizontally" switch, and
-`koan::AdjustAppMenu()` the same switch in the app menu's More tools. Left as upstream: "Add tab to reading list"
-(not checked whether the shell can show the reading list anywhere; if not, it should go too).
+`koan::AdjustAppMenu()` the same switch in the app menu's More tools. "Add tab to reading list" goes too (owner,
+2026-12-06: Koan has no reading list surface). Chrome's Settings > Appearance hides "Tab strip position" and the
+vertical tab strip's options under it (expand on hover, "everything menu" button), which Koan's shell ignores: a
+two-line patch to `appearance_page.html.ts` (`hidden`), as there is no load-time flag for the row.
 
 A blank tab's row reads "New Tab", not "chrome://newtab": Koan has no new tab page, so chrome://newtab is
 `about:blank` with no title and `WebContents::GetTitle()` falls back to the address. The shell's tab row

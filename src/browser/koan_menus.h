@@ -16,7 +16,8 @@ namespace koan {
 // their "Show tabs horizontally" switch.
 // Note: .agents/notes/features/sidebar-tabs.md
 
-// The tab right-click menu (TabMenuModel), once built.
+// The tab right-click menu (TabMenuModel), once built. It also loses "Add tab
+// to reading list": Koan has no reading list surface.
 void AdjustTabMenu(ui::SimpleMenuModel& menu);
 
 // The app menu (AppMenuModel), once built: the switch is in "More tools".

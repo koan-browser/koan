@@ -36,6 +36,7 @@ void RemoveCommand(ui::SimpleMenuModel& menu, int command_id) {
 
 void AdjustTabMenu(ui::SimpleMenuModel& menu) {
   RemoveCommand(menu, TabStripModel::CommandToggleVertical);
+  RemoveCommand(menu, TabStripModel::CommandAddToReadLater);
 }
 
 void AdjustAppMenu(ui::SimpleMenuModel& menu) {
