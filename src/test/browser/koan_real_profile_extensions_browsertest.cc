@@ -20,7 +20,9 @@
 
 #include "base/base_switches.h"
 #include "base/command_line.h"
+#include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/run_loop.h"
 #include "base/strings/strcat.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
@@ -98,8 +100,8 @@ constexpr int kShortcutModifiers = ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN;
 constexpr int kShortcutModifiers = ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN;
 #endif
 
-// The same shortcuts in every profile's extension: a command ("ping") and
-// the action's (its popup).
+// The shortcuts of the one-profile extensions, the same in both profiles: a
+// command ("ping") and the action's (its popup). "Both" has none.
 const ui::Accelerator& PingKey() {
   static const ui::Accelerator key(ui::VKEY_Y, kShortcutModifiers);
   return key;
@@ -109,19 +111,8 @@ const ui::Accelerator& ActionKey() {
   return key;
 }
 
-// An extension with an action and a popup, shortcuts for a command and its
-// action, storage, and a background that says which command ran. `name`
-// tells the profiles' extensions apart.
-std::string Manifest(std::string_view name) {
-  return base::StrCat({R"({
-    "name": ")",
-                       name, R"(",
-    "version": "1",
-    "manifest_version": 3,
-    "action": {"default_popup": "popup.html"},
-    "background": {"service_worker": "bg.js"},
-    "permissions": ["storage", "contextMenus"],
-    "host_permissions": ["<all_urls>"],
+// The one-profile extensions' shortcuts (see above).
+constexpr char kCommands[] = R"(,
     "commands": {
       "ping": {
         "suggested_key": {"default": "Alt+Shift+Y", "mac": "Command+Shift+Y"},
@@ -130,8 +121,22 @@ std::string Manifest(std::string_view name) {
       "_execute_action": {
         "suggested_key": {"default": "Alt+Shift+U", "mac": "Command+Shift+U"}
       }
-    }
-  })"});
+    })";
+
+// An extension with an action and a popup, storage, a background that says
+// which command ran, and (`commands`) the shortcuts. `name` tells the
+// profiles' extensions apart.
+std::string Manifest(std::string_view name, bool commands) {
+  return base::StrCat({R"({
+    "name": ")",
+                       name, R"(",
+    "version": "1",
+    "manifest_version": 3,
+    "action": {"default_popup": "popup.html"},
+    "background": {"service_worker": "bg.js"},
+    "permissions": ["storage"],
+    "host_permissions": ["<all_urls>"])",
+                       commands ? kCommands : "", "\n  }"});
 }
 
 constexpr char kBackground[] = R"(
@@ -283,7 +288,7 @@ class KoanRealProfileExtensionsBrowserTest : public InProcessBrowserTest {
       Profile* profile,
       extensions::TestExtensionDir& dir,
       std::string_view name) {
-    dir.WriteManifest(Manifest(name));
+    dir.WriteManifest(Manifest(name, /*commands=*/name != kBoth));
     dir.WriteFile(FILE_PATH_LITERAL("bg.js"), kBackground);
     dir.WriteFile(FILE_PATH_LITERAL("popup.html"), "<title>popup</title>");
     ExtensionTestMessageListener ready(base::StrCat({"ready:", name}));
@@ -460,7 +465,10 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
     ExtensionTestMessageListener in_work(work_ping);
     EXPECT_TRUE(PressShortcut(PingKey()));
     EXPECT_TRUE(in_work.WaitUntilSatisfied());
-    // Default's would have come first (its registry is the window's).
+    // Default's would have come first (its registry is the window's): after
+    // a round trip through its background, it still hasn't.
+    EXPECT_EQ("ok", RunInBackground(host(), default_only_->id(),
+                                    "chrome.test.sendScriptResult('ok');"));
     EXPECT_FALSE(in_default.was_satisfied());
   }
 
@@ -470,6 +478,8 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
     ExtensionTestMessageListener in_work(work_ping);
     EXPECT_TRUE(PressShortcut(PingKey()));
     EXPECT_TRUE(in_default.WaitUntilSatisfied());
+    EXPECT_EQ("ok", RunInBackground(work(), work_only_->id(),
+                                    "chrome.test.sendScriptResult('ok');"));
     EXPECT_FALSE(in_work.was_satisfied());
   }
 
@@ -563,12 +573,19 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
   browser()->GetWindow()->Activate();
   EXPECT_TRUE(IsOtherProfilesTab(host(), work_tab));
   EXPECT_FALSE(IsOtherProfilesTab(work(), work_tab));
+  const bool active =
+      base::test::RunUntil([&] { return browser()->GetWindow()->IsActive(); });
   const base::Value result =
       RunInBackground(host(), default_only_->id(),
                       "chrome.action.openPopup().then("
                       "() => chrome.test.sendScriptResult('opened'),"
-                      "(e) => chrome.test.sendScriptResult('refused'));");
-  EXPECT_EQ("refused", result);
+                      "(e) => chrome.test.sendScriptResult(e.message));");
+  EXPECT_NE("opened", result);
+  // Past the active-window check (where the window could be made active), it
+  // is the guard that refuses.
+  if (active) {
+    EXPECT_EQ("Extension does not have a popup on the active tab.", result);
+  }
   EXPECT_FALSE(container()->GetActionForId(default_only_->id()));
 }
 
@@ -583,6 +600,8 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
   std::unique_ptr<ExtensionInstallUI> install_ui =
       ExtensionInstallUI::Create(work());
   install_ui->OnInstallSuccess(work_only_, nullptr);
+  // (Upstream makes Work's window right away.)
+  EXPECT_EQ(0, WindowsOf(work()));
   base::RunLoop().RunUntilIdle();
   EXPECT_EQ(0, WindowsOf(work()));
   // With Default in front, still this window (it has Work's tab).

@@ -83,7 +83,9 @@ class KoanProfileExtensions : public TabStripModelObserver,
   // The profile shown, and the KoanProfileWindow the container owns for it
   // (null for the window's own profile).
   raw_ptr<Profile> profile_;
-  raw_ptr<BrowserWindowInterface> profile_window_;
+  // (The container owns it, and goes in ResetExtensionsContainer() and with
+  // the toolbar, before this is set again or read.)
+  raw_ptr<BrowserWindowInterface, DisableDanglingPtrDetection> profile_window_;
   // The shortcuts of `profile_`'s extensions, while it isn't the window's.
   std::unique_ptr<ExtensionKeybindingRegistryViews> commands_;
   base::CallbackListSubscription did_become_active_;

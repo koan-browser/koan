@@ -84,7 +84,13 @@ KoanProfileExtensions::~KoanProfileExtensions() {
 }
 
 void KoanProfileExtensions::OnAddedToWidget() {
-  if (following_ || !FollowsActiveTab(browser_view_->GetProfile())) {
+  // Only a window with the toolbar's extensions container (not a popup, an
+  // app's window or one whose toolbar is WebUI's).
+  if (following_ || !FollowsActiveTab(browser_view_->GetProfile()) ||
+      browser_view_->browser()->GetType() !=
+          BrowserWindowInterface::TYPE_NORMAL ||
+      !browser_view_->toolbar() ||
+      !browser_view_->toolbar()->GetExtensionsButton()) {
     return;
   }
   following_ = true;
@@ -108,6 +114,7 @@ void KoanProfileExtensions::OnBrowserViewDestroying() {
   browser_view_->browser()->GetTabStripModel()->RemoveObserver(this);
   did_become_active_ = {};
   did_become_inactive_ = {};
+  profile_window_ = nullptr;
   // Before the focus manager goes. The container (and its profile window)
   // goes with the toolbar.
   commands_.reset();
@@ -181,6 +188,10 @@ void KoanProfileExtensions::ShowProfile(Profile* profile) {
   if (!following_ || profile == profile_) {
     return;
   }
+  ToolbarView* toolbar = browser_view_->toolbar();
+  if (!toolbar || !toolbar->GetExtensionsButton()) {
+    return;
+  }
   BrowserWindowInterface* browser = browser_view_->browser();
   KoanSidebarExtensionsView* pill = PillOf(browser_view_);
   // The pill's buttons drive the old container's view models.
@@ -196,12 +207,11 @@ void KoanProfileExtensions::ShowProfile(Profile* profile) {
   BrowserWindowInterface* window =
       profile_window ? profile_window.get() : browser;
   ExtensionsToolbarDesktop* container =
-      browser_view_->toolbar()
-          ? browser_view_->toolbar()->ResetExtensionsContainer(window)
-          : nullptr;
+      toolbar->ResetExtensionsContainer(window);
+  CHECK(container);
   profile_ = profile;
-  profile_window_ = container ? profile_window.get() : nullptr;
-  if (container && profile_window) {
+  profile_window_ = profile_window.get();
+  if (profile_window) {
     container->SetProperty(kKoanProfileWindowKey, std::move(profile_window));
   }
   if (profile != browser_view_->GetProfile()) {

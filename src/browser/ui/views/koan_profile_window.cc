@@ -173,7 +173,7 @@ bool KoanProfileWindow::IsTabModalPopup() const {
 
 void KoanProfileWindow::SetIsTabModalPopup(
     bool is_tab_modal_popup,
-    base::PassKey<internal::ScopedBrowserShower> pass_key) {
+    base::PassKey<::internal::ScopedBrowserShower> pass_key) {
   window_->SetIsTabModalPopup(is_tab_modal_popup, pass_key);
 }
 

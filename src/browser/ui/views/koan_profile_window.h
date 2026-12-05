@@ -83,7 +83,7 @@ class KoanProfileWindow : public BrowserWindowInterface {
   bool IsTabModalPopup() const override;
   void SetIsTabModalPopup(
       bool is_tab_modal_popup,
-      base::PassKey<internal::ScopedBrowserShower> pass_key) override;
+      base::PassKey<::internal::ScopedBrowserShower> pass_key) override;
   bool CreatedBySessionRestore() const override;
   DesktopBrowserWindowCapabilities* capabilities() override;
   const DesktopBrowserWindowCapabilities* capabilities() const override;
