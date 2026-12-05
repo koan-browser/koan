@@ -201,10 +201,11 @@ class KoanProfileExtensionTabsBrowserTest : public InProcessBrowserTest {
              const std::string& list,
              const std::string& value) {
     return Run(profile,
-               base::StrCat({"const want = ", value,
-                             "; chrome.test.sendScriptResult(self.", list,
+               base::StrCat({"((want) => chrome.test.sendScriptResult(self.",
+                             list,
                              ".some((v) => typeof want === 'number' ? v === "
-                             "want : String(v).includes(want)));"}))
+                             "want : String(v).includes(want))))(",
+                             value, ");"}))
         .GetIfBool()
         .value_or(false);
   }
