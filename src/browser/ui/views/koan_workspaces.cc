@@ -1364,12 +1364,23 @@ void KoanWorkspaceController::SetSpaceProfile(
   }
   data->profile = real_profiles::SpaceProfileIfListed(profile);
   // A profile in place of a container (#757 moves the others).
-  const bool had_container = !data->container.empty();
   data->container.clear();
   WriteSpace(space, *data);
-  if (had_container) {
+  // Its empty tab follows, into the profile (#750): now, or once a profile
+  // just made has loaded.
+  if (data->profile.empty()) {
     MatchEmptyTabsToSpaceContainers();
+    return;
   }
+  real_profiles::WhenLoaded(
+      data->profile,
+      base::BindOnce(
+          [](base::WeakPtr<KoanWorkspaceController> spaces, Profile*) {
+            if (spaces) {
+              spaces->MatchEmptyTabsToSpaceContainers();
+            }
+          },
+          weak_factory_.GetWeakPtr()));
 }
 
 KoanWorkspaceController::SpaceTheme KoanWorkspaceController::GetSpaceTheme(
@@ -2365,16 +2376,21 @@ void KoanWorkspaceController::MatchEmptyTabsToSpaceContainers() {
     const auto found = empty_tabs.find(space.id);
     tabs::TabInterface* empty =
         found == empty_tabs.end() ? nullptr : found->second;
-    if (!empty || containers::ContainerOf(empty->GetContents()) == container) {
+    // Its profile, a real one with real profiles on (#750).
+    Profile* space_profile = ProfileForSpaceTab(
+        browser_view_->browser(), space.id, GURL(chrome::kChromeUINewTabURL));
+    if (!empty ||
+        (containers::ContainerOf(empty->GetContents()) == container &&
+         empty->GetContents()->GetBrowserContext() == space_profile)) {
       continue;
     }
     // A new blank page in the Space's partition, where the old one is, then
     // the old one goes (the Space never has no tab).
     const bool active = model->GetActiveTab() == empty;
     content::WebContents::CreateParams params(
-        profile,
-        container ? containers::CreateSiteInstance(profile, *container, GURL())
-                  : nullptr);
+        space_profile, container ? containers::CreateSiteInstance(
+                                       space_profile, *container, GURL())
+                                 : nullptr);
     params.initially_hidden = !active;
     std::unique_ptr<content::WebContents> contents =
         content::WebContents::Create(params);

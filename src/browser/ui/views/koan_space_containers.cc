@@ -20,10 +20,14 @@
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_change_type.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/webui_url_constants.h"
+#include "components/prefs/pref_service.h"
 #include "components/sessions/content/content_serialized_navigation_builder.h"
 #include "components/sessions/core/serialized_navigation_entry.h"
+#include "components/tab_groups/tab_group_id.h"
+#include "components/tabs/public/tab_group.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
@@ -34,10 +38,14 @@
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_user_data.h"
+#include "content/public/common/url_constants.h"
+#include "extensions/common/constants.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_containers.h"
 #include "koan/browser/containers/koan_user_containers.h"
+#include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switch_to_tab.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
@@ -46,6 +54,8 @@
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "ui/base/models/list_selection_model.h"
 #include "ui/base/page_transition_types.h"
+#include "ui/base/window_open_disposition.h"
+#include "ui/gfx/range/range.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
@@ -132,6 +142,123 @@ std::string ProfileOfWindow(BrowserWindowInterface* window) {
              : std::string();
 }
 
+Profile* ProfileOf(content::BrowserContext* context) {
+  return Profile::FromBrowserContext(context);
+}
+
+// Whether the profile of the window whose profile is `window_profile` is on,
+// with real profiles: never off the record (Incognito has no Spaces, and its
+// tabs are its own).
+bool HasRealProfiles(Profile* window_profile) {
+  return real_profiles::IsEnabled() && window_profile &&
+         !window_profile->IsOffTheRecord();
+}
+
+// Whether Koan's windows of `window_profile` (the host) hold tabs of
+// `profile`: the host's own, and Koan's real profiles. Never an
+// off-the-record profile or one shutting down.
+bool IsHostedProfile(Profile* profile, Profile* window_profile) {
+  return profile && !profile->IsOffTheRecord() && !profile->ShutdownStarted() &&
+         (profile == window_profile || !real_profiles::DirOf(profile).empty());
+}
+
+// A page that stays in the window's profile whichever Space it opens in:
+// chrome://settings, whose Koan sections are the host's settings (#759 makes
+// them per profile).
+bool StaysInWindowProfile(const GURL& url) {
+  return url.SchemeIs(content::kChromeUIScheme) &&
+         url.host() == chrome::kChromeUISettingsHost;
+}
+
+// An extension's page or the SiteInstance chrome.tabs.create() names its
+// extension by (OpenTabHelper::OpenTab()).
+bool IsExtensionSite(content::SiteInstance* site_instance) {
+  return site_instance && site_instance->GetSecurityPrincipal().SchemeIs(
+                              extensions::kExtensionScheme);
+}
+
+// Where a new tab opens in a window with Spaces, as SiteInstanceForNewTab()
+// has it: the Space asked for, else a page's tab next to its page (an
+// Essential's in the active Space), any other in the active Space
+// (PlaceUnindexedTab()); and the Space a route sends it to (only a tab for the
+// active Space is routed: KoanSpaceRouting:: OnTabInserted() moves it once it
+// is in).
+struct Landing {
+  std::optional<tab_groups::TabGroupId> space;
+  std::optional<tab_groups::TabGroupId> routed;
+};
+
+Landing LandingOf(const NavigateParams& params,
+                  const KoanWorkspaceController& spaces,
+                  const GURL& url) {
+  Landing landing;
+  landing.space = spaces.GetActiveSpace();
+  if (params.source_site_instance) {
+    tabs::TabInterface* source_tab =
+        params.source_contents
+            ? tabs::TabInterface::MaybeGetFromContents(params.source_contents)
+            : nullptr;
+    if (source_tab &&
+        source_tab->GetBrowserWindowInterface() == params.browser) {
+      // An Essential's page's tab goes to the active Space.
+      if (const std::optional<tab_groups::TabGroupId> group =
+              source_tab->GetGroup()) {
+        landing.space = group;
+      }
+    }
+  }
+  if (params.group) {
+    landing.space = params.group;
+  }
+  if (landing.space && landing.space == spaces.GetActiveSpace()) {
+    if (const std::optional<tab_groups::TabGroupId> routed =
+            spaces.space_routing()->RouteFor(url,
+                                             ScopedExternalLinks::IsActive());
+        routed && routed != landing.space) {
+      landing.routed = routed;
+    }
+  }
+  return landing;
+}
+
+// A new tab an extension of `profile` opens (ProfileForNewTab()) goes to the
+// first Space of `profile` when the one it would land in has another: at the
+// top of it, as PlaceUnindexedTab() puts a new tab (its end with
+// zen.view.show-newtab-button-top off). Nothing when no Space has it.
+void PlaceInSpaceOf(NavigateParams& params, Profile* profile) {
+  KoanWorkspaceController* spaces =
+      KoanWorkspaceController::FromTabStrip(params.browser->GetTabStripModel());
+  if (!spaces || !IsExtensionSite(params.source_site_instance.get()) ||
+      (params.tabstrip_add_types & AddTabTypes::ADD_PINNED)) {
+    return;
+  }
+  const Landing landing = LandingOf(params, *spaces, params.url);
+  const std::optional<tab_groups::TabGroupId> space =
+      landing.routed
+          ? landing.routed
+          : (landing.space ? landing.space : spaces->GetActiveSpace());
+  if (ProfileForSpaceTab(params.browser, space, params.url) == profile) {
+    return;
+  }
+  TabStripModel* tab_strip = params.browser->GetTabStripModel();
+  for (const KoanWorkspaceController::SpaceInfo& info : spaces->GetSpaces()) {
+    if (ProfileForSpaceTab(params.browser, info.id, params.url) != profile ||
+        !tab_strip->group_model() ||
+        !tab_strip->group_model()->ContainsTabGroup(info.id)) {
+      continue;
+    }
+    const gfx::Range tabs =
+        tab_strip->group_model()->GetTabGroup(info.id)->ListTabs();
+    params.group = info.id;
+    params.tabstrip_index =
+        static_cast<int>(params.browser->GetProfile()->GetPrefs()->GetBoolean(
+                             prefs::kShowNewTabButtonTop)
+                             ? tabs.start()
+                             : tabs.end());
+    return;
+  }
+}
+
 }  // namespace
 
 bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
@@ -141,6 +268,23 @@ bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
   if (!window || candidate.agent) {
     return candidate.agent;
   }
+  // Real profiles: never a tab of another profile than the one a tab for its
+  // page would open in here (also chrome://settings and the like, which are
+  // in a profile too).
+  if (HasRealProfiles(window->GetProfile())) {
+    KoanWorkspaceController* spaces =
+        KoanWorkspaceController::FromTabStrip(window->GetTabStripModel());
+    content::WebContents* active =
+        window->GetTabStripModel()->GetActiveWebContents();
+    Profile* here = spaces
+                        ? ProfileForSpaceTab(window, spaces->GetActiveSpace(),
+                                             tab->GetVisibleURL())
+                    : active ? ProfileOf(active->GetBrowserContext())
+                             : window->GetProfile();
+    if (ProfileOf(tab->GetBrowserContext()) != here) {
+      return true;
+    }
+  }
   candidate.container_page = IsContainerUrl(tab->GetVisibleURL());
   if (const std::optional<containers::ContainerId> container =
           containers::ContainerOf(tab)) {
@@ -149,10 +293,117 @@ bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
   return !CanSwitchToTab(ProfileOfWindow(window), candidate);
 }
 
+Profile* ProfileForSpaceTab(BrowserWindowInterface* window,
+                            const std::optional<tab_groups::TabGroupId>& space,
+                            const GURL& url) {
+  Profile* window_profile = window->GetProfile();
+  if (!HasRealProfiles(window_profile) || !space || StaysInWindowProfile(url)) {
+    return window_profile;
+  }
+  KoanWorkspaceController* spaces =
+      KoanWorkspaceController::FromTabStrip(window->GetTabStripModel());
+  const std::string dir = spaces ? spaces->GetSpaceProfile(*space) : "";
+  // Not loaded yet (a profile just made loads in the background): the
+  // window's, until the Space's empty tab is matched again
+  // (KoanWorkspaceController::MatchEmptyTabsToSpaceContainers()).
+  Profile* profile =
+      dir.empty() ? nullptr : real_profiles::GetLoadedProfile(dir);
+  return IsHostedProfile(profile, window_profile) ? profile : window_profile;
+}
+
+Profile* ProfileForNewTab(const NavigateParams& params, const GURL& url) {
+  Profile* window_profile = params.browser->GetProfile();
+  if (!HasRealProfiles(window_profile)) {
+    return window_profile;
+  }
+  // Shares the opener's BrowsingInstance, so its profile.
+  if (params.opener) {
+    return ProfileOf(params.opener->GetBrowserContext());
+  }
+  content::SiteInstance* source = params.source_site_instance.get();
+  if (IsExtensionSite(source)) {
+    if (Profile* extension = ProfileOf(source->GetBrowserContext());
+        IsHostedProfile(extension, window_profile)) {
+      return extension;
+    }
+  }
+  if (KoanWorkspaceController* spaces = KoanWorkspaceController::FromTabStrip(
+          params.browser->GetTabStripModel())) {
+    // An Essential opens in the active Space's grid, so its profile.
+    if (params.tabstrip_add_types & AddTabTypes::ADD_PINNED) {
+      return ProfileForSpaceTab(params.browser, spaces->GetActiveSpace(), url);
+    }
+    const Landing landing = LandingOf(params, *spaces, url);
+    return ProfileForSpaceTab(
+        params.browser,
+        landing.routed
+            ? landing.routed
+            : (landing.space ? landing.space : spaces->GetActiveSpace()),
+        url);
+  }
+  if (source &&
+      params.browser->GetType() == BrowserWindowInterface::TYPE_NORMAL) {
+    if (Profile* page = ProfileOf(source->GetBrowserContext());
+        IsHostedProfile(page, window_profile)) {
+      return page;
+    }
+  }
+  return window_profile;
+}
+
+Profile* ProfileForNavigation(NavigateParams& params,
+                              content::WebContents* target) {
+  Profile* window_profile = params.browser->GetProfile();
+  if (!HasRealProfiles(window_profile)) {
+    return window_profile;
+  }
+  if (target) {
+    return ProfileOf(target->GetBrowserContext());
+  }
+  // The tab navigates itself (NormalizeDisposition() keeps a kCurrentTab
+  // with a source in a window with tabs).
+  if (params.disposition == WindowOpenDisposition::kCurrentTab &&
+      params.source_contents && !params.browser->GetTabStripModel()->empty()) {
+    return ProfileOf(params.source_contents->GetBrowserContext());
+  }
+  Profile* profile = ProfileForNewTab(params, params.url);
+  PlaceInSpaceOf(params, profile);
+  return profile;
+}
+
+content::BrowserContext* BrowserContextForNewTab(
+    const NavigateParams& params,
+    content::SiteInstance* site_instance) {
+  if (site_instance && HasRealProfiles(params.browser->GetProfile())) {
+    return site_instance->GetBrowserContext();
+  }
+  return params.browser->GetProfile();
+}
+
+bool IsFromOtherProfile(const NavigateParams& params) {
+  if (!HasRealProfiles(params.initiating_profile)) {
+    return false;
+  }
+  content::BrowserContext* source =
+      params.source_site_instance
+          ? params.source_site_instance->GetBrowserContext()
+      : params.source_contents ? params.source_contents->GetBrowserContext()
+                               : nullptr;
+  return source && ProfileOf(source) != params.initiating_profile;
+}
+
 scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
     const NavigateParams& params,
     const GURL& url) {
   Profile* profile = params.browser->GetProfile();
+  // Real profiles: a tab of a Space's profile starts there, in no container
+  // (a Space with a real profile has none).
+  if (HasRealProfiles(profile)) {
+    if (Profile* tab_profile = ProfileForNewTab(params, url);
+        tab_profile != profile) {
+      return content::SiteInstance::Create(tab_profile);
+    }
+  }
   content::SiteInstance* source = params.source_site_instance.get();
   KoanWorkspaceController* spaces =
       KoanWorkspaceController::FromTabStrip(params.browser->GetTabStripModel());
@@ -226,6 +477,16 @@ bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
   // (Its page comes from another window, which has the tab in its Space's
   // profile; a reopen would lose what the placeholder is.)
   if (!contents || IsWindowSyncPlaceholder(contents)) {
+    return false;
+  }
+  // Real profiles (#750): the swap below keeps the tab's profile
+  // (TabModel::DiscardContents() checks it), so a tab of another profile
+  // than its Space's stays where it is; moving it across is #756's.
+  if (BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
+      window && HasRealProfiles(window->GetProfile()) &&
+      ProfileOf(contents->GetBrowserContext()) !=
+          ProfileForSpaceTab(window, tab->GetGroup(),
+                             contents->GetVisibleURL())) {
     return false;
   }
   const std::optional<containers::ContainerId> container =

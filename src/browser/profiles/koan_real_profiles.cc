@@ -227,6 +227,19 @@ Profile* GetLoadedProfile(std::string_view dir) {
              : nullptr;
 }
 
+void WhenLoaded(std::string_view dir,
+                base::OnceCallback<void(Profile*)> loaded) {
+  if (!FindProfile(dir)) {
+    return;
+  }
+  if (Profile* profile = GetLoadedProfile(dir)) {
+    std::move(loaded).Run(profile);
+    return;
+  }
+  g_browser_process->profile_manager()->CreateProfileAsync(PathOf(dir),
+                                                           std::move(loaded));
+}
+
 std::string DirOf(const Profile* profile) {
   if (!profile) {
     return std::string();
