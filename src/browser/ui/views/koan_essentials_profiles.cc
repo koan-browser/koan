@@ -53,6 +53,16 @@ const tabs::TabInterface* TabOfTile(const views::View* tile) {
   return nullptr;
 }
 
+// The profile key of `space`'s grid. An agent's Space shows the default
+// grid and gives its profile none, as an agent container's Space does: one
+// in a real profile (#760) is the agent's, not the user's.
+std::string SpaceEssentialsKey(const tab_groups::TabGroupId& space,
+                               std::string_view container,
+                               std::string_view profile) {
+  return IsAgentSpace(space) ? std::string()
+                             : EssentialsProfileKey(container, profile);
+}
+
 }  // namespace
 
 const containers::EssentialsProfiles& GetEssentialsProfiles(
@@ -143,7 +153,8 @@ KoanWorkspaceController::ComputeEssentialsProfiles() const {
   }
   profiles.separate = true;
   for (const SpaceInfo& space : GetSpaces()) {
-    std::string profile = EssentialsProfileKey(space.container, space.profile);
+    std::string profile =
+        SpaceEssentialsKey(space.id, space.container, space.profile);
     if (!profile.empty() && !std::ranges::contains(profiles.spaces, profile)) {
       profiles.spaces.push_back(profile);
     }
@@ -177,7 +188,8 @@ std::string KoanWorkspaceController::EssentialsGridOfSpace(
   if (!essentials_profiles_.separate) {
     return std::string();
   }
-  return EssentialsProfileKey(GetSpaceContainer(space), GetSpaceProfile(space));
+  return SpaceEssentialsKey(space, GetSpaceContainer(space),
+                            GetSpaceProfile(space));
 }
 
 void KoanWorkspaceController::ShowActiveEssential() {
@@ -203,7 +215,7 @@ void KoanWorkspaceController::ShowActiveEssential() {
   const std::string grid =
       essentials_profiles_.GridOf(EssentialsProfileOf(active->GetContents()));
   for (const SpaceInfo& space : GetSpaces()) {
-    if (EssentialsProfileKey(space.container, space.profile) == grid) {
+    if (SpaceEssentialsKey(space.id, space.container, space.profile) == grid) {
       SwitchTo(space.id);
       model->ActivateTabAt(model->GetIndexOfTab(active));
       return;
