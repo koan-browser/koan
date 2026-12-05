@@ -32,6 +32,8 @@ namespace koan {
 //   koanDeleteProfile(id)            -> bool, once its data is gone
 //   koanShowProfileExtensions(id)    -> bool: the Space menu's Extensions...
 //                                       for a Space that uses it
+//   koanCreateProfile(name)          -> the new profile's id, or null (with
+//                                       kKoanRealProfiles only, #749)
 // and the event "koan-profiles-changed" (Profiles()) when a profile is made,
 // renamed, recoloured, deleted, or given another proxy or extension list
 // anywhere (the Create-a-Space form, a Space's menu, another settings tab),
@@ -67,20 +69,25 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
   void HandleClearData(const base::ListValue& args);
   void HandleDelete(const base::ListValue& args);
   void HandleShowExtensions(const base::ListValue& args);
+  void HandleCreate(const base::ListValue& args);
 
   void OnSizes(base::Value callback_id,
                base::flat_map<std::string, int64_t> sizes);
   void Resolve(base::Value callback_id, bool ok);
   void OnProfilesChanged();
 
-  // {profiles: [{id, name, color, spaces: [name], openTabs, essentials,
-  //               pinnedTabs, proxy: {server, disconnected} or null,
-  //               extensionsOff: [{id, name, icon}]}],
-  //  colors: [{color, name, css}]}
+  // {profiles: [{id, name, color, real, spaces: [name], openTabs,
+  //               essentials, pinnedTabs, proxy: {server, disconnected} or
+  //               null, extensionsOff: [{id, name, icon}]}],
+  //  colors: [{color, name, css}],
+  //  real: kKoanRealProfiles is on (#749): the profiles are real ones,
+  //        and New Profile is in Settings}
   base::DictValue Profiles();
 
   const raw_ref<Profile> profile_;
   PrefChangeRegistrar pref_change_registrar_;
+  // Koan's real profiles (#749), in local state.
+  PrefChangeRegistrar local_state_registrar_;
   base::ScopedObservation<extensions::ExtensionRegistry,
                           extensions::ExtensionRegistryObserver>
       extension_registry_observation_{this};

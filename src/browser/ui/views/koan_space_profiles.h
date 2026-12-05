@@ -6,6 +6,7 @@
 #define KOAN_BROWSER_UI_VIEWS_KOAN_SPACE_PROFILES_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,11 @@ class WebContents;
 // them, and renaming, recolouring, clearing and deleting them. `profile` is
 // the regular profile the settings page is in; for any other these list
 // nothing and change nothing. A profile is named by its Serialize()d id
-// (koan/browser/containers/koan_container_partition.h).
+// (koan/browser/containers/koan_container_partition.h). With
+// kKoanRealProfiles on, the same over Koan's real profiles (#749,
+// koan/browser/profiles/koan_real_profiles.h), named by their folder: their
+// Spaces are those with that SpaceData::profile, their tabs those whose
+// page is in that profile.
 namespace koan {
 
 struct SpaceProfileInfo {
@@ -38,6 +43,8 @@ struct SpaceProfileInfo {
   std::string name;
   // A tab_groups::TabGroupColorId, one of GetSpaceProfileColors().
   int color = 0;
+  // A real profile (#749): no proxy or extension list of a container.
+  bool real = false;
   // The Spaces that use it, by name, each once, in sidebar order.
   std::vector<std::u16string> spaces;
   // Its open tabs, in every window, Essentials too (not the Spaces' hidden
@@ -94,6 +101,12 @@ void GetSpaceProfileSizes(
 bool ShowSpaceProfileExtensions(Profile* profile,
                                 content::WebContents* from,
                                 const std::string& id);
+
+// New Profile in Settings, with kKoanRealProfiles on (#749): makes a real
+// profile named `name` and returns its id. Nullopt for a refused name, or
+// with the flag off (a container is made from a Space's Set Profile menu).
+std::optional<std::string> CreateSpaceProfile(Profile* profile,
+                                              const std::u16string& name);
 
 // Rename and change colour: every window follows (the colour line, the Set
 // Profile menu, the Create-a-Space form). False for a refused name or colour,

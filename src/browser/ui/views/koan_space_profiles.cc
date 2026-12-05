@@ -18,6 +18,7 @@
 #include "base/i18n/case_conversion.h"
 #include "base/location.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -41,6 +42,7 @@
 #include "koan/browser/containers/koan_containers.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_page_notifications.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_space_extensions.h"
@@ -143,6 +145,122 @@ base::flat_map<std::string, int64_t> ComputeSizes(
   return base::flat_map<std::string, int64_t>(std::move(sizes));
 }
 
+// Koan's real profiles (#749): only the user's regular profile, the host,
+// lists and changes them.
+bool HasRealProfiles(Profile* profile) {
+  return HasSpaceProfiles(profile) && real_profiles::IsEnabled();
+}
+
+// `id` if it is a listed real profile's folder.
+std::optional<std::string> ListedRealProfile(Profile* profile,
+                                             const std::string& id) {
+  if (!HasRealProfiles(profile) || !real_profiles::FindProfile(id)) {
+    return std::nullopt;
+  }
+  return id;
+}
+
+// The real profile a tab's page is in (its folder; empty for Default).
+std::string RealProfileOf(content::WebContents* contents) {
+  return real_profiles::DirOf(
+      Profile::FromBrowserContext(contents->GetBrowserContext()));
+}
+
+std::vector<SpaceProfileInfo> GetRealSpaceProfiles(Profile* profile) {
+  std::vector<SpaceProfileInfo> profiles;
+  for (const real_profiles::KoanProfile& listed :
+       real_profiles::GetProfiles()) {
+    SpaceProfileInfo info;
+    info.id = listed.dir;
+    info.name = listed.name;
+    info.color = static_cast<int>(listed.color);
+    info.real = true;
+    profiles.push_back(std::move(info));
+  }
+  const auto find = [&profiles](const std::string& id) -> SpaceProfileInfo* {
+    for (SpaceProfileInfo& info : profiles) {
+      if (info.id == id) {
+        return &info;
+      }
+    }
+    return nullptr;
+  };
+  ForEachSpacesWindow(profile, [&](KoanWorkspaceController& spaces) {
+    for (const KoanWorkspaceController::SpaceInfo& space : spaces.GetSpaces()) {
+      SpaceProfileInfo* info = find(space.profile);
+      if (info && !std::ranges::contains(info->spaces, space.name)) {
+        info->spaces.push_back(space.name);
+      }
+    }
+  });
+  // (None until a Space's tabs open in its profile, #750.)
+  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
+      [&](BrowserWindowInterface* browser) {
+        TabStripModel* tab_strip = browser->GetTabStripModel();
+        for (int i = 0; tab_strip && i < tab_strip->count(); ++i) {
+          content::WebContents* contents = tab_strip->GetWebContentsAt(i);
+          if (IsEmptyTab(tab_strip->GetTabAtIndex(i)) ||
+              IsWindowSyncPlaceholder(contents)) {
+            continue;
+          }
+          if (SpaceProfileInfo* info = find(RealProfileOf(contents))) {
+            tabs::TabInterface* tab = tab_strip->GetTabAtIndex(i);
+            ++info->open_tabs;
+            info->essentials += tab->IsPinned();
+            info->pinned_tabs += IsPinnedInSpace(tab);
+          }
+        }
+        return true;
+      });
+  return profiles;
+}
+
+bool DeleteRealSpaceProfile(Profile* profile,
+                            const std::string& dir,
+                            base::OnceClosure done) {
+  // 1. Its Spaces go back to Default in every window.
+  ForEachSpacesWindow(profile, [&](KoanWorkspaceController& spaces) {
+    for (const KoanWorkspaceController::SpaceInfo& space : spaces.GetSpaces()) {
+      if (space.profile == dir) {
+        spaces.SetSpaceProfile(space.id, std::string());
+      }
+    }
+  });
+  // 2. Its tabs in Koan's windows close, without a Recently Closed entry:
+  // their profile is going.
+  std::vector<tabs::TabHandle> tabs;
+  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
+      [&](BrowserWindowInterface* browser) {
+        TabStripModel* tab_strip = browser->GetTabStripModel();
+        for (int i = 0; tab_strip && i < tab_strip->count(); ++i) {
+          if (RealProfileOf(tab_strip->GetWebContentsAt(i)) == dir) {
+            tabs.push_back(tab_strip->GetTabAtIndex(i)->GetHandle());
+          }
+        }
+        return true;
+      });
+  for (const tabs::TabHandle& handle : tabs) {
+    tabs::TabInterface* tab = handle.Get();
+    BrowserWindowInterface* browser =
+        tab ? tab->GetBrowserWindowInterface() : nullptr;
+    if (!browser) {
+      continue;
+    }
+    TabStripModel* tab_strip = browser->GetTabStripModel();
+    const int index = tab_strip->GetIndexOfTab(tab);
+    if (index != TabStripModel::kNoTab) {
+      tab_strip->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
+    }
+  }
+  // 3. Out of the list, and Chromium deletes it, folder and all.
+  if (!real_profiles::DeleteProfile(dir)) {
+    return false;
+  }
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+                                                           std::move(done));
+  return true;
+}
+
 }  // namespace
 
 SpaceProfileInfo::SpaceProfileInfo() = default;
@@ -155,6 +273,9 @@ std::vector<SpaceProfileInfo> GetSpaceProfiles(Profile* profile) {
   std::vector<SpaceProfileInfo> profiles;
   if (!HasSpaceProfiles(profile)) {
     return profiles;
+  }
+  if (HasRealProfiles(profile)) {
+    return GetRealSpaceProfiles(profile);
   }
   const base::ListValue& list =
       profile->GetPrefs()->GetList(prefs::kUserContainers);
@@ -241,7 +362,12 @@ void GetSpaceProfileSizes(
     Profile* profile,
     base::OnceCallback<void(base::flat_map<std::string, int64_t>)> done) {
   std::vector<std::pair<std::string, base::FilePath>> paths;
-  if (HasSpaceProfiles(profile)) {
+  if (HasRealProfiles(profile)) {
+    for (const real_profiles::KoanProfile& listed :
+         real_profiles::GetProfiles()) {
+      paths.emplace_back(listed.dir, real_profiles::PathOf(listed.dir));
+    }
+  } else if (HasSpaceProfiles(profile)) {
     for (const containers::UserContainer& container :
          GetUserContainers(profile)) {
       // (Loading it is what Chromium's partition garbage collection does
@@ -261,7 +387,8 @@ void GetSpaceProfileSizes(
 bool ShowSpaceProfileExtensions(Profile* profile,
                                 content::WebContents* from,
                                 const std::string& id) {
-  if (!ListedProfile(profile, id)) {
+  // (A real profile has extensions of its own, #753.)
+  if (HasRealProfiles(profile) || !ListedProfile(profile, id)) {
     return false;
   }
   // A Space of `spaces` that uses it.
@@ -299,9 +426,21 @@ bool ShowSpaceProfileExtensions(Profile* profile,
   return shown;
 }
 
+std::optional<std::string> CreateSpaceProfile(Profile* profile,
+                                              const std::u16string& name) {
+  if (!HasRealProfiles(profile)) {
+    return std::nullopt;
+  }
+  return real_profiles::CreateProfile(name);
+}
+
 bool RenameSpaceProfile(Profile* profile,
                         const std::string& id,
                         const std::u16string& name) {
+  if (HasRealProfiles(profile)) {
+    return ListedRealProfile(profile, id) &&
+           real_profiles::RenameProfile(id, name);
+  }
   const std::optional<containers::ContainerId> container =
       ListedProfile(profile, id);
   if (!container) {
@@ -312,6 +451,12 @@ bool RenameSpaceProfile(Profile* profile,
 }
 
 bool SetSpaceProfileColor(Profile* profile, const std::string& id, int color) {
+  if (HasRealProfiles(profile)) {
+    return ListedRealProfile(profile, id) && color >= 0 &&
+           color < static_cast<int>(tab_groups::TabGroupColorId::kNumEntries) &&
+           real_profiles::SetProfileColor(
+               id, static_cast<tab_groups::TabGroupColorId>(color));
+  }
   const std::optional<containers::ContainerId> container =
       ListedProfile(profile, id);
   if (!container || color < 0 ||
@@ -327,6 +472,10 @@ bool SetSpaceProfileColor(Profile* profile, const std::string& id, int color) {
 bool ClearSpaceProfileData(Profile* profile,
                            const std::string& id,
                            base::OnceClosure done) {
+  if (HasRealProfiles(profile)) {
+    return ListedRealProfile(profile, id) &&
+           real_profiles::ClearProfileData(id, std::move(done));
+  }
   const std::optional<containers::ContainerId> container =
       ListedProfile(profile, id);
   if (!container) {
@@ -339,6 +488,10 @@ bool ClearSpaceProfileData(Profile* profile,
 bool DeleteSpaceProfile(Profile* profile,
                         const std::string& id,
                         base::OnceClosure done) {
+  if (HasRealProfiles(profile)) {
+    return ListedRealProfile(profile, id) &&
+           DeleteRealSpaceProfile(profile, id, std::move(done));
+  }
   const std::optional<containers::ContainerId> container =
       ListedProfile(profile, id);
   if (!container) {

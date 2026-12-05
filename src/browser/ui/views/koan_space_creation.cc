@@ -19,11 +19,13 @@
 #include "base/task/sequenced_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/path_effect.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "components/prefs/pref_service.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/color/koan_color_id.h"
 #include "koan/browser/ui/views/koan_emoji_picker.h"
 #include "koan/browser/ui/views/koan_sidebar_metrics.h"
@@ -263,6 +265,14 @@ KoanSpaceCreationView::KoanSpaceCreationView(
       prefs::kUserContainers,
       base::BindRepeating(&KoanSpaceCreationView::OnProfilesChanged,
                           base::Unretained(this)));
+  // Koan's real profiles are the whole install's (#749).
+  if (real_profiles::IsEnabled()) {
+    real_profiles_registrar_.Init(g_browser_process->local_state());
+    real_profiles_registrar_.Add(
+        prefs::kRealProfiles,
+        base::BindRepeating(&KoanSpaceCreationView::OnProfilesChanged,
+                            base::Unretained(this)));
+  }
 
   theme_button_ = AddChildView(std::make_unique<KoanSpaceFormButton>(
       base::BindRepeating(&KoanSpaceCreationView::EditTheme,
@@ -389,12 +399,17 @@ void KoanSpaceCreationView::PickProfile() {
 void KoanSpaceCreationView::SetProfile(const std::string& container) {
   container_ = container;
   profile_button_->SetText(
-      SpaceProfileName(controller_->browser_view()->GetProfile(), container_));
+      real_profiles::IsEnabled()
+          ? RealSpaceProfileName(container_)
+          : SpaceProfileName(controller_->browser_view()->GetProfile(),
+                             container_));
 }
 
 void KoanSpaceCreationView::OnProfilesChanged() {
-  SetProfile(SpaceContainerIfListed(controller_->browser_view()->GetProfile(),
-                                    container_));
+  SetProfile(real_profiles::IsEnabled()
+                 ? real_profiles::SpaceProfileIfListed(container_)
+                 : SpaceContainerIfListed(
+                       controller_->browser_view()->GetProfile(), container_));
 }
 
 void KoanSpaceCreationView::Finish(bool create) {
@@ -411,7 +426,11 @@ void KoanSpaceCreationView::DoFinish(bool create) {
   const KoanWorkspaceController::SpaceTheme theme = theme_;
   const std::string container = container_;
   controller->CloseCreateForm();
-  if (create) {
+  if (create && real_profiles::IsEnabled()) {
+    // A real profile's folder (#749).
+    controller->CreateSpace(name, icon, theme, /*container=*/std::string(),
+                            /*profile=*/container);
+  } else if (create) {
     controller->CreateSpace(name, icon, theme, container);
   }
 }

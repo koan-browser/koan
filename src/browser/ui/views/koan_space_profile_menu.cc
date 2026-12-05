@@ -28,6 +28,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "ui/base/interaction/element_identifier.h"
 #include "ui/base/models/dialog_model.h"
 #include "ui/base/models/image_model.h"
@@ -118,12 +119,26 @@ bool CreateNewProfile(base::WeakPtr<Profile> profile,
     case containers::UserContainerNameError::kNone:
       break;
   }
+  if (!done) {
+    ShowNewProfileMessage(model, kKoanNewProfileFailedMessage);
+    return false;
+  }
+  if (real_profiles::IsEnabled()) {
+    // A Chromium profile of its own (#749); it loads in the background.
+    const std::optional<std::string> dir = real_profiles::CreateProfile(name);
+    if (!dir) {
+      ShowNewProfileMessage(model, kKoanNewProfileFailedMessage);
+      return false;
+    }
+    std::move(done).Run(*dir);
+    return true;
+  }
   std::optional<containers::UserContainer> container;
   {
     ScopedListPrefUpdate update(PrefsOf(profile.get()), prefs::kUserContainers);
     container = containers::AddUserContainer(update.Get(), name);
   }
-  if (!container || !done) {
+  if (!container) {
     ShowNewProfileMessage(model, kKoanNewProfileFailedMessage);
     return false;
   }
@@ -160,6 +175,16 @@ std::u16string SpaceProfileName(Profile* profile,
   return kUnknownProfileName;
 }
 
+std::u16string RealSpaceProfileName(const std::string& dir) {
+  if (dir.empty()) {
+    return kDefaultProfileName;
+  }
+  const std::optional<real_profiles::KoanProfile> listed =
+      real_profiles::FindProfile(dir);
+  return listed ? base::UTF8ToUTF16(listed->name)
+                : std::u16string(kUnknownProfileName);
+}
+
 ui::ColorId ContainerLineColorId(Profile* profile,
                                  const containers::ContainerId& container,
                                  bool active_frame) {
@@ -179,20 +204,40 @@ KoanSpaceProfileMenu::KoanSpaceProfileMenu(BrowserWindowInterface* browser,
       current_(std::move(current)),
       on_pick_(std::move(on_pick)) {
   model_.AddCheckItem(kDefaultProfile, kDefaultProfileName);
-  const std::vector<containers::UserContainer> listed =
-      GetUserContainers(browser_->GetProfile());
+  // Each profile with its colour, by id: a container's, or with
+  // kKoanRealProfiles a real profile's folder.
+  struct Listed {
+    std::string id;
+    std::string name;
+    tab_groups::TabGroupColorId color;
+  };
+  std::vector<Listed> listed;
+  if (real_profiles::IsEnabled()) {
+    for (const real_profiles::KoanProfile& profile :
+         real_profiles::GetProfiles()) {
+      listed.push_back(
+          {.id = profile.dir, .name = profile.name, .color = profile.color});
+    }
+  } else {
+    for (const containers::UserContainer& container :
+         GetUserContainers(browser_->GetProfile())) {
+      listed.push_back({.id = containers::Serialize(container.id),
+                        .name = container.name,
+                        .color = container.color});
+    }
+  }
   if (!listed.empty()) {
     model_.AddSeparator(ui::NORMAL_SEPARATOR);
   }
-  for (const containers::UserContainer& container : listed) {
+  for (const Listed& profile : listed) {
     const int command_id = kFirstProfile + static_cast<int>(listed_.size());
-    model_.AddCheckItem(command_id, base::UTF8ToUTF16(container.name));
+    model_.AddCheckItem(command_id, base::UTF8ToUTF16(profile.name));
     model_.SetIconForCommandId(
         command_id,
         ui::ImageModel::FromVectorIcon(
-            kCircleFilledIcon, GetTabGroupContextMenuColorId(container.color),
+            kCircleFilledIcon, GetTabGroupContextMenuColorId(profile.color),
             kProfileDotSize));
-    listed_.push_back(containers::Serialize(container.id));
+    listed_.push_back(profile.id);
   }
   model_.AddSeparator(ui::NORMAL_SEPARATOR);
   model_.AddItem(kNewProfile, u"New Profile…");
@@ -225,7 +270,9 @@ void KoanSpaceProfileMenu::Execute(int command_id) {
 
 bool KoanSpaceProfileMenu::IsCommandIdChecked(int command_id) const {
   if (command_id == kDefaultProfile) {
-    return !containers::SpaceContainerFromString(current_);
+    return real_profiles::IsEnabled()
+               ? current_.empty()
+               : !containers::SpaceContainerFromString(current_);
   }
   const size_t index = static_cast<size_t>(command_id - kFirstProfile);
   return command_id >= kFirstProfile && index < listed_.size() &&

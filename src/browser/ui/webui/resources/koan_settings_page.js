@@ -838,9 +838,14 @@ function profileSummary(profile) {
 // and tabs that use it.
 function deleteQuestion(profile) {
   const lines = [`Delete the profile “${profile.name}”?`,
-                 'Its history, closed tabs, cookies, logins and site data ' +
-                     'are deleted from this device. Bookmarks and passwords ' +
-                     'are kept.'];
+                 profile.real ?
+                     // A real profile (#749) goes with everything in it.
+                     'Its history, cookies, logins, passwords, bookmarks, ' +
+                         'extensions and site data are deleted from this ' +
+                         'device.' :
+                     'Its history, closed tabs, cookies, logins and site ' +
+                         'data are deleted from this device. Bookmarks and ' +
+                         'passwords are kept.'];
   if (profile.spaces.length) {
     lines.push(`${listText(profile.spaces)} ` +
                `${profile.spaces.length === 1 ? 'uses' : 'use'} it and ` +
@@ -1033,9 +1038,60 @@ function renderProfile(profile) {
       h('div', {class: 'profile-header'}, dot, name),
       h('p', {class: 'description', id: `profile-summary-${profile.id}`},
         profileSummary(profile)),
-      h('div', {class: 'profile-details'}, ...profileProxy(profile),
-        ...profileExtensions(profile)),
+      // A container's proxy and extensions; a real profile (#749) has
+      // neither (its extensions are its own).
+      ...(profile.real ? [] :
+                         [h('div', {class: 'profile-details'},
+                            ...profileProxy(profile),
+                            ...profileExtensions(profile))]),
       colors, h('div', {class: 'profile-actions'}, clear, remove));
+}
+
+// New Profile, with real profiles (#749): a name, then Create.
+function renderNewProfile() {
+  const name = h('input', {
+    type: 'text',
+    class: 'container-name profile-name',
+    id: 'profile-new-name',
+    placeholder: 'New profile name',
+    maxLength: 64,
+    'aria-label': 'New profile name',
+  });
+  const create = h('button', {
+    class: 'reset-button',
+    id: 'profile-create',
+    disabled: true,
+  }, 'New Profile');
+  name.addEventListener('input', () => {
+    create.disabled = !name.value.trim();
+  });
+  const make = async () => {
+    const value = name.value.trim();
+    if (!value) {
+      return;
+    }
+    create.disabled = true;
+    const id = await sendWithPromise('koanCreateProfile', value);
+    if (!id) {
+      create.disabled = false;
+      sayInProfiles('That name isn’t allowed', true);
+      return;
+    }
+    // The list came while the name had the focus (koan-profiles-changed
+    // leaves a row being typed in alone): shown now.
+    name.value = '';
+    name.blur();
+    render();
+    sayInProfiles(`Made “${value}”.`);
+  };
+  create.addEventListener('click', make);
+  name.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      make();
+    }
+  });
+  return h('div', {class: 'row profile profile-new'},
+           h('div', {class: 'profile-header'}, name, create));
 }
 
 function renderProfiles(query) {
@@ -1051,20 +1107,30 @@ function renderProfiles(query) {
     id: 'profiles-status',
   }, profilesStatus.text);
   const rows = profiles.profiles.map(renderProfile);
+  const real = profiles.real;
   return [h(
       'section', {class: 'group', id: 'group-profiles'},
       h('h2', {}, 'Profiles'),
       h('p', {class: 'description'},
-        'Profiles are used to separate cookies and site data between ' +
-            'spaces. Pick one for a Space in Create a Space, or with Set ' +
-            'Profile in the Space’s menu. Bookmarks and passwords are ' +
-            'shared. Each profile keeps its own history (Keep history ' +
-            'apart for each profile, in Workspaces), and an extension can ' +
-            'be turned off in it (Extensions… in the Space’s menu).'),
+        real ?
+            // Real profiles (#749, kKoanRealProfiles).
+            'Each profile keeps its own cookies, site data, history, ' +
+                'passwords, bookmarks and extensions. Pick one for a Space ' +
+                'in Create a Space, or with Set Profile in the Space’s menu.' :
+            'Profiles are used to separate cookies and site data between ' +
+                'spaces. Pick one for a Space in Create a Space, or with ' +
+                'Set Profile in the Space’s menu. Bookmarks and passwords ' +
+                'are shared. Each profile keeps its own history (Keep ' +
+                'history apart for each profile, in Workspaces), and an ' +
+                'extension can be turned off in it (Extensions… in the ' +
+                'Space’s menu).'),
       ...(rows.length ? rows :
                         [h('p', {class: 'description indent'},
-                           'No profiles yet. Make one with New Profile… in ' +
-                               'a Space’s Set Profile menu.')]),
+                           real ? 'No profiles yet.' :
+                                  'No profiles yet. Make one with New ' +
+                                      'Profile… in a Space’s Set Profile ' +
+                                      'menu.')]),
+      ...(real ? [renderNewProfile()] : []),
       h('div', {class: 'row theme-paste'},
         h('div', {class: 'theme-actions'}, status)))];
 }

@@ -82,12 +82,14 @@ class KoanSpaceCreationView : public views::View,
   raw_ptr<views::LabelButton> theme_button_ = nullptr;
   raw_ptr<views::MdTextButton> create_ = nullptr;
   KoanWorkspaceController::SpaceTheme theme_;
-  // The new Space's container (SpaceData::container): Zen's form starts on
-  // Default.
+  // The new Space's container (SpaceData::container), or with
+  // kKoanRealProfiles its real profile's folder (SpaceData::profile, #749):
+  // Zen's form starts on Default.
   std::string container_;
   // The profiles, renamed or deleted in Settings while the form is open
-  // (#477).
+  // (#477), and the real ones (#749).
   PrefChangeRegistrar profiles_registrar_;
+  PrefChangeRegistrar real_profiles_registrar_;
   std::unique_ptr<KoanSpaceProfileMenu> profile_menu_;
   std::unique_ptr<views::MenuRunner> profile_runner_;
   bool focus_name_pending_ = false;
