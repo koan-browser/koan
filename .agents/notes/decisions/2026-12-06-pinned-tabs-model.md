@@ -1,6 +1,6 @@
 # Pinned tabs are Chrome's pinned tabs plus a pinned URL, shown as rows; closing one sends it home
 
-> Date: 2026-12-06 · Status: proposed, owner to confirm · Decided by: agent (not yet reviewed)
+> Date: 2026-12-06 · Status: accepted with changes ([owner answers](2026-12-06-owner-answers-shell-base.md): tiles too, pins per profile, menu Close closes, unloaded greyed) · Decided by: agent, confirmed by owner
 
 A pinned tab is Chrome's pinned tab (its state, order, history and restore are Chrome's) plus one thing Koan adds:
 the pinned URL, the page it was pinned on, saved with the tab's navigation entries in Chrome's session. Closing a
