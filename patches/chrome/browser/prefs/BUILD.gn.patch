@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/prefs/BUILD.gn b/chrome/browser/prefs/BUILD.gn
+index fd4a1c2e2008ca3defc993befef944e6106f019c..ceaea86e064e5ad826686433e7378981b60a350f 100644
+--- a/chrome/browser/prefs/BUILD.gn
++++ b/chrome/browser/prefs/BUILD.gn
+@@ -547,6 +547,7 @@ source_set("util_impl") {
+     "//components/sync_preferences",
+     "//components/ukm",
+     "//components/url_formatter",
++    "//koan/browser:session_defaults",
+   ]
+ 
+   if (is_chromeos) {

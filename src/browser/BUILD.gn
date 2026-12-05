@@ -74,3 +74,12 @@ source_set("searchbox_handler") {
   ]
   public_deps = [ "//chrome/browser/ui/webui/searchbox" ]
 }
+
+# Session defaults: reopen the user's tabs on start and after a crash. Called
+# from SessionStartupPref and the startup infobars.
+source_set("session_defaults") {
+  sources = [
+    "koan_session_defaults.cc",
+    "koan_session_defaults.h",
+  ]
+}

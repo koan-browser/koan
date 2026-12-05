@@ -32,3 +32,6 @@ Native Linux, Wayland, clean M159 base, shell from `--koan-shell-source`. Driven
   drop target goes. macOS uses another input adapter; check there when the Mac build exists.
 - `Page.crash` over CDP is no way to test this in a dev build: the renderer hits a `NOTREACHED`, then a seccomp
   violation in its crash handler, and hangs instead of exiting.
+- Session saving: every crash above also paused session saving for good, since Webium never shows Chromium's crash
+  bubble, the only thing that resumes it. Fixed by restoring after a crash without asking
+  ([decision](../decisions/2026-12-05-always-restore-tabs.md)).
