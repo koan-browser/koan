@@ -43,8 +43,8 @@ bool ExecuteSplitViewCommand(TabStripModel* tab_strip,
 }
 
 // Spaces: "Move To" a Space in place of the tab group items
-// (koan_spaces.h). Its submenu runs its items through its own delegate, so
-// Spaces have no commands of their own here.
+// (koan_spaces.h). Its submenu runs its items through its own delegate, with
+// the ids after this one in the Spaces' range (koan_move_to_space.cc).
 // Zen's "Add Route for Domain(s)" (Space routing).
 constexpr int kAddRouteForDomain =
     FirstTabMenuCommand(TabMenuFeatureId::kSpaces);

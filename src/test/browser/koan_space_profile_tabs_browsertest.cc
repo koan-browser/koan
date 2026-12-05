@@ -34,6 +34,7 @@
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tabs/public/split_tab_data.h"
+#include "components/tabs/public/tab_context_menu_command.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
@@ -56,6 +57,7 @@
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
+#include "ui/menus/simple_menu_model.h"
 #include "url/gurl.h"
 
 namespace koan {
@@ -216,6 +218,34 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
   EXPECT_TRUE(ShowsProfile(in_default, "", "who=default"));
   // The Work tab never moved: never reopened.
   EXPECT_EQ(work, ProfileOf(in_work));
+}
+
+// The tab menu's Move To lists the other Spaces with command ids of their
+// own: views looks a command id up in the whole menu, parent first, and with
+// ids from 0 "Move To > <Space>" ran "New tab below" on Linux.
+IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
+                       MoveToItemsDontRunTheTabMenusCommands) {
+  AddSpace(u"Work", AddProfile(u"Work"));
+  AddSpace(u"Home", "");
+  tabs::TabInterface* tab = Open(Page("menu"));
+  ASSERT_TRUE(tab);
+  ui::SimpleMenuModel menu(nullptr);
+  // Upstream's tab menu commands, 0 to the last.
+  for (int command = tabs::CommandNewTabToRight;
+       command <= tabs::CommandToggleFocusGroup; ++command) {
+    menu.AddItem(command, u"Item");
+  }
+  ReplaceTabGroupMenuItems(&menu, tab_strip(), IndexOf(tab));
+  const std::optional<size_t> move_to =
+      menu.GetIndexOfCommandId(TabStripModel::CommandAddToExistingGroup);
+  ASSERT_TRUE(move_to);
+  ui::MenuModel* spaces = menu.GetSubmenuModelAt(*move_to);
+  ASSERT_TRUE(spaces);
+  EXPECT_EQ(2u, spaces->GetItemCount());
+  for (size_t i = 0; i < spaces->GetItemCount(); ++i) {
+    EXPECT_FALSE(menu.GetIndexOfCommandId(spaces->GetCommandIdAt(i)))
+        << spaces->GetCommandIdAt(i);
+  }
 }
 
 // A tab drag dropped on another Space (Zen's drag across Spaces): the tabs
