@@ -27,6 +27,7 @@
 #include "content/public/browser/web_contents_user_data.h"
 #include "koan/browser/containers/koan_containers.h"
 #include "koan/browser/koan_switches.h"
+#include "koan/browser/profiles/koan_profile_migration.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_folders.h"
@@ -34,6 +35,12 @@
 #include "koan/browser/ui/views/koan_spaces.h"
 
 namespace koan {
+
+// The migration rewrites these keys of a restored tab (#757).
+static_assert(std::string_view(real_profiles::migration::kTabContainerKey) ==
+              containers::kContainerSessionKey);
+static_assert(std::string_view(real_profiles::migration::kTabProfileKey) ==
+              kTabProfileSessionKey);
 
 namespace {
 
@@ -220,12 +227,16 @@ Profile* ProfileOfRestoredTab(
     Profile* window_profile,
     const std::map<std::string, std::string>& extra_data,
     content::SessionStorageNamespaceHandle** session_storage) {
-  auto it = extra_data.find(kTabProfileSessionKey);
-  if (!real_profiles::IsEnabled() || it == extra_data.end() ||
-      it->second.empty() || window_profile->IsOffTheRecord()) {
+  if (!real_profiles::IsEnabled() || window_profile->IsOffTheRecord()) {
     return window_profile;
   }
-  if (Profile* profile = real_profiles::GetLoadedProfile(it->second)) {
+  // Its profile, or the one its container became (#757).
+  const std::string dir = real_profiles::migration::ProfileOfTabData(
+      extra_data, real_profiles::MigratedContainerProfiles());
+  if (dir.empty()) {
+    return window_profile;
+  }
+  if (Profile* profile = real_profiles::GetLoadedProfile(dir)) {
     return profile;
   }
   // Gone: OnRestoringProfileTab() blanks the tab.
@@ -264,6 +275,10 @@ void OnRestoringTab(
   if (koan_data.empty()) {
     return;
   }
+  // A tab of a container that became a profile (#757) is that profile's,
+  // in its Space's profile; ProfileOfRestoredTab() made it there.
+  real_profiles::migration::MapTabData(
+      koan_data, real_profiles::MigratedContainerProfiles());
   KoanTabSessionData::CreateForWebContents(contents);
   KoanTabSessionData::FromWebContents(contents)->data() = koan_data;
   for (const TabRestoreHook& hook : kTabRestoreHooks) {

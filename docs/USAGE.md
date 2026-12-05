@@ -900,10 +900,22 @@ belongs to a Space, and new tabs open in the active one.
   --saved Work`), with Your logins on and Strict off (#760): its tabs are
   tabs of Work, in an agent Space of Work, with renderer processes none of
   your own tabs share, so "What agents can use" applies there as in Default
-  (Your extensions off: Work's extensions don't run in them at all). Not
-  yet: restoring the tabs into their profiles after a restart (#752),
-  moving a tab to a Space of another profile (#756), and moving today's
-  profiles over (#757).
+  (Your extensions off: Work's extensions don't run in them at all). **Moving today's profiles over (#757):** the first start with
+  the flag on turns each profile you made before (a container) into a real
+  profile with the same name and colour, before any window opens: its
+  cookies, logins to sites and site data (Local Storage, IndexedDB, service
+  workers, caches) move into the new profile's folder, its
+  history moves there (and leaves Default's at the next start), the extensions that were on in
+  it are installed there with their settings (those it had off are not),
+  and it gets a copy of Default's passwords, addresses and cards and
+  bookmarks (from then on each keeps its own). Its Spaces, Essentials, open
+  tabs, synced windows and closed tabs then use the new profile. A profile
+  with a proxy of its own (Space proxies, SSH tunnels) stays as it was: real
+  profiles have no proxy setting yet (#795). It happens once; if Koan is stopped in
+  the middle it carries on at the next start, and if a step fails
+  everything is put back and your profiles keep working as before (Koan
+  tries again at the next two starts). Turning the flag off again doesn't
+  move anything back.
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
   Privacy and security > Delete browsing data) clears every profile too:
   "Cookies and other site data" and "Cached images and files", for the time

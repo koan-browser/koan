@@ -533,6 +533,13 @@ inline constexpr char kDeletedContainersHistory[] =
 // ("Profile N"). Local-state pref: the profiles are the whole install's.
 inline constexpr char kRealProfiles[] = "koan.profiles.real";
 
+// The migration of the user's containers to real profiles (#757,
+// koan/browser/profiles/koan_profile_migration.h): {"version": the
+// migration's version once it is done, "containers": {Serialize()d container:
+// the folder of the profile it became}, "failed_attempts": starts that rolled
+// it back}. Local-state pref, as kRealProfiles.
+inline constexpr char kProfileMigration[] = "koan.profiles.migration";
+
 // Koan installed the built-in uBlock Origin in this profile, or found it there
 // (#643, koan/browser/ublock/koan_ublock_installer.h). Once true, Koan never
 // installs it again: the user may have removed it. Not synced.
