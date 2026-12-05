@@ -95,8 +95,28 @@ Profile* HostedProfileOf(BrowserWindowInterface* window) {
   return nullptr;
 }
 
+// The Koan profile a launch with --profile-directory opens its tabs in, while
+// it does (WillOpenStartupTabs()).
+base::FilePath& StartupProfilePath() {
+  static base::NoDestructor<base::FilePath> path;
+  return *path;
+}
+
 // Set while NavigateInHostWindow() runs its own Navigate().
 bool g_navigating = false;
+
+// The Koan profile of a launch with --profile-directory, for a tab it opens
+// in `window`, a Koan window.
+Profile* StartupProfile(BrowserWindowInterface* window) {
+  if (StartupProfilePath().empty() ||
+      window->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
+      window->GetProfile() != HostProfile()) {
+    return nullptr;
+  }
+  Profile* profile = g_browser_process->profile_manager()->GetProfileByPath(
+      StartupProfilePath());
+  return IsHosted(profile) ? profile : nullptr;
+}
 
 KoanWorkspaceController* SpacesOf(BrowserWindowInterface* window) {
   BrowserView* view =
@@ -353,6 +373,15 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
     }
     profile = hosted;
     window = browser;
+  } else if (Profile* starting = StartupProfile(browser)) {
+    // The launch's tabs, with --profile-directory of the profile. A page's own
+    // navigation in its tab stays its own.
+    if (params->disposition == WindowOpenDisposition::kCurrentTab &&
+        params->source_contents) {
+      return std::nullopt;
+    }
+    profile = starting;
+    window = browser;
   } else if (IsHosted(browser->GetProfile())) {
     // One of the profile's popup or app windows: a tab it can't hold.
     const WindowFeatureController* features =
@@ -594,23 +623,24 @@ base::FilePath StartupProfileDirectory(const base::CommandLine& command_line,
              : dir;
 }
 
-void WillOpenStartupTabs(const base::CommandLine& command_line,
-                         BrowserWindowInterface* browser) {
-  if (!real_profiles::IsEnabled() || !browser ||
-      command_line.HasSwitch(switches::kAppId) ||
+base::ScopedClosureRunner WillOpenStartupTabs(
+    const base::CommandLine& command_line) {
+  if (!real_profiles::IsEnabled() || command_line.HasSwitch(switches::kAppId) ||
       command_line.HasSwitch(switches::kApp) ||
       command_line.HasSwitch(switches::kAppLaunchUrlForShortcutsMenuItem)) {
-    return;
+    return base::ScopedClosureRunner();
   }
   const base::FilePath dir =
       command_line.GetSwitchValuePath(switches::kProfileDirectory);
-  if (dir.empty()) {
-    return;
+  Profile* profile = dir.empty()
+                         ? nullptr
+                         : real_profiles::GetLoadedProfile(dir.AsUTF8Unsafe());
+  if (!IsHosted(profile)) {
+    return base::ScopedClosureRunner();
   }
-  Profile* profile = real_profiles::GetLoadedProfile(dir.AsUTF8Unsafe());
-  if (profile && browser->GetProfile() != profile) {
-    WillHostProfileTabs(browser, profile);
-  }
+  StartupProfilePath() = profile->GetPath();
+  return base::ScopedClosureRunner(
+      base::BindOnce([] { StartupProfilePath().clear(); }));
 }
 
 }  // namespace koan

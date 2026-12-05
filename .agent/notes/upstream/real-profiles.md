@@ -156,7 +156,7 @@ profiles: ... (#751)". With the flag off none of it runs.
 | `Browser::Create(TYPE_NORMAL, P)` (`chrome::NewEmptyWindow(P)`, `windows.create` from P's extension, `OpenInChrome()` from P's app window, the Mac's Dock New Window after P's app window was last) | **redirect** (the safety net) | a new Koan window (Default's, no session restore), whose new tabs in the same task are P's; they get a Space of P once the window has made its Spaces (or its one launch Space takes P) |
 | P's popup, app, DevTools and PiP windows | **reuse** | stay P's own windows |
 | Open in App on a P tab (`ReparentWebContentsIntoBrowserImpl()`'s `CHECK_EQ`, the audit's crash row 7) | **override** | the move is allowed into P's app window, and from it back into a Koan window (Open in Koan, a link out of the app's scope), where the tab goes to a Space of P |
-| `--profile-directory=P` (launch, a running Koan, the Mac) | **redirect** | the startup profile is the host; the launch's tabs are P's, in a Space of P. An app's launch (`--app-id`, `--app`) keeps P |
+| `--profile-directory=P` (launch, a running Koan, the Mac) | **redirect** | the startup profile is the host; the launch's URLs (opened, or appended by a session restore) are P's tabs, in a Space of P. An app's launch (`--app-id`, `--app`) keeps P |
 | `kProfileLastUsed`, `kProfilesLastActive` | **lock** | P is never the last used profile nor a last active one (read and written), so no start opens a window of P |
 | Ctrl+Shift+M (avatar menu), the app menu's Profile submenu (Add, Manage profiles, Guest, Close profile), `IDC_CLOSE_PROFILE` (would close every Koan window) | **lock** (command policy rows, no patch) | do nothing, hidden |
 | chrome://profile-picker, chrome://settings/manageProfile | **redirect** (BrowserURLHandler) | Koan's Profiles settings, chrome://settings/koan/tabs |
@@ -165,9 +165,12 @@ profiles: ... (#751)". With the flag off none of it runs.
 
 Not here: a P tab's link opened in a new tab (#750: tabs of a Space in its
 profile), navigation capturing of a P tab's link into one of the host's apps
-(#750), P's extensions seeing Koan windows' tabs (#754), session restore of P
+(#750), P's extensions seeing Koan windows' tabs and `tabs.create` with no window of P (#754: upstream's "No current window" stays), session restore of P
 (#752). `FindNormalBrowser(P)` in navigation capturing (a link out of a P app's
 scope) finds no Koan window, so it opens a new one through `Browser::Create()`.
+A link's new window (`kNewWindow`) is Zen's New Blank Window while other windows
+are synced (`WillOpenWindowForNavigation()`, as upstream's path): it has no
+Spaces, so P's tab there has none either.
 
 ## Not in this step
 

@@ -29,17 +29,7 @@ diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/
  #if BUILDFLAG(IS_LINUX)
    auto token = base::nix::GetXdgActivationTokenFromCommandLine(*command_line_);
    if (!token) {
-@@ -365,6 +379,9 @@
-     browser = browser_window;
-   }
-   CHECK(profile_);
-+  // Koan: --profile-directory of a Koan profile: its tabs, in a Space of it
-+  // (koan/browser/ui/views/koan_profile_windows.h).
-+  koan::WillOpenStartupTabs(*command_line_, browser);
- 
-   bool first_tab = true;
-   bool process_headless_commands = headless::ShouldProcessHeadlessCommands();
-@@ -592,6 +609,10 @@
+@@ -592,6 +606,14 @@
          restore_tabbed_browser);
    }
  
@@ -47,6 +37,10 @@ diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/
 +  // (koan_spaces.h).
 +  koan::ScopedCommandLineLinks command_line_links(
 +      result.launch_result == LaunchResult::kWithGivenUrls);
++  // Koan: --profile-directory of a Koan profile: the launch's tabs are its
++  // own, in a Space of it (koan/browser/ui/views/koan_profile_windows.h).
++  base::ScopedClosureRunner koan_profile_tabs =
++      koan::WillOpenStartupTabs(*command_line_);
    BrowserWindowInterface* browser = RestoreOrCreateBrowser(
        tabs, behavior, restore_options, process_startup, is_post_crash_launch);
  

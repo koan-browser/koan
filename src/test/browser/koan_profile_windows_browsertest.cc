@@ -14,14 +14,15 @@
 #include <optional>
 #include <string>
 
+#include "base/functional/bind.h"
 #include "base/run_loop.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
-#include "chrome/browser/extensions/api/tabs/tabs_api.h"
 #include "chrome/browser/extensions/api/tabs/windows_api.h"
+#include "chrome/browser/extensions/browser_window_util.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
@@ -61,6 +62,8 @@
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
+#include "net/test/embedded_test_server/http_request.h"
+#include "net/test/embedded_test_server/http_response.h"
 #include "ui/actions/actions.h"
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
@@ -117,6 +120,13 @@ bool InSpaceOf(content::WebContents* contents, const std::string& dir) {
   const std::optional<KoanWorkspaceController::SpaceInfo> space =
       SpaceOf(contents);
   return space && space->profile == dir;
+}
+
+// Whether `window` has Spaces: Zen's New Blank Window, which a link opened in
+// a new window is while other windows are synced, has none.
+bool HasSpaces(BrowserWindowInterface* window) {
+  KoanWorkspaceController* spaces = GetSpaces(window);
+  return spaces && spaces->IsEnabled();
 }
 
 // The tabs of `profile` in `window`.
@@ -234,8 +244,8 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   EXPECT_EQ(0u, NormalWindows(work));
 }
 
-// kNewWindow with no window: a Koan window of its own, with a Space of the
-// profile.
+// kNewWindow with no window: a Koan window of its own (a New Blank Window, by
+// Zen's rule for a link's new window, or one with a Space of the profile).
 IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
                        NewWindowWithNoWindowIsAKoanWindow) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
@@ -256,7 +266,9 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   EXPECT_EQ(work, contents->GetBrowserContext());
   EXPECT_EQ(0u, NormalWindows(work));
   EXPECT_EQ(2u, NormalWindows());
-  EXPECT_TRUE(base::test::RunUntil([&] { return InSpaceOf(contents, dir); }));
+  if (HasSpaces(params.browser)) {
+    EXPECT_TRUE(base::test::RunUntil([&] { return InSpaceOf(contents, dir); }));
+  }
 }
 
 // chrome::NewEmptyWindow() for the profile (New Window in one of its app
@@ -312,8 +324,12 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   EXPECT_EQ(0u, NormalWindows(work));
 }
 
-// An extension of the profile: tabs.create with no window opens in the Koan
-// window, windows.create makes a Koan window; both tabs are the profile's.
+// An extension of the profile: a tab it opens with no window of its own
+// (GetLastActiveNormalBrowserWithProfile(): runtime.openOptionsPage, a page's
+// window.open, OpenTabHelper) opens in the Koan window; windows.create makes a
+// Koan window. Both tabs are the profile's. (tabs.create with no window of the
+// profile fails upstream with "No current window", as before: the tabs API's
+// windows are #754's.)
 IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
                        ExtensionTabsAndWindowsOpenInItsSpaces) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
@@ -323,17 +339,20 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   scoped_refptr<const extensions::Extension> extension =
       extensions::ExtensionBuilder("Work tabs").Build();
 
-  auto create_tab = base::MakeRefCounted<extensions::TabsCreateFunction>();
-  create_tab->set_extension(extension.get());
-  std::optional<base::Value> tab =
-      extensions::api_test_utils::RunFunctionAndReturnSingleResult(
-          create_tab.get(), R"([{"url": "about:blank"}])", work);
-  ASSERT_TRUE(tab && tab->is_dict());
+  BrowserWindowInterface* found =
+      extensions::browser_window_util::GetLastActiveNormalBrowserWithProfile(
+          *work, /*include_incognito_or_parent=*/false);
+  EXPECT_EQ(browser(), found);
+  ASSERT_TRUE(found);
+  NavigateParams open_tab(found, GURL("about:blank"), ui::PAGE_TRANSITION_LINK);
+  open_tab.disposition = WindowOpenDisposition::kNewForegroundTab;
+  Navigate(&open_tab);
+  ASSERT_TRUE(open_tab.navigated_or_inserted_contents);
+  EXPECT_EQ(work, open_tab.navigated_or_inserted_contents->GetBrowserContext());
+  EXPECT_TRUE(InSpaceOf(open_tab.navigated_or_inserted_contents, dir));
   EXPECT_EQ(0u, NormalWindows(work));
   EXPECT_EQ(1u, NormalWindows());
   EXPECT_EQ(1, TabsOf(browser(), work));
-  EXPECT_EQ(extensions::ExtensionTabUtil::GetWindowId(browser()),
-            tab->GetDict().FindInt("windowId"));
 
   auto create_window =
       base::MakeRefCounted<extensions::WindowsCreateFunction>();
@@ -380,7 +399,9 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   ASSERT_TRUE(linked);
   EXPECT_EQ(work, linked->GetBrowserContext());
   EXPECT_EQ(0u, NormalWindows(work));
-  EXPECT_TRUE(base::test::RunUntil([&] { return InSpaceOf(linked, dir); }));
+  if (HasSpaces(params.browser)) {
+    EXPECT_TRUE(base::test::RunUntil([&] { return InSpaceOf(linked, dir); }));
+  }
 }
 
 // Browser::Create() itself: a normal window of the profile is a Koan window;
@@ -490,6 +511,15 @@ class KoanProfileWindowsAppBrowserTest : public KoanProfileWindowsBrowserTest {
 
 IN_PROC_BROWSER_TEST_F(KoanProfileWindowsAppBrowserTest,
                        OpenInAppAndBackOnATabOfTheProfile) {
+  // Every path is the app's page (the test data isn't needed).
+  embedded_test_server()->RegisterRequestHandler(base::BindRepeating(
+      [](const net::test_server::HttpRequest&)
+          -> std::unique_ptr<net::test_server::HttpResponse> {
+        auto response = std::make_unique<net::test_server::BasicHttpResponse>();
+        response->set_content_type("text/html");
+        response->set_content("<!doctype html><title>Work app</title>");
+        return response;
+      }));
   ASSERT_TRUE(embedded_test_server()->Start());
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
   std::string dir;

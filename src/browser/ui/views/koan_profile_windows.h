@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "base/files/file_path.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/weak_ptr.h"
 #include "ui/base/page_transition_types.h"
 
@@ -101,12 +102,14 @@ bool PrepareReparentAcrossProfiles(BrowserWindowInterface* source,
 base::FilePath StartupProfileDirectory(const base::CommandLine& command_line,
                                        const base::FilePath& dir);
 
-// StartupBrowserCreatorImpl::OpenTabsInBrowser()
-// (startup_browser_creator_impl.cc.patch): with --profile-directory naming a
-// Koan profile, the tabs the launch opens in `browser` are that profile's, in
-// a Space of it.
-void WillOpenStartupTabs(const base::CommandLine& command_line,
-                         BrowserWindowInterface* browser);
+// StartupBrowserCreatorImpl::DetermineURLsAndLaunch()
+// (startup_browser_creator_impl.cc.patch), around RestoreOrCreateBrowser():
+// with --profile-directory naming a Koan profile, the new tabs the launch
+// opens in a Koan window (its URLs, from OpenTabsInBrowser() or appended by a
+// session restore) are that profile's, in a Space of it. Keep the result
+// until the launch's window is filled.
+[[nodiscard]] base::ScopedClosureRunner WillOpenStartupTabs(
+    const base::CommandLine& command_line);
 
 }  // namespace koan
 
