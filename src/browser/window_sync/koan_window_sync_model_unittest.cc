@@ -431,8 +431,8 @@ TEST(WindowSyncModelTest, RoundTripsThroughPrefs) {
 // saved as before (no "profile" key).
 TEST(WindowSyncModelTest, RealProfileRoundTripsOnlyWhenSet) {
   WindowSyncModel model;
-  model.SetSpaces({{.id = "a", .name = u"Work", .profile = "Profile 1"},
-                   Space("b")});
+  model.SetSpaces(
+      {{.id = "a", .name = u"Work", .profile = "Profile 1"}, Space("b")});
   const base::DictValue saved = model.ToValue();
   const base::ListValue* spaces = saved.FindList("spaces");
   ASSERT_TRUE(spaces);

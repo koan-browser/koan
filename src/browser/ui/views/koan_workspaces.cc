@@ -995,13 +995,12 @@ void KoanWorkspaceController::CreateSpace(const std::u16string& name,
   if (!tab) {
     return;
   }
-  CreateSpaceFromTabs(
-      {tab_strip_model()->GetIndexOfTab(tab)},
-      {.name = name,
-       .icon = icon,
-       .theme = theme,
-       .container = container,
-       .profile = profile});
+  CreateSpaceFromTabs({tab_strip_model()->GetIndexOfTab(tab)},
+                      {.name = name,
+                       .icon = icon,
+                       .theme = theme,
+                       .container = container,
+                       .profile = profile});
   // Its empty tab, made before the Space had its container, moves into it
   // now, not with the next update: a tab opened or a link dropped on the
   // empty tab in between would load in another partition (#543).
@@ -2452,8 +2451,8 @@ bool KoanWorkspaceController::RecreateStoredSpaces(
                   .theme = {.stored = theme ? *theme : std::string()},
                   .container =
                       SpaceContainerIfListed(profile, stored_profile.container),
-                  .profile =
-                      real_profiles::SpaceProfileIfListed(stored_profile.profile)},
+                  .profile = real_profiles::SpaceProfileIfListed(
+                      stored_profile.profile)},
         dict->FindBool("active").value_or(false));
     // Its id (none in an entry stored before Spaces had ids; a duplicate in
     // a hand-edited pref is dropped).
