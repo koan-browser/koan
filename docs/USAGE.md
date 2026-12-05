@@ -911,7 +911,7 @@ belongs to a Space, and new tabs open in the active one.
   bookmarks (from then on each keeps its own). Its Spaces, Essentials, open
   tabs, synced windows and closed tabs then use the new profile. A profile
   with a proxy of its own (Space proxies, SSH tunnels) stays as it was: real
-  profiles have no proxy setting yet. It happens once; if Koan is stopped in
+  profiles have no proxy setting yet (#795). It happens once; if Koan is stopped in
   the middle it carries on at the next start, and if a step fails
   everything is put back and your profiles keep working as before (Koan
   tries again at the next two starts). Turning the flag off again doesn't

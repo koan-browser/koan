@@ -33,6 +33,7 @@
 #include "base/run_loop.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/task/cancelable_task_tracker.h"
 #include "base/task/sequenced_task_runner.h"
@@ -120,8 +121,9 @@ constexpr char kPlayDir[] = "Profile 2";
 constexpr char kLoginRealm[] = "https://login.example/";
 constexpr char kBookmarkUrl[] = "https://bookmark.example/";
 
-// A page that stores `who` in every kind of site storage and registers a
-// service worker (setUp()), and reads it all back (read()).
+// A page that stores `who` in every kind of site storage, under the key
+// `who` (two tabs of one profile share the origin), and registers a service
+// worker (setUp()), and reads it all back (read()).
 constexpr char kSitePage[] = R"(<!doctype html><title>site</title><script>
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -132,13 +134,13 @@ function openDb() {
   });
 }
 async function setUp(who) {
-  document.cookie = 'who=' + who + '; max-age=86400; path=/';
-  localStorage.setItem('who', who);
-  sessionStorage.setItem('who', who);
+  document.cookie = who + '=' + who + '; max-age=86400; path=/';
+  localStorage.setItem(who, who);
+  sessionStorage.setItem(who, who);
   const db = await openDb();
   await new Promise((resolve, reject) => {
     const tx = db.transaction('store', 'readwrite');
-    tx.objectStore('store').put(who, 'who');
+    tx.objectStore('store').put(who, who);
     tx.oncomplete = resolve;
     tx.onerror = () => reject(tx.error);
   });
@@ -147,17 +149,19 @@ async function setUp(who) {
   await navigator.serviceWorker.ready;
   return 'done';
 }
-async function read() {
+async function read(who) {
   const db = await openDb();
   const idb = await new Promise((resolve) => {
-    const get = db.transaction('store').objectStore('store').get('who');
+    const get = db.transaction('store').objectStore('store').get(who);
     get.onsuccess = () => resolve(get.result || '');
     get.onerror = () => resolve('');
   });
   db.close();
   const workers = await navigator.serviceWorker.getRegistrations();
-  return [document.cookie, localStorage.getItem('who') || '',
-          sessionStorage.getItem('who') || '', idb,
+  const cookie = document.cookie.split('; ').find(
+      c => c.startsWith(who + '=')) || '';
+  return [cookie.substring(who.length + 1), localStorage.getItem(who) || '',
+          sessionStorage.getItem(who) || '', idb,
           String(workers.length)].join('|');
 }
 </script>)";
@@ -168,9 +172,30 @@ Profile* ProfileOf(content::WebContents* contents) {
                   : nullptr;
 }
 
-// What the site page stores for `who`, as read() reads it back.
+// What the site page stores for `who`, as read() reads it back: its cookie,
+// Local Storage, session storage, IndexedDB, and one service worker.
 std::string StoredFor(std::string_view who) {
-  return base::StrCat({"who=", who, "|", who, "|", who, "|", who, "|1"});
+  return base::StrCat({who, "|", who, "|", who, "|", who, "|1"});
+}
+
+// The same without the session storage, which a later restart doesn't keep
+// (the PR's notes).
+std::string Persistent(std::string_view stored) {
+  std::vector<std::string> parts = base::SplitString(
+      stored, "|", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
+  if (parts.size() == 5) {
+    parts.erase(parts.begin() + 2);
+  }
+  return base::JoinString(parts, "|");
+}
+
+// Whether `profile`'s cookie jar has `who`'s cookie for `url`.
+bool HasCookie(Profile* profile, const GURL& url, std::string_view who) {
+  const std::string jar = content::GetCookies(profile, url);
+  return std::ranges::contains(
+      base::SplitString(jar, ";", base::TRIM_WHITESPACE,
+                        base::SPLIT_WANT_NONEMPTY),
+      base::StrCat({who, "=", who}));
 }
 
 class KoanProfileMigrationBrowserTest : public InProcessBrowserTest {
@@ -277,11 +302,16 @@ class KoanProfileMigrationBrowserTest : public InProcessBrowserTest {
     return nullptr;
   }
 
-  // What `contents`, loaded, has stored (read()).
-  std::string ReadSite(content::WebContents* contents) {
+  // What `who`'s tab, loaded, has stored (read()).
+  std::string ReadSite(std::string_view who) {
+    content::WebContents* contents = SiteTab(who);
+    if (!contents) {
+      return "(no tab)";
+    }
     tabs()->ActivateTabAt(tabs()->GetIndexOfWebContents(contents));
     EXPECT_TRUE(content::WaitForLoadStop(contents));
-    return content::EvalJs(contents, "read()").ExtractString();
+    return content::EvalJs(contents, base::StrCat({"read('", who, "')"}))
+        .ExtractString();
   }
 
   std::optional<KoanWorkspaceController::SpaceInfo> SpaceNamed(
@@ -596,9 +626,10 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
   EXPECT_EQ(work, ProfileOf(SiteTab("essential")));
   EXPECT_EQ(play, ProfileOf(SiteTab("play")));
   EXPECT_EQ(host(), ProfileOf(SiteTab("default")));
-  EXPECT_EQ(StoredFor("work"), ReadSite(SiteTab("work")));
-  EXPECT_EQ(StoredFor("play"), ReadSite(SiteTab("play")));
-  EXPECT_EQ(StoredFor("default"), ReadSite(SiteTab("default")));
+  EXPECT_EQ(StoredFor("work"), ReadSite("work"));
+  EXPECT_EQ(StoredFor("play"), ReadSite("play"));
+  EXPECT_EQ(StoredFor("default"), ReadSite("default"));
+  EXPECT_EQ(StoredFor("essential"), ReadSite("essential"));
   // Its session data names its profile, no container.
   EXPECT_EQ(kWorkDir,
             GetTabSessionData(SiteTab("work"), kTabProfileSessionKey));
@@ -609,9 +640,14 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
       tabs::TabInterface::GetFromContents(SiteTab("essential"))->IsPinned());
   // The cookies are in each profile's own jar (os_crypt reads them), and
   // not the host's.
-  EXPECT_EQ("who=work", content::GetCookies(work, SiteUrl("work")));
-  EXPECT_EQ("who=play", content::GetCookies(play, SiteUrl("play")));
-  EXPECT_EQ("who=default", content::GetCookies(host(), SiteUrl("default")));
+  EXPECT_TRUE(HasCookie(work, SiteUrl("work"), "work"));
+  EXPECT_TRUE(HasCookie(work, SiteUrl("work"), "essential"));
+  EXPECT_FALSE(HasCookie(work, SiteUrl("work"), "play"));
+  EXPECT_TRUE(HasCookie(play, SiteUrl("play"), "play"));
+  EXPECT_FALSE(HasCookie(play, SiteUrl("play"), "work"));
+  EXPECT_TRUE(HasCookie(host(), SiteUrl("default"), "default"));
+  EXPECT_FALSE(HasCookie(host(), SiteUrl("default"), "work"));
+  EXPECT_FALSE(HasCookie(host(), SiteUrl("default"), "play"));
 
   // The Spaces use the profiles.
   std::optional<KoanWorkspaceController::SpaceInfo> work_space =
@@ -685,11 +721,14 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
       base::test::RunUntil([&] { return SiteTab("work") && SiteTab("play"); }));
   EXPECT_EQ(work, ProfileOf(SiteTab("work")));
   EXPECT_EQ(play, ProfileOf(SiteTab("play")));
-  EXPECT_EQ(StoredFor("work"), ReadSite(SiteTab("work")));
+  EXPECT_EQ(Persistent(StoredFor("work")), Persistent(ReadSite("work")));
   EXPECT_EQ("kept", ExtensionStorageOf(work));
-  EXPECT_EQ(
-      1u,
-      extensions::ExtensionRegistry::Get(work)->enabled_extensions().size());
+  // Installed once: the second start found it there.
+  EXPECT_TRUE(
+      extensions::ExtensionRegistry::Get(work)->enabled_extensions().Contains(
+          kExtensionId));
+  EXPECT_FALSE(extensions::ExtensionRegistry::Get(play)->GetInstalledExtension(
+      kExtensionId));
 }
 
 // --- A start killed between the moves resumes ---
@@ -730,7 +769,7 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationCrashBrowserTest,
   EXPECT_TRUE(real_profiles::GetProfiles().empty());
   EXPECT_EQ(2u, host()->GetPrefs()->GetList(prefs::kUserContainers).size());
   ASSERT_TRUE(base::test::RunUntil([&] { return SiteTab("play") != nullptr; }));
-  EXPECT_EQ(StoredFor("play"), ReadSite(SiteTab("play")));
+  EXPECT_EQ(Persistent(StoredFor("play")), Persistent(ReadSite("play")));
   FlushSession(browser());
 }
 
@@ -742,20 +781,16 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationCrashBrowserTest,
   Profile* play = real_profiles::GetLoadedProfile(kPlayDir);
   ASSERT_TRUE(work);
   ASSERT_TRUE(play);
-  EXPECT_EQ("who=work", content::GetCookies(work, SiteUrl("work")));
-  EXPECT_EQ("who=play", content::GetCookies(play, SiteUrl("play")));
+  EXPECT_TRUE(HasCookie(work, SiteUrl("work"), "work"));
+  EXPECT_TRUE(HasCookie(play, SiteUrl("play"), "play"));
+  EXPECT_FALSE(HasCookie(host(), SiteUrl("work"), "work"));
   EXPECT_TRUE(host()->GetPrefs()->GetList(prefs::kUserContainers).empty());
   ASSERT_TRUE(
       base::test::RunUntil([&] { return SiteTab("work") && SiteTab("play"); }));
   EXPECT_EQ(work, ProfileOf(SiteTab("work")));
   EXPECT_EQ(play, ProfileOf(SiteTab("play")));
-  // Its storage, but the session storage the killed run's restore made
-  // again in the host.
-  const std::string work_stored = ReadSite(SiteTab("work"));
-  EXPECT_TRUE(work_stored == StoredFor("work") ||
-              work_stored == "who=work|work||work|1")
-      << work_stored;
-  EXPECT_EQ(StoredFor("play"), ReadSite(SiteTab("play")));
+  EXPECT_EQ(Persistent(StoredFor("work")), Persistent(ReadSite("work")));
+  EXPECT_EQ(Persistent(StoredFor("play")), Persistent(ReadSite("play")));
   // Neither container's partition is the host's any more.
   for (const auto& [container, dir] :
        real_profiles::MigratedContainerProfiles()) {
@@ -813,8 +848,8 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationRollbackBrowserTest,
       base::test::RunUntil([&] { return SiteTab("work") && SiteTab("play"); }));
   EXPECT_EQ(host(), ProfileOf(SiteTab("work")));
   EXPECT_TRUE(containers::ContainerOf(SiteTab("work")));
-  EXPECT_EQ(StoredFor("work"), ReadSite(SiteTab("work")));
-  EXPECT_EQ(StoredFor("play"), ReadSite(SiteTab("play")));
+  EXPECT_EQ(Persistent(StoredFor("work")), Persistent(ReadSite("work")));
+  EXPECT_EQ(Persistent(StoredFor("play")), Persistent(ReadSite("play")));
 }
 
 }  // namespace

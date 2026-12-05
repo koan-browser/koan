@@ -438,7 +438,7 @@ file open, and the UI thread may block):
    its Chrome Web Store extensions that are on (#645's `ReadExtensions()`)
    and whether Koan's uBlock Origin is on. A container with a proxy of its
    own (#445, an SSH tunnel #470) is **kept** as a container: a real profile
-   has no per-profile proxy setting yet (#759), and moving it would send its
+   has no per-profile proxy setting yet (#795), and moving it would send its
    traffic outside the proxy.
 2. Pick a folder per container with `ProfileManager::
    GenerateNextProfileDirectoryPath()` (as `CreateMultiProfileAsync()`;
