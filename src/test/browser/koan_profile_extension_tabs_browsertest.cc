@@ -18,6 +18,7 @@
 #include <tuple>
 #include <vector>
 
+#include "base/run_loop.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/test/run_until.h"
@@ -27,6 +28,7 @@
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/browser_window.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
@@ -66,7 +68,8 @@ constexpr char kManifest[] = R"({
   "manifest_version": 3,
   "permissions": ["tabs", "scripting", "webNavigation", "tabGroups"],
   "host_permissions": ["<all_urls>"],
-  "background": {"service_worker": "background.js"}
+  "background": {"service_worker": "background.js"},
+  "action": {"default_popup": "popup.html"}
 })";
 constexpr char kBackground[] = R"(
   self.created = [];
@@ -135,6 +138,7 @@ class KoanProfileExtensionTabsBrowserTest : public InProcessBrowserTest {
     // The same extension in both profiles.
     dir_.WriteManifest(kManifest);
     dir_.WriteFile(FILE_PATH_LITERAL("background.js"), kBackground);
+    dir_.WriteFile(FILE_PATH_LITERAL("popup.html"), "<title>Popup</title>");
     ASSERT_NO_FATAL_FAILURE(LoadExtensionInto(host()));
     ASSERT_NO_FATAL_FAILURE(LoadExtensionInto(work()));
   }
@@ -550,6 +554,28 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
   EXPECT_EQ("error: " + std::string(kSharedWindowError),
             Call(work(), "chrome.windows.remove(" + new_window_id + ")"));
   EXPECT_EQ(windows + 1, Windows().size());
+}
+
+// chrome.action.openPopup() from Work's background finds the Koan window
+// (#753 left it "no active window"), by default and by its id.
+IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
+                       OpenPopupFindsTheKoanWindow) {
+  ASSERT_NO_FATAL_FAILURE(OpenTabsInBothSpaces());
+  browser()->GetWindow()->Activate();
+  base::RunLoop().RunUntilIdle();
+  const bool active = browser()->GetWindow()->IsActive();
+  for (const std::string& call :
+       {std::string("chrome.action.openPopup()"),
+        "chrome.action.openPopup({windowId: " + WindowId() + "})"}) {
+    SCOPED_TRACE(call);
+    const std::string result = Call(work(), call, "() => 'opened'");
+    EXPECT_NE("error: Could not find an active browser window.", result);
+    EXPECT_EQ(std::string::npos, result.find("No window with id")) << result;
+    // (The first popup may take the focus from the window for the second.)
+    if (active && call == "chrome.action.openPopup()") {
+      EXPECT_EQ("opened", result);
+    }
+  }
 }
 
 // tabGroups: each extension sees the Spaces of its own profile only.

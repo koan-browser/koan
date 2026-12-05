@@ -1,15 +1,27 @@
 diff --git a/chrome/browser/extensions/api/extension_action/extension_action_api.cc b/chrome/browser/extensions/api/extension_action/extension_action_api.cc
+index 6a06fde..c0f7240 100644
 --- a/chrome/browser/extensions/api/extension_action/extension_action_api.cc
 +++ b/chrome/browser/extensions/api/extension_action/extension_action_api.cc
-@@ -46,6 +46,7 @@
+@@ -46,6 +46,8 @@
  #include "extensions/common/image_util.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/mojom/view_type.mojom.h"
 +#include "koan/browser/ui/views/koan_extensions_hooks.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
  #include "third_party/skia/include/core/SkBitmap.h"
  #include "ui/base/base_window.h"
  #include "ui/gfx/image/image.h"
-@@ -124,6 +125,11 @@
+@@ -114,6 +116,9 @@ BrowserWindowInterface* FindActiveBrowserWindow(Profile& profile,
+   BrowserWindowInterface* browser = GetLastActiveBrowserWithProfile(
+       profile,
+       /*include_incognito_or_parent=*/check_incognito_profile);
++  // Koan: or a Koan window, which holds a Koan profile's tabs
++  // (koan_profile_extension_tabs.h).
++  browser = koan::LastActiveWindowForExtensionsOf(&profile, browser);
+   return browser && browser->GetWindow()->IsActive() ? browser : nullptr;
+ }
+ 
+@@ -124,6 +129,11 @@ bool HasPopupOnActiveTab(BrowserWindowInterface& browser,
                           const Extension& extension) {
    content::WebContents* web_contents =
        TabListInterface::From(&browser)->GetActiveTab()->GetContents();
@@ -21,3 +33,19 @@ diff --git a/chrome/browser/extensions/api/extension_action/extension_action_api
    ExtensionAction* extension_action =
        ExtensionActionManager::Get(browser_context)
            ->GetExtensionAction(extension);
+@@ -546,9 +556,13 @@ ExtensionFunction::ResponseAction ActionOpenPopupFunction::Run() {
+     }
+   } else {
+     std::string error;
++    // Koan: or a Koan window (koan_profile_extension_tabs.h).
+     WindowController* controller =
+-        ExtensionTabUtil::GetControllerInProfileWithId(
+-            profile, window_id, include_incognito_information(), &error);
++        koan::FindWindowForExtensionsOf(profile, window_id);
++    if (!controller) {
++      controller = ExtensionTabUtil::GetControllerInProfileWithId(
++          profile, window_id, include_incognito_information(), &error);
++    }
+     if (!controller) {
+       return RespondNow(Error(std::move(error)));
+     }
