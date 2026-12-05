@@ -35,6 +35,7 @@
 #include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/profiles/profile_avatar_icon_util.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/sessions/exit_type_service.h"
 #include "chrome/common/chrome_constants.h"
 #include "chrome/common/chrome_paths_internal.h"
 #include "chrome/common/chrome_switches.h"
@@ -308,6 +309,7 @@ void MarkDone() {
     ScopedDictPrefUpdate update(LocalState(), prefs::kProfileMigration);
     update->Set(migration::kVersionKey, migration::kVersion);
     update->Remove(migration::kFailedAttemptsKey);
+    update->Remove(migration::kHistoryCopiedKey);
   }
   LocalState()->CommitPendingWrite();
 }
@@ -334,6 +336,39 @@ void MapHostPrefs(PrefService* prefs, const ContainerProfiles& migrated) {
 }
 
 // --- History ---
+
+// Queues the deletion of the host's visits of `container` (#477's deletion
+// of a removed profile's history, koan::ResumeForgettingSpaceProfiles():
+// from a window, once the session is restored, and again at each start
+// until none is left).
+void ForgetHostHistory(Profile* host, std::string_view container) {
+  ScopedListPrefUpdate update(host->GetPrefs(),
+                              prefs::kDeletedContainersHistory);
+  const base::Value value(container);
+  if (!std::ranges::contains(*update, value)) {
+    update->Append(value.Clone());
+  }
+}
+
+// The host's visits whose copy a run before this one made, when that run
+// ended as it should (each history database writes everything as it shuts
+// down): queued now, before the windows, so the first one deletes them.
+// After a crash the copy is checked first (Finisher::OnVisitsCopied()).
+void ForgetCopiedHostHistory(Profile* host) {
+  if (ExitTypeService::GetLastSessionExitType(host) == ExitType::kCrashed) {
+    return;
+  }
+  const base::ListValue* copied =
+      MigrationPref().FindList(migration::kHistoryCopiedKey);
+  if (!copied) {
+    return;
+  }
+  for (const base::Value& container : *copied) {
+    if (container.is_string()) {
+      ForgetHostHistory(host, container.GetString());
+    }
+  }
+}
 
 struct Visit {
   GURL url;
@@ -623,17 +658,21 @@ class Finisher {
   // restored, and again at each start until none is left.
   void OnVisitsCopied(size_t index, CopyResult result) {
     if (result == CopyResult::kCopiedNow) {
+      // The next start, after this one ends, queues the host's deletion
+      // before its windows (FinishContainerMigration()).
+      ScopedDictPrefUpdate update(LocalState(), prefs::kProfileMigration);
+      base::ListValue* copied =
+          update->EnsureList(migration::kHistoryCopiedKey);
+      const base::Value container(entries_[index].container.container);
+      if (!std::ranges::contains(*copied, container)) {
+        copied->Append(container.Clone());
+      }
       again_ = true;
       StepDone();
       return;
     }
     if (Profile* host = host_.get()) {
-      ScopedListPrefUpdate update(host->GetPrefs(),
-                                  prefs::kDeletedContainersHistory);
-      const base::Value container(entries_[index].container.container);
-      if (!std::ranges::contains(*update, container)) {
-        update->Append(container.Clone());
-      }
+      ForgetHostHistory(host, entries_[index].container.container);
     }
     StepDone();
   }
@@ -838,6 +877,7 @@ bool FinishContainerMigration(Profile* host) {
   }
   MapHostPrefs(host->GetPrefs(),
                migration::MigratedContainers(MigrationPref()));
+  ForgetCopiedHostHistory(host);
   CurrentFinisher() = std::make_unique<Finisher>(host, user_data_dir, *journal);
   CurrentFinisher()->Start();
   return true;

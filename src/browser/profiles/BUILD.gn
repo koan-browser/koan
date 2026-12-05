@@ -84,6 +84,7 @@ source_set("profiles") {
     "//chrome/browser/profiles:profile_manager",
     "//chrome/browser/profiles:profile_util",
     "//chrome/browser/profiles/keep_alive",
+    "//chrome/browser/sessions",
     "//chrome/common:constants",
     "//components/bookmarks/common",
     "//components/history/core/browser",

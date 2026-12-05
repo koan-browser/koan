@@ -479,11 +479,13 @@ restore**, at each start until done:
   (#474) are added to the profile's history with `HistoryBackend::AddPage()`
   (time, transition, title, hidden; tagged as before, which also marks them
   as copied: a profile with a visit of the tag is never copied into again).
-  A history database writes a change some seconds later, so the host's
-  visits go only at a later start that finds the copy in the profile: then
-  the container joins the host's `koan.containers.deleted_history`, and
-  #477's deletion removes them from Default from a window once the session
-  is restored, again at each start until none is left. (So the migration is
+  A history database writes a change some seconds later (and everything as
+  it shuts down), so the host's visits go only at a later start: if the run
+  that copied ended as it should (`ExitTypeService`, not crashed), the
+  container joins the host's `koan.containers.deleted_history` before the
+  windows open; after a crash, once the copy is found in the profile. #477's
+  deletion then removes them from Default from a window once the session is
+  restored, again at each start until none is left. (So the migration is
   done at the second start with the flag.) The extensions on in it go
   through #645's `WriteExtensions()` (Chrome Web Store download, silent
   store install, its state and pin as the host has them); one the store

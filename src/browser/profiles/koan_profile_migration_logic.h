@@ -37,6 +37,9 @@ inline constexpr int kMaxFailedAttempts = 3;
 inline constexpr char kVersionKey[] = "version";
 inline constexpr char kContainersKey[] = "containers";
 inline constexpr char kFailedAttemptsKey[] = "failed_attempts";
+// The containers whose history a run copied into their profile (Serialize()d):
+// the next start queues the host's deletion of it.
+inline constexpr char kHistoryCopiedKey[] = "history_copied";
 
 // The keys of a tab's Koan session data (koan_session_data.h) this rewrites:
 // the tab's container (containers::kContainerSessionKey) and real profile
