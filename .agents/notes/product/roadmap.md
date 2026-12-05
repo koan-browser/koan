@@ -10,12 +10,16 @@ feature gets designed again from what it is for, and the current build is only e
 2. **The base**: plain Chromium following Stable, plus picked patches from ungoogled-chromium and Helium
    ([decision](../decisions/2026-12-05-chromium-base-picked-patches.md), [research](../research/helium-base.md)).
    Helium as a whole base was decided and then dropped the same day once the shell went Webium.
-   - [ ] Choose the patches to pick (privacy, Manifest V2, uBlock Origin), each with a reason; none may break Widevine:
-     shortlist and recommendation ready, owner to choose ([research](../research/base-picked-patches.md))
+   - [x] Choose the patches to pick ([research](../research/base-picked-patches.md),
+     [owner](../decisions/2026-12-06-owner-answers-shell-base.md)): ungoogled's `extensions-manifestv2` and
+     `disable-gaia`, picked unchanged. Later candidates in the research (navigation source param, popups to tabs,
+     search engine collection, fingerprinting noise) not taken
    - [x] Measure what the build at the pin sends (net log, fresh profile) before picking; config before patches
      ([finding](../findings/base-network-traffic-2026-12-06.md)); network time, AI Mode eligibility and the new tab
-     page's Google bar off by feature override. Open for the owner: ListAccounts, doodle, suggest/prefetch,
-     spellcheck download, unneeded components
+     page's Google bar off by feature override. Then: no ListAccounts (disable-gaia), Brave Search by default, no new
+     tab page (`about:blank`), unneeded components cut; nothing goes to `www.google.com` on a fresh profile
+   - [ ] uBlock Origin bundled into each profile on the new base (MV2 runs; [ublock](../features/ublock.md))
+   - [ ] Shell: URL bar placeholder names the search engine, a blank tab reads "New Tab" ([url-bar](../features/url-bar.md))
    - [x] Safe Browsing off; password and autofill saving off by default ([decision](../decisions/2026-12-05-safe-browsing-passwords-off.md))
    - [ ] Widevine on the new base, with a VMP signature so Netflix plays on the Mac ([#483](https://github.com/koan-browser/koan/issues/483))
 3. **The shell** (the browser's "chrome" around web content), split into layers so it is fast to iterate on, without

@@ -5,7 +5,7 @@ description: Shortlist of ungoogled-chromium and Helium patches for Koan's M159 
 
 # Picked patches for the M159 base: shortlist
 
-> Date: 2026-12-06 · Status: research, recommendation for the owner, nothing picked yet
+> Date: 2026-12-06 · Status: research; owner picked `extensions-manifestv2` and `disable-gaia` the same day ([answers](../decisions/2026-12-06-owner-answers-shell-base.md)), both now in `patches/` unchanged
 
 Input to the roadmap's "choose the patches to pick" ([roadmap](../product/roadmap.md),
 [decision](../decisions/2026-12-05-chromium-base-picked-patches.md), earlier

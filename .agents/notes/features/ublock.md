@@ -1,10 +1,16 @@
 # Ad blocking: built-in uBlock Origin and Manifest V2
 
-> Status: built (Mac pass pending, [#485](https://github.com/koan-browser/koan/issues/485)) · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: built (Mac pass pending, [#485](https://github.com/koan-browser/koan/issues/485)) · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ublock/`, `src/third_party/ublock/`, `patches/extensions/browser/manifest_v2_util.cc.patch`, `patches/extensions/common/extension.cc.patch`, `patches/chrome/browser/extensions/extension_service.cc.patch`, `patches/chrome/browser/extensions/extension_safety_check_utils.cc.patch`
 > Related: [importer](importer.md), [space-profiles](../upstream/space-containers.md), [updates](updates.md), [upstream audit](../upstream/manifest-v2-ublock.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
 > The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+
+**New base (clean M159, 2026-12-06):** Manifest V2 comes from ungoogled-chromium's `extensions-manifestv2` patch,
+picked unchanged (four files; row in `docs/REBASE.md`), not the hook below. Verified: uBlock Origin 1.77.4's MV2
+release loads unpacked, enabled, no deprecation warning, and blocks
+([finding](../findings/base-network-traffic-2026-12-06.md)). Not yet on the new base: bundling uBO into each profile
+(everything under Tech except MV2), the kill-switch features, the browser tests.
 
 Every Koan profile gets uBlock Origin (gorhill's full MV2 release, unmodified), on from the first start, and
 Manifest V2 extensions keep installing and running. Upstream Chromium has removed MV2; Koan keeps it, as Helium
@@ -94,6 +100,7 @@ Tests:
 - 2026-11-30: install once per profile, never reinstall after removal, updates keep "off", never downgrade ([#651](https://github.com/koan-browser/koan/pull/651)).
 - 2026-11-30: Safety Hub off-store warning skipped only for Koan's uBO and store-installed MV2, not by turning `kSafetyHubExtensionsOffStoreTrigger` off globally (review on [#651](https://github.com/koan-browser/koan/pull/651)).
 - 2026-11-30: not on in Incognito by default, no Settings row; left as follow-ups ([#643](https://github.com/koan-browser/koan/issues/643)).
+- 2026-12-06: new base takes ungoogled-chromium's `extensions-manifestv2` unchanged instead of the one-line hook (owner, [answers](../decisions/2026-12-06-owner-answers-shell-base.md)).
 - 2026-11-30: import maps Web Store and Helium uBO onto Koan's, with settings ([#645](https://github.com/koan-browser/koan/issues/645), [#652](https://github.com/koan-browser/koan/pull/652)).
 
 ## Open questions

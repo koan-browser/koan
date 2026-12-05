@@ -21,3 +21,12 @@ Answers to the questions the four agents of 2026-12-06 left open.
 - **Kept as is:** prefetch of the top suggestion, the spellcheck dictionary download.
 - **No new tab page:** Koan has none (Ctrl+T opens the floating URL bar); wherever a blank page is needed it is
   `about:blank`, so nothing fetches the Google new tab page or its doodle.
+- **Components cut** for fresh profiles: Optimization Guide (models and hints), OnDeviceHeadSuggest, Actor Safety
+  Lists, Amount Extraction, Zxcvbn, WASM TTS. **Kept:** Crowd Deny, File Type Policies, MEI Preload, and everything
+  Widevine needs (the component updater itself, CRLSet, PKI Metadata, Origin Trials, Hyphenation, Subresource Filter,
+  Safety Tips, Certificate Error Assistant, Captcha Providers, Trust Token Key Commitments).
+
+Done 2026-12-06 (measured in the [finding](../findings/base-network-traffic-2026-12-06.md); patch rows in
+[docs/REBASE.md](../../../docs/REBASE.md)): both ungoogled patches picked unchanged; Brave and `about:blank` as
+profile pref defaults; the cut components by feature overrides where one exists, otherwise by a filter on the
+component updater (`src/browser/koan_component_filter.cc`).

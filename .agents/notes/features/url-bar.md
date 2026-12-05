@@ -1,10 +1,19 @@
 # URL bar and new tab page
 
-> Status: built (several rows still "pending the Mac pass" in ZEN_PARITY) · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: built (several rows still "pending the Mac pass" in ZEN_PARITY) · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_url_bar*`, `koan_url_pill_buttons.h`, `koan_omnibox_*`, `koan_zero_suggest.*`, `koan_history_matches.*`, `koan_blank_page.*`, `src/browser/omnibox/koan_omnibox_hooks.h`, `src/browser/koan_new_tab_page.*`, `src/browser/ui/webui/koan_new_tab_ui.*`
 > Related: [command-palette](command-palette.md), [shortcuts](shortcuts.md), [sidebar-tabs](sidebar-tabs.md), [compact-mode](compact-mode.md), [glance](glance.md), [split-view](split-view.md), [quick-window](quick-window.md), [space-profiles](../upstream/space-containers.md), [themes-look](themes-look.md), [settings](settings.md), [upstream audit §2](../upstream/tab-groups-omnibox-fullscreen.md), [omnibox lockdown](../upstream/omnibox-lockdown.md), [trailing space](../upstream/omnibox-trailing-space.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
 > The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+
+**New base (clean M159, 2026-12-06):** Brave Search is the default search engine with its suggestions, and there is
+no new tab page: chrome://newtab is `about:blank`. Both are profile pref defaults in
+`src/browser/koan_privacy_defaults.cc` (`default_search_provider_data.template_url_data` from Chromium's own Brave
+entry, `newtab_page_location` = `about:blank`, the NewTabPageLocation policy's pref); GN `choice_screen_in_chrome =
+false` keeps Chromium's EEA choice screen away. Incognito keeps Chromium's local Incognito page. Measured in the
+[finding](../findings/base-network-traffic-2026-12-06.md). Shell gaps: the URL bar's placeholder still reads "Search
+Google or type a URL" (`SearchboxHandler`'s static `IDS_GOOGLE_SEARCH_BOX_EMPTY_HINT_MD`), and a blank tab's row reads
+"chrome://newtab".
 
 Zen's URL bar on top of Chromium's real omnibox: the address is edited over the sidebar's URL pill or in a floating
 card centred on the window; ⌘T opens the bar instead of a tab; the empty bar lists open tabs and top sites with no
@@ -135,6 +144,8 @@ Tests:
 - Behaviour guards: O15 `LOG(ERROR)` if the WebUI / AI Mode popup comes back (grepped by harness).
 
 ## Decisions
+
+- 2026-12-06: new base: Brave Search by default, with suggestions; no new tab page, `about:blank` wherever Chromium would load one (owner, [answers](../decisions/2026-12-06-owner-answers-shell-base.md)).
 
 - 2026-10-19: floating URL bar is the real toolbar lifted and narrowed, no second omnibox (https://github.com/koan-browser/koan/issues/22).
 - 2026-10-21: ⌘T opens the bar instead of a tab; no hook in `chrome::NewTab()`, disposition flipped in `OnAutocompleteAccept` (https://github.com/koan-browser/koan/pull/58).

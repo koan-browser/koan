@@ -1,6 +1,6 @@
 ---
 name: base-network-traffic-2026-12-06
-description: What the M159 Koan build sends with a fresh profile, what each request is, and which config turns it off; before and after Koan's privacy defaults
+description: What the M159 Koan build sends with a fresh profile, what each request is, and which config or picked patch turns it off; before, after Koan's privacy defaults, and after the owner's 2026-12-06 answers (disable-gaia, Brave, no new tab page, components cut)
 ---
 
 # Network traffic of the base, fresh profile (2026-12-06)
@@ -55,14 +55,48 @@ download path is untouched; Widevine itself not checked (dev build has no `enabl
 chrome://settings on the fresh profile: Safe Browsing "No protection", "Offer to save passwords and passkeys" off,
 addresses and payment methods off; all user-changeable (no enforcement).
 
+## After the owner's answers (2026-12-06)
+
+What changed ([owner](../decisions/2026-12-06-owner-answers-shell-base.md), rows in
+[docs/REBASE.md](../../../docs/REBASE.md)): ungoogled's `disable-gaia` and `extensions-manifestv2` picked unchanged;
+Brave Search as the default search engine and `about:blank` for chrome://newtab, both profile pref defaults
+(`koan_privacy_defaults.cc`); the cut components stopped by feature overrides (Optimization Hints, permission
+prediction models, OnDeviceHeadSuggest) and, where no feature gates them, by a filter on the component updater
+(`koan_component_filter.cc`: On Device Models Manifest, Actor Safety Lists, Amount Extraction, Zxcvbn, WASM TTS).
+
+Same method, same build otherwise. Hosts:
+
+| | Before (Koan's first defaults, above) | After |
+| --- | --- | --- |
+| Idle, nothing typed (120 s before, 480 s after) | `update.googleapis.com`, `edgedl.me.gvt1.com`, `redirector.gvt1.com`, `rr*.gvt1.com`, `accounts.google.com`, `www.google.com` (`ddljson`) | `update.googleapis.com`, `edgedl.me.gvt1.com`, `redirector.gvt1.com`, `rr*.gvt1.com` |
+| Typing, Enter | `www.google.com/complete/s` per key, `www.google.com/search?...pf=cs` prefetch, `encrypted-tbn0.gstatic.com` | `search.brave.com/api/suggest` per key (`omnibox_suggest`), nothing else from the browser; Enter loads `search.brave.com/search?q=...&source=csChrome` |
+| Component updater | 21 update checks, 21 downloads, 20 components, first check at 0 s (the models manifest's foreground check) | 12 checks, 13 downloads, 12 components, first check at 60 s (the updater's normal delay), all done by 78 s |
+
+- **Gone:** `accounts.google.com/ListAccounts` (disable-gaia), `www.google.com` entirely (the doodle went with the
+  new tab page; suggestions and prefetch went with Google), the cut components' checks and downloads.
+- **chrome://newtab** (start, a new window, `Target.createTarget`): the tab's document is `about:blank` (0 requests);
+  the tab keeps `chrome://newtab` as its virtual URL, so the shell's tab row reads "chrome://newtab".
+- **Search prefetch** is gone too: Brave's prepopulated entry doesn't ask for it. The owner had kept it for Google.
+- **Components left** (chrome://components after 480 s, all "Updated"): Captcha Providers, Certificate Error
+  Assistant, CRLSet, Crowd Deny, File Type Policies, Hyphenation, MEI Preload, Origin Trials, PKI Metadata, Safety
+  Tips, Subresource Filter Rules, Trust Token Key Commitments. Widevine not checked: the dev build has no
+  `enable_widevine` (the release args have it, and the filter doesn't list its id).
+- Page traffic after Enter (`search.brave.com/api/feedback`, `/go/v1`, `cdn.`/`imgs.search.brave.com`) is Brave's
+  results page itself (`blink_resource_loader`), not the browser.
+- No crash: chrome://settings/people ("You and Google" with "Your Koan", Google services, import), the profile
+  button, chrome://settings/search (Brave), with `--search-engine-choice-country=DE` (EEA: no choice screen, Brave)
+  and `BB` (a country whose list has no Brave: still Brave). On the first start TemplateURLService writes the default
+  into the profile as the user's value, so the default is what fresh profiles start with, not a value that follows
+  later Koan changes.
+- MV2: uBlock Origin 1.77.4's MV2 release, loaded unpacked, is enabled with `unsupportedManifestVersion: false` and no
+  deprecation warning; it runs its background page, shows its "page blocked" document for
+  `pagead2.googlesyndication.com/...` and fails a page's `fetch` of `www.google-analytics.com/collect`. An unpacked
+  extension also needs developer mode on (`unsupportedDeveloperExtension`), an upstream rule unrelated to MV2.
+
 ## Left for the owner
 
-- **ListAccounts**: take ungoogled's `disable-gaia.patch` (kills Google sign-in too), or find and stop its caller.
-- **Doodle**: Koan's own new tab page (the shell may not want chrome://newtab at all) or a patch.
-- **Search suggestions and search prefetch** while typing: user action, but each key goes to Google, and prefetch
-  loads the results page with cookies before Enter. ungoogled turns suggestions off by default.
-- **Spellcheck dictionary** download at start: off means no spellcheck until the user picks a language.
-- **Components** Koan may not need (each is a feature override or a patch to `RegisterComponentsForUpdate`):
-  Optimization Guide models and hints, OnDeviceHeadSuggest, Actor Safety Lists, Amount Extraction, Crowd Deny and File
-  Type Policies (Safe Browsing helpers), MEI Preload, WASM TTS, Zxcvbn. Keep CRLSet, PKI Metadata, Origin Trials,
-  Hyphenation, Subresource Filter, Widevine.
+All answered on 2026-12-06 ([owner](../decisions/2026-12-06-owner-answers-shell-base.md)); results in the section
+above. Spellcheck dictionary download kept. Still open:
+
+- Brave's search URL carries `source=csChrome` (Chromium's data for engines picked on its choice screen), so Brave
+  counts Koan's searches as Chrome choice-screen ones.
