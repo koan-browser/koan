@@ -10,6 +10,7 @@ import("//testing/test.gni")
 # definitions live in :impl, linked through //chrome/browser:browser.
 source_set("views") {
   sources = [
+    "koan_active_profile.h",
     "koan_blank_page.h",
     "koan_bookmark_spaces_hooks.h",
     "koan_browser_view_hooks.h",
@@ -468,8 +469,13 @@ action("grain_png") {
 
 source_set("impl") {
   sources = [
+    "koan_active_profile.cc",
+    "koan_active_profile_controller.cc",
+    "koan_active_profile_controller.h",
     "koan_agent_indicator.cc",
     "koan_agent_indicator.h",
+    "koan_ai_starter_pack_filter.cc",
+    "koan_ai_starter_pack_filter.h",
     "koan_blank_page.cc",
     "koan_bookmark_spaces.cc",
     "koan_bookmark_spaces.h",
@@ -536,6 +542,8 @@ source_set("impl") {
     "koan_media_controller.h",
     "koan_move_to_space.cc",
     "koan_omnibox_action_label.h",
+    "koan_omnibox_profile.cc",
+    "koan_omnibox_profile.h",
     "koan_omnibox_rows.cc",
     "koan_outside_window_tracker.cc",
     "koan_outside_window_tracker.h",
@@ -716,6 +724,7 @@ source_set("impl") {
     "//chrome/browser/bookmarks",
     "//chrome/browser/browsing_data:constants",
     "//chrome/browser/content_settings:content_settings_factory",
+    "//chrome/browser/download/bubble",
     "//chrome/browser/favicon",
     "//chrome/browser/first_run",
     "//chrome/browser/lifetime",

@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
@@ -61,6 +62,8 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/referrer.h"
 #include "koan/browser/ui/color/koan_color_id.h"
+#include "koan/browser/ui/views/koan_active_profile_controller.h"
+#include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_library.h"
 #include "koan/browser/ui/views/koan_library_sections.h"
 #include "koan/browser/ui/views/koan_library_view.h"
@@ -466,10 +469,19 @@ class KoanLibraryDownloadsSection
                                  u"Search Downloads",
                                  u"Filter Downloads…"),
         profile_(library->browser_view()->GetProfile()) {
-    if (content::DownloadManager* manager = profile_->GetDownloadManager()) {
-      notifier_ =
-          std::make_unique<download::AllDownloadItemNotifier>(manager, this);
+    // With real profiles, the downloads of the profile the window shows
+    // (#755): the active Space's.
+    if (KoanBrowserViewController* controller =
+            KoanBrowserViewController::From(library->browser_view())) {
+      if (KoanActiveProfileController* active = controller->active_profile()) {
+        profile_ = active->profile();
+        profile_changed_ =
+            active->AddProfileChangedCallback(base::BindRepeating(
+                &KoanLibraryDownloadsSection::OnActiveProfileChanged,
+                base::Unretained(this)));
+      }
     }
+    Watch();
     InitFilters();
   }
   ~KoanLibraryDownloadsSection() override = default;
@@ -540,6 +552,18 @@ class KoanLibraryDownloadsSection
       }
     }
     InvalidateLayout();
+  }
+
+  // The window shows another profile: its downloads, from the first page.
+  void OnActiveProfileChanged(Profile* profile) {
+    if (profile == profile_) {
+      return;
+    }
+    profile_ = profile;
+    Watch();
+    limit_ = kPageSize;
+    ScheduleRebuild();
+    UpdateProgress();
   }
 
   // download::AllDownloadItemNotifier::Observer:
@@ -615,6 +639,15 @@ class KoanLibraryDownloadsSection
 
   using ItemAction =
       void (KoanLibraryDownloadsSection::*)(download::DownloadItem*);
+
+  // Watches `profile_`'s downloads.
+  void Watch() {
+    notifier_.reset();
+    if (content::DownloadManager* manager = profile_->GetDownloadManager()) {
+      notifier_ =
+          std::make_unique<download::AllDownloadItemNotifier>(manager, this);
+    }
+  }
 
   // A download by its GUID. Callbacks hold that, never the item, which can
   // be gone (removed, or cleared from the list) by the time they run.
@@ -1185,7 +1218,8 @@ class KoanLibraryDownloadsSection
                 weak_factory_.GetWeakPtr(), guid));
   }
 
-  const raw_ptr<Profile> profile_;
+  raw_ptr<Profile> profile_;
+  base::CallbackListSubscription profile_changed_;
   std::unique_ptr<download::AllDownloadItemNotifier> notifier_;
   // The rows shown, by their download's GUID.
   std::map<std::string, Row> rows_;

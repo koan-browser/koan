@@ -11,6 +11,7 @@
 
 #include "base/time/time.h"
 
+class BrowserWindowInterface;
 class GURL;
 class Profile;
 
@@ -38,8 +39,16 @@ void TagImportedVisits(Profile* profile,
 // and the tabs search: a tab of another profile than the active Space's of
 // the window being typed in (koan::IsOutsideSpaceProfile(),
 // koan_space_containers.h, #743), whether or not Keep history apart for
-// each profile is on (profiles are about cookies, not history).
+// each profile is on (profiles are about cookies, not history). With real
+// profiles (#755), the URL bar is the Space's profile's
+// (koan_omnibox_profile.h): any tab of another profile than `profile`.
 bool IsOutsideOmniboxProfile(Profile* profile, content::WebContents* contents);
+
+// TabMatcherDesktop::GetOpenWebContents(): whether the URL bar of `profile`
+// looks at the tabs of `window`, a window of another profile: with real
+// profiles, a host window, which holds the tabs of Koan's real profiles
+// (#755).
+bool HostsProfileTabs(BrowserWindowInterface* window, Profile* profile);
 
 }  // namespace koan
 

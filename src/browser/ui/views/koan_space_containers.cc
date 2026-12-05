@@ -273,6 +273,21 @@ Profile* ProfileForSpaceTab(BrowserWindowInterface* window,
   return IsHostedProfile(profile, window_profile) ? profile : window_profile;
 }
 
+Profile* ActiveProfileOf(BrowserWindowInterface* window) {
+  Profile* window_profile = window->GetProfile();
+  TabStripModel* tab_strip = window->GetTabStripModel();
+  if (!HasRealProfiles(window_profile) || !tab_strip) {
+    return window_profile;
+  }
+  if (KoanWorkspaceController* spaces =
+          KoanWorkspaceController::FromTabStrip(tab_strip)) {
+    return ProfileForSpaceTab(window, spaces->GetActiveSpace(), GURL());
+  }
+  content::WebContents* active = tab_strip->GetActiveWebContents();
+  Profile* tab = active ? ProfileOf(active->GetBrowserContext()) : nullptr;
+  return IsHostedProfile(tab, window_profile) ? tab : window_profile;
+}
+
 Profile* ProfileForNewTab(const NavigateParams& params, const GURL& url) {
   Profile* window_profile = params.browser->GetProfile();
   if (!HasRealProfiles(window_profile)) {

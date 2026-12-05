@@ -1,0 +1,15 @@
+diff --git a/chrome/browser/ui/extensions/extension_side_panel_manager.h b/chrome/browser/ui/extensions/extension_side_panel_manager.h
+--- a/chrome/browser/ui/extensions/extension_side_panel_manager.h
++++ b/chrome/browser/ui/extensions/extension_side_panel_manager.h
+@@ -65,6 +65,11 @@
+   // side panel content.
+   void RegisterExtensionEntries();
+ 
++  // Koan: a window-scoped manager shows the entries of `profile`'s
++  // extensions, the profile of the window's active Space (#755,
++  // koan_active_profile.h).
++  void SetProfileForKoan(Profile* profile);
++
+   // ExtensionRegistryObserver implementation.
+   void OnExtensionLoaded(content::BrowserContext* browser_context,
+                          const Extension* extension) override;

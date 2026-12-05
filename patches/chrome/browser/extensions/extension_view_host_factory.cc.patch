@@ -1,0 +1,24 @@
+diff --git a/chrome/browser/extensions/extension_view_host_factory.cc b/chrome/browser/extensions/extension_view_host_factory.cc
+--- a/chrome/browser/extensions/extension_view_host_factory.cc
++++ b/chrome/browser/extensions/extension_view_host_factory.cc
+@@ -23,6 +23,7 @@
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+ #include "extensions/common/mojom/view_type.mojom.h"
++#include "koan/browser/ui/views/koan_active_profile.h"
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+ #include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"  // nogncheck
+@@ -284,9 +285,9 @@
+   CHECK(browser == nullptr ^ tab_interface == nullptr,
+         base::NotFatalUntil::M161);
+ 
+-  Profile* profile =
+-      browser ? browser->GetProfile()
+-              : tab_interface->GetBrowserWindowInterface()->GetProfile();
++  // Koan: the profile of the extension's entry, the window's active Space's
++  // or the tab's (#755).
++  Profile* profile = koan::ExtensionSidePanelProfile(browser, tab_interface);
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+   std::unique_ptr<ExtensionViewHost::Delegate> delegate =

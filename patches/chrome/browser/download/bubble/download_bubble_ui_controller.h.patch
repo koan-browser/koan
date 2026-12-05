@@ -1,0 +1,14 @@
+diff --git a/chrome/browser/download/bubble/download_bubble_ui_controller.h b/chrome/browser/download/bubble/download_bubble_ui_controller.h
+--- a/chrome/browser/download/bubble/download_bubble_ui_controller.h
++++ b/chrome/browser/download/bubble/download_bubble_ui_controller.h
+@@ -122,6 +122,10 @@
+ 
+   DownloadBubbleUpdateService* update_service() { return update_service_; }
+ 
++  // Koan: shows `profile`'s downloads, the profile of the window's active
++  // Space (#755, koan_active_profile.h).
++  void SetProfileForKoan(Profile* profile);
++
+   // See comment on member below. This may not be correct/meaningful, do not
+   // rely on this for anything important. This is not meaningful if the partial
+   // view is not enabled.

@@ -35,7 +35,6 @@
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
@@ -55,6 +54,7 @@
 #include "chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "components/omnibox/browser/autocomplete_match.h"
+#include "components/omnibox/browser/omnibox_client.h"
 #include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_service.h"
@@ -604,8 +604,9 @@ bool KoanUrlBarController::OpenForTabSearch() {
   // that tab. Chromium's is the @tabs keyword mode. Without it (the starter
   // pack is off, or the TemplateURLService isn't loaded yet) nothing is done
   // here, and the caller focuses the omnibox as Chromium's shortcut does.
+  // The URL bar's own: a Space's real profile's when it shows one (#755).
   TemplateURLService* service =
-      TemplateURLServiceFactory::GetForProfile(browser_view_->GetProfile());
+      location_bar()->GetOmniboxController()->client()->GetTemplateURLService();
   const TemplateURL* tabs =
       service ? service->FindStarterPackTemplateURL(
                     template_url_starter_pack_data::StarterPackId::kTabs)

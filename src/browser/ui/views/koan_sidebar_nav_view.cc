@@ -707,7 +707,12 @@ void KoanSidebarNavView::ObserveActiveTab() {
 void KoanSidebarNavView::UpdateUrl() {
   content::WebContents* contents =
       browser_view_->browser()->GetTabStripModel()->GetActiveWebContents();
-  const std::u16string text = DisplayUrl(contents, browser_view_->GetProfile());
+  // The tab's own profile: a Space's real profile has its own search
+  // engines, whose new tab page counts as blank (#755).
+  const std::u16string text = DisplayUrl(
+      contents, contents
+                    ? Profile::FromBrowserContext(contents->GetBrowserContext())
+                    : browser_view_->GetProfile());
   // Zen's placeholder for an empty tab.
   url_label_->SetText(editing_       ? std::u16string()
                       : text.empty() ? u"Search..."

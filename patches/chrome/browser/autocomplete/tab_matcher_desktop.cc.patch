@@ -11,7 +11,17 @@ diff --git a/chrome/browser/autocomplete/tab_matcher_desktop.cc b/chrome/browser
  
  namespace {
  class AutocompleteClientWebContentsUserData
-@@ -113,7 +116,18 @@
+@@ -106,14 +109,27 @@
+ 
+   std::vector<content::WebContents*> all_tabs;
+   for (BrowserWindowInterface* bwi : GetAllBrowserWindowInterfaces()) {
+-    if (profile_ != bwi->GetProfile()) {
++    // Koan: also a window that holds tabs of a Space's real profile (#755).
++    if (profile_ != bwi->GetProfile() &&
++        !koan::HostsProfileTabs(bwi, profile_)) {
+       // Only look at the same profile (and anonymity level).
+       continue;
+     }
  
      TabStripModel* const tab_strip_model = bwi->GetTabStripModel();
      for (int i = 0; i < tab_strip_model->count(); ++i) {

@@ -1,0 +1,31 @@
+diff --git a/chrome/browser/ui/views/location_bar/selected_keyword_view.cc b/chrome/browser/ui/views/location_bar/selected_keyword_view.cc
+--- a/chrome/browser/ui/views/location_bar/selected_keyword_view.cc
++++ b/chrome/browser/ui/views/location_bar/selected_keyword_view.cc
+@@ -20,6 +20,7 @@
+ #include "components/search_engines/template_url_starter_pack_data.h"
+ #include "components/strings/grit/components_strings.h"
+ #include "components/vector_icons/vector_icons.h"
++#include "koan/browser/ui/views/koan_active_profile.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+@@ -54,6 +55,8 @@
+     const std::u16string& keyword,
+     const OmniboxController* omnibox_controller,
+     Profile* profile) {
++  // Koan: the search engines of the profile the URL bar shows (#755).
++  profile = koan::OmniboxProfileOf(omnibox_controller, profile);
+   const int icon_size = GetLayoutConstant(LayoutConstant::kLocationBarIconSize);
+ 
+   const TemplateURLService* service =
+@@ -187,8 +190,8 @@
+   OnPropertyChanged(&keyword_, views::PropertyEffects::kNone);
+   UpdateIcon();
+ 
+-  const auto* template_url_service =
+-      TemplateURLServiceFactory::GetForProfile(profile_);
++  const auto* template_url_service = TemplateURLServiceFactory::GetForProfile(
++      koan::OmniboxProfileOf(omnibox_controller_, profile_));
+   // TODO(pkasting): Arguably, much of the code below would be better as
+   // property change handlers in file-scope subclasses of Label etc.
+   if (keyword.empty() || !template_url_service) {

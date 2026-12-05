@@ -67,6 +67,7 @@
 #include "koan/browser/koan_library_logic.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_tab_auto_close.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_library.h"
 #include "koan/browser/ui/views/koan_library_sections.h"
@@ -338,9 +339,11 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
   bool ShowingClosed() const { return IsFilterActive("source", "closed"); }
 
   // The user's profiles, while Keep history apart for each profile is on;
-  // none (no profile filter, every profile's history) otherwise.
+  // none (no profile filter, every profile's history) otherwise, and with
+  // real profiles, whose history is each its own (#755).
   std::vector<containers::UserContainer> Profiles() const {
-    if (!profile_->GetPrefs()->GetBoolean(prefs::kSpacesSeparateHistory)) {
+    if (!profile_->GetPrefs()->GetBoolean(prefs::kSpacesSeparateHistory) ||
+        real_profiles::IsEnabled()) {
       return {};
     }
     return containers::ParseUserContainers(

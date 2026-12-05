@@ -42,6 +42,7 @@
 #include "koan/browser/containers/koan_history_profiles.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/omnibox/koan_omnibox_hooks.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_history_matches.h"
 #include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_space_history_index.h"
@@ -518,12 +519,27 @@ void TagImportedVisits(Profile* profile,
 }
 
 bool IsOutsideOmniboxProfile(Profile* profile, content::WebContents* contents) {
+  if (real_profiles::IsEnabled() &&
+      Profile::FromBrowserContext(contents->GetBrowserContext()) != profile) {
+    return true;
+  }
   return IsOutsideSpaceProfile(OmniboxWindow(profile), contents);
+}
+
+bool HostsProfileTabs(BrowserWindowInterface* window, Profile* profile) {
+  return real_profiles::IsEnabled() && profile && !profile->IsOffTheRecord() &&
+         !window->GetProfile()->IsOffTheRecord() &&
+         !real_profiles::DirOf(profile).empty();
 }
 
 void FilterSpaceHistoryMatches(AutocompleteProviderClient& client,
                                const AutocompleteInput& input,
                                AutocompleteResult& result) {
+  // Real profiles have a history each: the URL bar is the Space's profile's
+  // (#755), and a container's visits are no profile's.
+  if (real_profiles::IsEnabled()) {
+    return;
+  }
   Profile* profile = OmniboxProfileWithPrefs(client.GetPrefs());
   const std::optional<std::string> shown = OmniboxHistoryProfile(profile);
   SpaceHistoryIndex* index = shown ? SpaceHistoryIndex::For(profile) : nullptr;
