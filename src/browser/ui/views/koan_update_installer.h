@@ -48,6 +48,9 @@ enum class InstallNotice {
   kRestartToUpdate,
   // Koan can't install it itself: #549's notice with the release page.
   kDownloadByHand,
+  // The Linux Flatpak follows the other channel than the remote it came
+  // from (#764): the notice copies FlatpakChannelMoveCommand().
+  kMoveChannel,
 };
 
 // What koan_updates.cc drives: the Mac's UpdateInstaller below, or the Linux
@@ -80,6 +83,9 @@ class Installer {
   virtual void PrepareRestart(base::OnceCallback<void(bool)> callback) = 0;
   // "Check for updates" or "When a new version is out" changed.
   virtual void OnSettingsChanged() = 0;
+  // "Update channel" changed (#764): what was found on the other channel is
+  // dropped, unless it is staged (InstallFlow::OnChannelChanged()).
+  virtual void OnChannelChanged() = 0;
   // Where it stands with the newest release, for the About page (#684,
   // koan_about_status.h).
   virtual InstallStatus GetStatus() const = 0;
@@ -189,6 +195,7 @@ class UpdateInstaller : public Installer,
   // Nothing to do: the helper relaunches once it has swapped the apps.
   void PrepareRestart(base::OnceCallback<void(bool)> callback) override;
   void OnSettingsChanged() override;
+  void OnChannelChanged() override;
   InstallStatus GetStatus() const override;
 
  private:

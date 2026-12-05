@@ -25,6 +25,13 @@ class BrowserView;
 //   verifies and its version is newer, the sidebar says so once for that
 //   version, with what's new and the release to download (on Linux also the
 //   Flatpak install command).
+// - The update channel (#764; prefs::kUpdatesChannel): Releases, or Nightly,
+//   which reads the newest nightly's manifest with the nightly key instead
+//   (koan_update_source.h). A switch drops what the other channel found and
+//   checks at once. Moving back to Releases never downgrades: only a newer
+//   release is taken. A Linux Flatpak installed from the other channel's
+//   remote can't be moved by the portal, so the notice, Settings and the
+//   About page give the commands that move it (FlatpakChannelMoveCommand()).
 // - On the Mac, Koan installs it itself (#550, koan_update_installer.h): the
 //   release downloads in the background ("Update Available!" with Update
 //   first, if the user chose to decide), and once it is staged the sidebar

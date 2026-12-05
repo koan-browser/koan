@@ -204,6 +204,159 @@ TEST(KoanAboutStatusTest, NewerReleaseWithoutAnInstaller) {
                           kReleaseLink, u"."}));
 }
 
+constexpr char kNightly[] = "0.0.4-alpha.1.nightly.20261205012300";
+constexpr char kLaterNightly[] = "0.0.4-alpha.1.nightly.20261206013000";
+
+TEST(KoanAboutStatusTest, NamesNightliesByTheirTime) {
+  AboutState state = UpToDate();
+  state.channel = UpdateChannel::kNightly;
+  state.running_version = kNightly;
+  state.latest_version = kLaterNightly;
+  const AboutStatus status = GetAboutStatus(state);
+  EXPECT_EQ(status.status, kReleaseNotice);
+  EXPECT_EQ(status.version, kLaterNightly);
+  // Not its long version, and its page is the rolling pre-release's.
+  EXPECT_TRUE(
+      Contains(status.message, u"Koan Nightly 2026-12-06 01:30 UTC is out."))
+      << base::UTF16ToUTF8(status.message);
+  EXPECT_FALSE(Contains(status.message, u"tag/v0.0.4"))
+      << base::UTF16ToUTF8(status.message);
+}
+
+TEST(KoanAboutStatusTest, SaysTheNightlyChannelIsUpToDate) {
+  AboutState state = UpToDate();
+  state.channel = UpdateChannel::kNightly;
+  state.build_channel = UpdateChannel::kNightly;
+  state.running_version = kNightly;
+  state.latest_version = kNightly;
+  const AboutStatus status = GetAboutStatus(state);
+  EXPECT_EQ(status.status, kCheckNotice);
+  EXPECT_EQ(status.message, u"Koan is up to date on the Nightly channel.");
+}
+
+// A nightly switched to Releases: the latest release is older, and Koan
+// never goes back.
+TEST(KoanAboutStatusTest, NightlyOnReleasesWaitsForANewerRelease) {
+  AboutState state = UpToDate();
+  state.build_channel = UpdateChannel::kNightly;
+  state.running_version = kNightly;
+  state.latest_version = "0.0.4-alpha.1";
+  AboutStatus status = GetAboutStatus(state);
+  EXPECT_EQ(status.status, kCheckNotice);
+  EXPECT_TRUE(Contains(status.message,
+                       u"you'll get the next release newer than this build"))
+      << base::UTF16ToUTF8(status.message);
+  EXPECT_TRUE(Contains(status.message, u"(the latest is Koan 0.0.4-alpha.1)"))
+      << base::UTF16ToUTF8(status.message);
+  // Right after the switch, before the check says which is the latest.
+  state.latest_version.clear();
+  status = GetAboutStatus(state);
+  EXPECT_EQ(status.status, kCheckNotice);
+  EXPECT_TRUE(Contains(status.message, u"never goes back to an older version"))
+      << base::UTF16ToUTF8(status.message);
+  // Once a newer release is out, it is offered as any release is.
+  state.latest_version = "0.0.4-alpha.2";
+  status = GetAboutStatus(state);
+  EXPECT_EQ(status.status, kReleaseNotice);
+  EXPECT_EQ(status.version, "0.0.4-alpha.2");
+}
+
+TEST(KoanAboutStatusTest, NightlyChannelWithoutItsKey) {
+  AboutState state = UpToDate();
+  state.channel = UpdateChannel::kNightly;
+  state.channel_built_in = false;
+  const AboutStatus status = GetAboutStatus(state);
+  EXPECT_EQ(status.status, kCheckNotice);
+  EXPECT_TRUE(Contains(status.message, u"can't check for nightlies yet"))
+      << base::UTF16ToUTF8(status.message);
+  EXPECT_FALSE(ShouldCheckForAbout(state, base::Time(), base::Time::Now()));
+}
+
+// The Flatpak installed from the other channel's remote: the command that
+// moves it, never the .flatpak file's.
+TEST(KoanAboutStatusTest, FlatpakFromTheOtherRemoteShowsTheMove) {
+  AboutState to_nightly = UpToDate();
+  to_nightly.channel = UpdateChannel::kNightly;
+  to_nightly.flatpak_move = true;
+  to_nightly.latest_version = kNightly;
+  AboutStatus status = GetAboutStatus(to_nightly);
+  EXPECT_EQ(status.status, kReleaseNotice);
+  EXPECT_TRUE(
+      Contains(status.message, u"Koan Nightly 2026-12-05 01:23 UTC is out."))
+      << base::UTF16ToUTF8(status.message);
+  EXPECT_TRUE(Contains(
+      status.message,
+      base::UTF8ToUTF16(FlatpakChannelMoveCommand(UpdateChannel::kNightly))
+          .substr(0, 40)))
+      << base::UTF16ToUTF8(status.message);
+  EXPECT_FALSE(Contains(status.message, u".flatpak "));
+  // Before anything is found (or with no check at all).
+  to_nightly.latest_version.clear();
+  status = GetAboutStatus(to_nightly);
+  EXPECT_EQ(status.status, kCheckNotice);
+  EXPECT_TRUE(Contains(status.message, u"flatpak remote-add"))
+      << base::UTF16ToUTF8(status.message);
+
+  AboutState to_releases = UpToDate();
+  to_releases.build_channel = UpdateChannel::kNightly;
+  to_releases.flatpak_move = true;
+  to_releases.running_version = kNightly;
+  to_releases.latest_version = "0.0.4-alpha.1";
+  status = GetAboutStatus(to_releases);
+  EXPECT_EQ(status.status, kCheckNotice);
+  EXPECT_TRUE(Contains(status.message, u"never goes back"))
+      << base::UTF16ToUTF8(status.message);
+  EXPECT_TRUE(Contains(status.message, u"koan.flatpakrepo"))
+      << base::UTF16ToUTF8(status.message);
+  to_releases.latest_version = "0.0.4-alpha.2";
+  status = GetAboutStatus(to_releases);
+  EXPECT_EQ(status.status, kReleaseNotice);
+  EXPECT_TRUE(Contains(status.message, u"Koan 0.0.4-alpha.2 is out."))
+      << base::UTF16ToUTF8(status.message);
+}
+
+TEST(KoanAboutStatusTest, ChannelNotes) {
+  // The build's own channel.
+  EXPECT_EQ(GetChannelNote(UpdateChannel::kRelease, UpdateChannel::kRelease,
+                           true, false, true)
+                .text,
+            "");
+  ChannelNote note = GetChannelNote(UpdateChannel::kNightly,
+                                    UpdateChannel::kNightly, true, true, false);
+  EXPECT_TRUE(note.text.starts_with("A new build every night")) << note.text;
+  EXPECT_TRUE(note.command.empty());
+  // No nightly key yet: says so, nothing else.
+  note = GetChannelNote(UpdateChannel::kNightly, UpdateChannel::kRelease, false,
+                        false, true);
+  EXPECT_EQ(note.text,
+            "This build of Koan can't check for nightlies yet, so it won't "
+            "update while Nightly is chosen.");
+  EXPECT_TRUE(note.command.empty());
+  // A nightly on Releases: no downgrade.
+  note = GetChannelNote(UpdateChannel::kRelease, UpdateChannel::kNightly, true,
+                        false, false);
+  EXPECT_TRUE(note.text.starts_with(
+      "Koan never goes back to an older version: you'll get the next release "
+      "newer than this build."))
+      << note.text;
+  // The Mac: one keychain prompt for the other certificate.
+  note = GetChannelNote(UpdateChannel::kNightly, UpdateChannel::kRelease, true,
+                        true, false);
+  EXPECT_NE(note.text.find("macOS may ask once"), std::string::npos)
+      << note.text;
+  EXPECT_TRUE(note.command.empty());
+  // The Flatpak: the remote's command, each way.
+  note = GetChannelNote(UpdateChannel::kNightly, UpdateChannel::kRelease, true,
+                        false, true);
+  EXPECT_EQ(note.command, FlatpakChannelMoveCommand(UpdateChannel::kNightly));
+  EXPECT_EQ(note.text.find("macOS"), std::string::npos) << note.text;
+  note = GetChannelNote(UpdateChannel::kRelease, UpdateChannel::kNightly, true,
+                        false, true);
+  EXPECT_EQ(note.command, FlatpakChannelMoveCommand(UpdateChannel::kRelease));
+  EXPECT_NE(note.text.find("Once that release is out"), std::string::npos)
+      << note.text;
+}
+
 // The page CHECKs that only UPDATING has progress, and must never show
 // Chromium's updater's error.
 TEST(KoanAboutStatusTest, EveryStateKeepsThePagesRules) {
@@ -219,6 +372,14 @@ TEST(KoanAboutStatusTest, EveryStateKeepsThePagesRules) {
   AboutState off = Installing(Stage::kDownloading, 30);
   off.checks_enabled = false;
   states.push_back(off);
+  AboutState no_key = UpToDate();
+  no_key.channel = UpdateChannel::kNightly;
+  no_key.channel_built_in = false;
+  states.push_back(no_key);
+  AboutState move = Installing(Stage::kIdle);
+  move.channel = UpdateChannel::kNightly;
+  move.flatpak_move = true;
+  states.push_back(move);
   for (const AboutState& state : states) {
     const AboutStatus status = GetAboutStatus(state);
     EXPECT_TRUE(status.status == VersionUpdater::UPDATING ||

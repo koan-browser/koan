@@ -24,6 +24,7 @@
 #include "koan/browser/agent/koan_agent_limits.h"
 #include "koan/browser/containers/koan_agent_access_prefs.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/updates/buildflags.h"
 #include "ui/color/system_theme.h"
 
 namespace koan::prefs {
@@ -203,6 +204,12 @@ void RegisterLocalStatePrefDefaults(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kUpdatesShowUpdateNotification, true);
   registry->RegisterStringPref(kUpdatesLastBuild, "");
   registry->RegisterBooleanPref(kUpdatesAutoInstall, true);
+  // updates::BuildChannel()'s name, without the updater's dependencies.
+#if BUILDFLAG(KOAN_NIGHTLY_BUILD)
+  registry->RegisterStringPref(kUpdatesChannel, "nightly");
+#else
+  registry->RegisterStringPref(kUpdatesChannel, "release");
+#endif
   registry->RegisterStringPref(kUpdatesHeldVersion, "");
   registry->RegisterTimePref(kUpdatesHeldUntil, base::Time());
   registry->RegisterIntegerPref(kUpdatesHeldCount, 0);

@@ -215,6 +215,19 @@ void FlatpakInstaller::OnSettingsChanged() {
   Run(flow_.OnModeChanged(CurrentInstallMode()));
 }
 
+void FlatpakInstaller::OnChannelChanged() {
+  Run(flow_.OnChannelChanged());
+  // What the other channel found goes, unless the portal is installing it or
+  // has installed it (it is newer than this build either way).
+  if (flow_.stage() == Stage::kIdle && !updating_ && !installed_) {
+    update_.reset();
+    repo_wait_over_ = false;
+    repo_wait_timer_.Stop();
+    manual_ = false;
+    NotifyStatus();
+  }
+}
+
 void FlatpakInstaller::Run(Step step) {
   // flow_ has moved on: the About page follows.
   NotifyStatus();

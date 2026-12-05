@@ -82,6 +82,12 @@ inline constexpr char kUpdatesLastBuild[] = "koan.updates.last_build";
 // for updates, but let me choose to install them" (nothing downloads until
 // the user clicks Update).
 inline constexpr char kUpdatesAutoInstall[] = "koan.updates.auto_install";
+// Where updates come from (#764): "release" (Koan's tagged releases) or
+// "nightly" (the newest develop nightly), updates::UpdateChannel's names. By
+// default the channel the build was made for (updates::BuildChannel():
+// nightly for a develop nightly). Moving to Releases never goes back to an
+// older version: Koan waits for a release newer than the running build.
+inline constexpr char kUpdatesChannel[] = "koan.updates.channel";
 // A version that was rolled back or failed to install, and isn't installed
 // automatically until held_until (null: for good), how often it failed
 // (updates::InstallHold). The release page is offered for it instead.

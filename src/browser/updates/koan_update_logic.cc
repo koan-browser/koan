@@ -14,6 +14,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
 #include "build/build_config.h"
 #include "third_party/boringssl/src/include/openssl/curve25519.h"
@@ -186,6 +187,47 @@ std::string ShellQuote(std::string_view text) {
   return quoted;
 }
 
+// koan_version.py's nightly(): the pre-release is <alpha|beta|rc>.<0-99>.
+// nightly.<14 digits, the first not 0>, and there is no build metadata.
+constexpr size_t kNightlyStampSize = 14;
+
+std::optional<std::string_view> NightlyStamp(std::string_view version) {
+  if (version.find('+') != std::string_view::npos) {
+    return std::nullopt;
+  }
+  const std::optional<SemVer> semver = ParseSemVer(version);
+  if (!semver || semver->pre_release.size() != 4) {
+    return std::nullopt;
+  }
+  const std::vector<std::string_view>& pre = semver->pre_release;
+  const bool stage = pre[0] == "alpha" || pre[0] == "beta" || pre[0] == "rc";
+  const bool number = IsNumericIdentifier(pre[1]) && pre[1].size() <= 2;
+  const bool stamp =
+      pre[3].size() == kNightlyStampSize && IsNumericIdentifier(pre[3]);
+  if (!stage || !number || pre[2] != "nightly" || !stamp) {
+    return std::nullopt;
+  }
+  return pre[3];
+}
+
+const char* MessagePrefix(UpdateChannel channel) {
+  return channel == UpdateChannel::kNightly ? kNightlySignedMessagePrefix
+                                            : kSignedMessagePrefix;
+}
+
+const char* FlatpakMessagePrefix(UpdateChannel channel) {
+  return channel == UpdateChannel::kNightly ? kFlatpakNightlySignedMessagePrefix
+                                            : kFlatpakSignedMessagePrefix;
+}
+
+// Whether `url` is a file of `tag`'s release:
+// releases/download/<tag>/<file>.
+bool IsDownloadUrlOfTag(const GURL& url, std::string_view tag) {
+  return IsReleaseDownloadUrl(url) &&
+         base::StartsWith(url.spec(),
+                          base::StrCat({kDownloadUrlPrefix, tag, "/"}));
+}
+
 }  // namespace
 
 UpdateInfo::UpdateInfo() = default;
@@ -204,6 +246,44 @@ std::optional<PublicKey> ParsePublicKey(std::string_view base64) {
   PublicKey key;
   std::ranges::copy(*raw, key.begin());
   return key;
+}
+
+std::optional<UpdateChannel> ChannelFromName(std::string_view value) {
+  if (value == kReleaseChannelName) {
+    return UpdateChannel::kRelease;
+  }
+  if (value == kNightlyChannelName) {
+    return UpdateChannel::kNightly;
+  }
+  return std::nullopt;
+}
+
+std::string_view ChannelName(UpdateChannel channel) {
+  return channel == UpdateChannel::kNightly ? kNightlyChannelName
+                                            : kReleaseChannelName;
+}
+
+std::optional<std::string_view> NightlyTag(std::string_view platform) {
+  if (platform == kPlatformMacArm64) {
+    return kNightlyTagMac;
+  }
+  if (platform == kPlatformLinuxX8664) {
+    return kNightlyTagLinux;
+  }
+  return std::nullopt;
+}
+
+GURL NightlyManifestUrl(std::string_view platform) {
+  const std::optional<std::string_view> tag = NightlyTag(platform);
+  if (!tag) {
+    return GURL();
+  }
+  return GURL(base::StrCat({kDownloadUrlPrefix, *tag, "/koan-update.json"}));
+}
+
+GURL ManifestUrl(UpdateChannel channel, std::string_view platform) {
+  return channel == UpdateChannel::kNightly ? NightlyManifestUrl(platform)
+                                            : GURL(kManifestUrl);
 }
 
 std::optional<std::string_view> CurrentPlatform() {
@@ -239,18 +319,48 @@ bool IsNewerVersion(std::string_view candidate, std::string_view current) {
   return result && *result > 0;
 }
 
+bool IsNightlyVersion(std::string_view version) {
+  return NightlyStamp(version).has_value();
+}
+
+UpdateChannel ChannelOfVersion(std::string_view version) {
+  return IsNightlyVersion(version) ? UpdateChannel::kNightly
+                                   : UpdateChannel::kRelease;
+}
+
+std::string NightlyBuildTime(std::string_view version) {
+  const std::optional<std::string_view> stamp = NightlyStamp(version);
+  if (!stamp) {
+    return std::string();
+  }
+  // YYYYMMDDhhmmss
+  const std::string_view s = *stamp;
+  return base::StrCat({s.substr(0, 4), "-", s.substr(4, 2), "-", s.substr(6, 2),
+                       " ", s.substr(8, 2), ":", s.substr(10, 2), " UTC"});
+}
+
+std::u16string VersionDisplayName(std::string_view version) {
+  if (IsNightlyVersion(version)) {
+    return base::StrCat(
+        {u"Koan Nightly ", base::UTF8ToUTF16(NightlyBuildTime(version))});
+  }
+  return base::StrCat({u"Koan ", base::UTF8ToUTF16(version)});
+}
+
 std::string SignedMessage(std::string_view platform,
                           std::string_view version,
                           std::string_view sha256,
-                          int64_t size) {
-  return base::StrCat({kSignedMessagePrefix, platform, "\n", version, "\n",
+                          int64_t size,
+                          UpdateChannel channel) {
+  return base::StrCat({MessagePrefix(channel), platform, "\n", version, "\n",
                        sha256, "\n", base::NumberToString(size), "\n"});
 }
 
 std::string FlatpakSignedMessage(std::string_view platform,
                                  std::string_view version,
-                                 std::string_view commit) {
-  return base::StrCat({kFlatpakSignedMessagePrefix, platform, "\n", version,
+                                 std::string_view commit,
+                                 UpdateChannel channel) {
+  return base::StrCat({FlatpakMessagePrefix(channel), platform, "\n", version,
                        "\n", commit, "\n"});
 }
 
@@ -272,7 +382,8 @@ bool IsReleasesPageUrl(const GURL& url) {
 base::expected<UpdateInfo, ManifestError> ParseManifest(
     std::string_view json,
     std::string_view platform,
-    const PublicKey& public_key) {
+    const PublicKey& public_key,
+    UpdateChannel channel) {
   std::optional<base::Value> value =
       base::JSONReader::Read(json, base::JSON_PARSE_RFC);
   if (!value || !value->is_dict()) {
@@ -282,6 +393,15 @@ base::expected<UpdateInfo, ManifestError> ParseManifest(
   if (manifest.FindInt("schema") != kManifestSchema) {
     return base::unexpected(ManifestError::kUnknownSchema);
   }
+  // A release's manifest names no channel (update_manifest.py); a nightly's
+  // says "nightly".
+  const base::Value* channel_value = manifest.Find("channel");
+  if (channel == UpdateChannel::kRelease
+          ? channel_value != nullptr
+          : (!channel_value || !channel_value->is_string() ||
+             channel_value->GetString() != kNightlyChannelName)) {
+    return base::unexpected(ManifestError::kWrongChannel);
+  }
   const std::string* version = manifest.FindString("version");
   const std::string* notes_url = manifest.FindString("notes_url");
   const base::DictValue* platforms = manifest.FindDict("platforms");
@@ -289,6 +409,9 @@ base::expected<UpdateInfo, ManifestError> ParseManifest(
   if (!version || !IsValidVersion(*version) || !notes_url || !platforms ||
       (chromium && !chromium->is_string())) {
     return base::unexpected(ManifestError::kMalformed);
+  }
+  if (ChannelOfVersion(*version) != channel) {
+    return base::unexpected(ManifestError::kWrongChannel);
   }
   const base::Value* entry_value = platforms->Find(platform);
   if (!entry_value) {
@@ -317,7 +440,16 @@ base::expected<UpdateInfo, ManifestError> ParseManifest(
       !IsReleasesPageUrl(update.notes_url)) {
     return base::unexpected(ManifestError::kBadUrl);
   }
-  const std::string message = SignedMessage(platform, *version, *sha256, *size);
+  // A nightly's file is in its platform's rolling pre-release
+  // (update_manifest.py check-nightly).
+  if (channel == UpdateChannel::kNightly) {
+    const std::optional<std::string_view> tag = NightlyTag(platform);
+    if (!tag || !IsDownloadUrlOfTag(update.url, *tag)) {
+      return base::unexpected(ManifestError::kBadUrl);
+    }
+  }
+  const std::string message =
+      SignedMessage(platform, *version, *sha256, *size, channel);
   if (ED25519_verify(reinterpret_cast<const uint8_t*>(message.data()),
                      message.size(), signature->data(),
                      public_key.data()) != 1) {
@@ -340,7 +472,7 @@ base::expected<UpdateInfo, ManifestError> ParseManifest(
     const std::optional<std::vector<uint8_t>> commit_signature =
         base::Base64Decode(*commit_signature_base64);
     const std::string commit_message =
-        FlatpakSignedMessage(platform, *version, *commit);
+        FlatpakSignedMessage(platform, *version, *commit, channel);
     if (commit_signature && commit_signature->size() == kSignatureSize &&
         ED25519_verify(reinterpret_cast<const uint8_t*>(commit_message.data()),
                        commit_message.size(), commit_signature->data(),
@@ -370,12 +502,6 @@ std::string BuildStamp(std::string_view koan_version,
   return base::StrCat({koan_version, "/", chromium_version});
 }
 
-bool IsNightlyVersion(std::string_view version) {
-  const std::optional<SemVer> parsed = ParseSemVer(version);
-  return parsed && std::ranges::find(parsed->pre_release, "nightly") !=
-                       parsed->pre_release.end();
-}
-
 GURL ReleasePageUrl(std::string_view version,
                     std::optional<std::string_view> platform) {
   if (!IsValidVersion(version)) {
@@ -384,13 +510,10 @@ GURL ReleasePageUrl(std::string_view version,
   if (IsNightlyVersion(version)) {
     // Every nightly has its own version, but only the newest one is
     // published, in the platform's rolling pre-release.
-    if (platform == kPlatformMacArm64) {
-      return GURL(base::StrCat({kReleasesUrlPrefix, "tag/nightly"}));
-    }
-    if (platform == kPlatformLinuxX8664) {
-      return GURL(base::StrCat({kReleasesUrlPrefix, "tag/nightly-linux"}));
-    }
-    return GURL(kReleasesUrlPrefix);
+    const std::optional<std::string_view> tag =
+        platform ? NightlyTag(*platform) : std::nullopt;
+    return tag ? GURL(base::StrCat({kReleasesUrlPrefix, "tag/", *tag}))
+               : GURL(kReleasesUrlPrefix);
   }
   return GURL(base::StrCat({kReleasesUrlPrefix, "tag/v", version}));
 }
@@ -418,6 +541,16 @@ std::optional<std::string> FlatpakInstallCommand(
       dir == "/" ? base::StrCat({"/", file}) : base::StrCat({dir, "/", file});
   return base::StrCat(
       {"flatpak install --user --reinstall ", ShellQuote(path)});
+}
+
+std::string FlatpakChannelMoveCommand(UpdateChannel channel) {
+  const bool nightly = channel == UpdateChannel::kNightly;
+  const std::string_view remote =
+      nightly ? kFlatpakNightlyRemote : kFlatpakReleaseRemote;
+  return base::StrCat(
+      {"flatpak remote-add --user --if-not-exists ", remote, " ",
+       nightly ? kFlatpakNightlyRepoFile : kFlatpakReleaseRepoFile,
+       " && flatpak install --user --reinstall ", remote, " ", kFlatpakAppId});
 }
 
 }  // namespace koan::updates

@@ -553,6 +553,33 @@ TEST(KoanUpdateInstallTest, FlowStopsWhenChecksAreTurnedOff) {
   EXPECT_EQ(preparing.stage(), Stage::kReady);
 }
 
+TEST(KoanUpdateInstallTest, FlowDropsTheOtherChannelsRelease) {
+  // A release downloading when the channel moves to Nightly: it stops, and
+  // the nightly found next is taken instead.
+  InstallFlow downloading;
+  downloading.OnUpdateFound("0.0.4", InstallMode::kAutomatic, std::nullopt);
+  EXPECT_EQ(downloading.OnChannelChanged(), Step::kCancel);
+  EXPECT_EQ(downloading.stage(), Stage::kIdle);
+  EXPECT_EQ(downloading.OnUpdateFound("0.0.4-rc.99.nightly.20261205012300",
+                                      InstallMode::kAutomatic, std::nullopt),
+            Step::kDownload);
+  EXPECT_EQ(downloading.version(), "0.0.4-rc.99.nightly.20261205012300");
+
+  InstallFlow asking;
+  asking.OnUpdateFound("0.0.4", InstallMode::kAskFirst, std::nullopt);
+  EXPECT_EQ(asking.OnChannelChanged(), Step::kCancel);
+  EXPECT_EQ(asking.OnUserAccepted(), Step::kNone);
+
+  // Staged: it is newer than this build and signed for its channel, so it
+  // still installs at the restart.
+  InstallFlow ready;
+  ready.OnUpdateFound("0.0.4", InstallMode::kAutomatic, std::nullopt);
+  ready.OnDownloaded(DownloadResult::kOk);
+  ready.OnPrepared(std::nullopt);
+  EXPECT_EQ(ready.OnChannelChanged(), Step::kNone);
+  EXPECT_EQ(ready.stage(), Stage::kReady);
+}
+
 TEST(KoanUpdateInstallTest, RestartDecisions) {
   EXPECT_EQ(DecideRestart(false, false, false), RestartAction::kNone);
   EXPECT_EQ(DecideRestart(false, true, true), RestartAction::kNone);
@@ -694,11 +721,23 @@ TEST(KoanUpdateInstallTest, CrashHandlersDontBlockTheSwap) {
   EXPECT_FALSE(IsCrashHandlerIn(base::FilePath(), kHandler));
 }
 
+TEST(KoanUpdateInstallTest, PinsCertificatesByTheirSha1) {
+  EXPECT_EQ(CertificateCodeRequirement("0123abcd"),
+            "=certificate leaf = H\"0123abcd\"");
+  EXPECT_EQ(ReleaseCodeRequirement(),
+            CertificateCodeRequirement(kReleaseCertificateSha1));
+}
+
 TEST(KoanUpdateInstallTest, PassesOnlyATestRequirementToTheHelper) {
-  EXPECT_EQ(CodeRequirementSwitchValue(ReleaseCodeRequirement()), std::nullopt);
-  EXPECT_EQ(CodeRequirementSwitchValue(""), std::nullopt);
+  const std::string nightly = CertificateCodeRequirement("0123abcd");
+  EXPECT_EQ(CodeRequirementSwitchValue(ReleaseCodeRequirement(), nightly),
+            std::nullopt);
+  EXPECT_EQ(CodeRequirementSwitchValue("", nightly), std::nullopt);
+  // The nightly certificate's: the helper requires it by itself, for a
+  // nightly.
+  EXPECT_EQ(CodeRequirementSwitchValue(nightly, nightly), std::nullopt);
   // What GetUpdateSource() made of --koan-update-code-requirement=<text>.
-  EXPECT_EQ(CodeRequirementSwitchValue("=certificate leaf = H\"abc\""),
+  EXPECT_EQ(CodeRequirementSwitchValue("=certificate leaf = H\"abc\"", ""),
             "certificate leaf = H\"abc\"");
 }
 

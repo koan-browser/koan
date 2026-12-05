@@ -51,8 +51,10 @@ class PublicKeyHeaderTest(unittest.TestCase):
     self.assertEqual(raw, update_manifest.read_public_key(key_file))
     header = public_key_header.header(raw)
     self.assertIn('kBuiltInPublicKey[32]', header)
+    release = header[header.index('kBuiltInPublicKey'):]
+    release = release[:release.index('};')]
     bytes_in_header = [
-        int(b, 16) for b in re.findall(r'0x([0-9a-f]{2}),', header)
+        int(b, 16) for b in re.findall(r'0x([0-9a-f]{2}),', release)
     ]
     self.assertEqual(bytes(bytes_in_header), raw)
 
@@ -75,6 +77,100 @@ class PublicKeyHeaderTest(unittest.TestCase):
                               text=True)
       self.assertNotEqual(result.returncode, 0)
       self.assertFalse(out.exists())
+
+
+class NightlyKeyHeaderTest(unittest.TestCase):
+  """The nightly channel's key and certificate (#764): optional until the
+  owner commits them, then checked like the release key."""
+
+  KEY = 'uDv0co7wPHeXRcAjGFT++KooWWu+puv+hxPzPhzbOkE='
+  SHA1 = '0123456789ABCDEF0123456789ABCDEF01234567'
+
+  def _run(self, tmp, key=None, identity=None):
+    tmp = pathlib.Path(tmp)
+    nightly_dir = tmp / 'updates'
+    ci_dir = tmp / 'ci'
+    nightly_dir.mkdir(exist_ok=True)
+    ci_dir.mkdir(exist_ok=True)
+    key_file = nightly_dir / 'koan_update_nightly_public_key.txt'
+    identity_file = ci_dir / 'codesign_identity_nightly.txt'
+    for path, text in ((key_file, key), (identity_file, identity)):
+      if text is None:
+        path.unlink(missing_ok=True)
+      else:
+        path.write_text(text)
+    out = tmp / 'key.h'
+    depfile = tmp / 'key.d'
+    result = subprocess.run([
+        sys.executable, '-I',
+        str(UPDATES / 'public_key_header.py'), '--input',
+        str(UPDATES / 'koan_update_public_key.txt'), '--output',
+        str(out), '--depfile',
+        str(depfile), '--nightly-input',
+        str(key_file), '--nightly-identity',
+        str(identity_file)
+    ],
+                            capture_output=True,
+                            text=True)
+    return (result, out, depfile, key_file, identity_file)
+
+  def test_without_the_nightly_files_there_is_no_nightly_channel(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      result, out, depfile, key_file, identity_file = self._run(tmp)
+      self.assertEqual(result.returncode, 0, result.stderr)
+      header = out.read_text()
+      self.assertIn('kHasBuiltInNightlyPublicKey = false;', header)
+      self.assertIn('kNightlyCertificateSha1[] = "";', header)
+      # Made again once they are added: their folders are in the depfile.
+      deps = depfile.read_text()
+      self.assertIn(str(key_file.parent), deps)
+      self.assertIn(str(identity_file.parent), deps)
+      self.assertNotIn(str(key_file), deps)
+
+  def test_builds_the_nightly_key_and_certificate_in(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      result, out, depfile, key_file, identity_file = self._run(
+          tmp, key=self.KEY + '\n', identity=self.SHA1 + '\n')
+      self.assertEqual(result.returncode, 0, result.stderr)
+      header = out.read_text()
+      self.assertIn('kHasBuiltInNightlyPublicKey = true;', header)
+      self.assertIn('kNightlyCertificateSha1[] = "%s";' % self.SHA1.lower(),
+                    header)
+      nightly = header[header.index('kBuiltInNightlyPublicKey'):]
+      nightly = nightly[:nightly.index('};')]
+      raw = bytes(int(b, 16) for b in re.findall(r'0x([0-9a-f]{2}),', nightly))
+      self.assertEqual(raw, public_key_header.read_key(self.KEY))
+      # The release key is still the release key, and a different one.
+      release = header[header.index('kBuiltInPublicKey'):]
+      release = release[:release.index('};')]
+      self.assertNotEqual(
+          bytes(int(b, 16) for b in re.findall(r'0x([0-9a-f]{2}),', release)),
+          raw)
+      deps = depfile.read_text()
+      self.assertIn(str(key_file), deps)
+      self.assertIn(str(identity_file), deps)
+
+  def test_fails_on_a_bad_nightly_file(self):
+    for key, identity in ((self.KEY, 'not a sha1'), ('AAAA', self.SHA1),
+                          ('', None), (None, '')):
+      with tempfile.TemporaryDirectory() as tmp:
+        result, out, _, _, _ = self._run(tmp, key=key, identity=identity)
+        self.assertNotEqual(result.returncode, 0, (key, identity))
+        self.assertFalse(out.exists(), (key, identity))
+
+  def test_default_paths_are_the_committed_ones(self):
+    self.assertEqual(
+        pathlib.Path(public_key_header.NIGHTLY_KEY),
+        UPDATES / 'koan_update_nightly_public_key.txt')
+    self.assertEqual(pathlib.Path(public_key_header.NIGHTLY_IDENTITY),
+                     ROOT / 'scripts' / 'ci' / 'codesign_identity_nightly.txt')
+    for workflow, variable, path in (
+        ('macos.yml', 'PUBLIC_KEY_FILE', public_key_header.NIGHTLY_KEY),
+        ('macos.yml', 'IDENTITY_FILE', public_key_header.NIGHTLY_IDENTITY),
+        ('linux.yml', 'PUBLIC_KEY_FILE', public_key_header.NIGHTLY_KEY)):
+      self.assertIn(
+          '%s: %s' % (variable, pathlib.Path(path).relative_to(ROOT)),
+          (WORKFLOWS / workflow).read_text(), workflow)
 
 
 class TestHooksStayOffTest(unittest.TestCase):

@@ -89,6 +89,46 @@ h1 + .group {
   margin-inline-start: 24px;
 }
 
+/* The note of the option chosen (Row::option_note), and a command to run in
+ * a terminal, e.g. the update channel's in the Linux Flatpak. */
+.option-command {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.option-command-text {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--r-field);
+  color: var(--foreground);
+  font: 12px/1.5 ui-monospace, 'Geist Mono', monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.option-command-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.option-command-copy {
+  padding: 6px 14px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--r-button);
+  background: var(--secondary);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.option-command-copy:hover {
+  background: var(--secondary-hover);
+}
+
 .row.disabled {
   opacity: 0.5;
   pointer-events: none;

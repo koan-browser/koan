@@ -4,13 +4,16 @@
 
 #include "koan/browser/updates/koan_update_source.h"
 
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/path_service.h"
+#include "koan/browser/updates/buildflags.h"
 #include "koan/browser/updates/koan_update_install_logic.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -55,6 +58,62 @@ TEST(KoanUpdateSourceTest, TrustsOnlyTheReleasesByDefault) {
   EXPECT_FALSE(source.overridden);
 }
 
+TEST(KoanUpdateSourceTest, TrustsOnlyTheNightliesOnTheNightlyChannel) {
+  const UpdateSource source =
+      GetUpdateSource(base::CommandLine(base::CommandLine::NO_PROGRAM),
+                      UpdateChannel::kNightly);
+  EXPECT_EQ(source.channel, UpdateChannel::kNightly);
+  if (const std::optional<std::string_view> platform = CurrentPlatform()) {
+    EXPECT_EQ(source.manifest_url, NightlyManifestUrl(*platform));
+  } else {
+    EXPECT_TRUE(source.manifest_url.is_empty());
+  }
+  // The nightly key, once committed; never the release one.
+  EXPECT_EQ(source.public_key, BuiltInNightlyPublicKey());
+  EXPECT_NE(source.public_key, BuiltInPublicKey());
+  EXPECT_EQ(IsChannelBuiltIn(UpdateChannel::kNightly),
+            source.public_key.has_value());
+  EXPECT_TRUE(IsChannelBuiltIn(UpdateChannel::kRelease));
+  EXPECT_FALSE(source.overridden);
+}
+
+TEST(KoanUpdateSourceTest, NightlyKeyAndCertificateAreTheirOwn) {
+  if (const std::optional<PublicKey> key = BuiltInNightlyPublicKey()) {
+    EXPECT_NE(*key, BuiltInPublicKey());
+  }
+  const std::string nightly = NightlyCodeRequirement();
+  EXPECT_NE(nightly, ReleaseCodeRequirement());
+  if (!nightly.empty()) {
+    EXPECT_TRUE(nightly.starts_with("=certificate leaf = H\""));
+  }
+}
+
+TEST(KoanUpdateSourceTest, RequiresEachChannelsCertificate) {
+  const UpdateSource source =
+      GetUpdateSource(base::CommandLine(base::CommandLine::NO_PROGRAM));
+  EXPECT_EQ(source.nightly_code_requirement, NightlyCodeRequirement());
+  // By the version staged, whichever channel Koan follows: a release for
+  // the release certificate, a nightly for the nightly one (empty: none
+  // built in, so none staged).
+  EXPECT_EQ(CodeRequirementFor(source, "0.0.4-alpha.2"),
+            ReleaseCodeRequirement());
+  EXPECT_EQ(CodeRequirementFor(source, "0.0.4-alpha.1.nightly.20261205012300"),
+            NightlyCodeRequirement());
+  const UpdateSource nightly_source =
+      GetUpdateSource(base::CommandLine(base::CommandLine::NO_PROGRAM),
+                      UpdateChannel::kNightly);
+  EXPECT_EQ(CodeRequirementFor(nightly_source, "0.0.4"),
+            ReleaseCodeRequirement());
+}
+
+TEST(KoanUpdateSourceTest, BuildChannel) {
+#if BUILDFLAG(KOAN_NIGHTLY_BUILD)
+  EXPECT_EQ(BuildChannel(), UpdateChannel::kNightly);
+#else
+  EXPECT_EQ(BuildChannel(), UpdateChannel::kRelease);
+#endif
+}
+
 TEST(KoanUpdateSourceTest, TestSwitchesNeedTheTestHooksBuild) {
   const UpdateSource source = GetUpdateSource(WithSwitches());
   if (!UpdateTestHooksBuilt()) {
@@ -63,8 +122,14 @@ TEST(KoanUpdateSourceTest, TestSwitchesNeedTheTestHooksBuild) {
     EXPECT_EQ(source.public_key, BuiltInPublicKey());
     EXPECT_TRUE(source.download_url.is_empty());
     EXPECT_EQ(source.code_requirement, ReleaseCodeRequirement());
+    EXPECT_EQ(source.nightly_code_requirement, NightlyCodeRequirement());
     EXPECT_FALSE(source.repo_wait);
     EXPECT_FALSE(source.overridden);
+    // Nor on the nightly channel: no way to trust another key.
+    const UpdateSource nightly =
+        GetUpdateSource(WithSwitches(), UpdateChannel::kNightly);
+    EXPECT_EQ(nightly.public_key, BuiltInNightlyPublicKey());
+    EXPECT_FALSE(nightly.overridden);
     return;
   }
   EXPECT_EQ(source.manifest_url.spec(),
@@ -73,8 +138,15 @@ TEST(KoanUpdateSourceTest, TestSwitchesNeedTheTestHooksBuild) {
   EXPECT_EQ(source.download_url.spec(),
             "http://127.0.0.1:8000/Koan-99.0.0-arm64.dmg");
   EXPECT_EQ(source.code_requirement, "=certificate leaf = H\"0123\"");
+  EXPECT_EQ(source.nightly_code_requirement, "=certificate leaf = H\"0123\"");
   EXPECT_EQ(source.repo_wait, base::Seconds(90));
   EXPECT_TRUE(source.overridden);
+  // On the nightly channel too, the switches replace the channel's own.
+  const UpdateSource nightly =
+      GetUpdateSource(WithSwitches(), UpdateChannel::kNightly);
+  EXPECT_EQ(nightly.manifest_url.spec(),
+            "http://127.0.0.1:8000/koan-update.json");
+  EXPECT_EQ(nightly.public_key, ParsePublicKey(kTestPublicKey));
 }
 
 TEST(KoanUpdateSourceTest, BadTestSwitchesKeepTheReleases) {

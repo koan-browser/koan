@@ -48,6 +48,11 @@ TEST(KoanSettingsRowsTest, NoMacWordsOffMac) {
     ExpectNoMacWords(row.note, where);
     for (const Option& option : row.options) {
       ExpectNoMacWords(option.label, where);
+      if (row.option_note) {
+        const OptionNote note = row.option_note(option.value);
+        ExpectNoMacWords(note.text.c_str(), where);
+        ExpectNoMacWords(note.command.c_str(), where);
+      }
     }
   }
 #endif

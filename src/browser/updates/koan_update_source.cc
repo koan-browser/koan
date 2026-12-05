@@ -10,13 +10,20 @@
 
 #include "base/command_line.h"
 #include "base/logging.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "build/build_config.h"
 #include "koan/browser/updates/buildflags.h"
 #include "koan/browser/updates/koan_update_install_logic.h"
 #include "koan/browser/updates/koan_update_public_key.h"
 
 namespace koan::updates {
+
+UpdateSource::UpdateSource() = default;
+UpdateSource::UpdateSource(const UpdateSource&) = default;
+UpdateSource& UpdateSource::operator=(const UpdateSource&) = default;
+UpdateSource::~UpdateSource() = default;
 
 bool UpdateTestHooksBuilt() {
   return BUILDFLAG(KOAN_UPDATE_TEST_HOOKS);
@@ -28,11 +35,64 @@ PublicKey BuiltInPublicKey() {
   return key;
 }
 
-UpdateSource GetUpdateSource(const base::CommandLine& command_line) {
+std::optional<PublicKey> BuiltInNightlyPublicKey() {
+  // The header says at build time whether the owner has committed the key
+  // and the certificate (public_key_header.py).
+  if constexpr (!kHasBuiltInNightlyPublicKey) {
+    return std::nullopt;
+  } else {
+#if BUILDFLAG(IS_MAC)
+    // A nightly found could never be installed.
+    if (NightlyCodeRequirement().empty()) {
+      return std::nullopt;
+    }
+#endif
+    PublicKey key;
+    std::ranges::copy(kBuiltInNightlyPublicKey, key.begin());
+    return key;
+  }
+}
+
+std::string NightlyCodeRequirement() {
+  if constexpr (std::string_view(kNightlyCertificateSha1).empty()) {
+    return std::string();
+  } else {
+    return CertificateCodeRequirement(kNightlyCertificateSha1);
+  }
+}
+
+UpdateChannel BuildChannel() {
+#if BUILDFLAG(KOAN_NIGHTLY_BUILD)
+  return UpdateChannel::kNightly;
+#else
+  return UpdateChannel::kRelease;
+#endif
+}
+
+bool IsChannelBuiltIn(UpdateChannel channel) {
+  return channel == UpdateChannel::kRelease ||
+         BuiltInNightlyPublicKey().has_value();
+}
+
+std::string CodeRequirementFor(const UpdateSource& source,
+                               std::string_view version) {
+  return ChannelOfVersion(version) == UpdateChannel::kNightly
+             ? source.nightly_code_requirement
+             : source.code_requirement;
+}
+
+UpdateSource GetUpdateSource(const base::CommandLine& command_line,
+                             UpdateChannel channel) {
   UpdateSource source;
-  source.manifest_url = GURL(kManifestUrl);
-  source.public_key = BuiltInPublicKey();
+  source.channel = channel;
+  // Empty for a nightly on a platform without nightlies.
+  source.manifest_url =
+      ManifestUrl(channel, CurrentPlatform().value_or(std::string_view()));
+  source.public_key = channel == UpdateChannel::kNightly
+                          ? BuiltInNightlyPublicKey()
+                          : std::optional<PublicKey>(BuiltInPublicKey());
   source.code_requirement = ReleaseCodeRequirement();
+  source.nightly_code_requirement = NightlyCodeRequirement();
 #if BUILDFLAG(KOAN_UPDATE_TEST_HOOKS)
   // What the switches changed, for the log: only that (the helper, say, gets
   // only the code requirement, and never checks a manifest).
@@ -69,7 +129,9 @@ UpdateSource GetUpdateSource(const base::CommandLine& command_line) {
     const std::string requirement =
         command_line.GetSwitchValueASCII(kCodeRequirementSwitch);
     if (!requirement.empty() && requirement[0] != '=') {
+      // Whichever channel the version staged is of.
       source.code_requirement = "=" + requirement;
+      source.nightly_code_requirement = source.code_requirement;
       overrides.push_back("requiring " + source.code_requirement);
     } else {
       LOG(ERROR) << "--" << kCodeRequirementSwitch

@@ -249,8 +249,10 @@ bool BlocksSwap(const base::FilePath& app, std::string_view process_path) {
 }
 
 std::optional<std::string> CodeRequirementSwitchValue(
-    std::string_view requirement) {
-  if (requirement.empty() || requirement == ReleaseCodeRequirement()) {
+    std::string_view requirement,
+    std::string_view nightly_requirement) {
+  if (requirement.empty() || requirement == ReleaseCodeRequirement() ||
+      requirement == nightly_requirement) {
     return std::nullopt;
   }
   // GetUpdateSource() adds the '=' (the requirement's text, not a file).
@@ -319,9 +321,12 @@ bool MatchesRelease(const UpdateInfo& update,
          base::HexEncodeLower(digest) == update.sha256;
 }
 
+std::string CertificateCodeRequirement(std::string_view sha1) {
+  return base::StrCat({"=certificate leaf = H\"", sha1, "\""});
+}
+
 std::string ReleaseCodeRequirement() {
-  return base::StrCat(
-      {"=certificate leaf = H\"", kReleaseCertificateSha1, "\""});
+  return CertificateCodeRequirement(kReleaseCertificateSha1);
 }
 
 std::string CodesignRequirementArgument(std::string_view requirement) {
@@ -644,6 +649,10 @@ Step InstallFlow::OnModeChanged(InstallMode mode) {
     return Step::kAskUser;
   }
   return Step::kNone;
+}
+
+Step InstallFlow::OnChannelChanged() {
+  return OnChecksTurnedOff();
 }
 
 Step InstallFlow::OnChecksTurnedOff() {

@@ -3,6 +3,7 @@
 # found in the LICENSE file.
 
 import("//build/buildflag_header.gni")
+import("//koan/version/version.gni")
 
 declare_args() {
   # Test only: the update check also takes --koan-update-manifest-url and
@@ -17,22 +18,34 @@ declare_args() {
 assert(!koan_update_test_hooks || !is_official_build,
        "koan_update_test_hooks is for test builds, never an official one")
 
+# KOAN_NIGHTLY_BUILD: a develop nightly (koan_nightly, //koan/version), whose
+# update channel is Nightly by default (koan_update_source.h).
 buildflag_header("buildflags") {
   header = "buildflags.h"
-  flags = [ "KOAN_UPDATE_TEST_HOOKS=$koan_update_test_hooks" ]
+  flags = [
+    "KOAN_UPDATE_TEST_HOOKS=$koan_update_test_hooks",
+    "KOAN_NIGHTLY_BUILD=$koan_nightly",
+  ]
 }
 
 # The release signing key's public half, built in from the text file
-# (public_key_header.py checks it is one Ed25519 key).
+# (public_key_header.py checks it is one Ed25519 key), and the nightly
+# channel's key and Mac certificate once the owner has committed them
+# (koan_update_nightly_public_key.txt, scripts/ci/
+# codesign_identity_nightly.txt): optional, so they reach ninja through the
+# depfile, which names their folder while they are missing.
 action("public_key_header") {
   script = "public_key_header.py"
   inputs = [ "koan_update_public_key.txt" ]
   outputs = [ "$target_gen_dir/koan_update_public_key.h" ]
+  depfile = "$target_gen_dir/koan_update_public_key.d"
   args = [
     "--input",
     rebase_path(inputs[0], root_build_dir),
     "--output",
     rebase_path(outputs[0], root_build_dir),
+    "--depfile",
+    rebase_path(depfile, root_build_dir),
   ]
 }
 

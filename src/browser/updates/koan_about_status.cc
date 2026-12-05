@@ -54,10 +54,25 @@ std::u16string CheckFailedMessage() {
          u"then open this page again.";
 }
 
+// "Koan 0.0.4", "Koan Nightly 2026-12-05 01:23 UTC" (VersionDisplayName()),
+// for HTML.
+std::u16string Name(std::string_view version) {
+  return base::EscapeForHTML(VersionDisplayName(version));
+}
+
+std::u16string ChannelLabel(UpdateChannel channel) {
+  return channel == UpdateChannel::kNightly ? u"Nightly" : u"Releases";
+}
+
+// Settings, where the update channel is chosen.
+std::u16string SettingsLink() {
+  return Link(GURL(koan::kSettingsURL), u"Look and Feel");
+}
+
 // Why Koan can't install `version` itself, and where to get it instead.
 std::u16string ManualMessage(std::string_view version,
                              std::optional<Blocker> blocker) {
-  const std::u16string koan_version = base::StrCat({u"Koan ", Html(version)});
+  const std::u16string koan_version = Name(version);
   const std::u16string download =
       base::StrCat({u"download it from ", ReleasePageLink(version), u"."});
   if (!blocker) {
@@ -112,6 +127,69 @@ AboutStatus ReleaseNotice(std::string version, std::u16string message) {
   return result;
 }
 
+AboutStatus CheckNotice(std::u16string message) {
+  AboutStatus result;
+  result.status = kCheckNotice;
+  result.message = std::move(message);
+  return result;
+}
+
+// Moving to Releases never goes back to an older version (Chromium's
+// profiles don't), so a nightly waits for the next release.
+std::u16string NoDowngradeMessage(std::string_view latest_release) {
+  std::u16string latest;
+  if (!latest_release.empty()) {
+    latest = base::StrCat({u" (the latest is ", Name(latest_release), u")"});
+  }
+  return base::StrCat(
+      {u"Koan follows the Releases channel. This nightly is newer than the "
+       u"latest release",
+       latest,
+       u", and Koan never goes back to an older version: you'll get the next "
+       u"release newer than this build."});
+}
+
+// The Linux Flatpak was installed from the other channel's remote.
+AboutStatus FlatpakMoveNotice(const AboutState& state) {
+  const std::u16string command = Html(FlatpakChannelMoveCommand(state.channel));
+  const bool newer =
+      !state.latest_version.empty() &&
+      IsNewerVersion(state.latest_version, state.running_version);
+  if (state.channel == UpdateChannel::kRelease) {
+    // Flatpak refuses an older commit, so the command is safe at any time;
+    // it only works once a newer release is out.
+    if (newer) {
+      return ReleaseNotice(
+          state.latest_version,
+          base::StrCat({Name(state.latest_version),
+                        u" is out. This Koan came from the nightly "
+                        u"repository, so it can't move to releases by "
+                        u"itself. To move it, keeping your profile, run in "
+                        u"a terminal: ",
+                        command}));
+    }
+    return CheckNotice(base::StrCat(
+        {NoDowngradeMessage(state.latest_version),
+         u" This Koan came from the nightly repository: once that release is "
+         u"out, run in a terminal: ",
+         command}));
+  }
+  const std::u16string intro =
+      newer ? base::StrCat({Name(state.latest_version), u" is out. "})
+            : std::u16string();
+  AboutStatus result = CheckNotice(base::StrCat(
+      {intro,
+       u"This Koan came from the releases repository, so it can't move to "
+       u"nightlies by itself. To move it, keeping your profile, run in a "
+       u"terminal: ",
+       command}));
+  if (newer) {
+    result.status = kReleaseNotice;
+    result.version = state.latest_version;
+  }
+  return result;
+}
+
 }  // namespace
 
 AboutStatus GetAboutStatus(const AboutState& state) {
@@ -137,6 +215,13 @@ AboutStatus GetAboutStatus(const AboutState& state) {
     result.message = ChecksOffMessage();
     return result;
   }
+  if (!state.channel_built_in) {
+    // The nightly key isn't committed yet (docs/RELEASING.md, "Nightlies").
+    return CheckNotice(base::StrCat(
+        {u"This build of Koan can't check for nightlies yet. To get new "
+         u"versions, choose Releases as the update channel in ",
+         SettingsLink(), u"."}));
+  }
   if (install) {
     switch (install->stage) {
       case Stage::kDownloading:
@@ -153,7 +238,7 @@ AboutStatus GetAboutStatus(const AboutState& state) {
         // Available!" has Update.
         return ReleaseNotice(
             install_version,
-            base::StrCat({u"Koan ", Html(install_version),
+            base::StrCat({Name(install_version),
                           u" is out. Choose Update in the sidebar's notice to "
                           u"install it, or download it from ",
                           ReleasePageLink(install_version), u"."}));
@@ -165,14 +250,16 @@ AboutStatus GetAboutStatus(const AboutState& state) {
         break;
     }
   }
+  if (state.flatpak_move) {
+    return FlatpakMoveNotice(state);
+  }
   if (state.checking) {
     result.status = VersionUpdater::CHECKING;
     return result;
   }
   if (!state.latest_version.empty() &&
       IsNewerVersion(state.latest_version, state.running_version)) {
-    const std::u16string koan_version =
-        base::StrCat({u"Koan ", Html(state.latest_version)});
+    const std::u16string koan_version = Name(state.latest_version);
     if (install) {
       // Found, not taken yet: the Flatpak waits for its repository to serve
       // the release.
@@ -194,7 +281,18 @@ AboutStatus GetAboutStatus(const AboutState& state) {
     result.message = CheckFailedMessage();
     return result;
   }
+  // A nightly on the Releases channel: nothing until a newer release.
+  if (state.channel == UpdateChannel::kRelease &&
+      IsNightlyVersion(state.running_version)) {
+    return CheckNotice(NoDowngradeMessage(state.latest_version));
+  }
   if (!state.latest_version.empty()) {
+    if (state.channel == UpdateChannel::kNightly) {
+      // Says which channel (the page's own "up to date" doesn't).
+      return CheckNotice(
+          base::StrCat({u"Koan is up to date on the ",
+                        ChannelLabel(state.channel), u" channel."}));
+    }
     result.status = VersionUpdater::UPDATED;
     return result;
   }
@@ -205,8 +303,8 @@ AboutStatus GetAboutStatus(const AboutState& state) {
 bool ShouldCheckForAbout(const AboutState& state,
                          base::Time last_success,
                          base::Time now) {
-  if (!state.supported || !state.checks_enabled || state.checking ||
-      state.ready) {
+  if (!state.supported || !state.checks_enabled || !state.channel_built_in ||
+      state.checking || state.ready) {
     return false;
   }
   // One release at a time (InstallFlow): a check finds nothing the
@@ -217,6 +315,50 @@ bool ShouldCheckForAbout(const AboutState& state,
   }
   return last_success.is_null() || now < last_success ||
          now - last_success >= kAboutCheckFreshness;
+}
+
+ChannelNote GetChannelNote(UpdateChannel selected,
+                           UpdateChannel build_channel,
+                           bool nightly_built_in,
+                           bool mac,
+                           bool flatpak) {
+  ChannelNote note;
+  const bool nightly = selected == UpdateChannel::kNightly;
+  if (nightly && !nightly_built_in) {
+    note.text =
+        "This build of Koan can't check for nightlies yet, so it won't update "
+        "while Nightly is chosen.";
+    return note;
+  }
+  if (nightly) {
+    note.text =
+        "A new build every night, with the newest changes. Nightlies are "
+        "tested less than releases.";
+  } else if (build_channel == UpdateChannel::kNightly) {
+    note.text =
+        "Koan never goes back to an older version: you'll get the next "
+        "release newer than this build.";
+  }
+  if (selected == build_channel) {
+    return note;
+  }
+  if (flatpak) {
+    note.text += nightly
+                     ? " This Koan came from the releases repository. To move "
+                       "it to nightlies, keeping your profile, run this in a "
+                       "terminal:"
+                     : " This Koan came from the nightly repository. Once "
+                       "that release is out, move it, keeping your profile, "
+                       "by running this in a terminal:";
+    note.command = FlatpakChannelMoveCommand(selected);
+  } else if (mac) {
+    // A nightly is signed with another certificate than a release, so the
+    // keychain asks before the new copy reads Koan's item.
+    note.text +=
+        " After the switch, macOS may ask once for your login password, so "
+        "that Koan can keep reading its saved data.";
+  }
+  return note;
 }
 
 int DownloadPercent(int64_t done, int64_t size) {

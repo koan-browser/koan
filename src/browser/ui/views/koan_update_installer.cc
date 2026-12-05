@@ -474,6 +474,11 @@ void UpdateInstaller::TakeUpdate(const UpdateInfo& update) {
   if (!blocker && IsHeld(ReadHold(), update.version, base::Time::Now())) {
     blocker = Blocker::kHeld;
   }
+  // A nightly, while this build has no nightly certificate to check it
+  // against (not committed yet): never staged.
+  if (!blocker && CodeRequirementFor(source_, update.version).empty()) {
+    blocker = Blocker::kUnsupported;
+  }
   const Step step =
       flow_.OnUpdateFound(update.version, CurrentInstallMode(), blocker);
   if (step != Step::kNone) {
@@ -527,6 +532,14 @@ void UpdateInstaller::OnSettingsChanged() {
     return;
   }
   Run(flow_.OnModeChanged(CurrentInstallMode()));
+}
+
+void UpdateInstaller::OnChannelChanged() {
+  pending_.reset();
+  if (!started_ || rolling_back_) {
+    return;
+  }
+  Run(flow_.OnChannelChanged());
 }
 
 void UpdateInstaller::PrepareRestart(base::OnceCallback<void(bool)> callback) {
@@ -758,7 +771,8 @@ PrepareRequest UpdateInstaller::MakePrepareRequest() const {
   request.app = location_.app;
   request.version = update_.version;
   request.running_version = std::string(koan::version::Full());
-  request.code_requirement = source_.code_requirement;
+  // The release certificate for a release, the nightly one for a nightly.
+  request.code_requirement = CodeRequirementFor(source_, update_.version);
   return request;
 }
 

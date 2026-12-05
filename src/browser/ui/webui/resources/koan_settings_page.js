@@ -223,22 +223,65 @@ function renderRow(row) {
   if (row.managed) {
     el.title = 'Set by your organization';
   }
-  if (!row.note) {
+  const notes = [];
+  if (row.note) {
+    // Like Zen's warnings, e.g. zenTabsCycleByAttributeWarning.
+    const note = h('p', {class: 'description row-note',
+                        dataset: {note: row.pref ?? `command-${row.command}`}},
+                   row.note);
+    updaters.push(() => {
+      note.hidden = (row.notePref !== undefined &&
+                     !(prefValue(row.pref) === true &&
+                       prefValue(row.notePref) === true)) ||
+          (row.look !== undefined && !otherLook());
+    });
+    notes.push(note);
+  }
+  if (row.options.some(option => option.note || option.command)) {
+    notes.push(renderOptionNote(row));
+  }
+  if (!notes.length) {
     return el;
   }
-  // Like Zen's warnings, e.g. zenTabsCycleByAttributeWarning.
-  const note = h('p', {class: 'description row-note',
-                      dataset: {note: row.pref ?? `command-${row.command}`}},
-                 row.note);
-  updaters.push(() => {
-    note.hidden = (row.notePref !== undefined &&
-                   !(prefValue(row.pref) === true &&
-                     prefValue(row.notePref) === true)) ||
-        (row.look !== undefined && !otherLook());
-  });
   const fragment = document.createDocumentFragment();
-  fragment.append(el, note);
+  fragment.append(el, ...notes);
   return fragment;
+}
+
+// The note of the option chosen (Row::option_note), e.g. the update
+// channel's, and the command it asks to run in a terminal, with Copy.
+function renderOptionNote(row) {
+  const text = h('span', {});
+  const code = h('code', {class: 'option-command-text'});
+  const status = h('span', {class: 'option-command-status', role: 'status'});
+  const copy = h('button', {
+    class: 'option-command-copy',
+    onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        status.textContent = 'Copied! Run it in a terminal.';
+      } catch {
+        status.textContent = 'Couldn\'t copy it: select it and copy it instead.';
+      }
+    },
+  }, 'Copy');
+  const command = h('div', {class: 'option-command'}, code,
+                    h('div', {class: 'option-command-actions'}, copy, status));
+  const note = h('div', {class: 'description row-note option-note',
+                         dataset: {optionNote: row.pref}},
+                 text, command);
+  updaters.push(() => {
+    const option = row.options.find(o => o.value === prefValue(row.pref));
+    const commandText = option?.command ?? '';
+    if (code.textContent !== commandText) {
+      status.textContent = '';
+    }
+    text.textContent = option?.note ?? '';
+    code.textContent = commandText;
+    command.hidden = !commandText;
+    note.hidden = !option?.note && !commandText;
+  });
+  return note;
 }
 
 // The groups of `pane`, under their section headings. With `query`, only

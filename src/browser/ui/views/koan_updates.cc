@@ -71,7 +71,8 @@ constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
         sender: "Koan update check"
         description:
           "At most every 12 hours Koan downloads the signed update manifest "
-          "(koan-update.json, about 1 KB) of its latest release on GitHub, "
+          "(koan-update.json, about 1 KB) of its latest release on GitHub "
+          "(on the nightly update channel: of the newest nightly build), "
           "to tell the user when a newer version is out. On the Mac, a newer "
           "release is then downloaded and installed (koan_update_download); "
           "in the Linux Flatpak, Flatpak's portal updates Koan from its "
@@ -83,14 +84,14 @@ constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
           "None: a fixed URL. No cookies, credentials or identifiers."
         destination: OTHER
         destination_other:
-          "github.com (koan-browser/koan's releases), which redirects to "
-          "GitHub's release asset host."
+          "github.com (koan-browser/koan's releases and nightly "
+          "pre-releases), which redirects to GitHub's release asset host."
       }
       policy {
         cookies_allowed: NO
         setting:
           "Settings (chrome://settings/koan/looks), Look and Feel > Updates > "
-          "Check for updates."
+          "Check for updates (and Update channel)."
         policy_exception_justification: "Not implemented."
       })");
 
@@ -125,6 +126,23 @@ void DownloadFlatpak(BrowserView* browser_view,
     controller->toast()->Show(
         u"Install command copied! Run it once the download is done.");
   }
+}
+
+// Linux: the Flatpak follows the other channel than the remote it was
+// installed from. The commands that move it, for the user to run.
+void CopyMoveCommand(BrowserView* browser_view, UpdateChannel channel) {
+  ui::ScopedClipboardWriter(ui::ClipboardBuffer::kCopyPaste)
+      .WriteText(base::UTF8ToUTF16(FlatpakChannelMoveCommand(channel)));
+  if (KoanBrowserViewController* controller =
+          KoanBrowserViewController::From(browser_view)) {
+    controller->toast()->Show(u"Commands copied! Run them in a terminal.");
+  }
+}
+
+// The channel Settings say (prefs::kUpdatesChannel), or this build's.
+UpdateChannel ReadChannel(PrefService* local_state) {
+  return ChannelFromName(local_state->GetString(prefs::kUpdatesChannel))
+      .value_or(BuildChannel());
 }
 
 // Whether an agent is connected to Koan or holds a tab.
@@ -196,6 +214,10 @@ class Updater {
       state.install = installer_->GetStatus();
     }
     state.ready = IsReadyToInstall();
+    state.channel = channel_;
+    state.build_channel = BuildChannel();
+    state.channel_built_in = source_.public_key.has_value();
+    state.flatpak_move = NeedsFlatpakMove();
     return state;
   }
 
@@ -238,7 +260,9 @@ class Updater {
     local_state()->ClearPref(prefs::kUpdatesNotifiedCommitObsolete);
 
     platform_ = CurrentPlatform();
-    source_ = GetUpdateSource(*base::CommandLine::ForCurrentProcess());
+    channel_ = ReadChannel(local_state());
+    source_ =
+        GetUpdateSource(*base::CommandLine::ForCurrentProcess(), channel_);
     if (platform_) {
       installer_ = CreateInstaller(
           source_, base::BindRepeating(&Updater::ShowInstallNotice,
@@ -249,12 +273,19 @@ class Updater {
         installer_->Start();
       }
     }
+#if BUILDFLAG(IS_LINUX)
+    // Linux has an installer only in the Flatpak (CreateInstaller()).
+    flatpak_ = !!installer_;
+#endif
     // A release found before (and not shown, or not yet shown for it),
     // verified again: with this build's key.
     ReadManifest(local_state()->GetString(prefs::kUpdatesLatestManifest));
     registrar_.Init(local_state());
     registrar_.Add(prefs::kUpdatesCheckEnabled,
                    base::BindRepeating(&Updater::OnCheckSettingChanged,
+                                       base::Unretained(this)));
+    registrar_.Add(prefs::kUpdatesChannel,
+                   base::BindRepeating(&Updater::OnChannelChanged,
                                        base::Unretained(this)));
     if (installer_) {
       registrar_.Add(prefs::kUpdatesAutoInstall,
@@ -280,9 +311,49 @@ class Updater {
     NotifyAbout();
   }
 
+  // "Update channel" changed (#764): the other channel's manifest, key and
+  // release go, and its check runs now, as on the About page.
+  void OnChannelChanged() {
+    const UpdateChannel channel = ReadChannel(local_state());
+    if (channel == channel_) {
+      return;
+    }
+    channel_ = channel;
+    source_ =
+        GetUpdateSource(*base::CommandLine::ForCurrentProcess(), channel_);
+    local_state()->ClearPref(prefs::kUpdatesLatestManifest);
+    latest_version_.clear();
+    update_pending_.reset();
+    check_failed_ = false;
+    last_success_ = base::Time();
+    // The other channel's response, if one is on its way, is never read.
+    check_timer_.Stop();
+    loader_.reset();
+    if (installer_) {
+      installer_->OnChannelChanged();
+    }
+    if (CanCheck()) {
+      Check();
+    } else {
+      ScheduleCheck();
+    }
+    NotifyAbout();
+  }
+
+  // Whether the channel can be checked: on, on a platform with releases, and
+  // with the channel's key built in (the nightly one may not be yet).
   bool CanCheck() {
     return local_state()->GetBoolean(prefs::kUpdatesCheckEnabled) &&
-           platform_.has_value();
+           platform_.has_value() && source_.public_key.has_value() &&
+           source_.manifest_url.is_valid();
+  }
+
+  // The Linux Flatpak follows the other channel than the remote it was
+  // installed from (a nightly comes from koan-nightly, a release from koan):
+  // the portal only updates from that remote, so the user moves it
+  // (FlatpakChannelMoveCommand()).
+  bool NeedsFlatpakMove() const {
+    return flatpak_ && channel_ != BuildChannel();
   }
 
   void ScheduleCheck() {
@@ -347,11 +418,13 @@ class Updater {
   // the release is what "Update Available!" will tell about, once per newer
   // version.
   bool ReadManifest(std::string_view json) {
-    if (!platform_ || json.empty()) {
+    if (!platform_ || json.empty() || !source_.public_key) {
       return false;
     }
+    // Only the channel's manifest, key and messages: a release's never
+    // verifies on the nightly channel, nor a nightly's on the release one.
     base::expected<UpdateInfo, ManifestError> update =
-        ParseManifest(json, *platform_, source_.public_key);
+        ParseManifest(json, *platform_, *source_.public_key, channel_);
     if (!update.has_value()) {
       VLOG(1) << "Ignoring the update manifest: error "
               << static_cast<int>(update.error());
@@ -359,15 +432,16 @@ class Updater {
     }
     latest_version_ = update->version;
     // The Mac and the Flatpak install it themselves, and say what they do
-    // (ShowInstallNotice()).
-    if (installer_) {
+    // (ShowInstallNotice()); not a Flatpak installed from the other channel.
+    if (installer_ && !NeedsFlatpakMove()) {
       if (CanCheck() &&
           IsNewerVersion(update->version, koan::version::Full())) {
         installer_->OnUpdateFound(*update);
       }
       return true;
     }
-    notice_pending_ = InstallNotice::kDownloadByHand;
+    notice_pending_ = NeedsFlatpakMove() ? InstallNotice::kMoveChannel
+                                         : InstallNotice::kDownloadByHand;
     if (ShouldNotify(
             update->version, koan::version::Full(),
             local_state()->GetString(prefs::kUpdatesNotifiedVersion))) {
@@ -409,7 +483,8 @@ class Updater {
     // was turned off (it shows after the next check once it is on).
     if (update_pending_ && CanCheck() &&
         ShowUpdateAvailable(browser_view, *update_pending_, notice_pending_)) {
-      if (notice_pending_ == InstallNotice::kDownloadByHand) {
+      if (notice_pending_ == InstallNotice::kDownloadByHand ||
+          notice_pending_ == InstallNotice::kMoveChannel) {
         local_state()->SetString(prefs::kUpdatesNotifiedVersion,
                                  update_pending_->version);
       }
@@ -443,32 +518,45 @@ class Updater {
     params.heading = u"Update Available!";
     params.auto_hide = kUpdateNotificationTimeout;
     params.delay = kSidebarNotificationInDelay - kWindowSettleDelay;
-    const std::u16string version = base::UTF8ToUTF16(update.version);
+    // "Koan 0.0.4", "Koan Nightly 2026-12-05 01:23 UTC".
+    const std::u16string name = VersionDisplayName(update.version);
     params.links.emplace_back(
         kKoanSparklesIcon, u"What's new",
-        base::StrCat({u"What's new in Koan ", version}),
+        base::StrCat({u"What's new in ", name}),
         base::BindOnce(&OpenInNewTab, base::Unretained(browser_view),
                        update.notes_url),
         /*special=*/true);
     if (notice == InstallNotice::kRestartToUpdate) {
       params.links.emplace_back(
           kKoanReloadIcon, u"Restart to update",
-          base::StrCat({u"Restart Koan to finish updating to ", version}),
+          base::StrCat({u"Restart Koan to finish updating to ", name}),
           base::BindOnce(&RestartToUpdate, base::Unretained(browser_view)));
       return ShowSidebarNotification(browser_view, std::move(params));
     }
     if (notice == InstallNotice::kAskToUpdate && installer_) {
       params.links.emplace_back(
           kKoanDownloadsIcon, u"Update",
-          base::StrCat({u"Download Koan ", version,
-                        u" and install it when Koan restarts"}),
+          base::StrCat(
+              {u"Download ", name, u" and install it when Koan restarts"}),
           base::BindOnce(&Installer::Accept,
                          base::Unretained(installer_.get())));
       return ShowSidebarNotification(browser_view, std::move(params));
     }
+    if (notice == InstallNotice::kMoveChannel) {
+      const bool nightly = channel_ == UpdateChannel::kNightly;
+      params.links.emplace_back(
+          kKoanDownloadsIcon,
+          nightly ? u"Move to nightlies" : u"Move to releases",
+          nightly ? u"Copy the commands that move this Koan to the nightly "
+                    u"repository"
+                  : u"Copy the commands that move this Koan to the release "
+                    u"repository",
+          base::BindOnce(&CopyMoveCommand, base::Unretained(browser_view),
+                         channel_));
+      return ShowSidebarNotification(browser_view, std::move(params));
+    }
     const GURL release_page = ReleasePageUrl(update.version);
-    const std::u16string download_tooltip =
-        base::StrCat({u"Koan ", version, u" on GitHub"});
+    const std::u16string download_tooltip = base::StrCat({name, u" on GitHub"});
     if (update.platform == kPlatformLinuxX8664) {
       params.links.emplace_back(
           kKoanDownloadsIcon, u"Download", download_tooltip,
@@ -491,7 +579,11 @@ class Updater {
   bool started_ = false;
   bool complete_pending_ = false;
   std::optional<std::string_view> platform_;
+  // The channel followed, and its source.
+  UpdateChannel channel_ = UpdateChannel::kRelease;
   UpdateSource source_;
+  // Koan runs in its Linux Flatpak (it has the portal's installer).
+  bool flatpak_ = false;
   // The newer release to tell about, and how.
   std::optional<UpdateInfo> update_pending_;
   InstallNotice notice_pending_ = InstallNotice::kDownloadByHand;

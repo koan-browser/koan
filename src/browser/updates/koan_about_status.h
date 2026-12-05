@@ -15,6 +15,7 @@
 // in its place, and this target must not link the About page's.
 #include "chrome/browser/ui/webui/help/version_updater.h"  // nogncheck
 #include "koan/browser/updates/koan_update_install_logic.h"
+#include "koan/browser/updates/koan_update_logic.h"
 
 // Settings > About Koan (chrome://settings/help) as a front end for Koan's
 // updater (#684), as Zen's About dialog is for Zen's: what the page shows for
@@ -58,6 +59,17 @@ struct AboutState {
   // An update is installed (the Flatpak) or staged (the Mac), waiting for a
   // restart.
   bool ready = false;
+  // The channel followed (Settings' Update channel, #764), and the one this
+  // build was made for (BuildChannel()).
+  UpdateChannel channel = UpdateChannel::kRelease;
+  UpdateChannel build_channel = UpdateChannel::kRelease;
+  // This build has the channel's key (IsChannelBuiltIn(): the nightly one
+  // may not be committed yet).
+  bool channel_built_in = true;
+  // The Linux Flatpak follows a channel other than the remote it was
+  // installed from: the portal can't move it, the user runs
+  // FlatpakChannelMoveCommand(channel).
+  bool flatpak_move = false;
 };
 
 // What VersionUpdater's StatusCallback tells the page.
@@ -88,13 +100,32 @@ AboutStatus GetAboutStatus(const AboutState& state);
 
 // Opening the About page checks now, with the timed check's request and
 // rules (koan_updates.h), unless that would tell nothing new: no check is
-// possible, one is running, an update is downloading, staging or ready, or
-// a check this launch succeeded less than kAboutCheckFreshness ago
+// possible (also: no key for the channel), one is running, an update is
+// downloading, staging or ready, or a check this launch succeeded less than
+// kAboutCheckFreshness ago
 // (`last_success`, null if none).
 inline constexpr base::TimeDelta kAboutCheckFreshness = base::Minutes(10);
 bool ShouldCheckForAbout(const AboutState& state,
                          base::Time last_success,
                          base::Time now);
+
+// Settings > Look and Feel > Updates > Update channel (#764): the note under
+// the menu for the channel chosen, and on Linux the command to run, if any.
+struct ChannelNote {
+  std::string text;
+  // FlatpakChannelMoveCommand(): the Flatpak came from the other channel's
+  // remote.
+  std::string command;
+};
+
+// The note for `selected`, in a build made for `build_channel` that has the
+// nightly key or not (`nightly_built_in`), on the Mac or in the Linux
+// Flatpak.
+ChannelNote GetChannelNote(UpdateChannel selected,
+                           UpdateChannel build_channel,
+                           bool nightly_built_in,
+                           bool mac,
+                           bool flatpak);
 
 // `done` of `size` bytes, 0 to 100; -1 when `size` isn't known.
 int DownloadPercent(int64_t done, int64_t size);
