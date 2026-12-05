@@ -31,7 +31,6 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/bubble/download_bubble_ui_controller.h"
 #include "chrome/browser/download/bubble/download_bubble_update_service_factory.h"
-#include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/extensions/chrome_test_extension_loader.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/history/top_sites_factory.h"
@@ -50,6 +49,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/common/pref_names.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "components/bookmarks/browser/bookmark_model.h"
@@ -65,6 +65,7 @@
 #include "components/omnibox/browser/autocomplete_result.h"
 #include "components/omnibox/browser/shortcuts_backend.h"
 #include "components/omnibox/browser/tab_matcher.h"
+#include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_data.h"
 #include "components/search_engines/template_url_service.h"
@@ -185,13 +186,15 @@ class KoanActiveProfileBrowserTest : public InProcessBrowserTest {
     return params.navigated_or_inserted_contents;
   }
 
-  // The URL bar's result for `text`.
+  // The URL bar's result for `text`. (Not WaitForAutocompleteDone(): it
+  // listens to the window's profile's AutocompleteControllerEmitter, and a
+  // Space's profile's controller tells its own.)
   const AutocompleteResult& Complete(const std::u16string& text) {
     AutocompleteController* controller = omnibox()->autocomplete_controller();
     controller->Start(AutocompleteInput(
         text, metrics::OmniboxEventProto::OTHER,
         ChromeAutocompleteSchemeClassifier(OmniboxProfile())));
-    ui_test_utils::WaitForAutocompleteDone(browser());
+    EXPECT_TRUE(base::test::RunUntil([&] { return controller->done(); }));
     return controller->result();
   }
 
@@ -260,19 +263,24 @@ class KoanActiveProfileBrowserTest : public InProcessBrowserTest {
 
   // Downloads into a scratch folder, without asking where.
   void DownloadToScratch(Profile* profile) {
-    DownloadPrefs::FromBrowserContext(profile)->SetDownloadPath(
-        downloads_.GetPath());
+    profile->GetPrefs()->SetFilePath(::prefs::kDownloadDefaultDirectory,
+                                     downloads_.GetPath());
+    profile->GetPrefs()->SetBoolean(::prefs::kPromptForDownload, false);
   }
 
-  // Starts a download in the active tab and waits for it to finish.
-  void DownloadInActiveTab(Profile* profile) {
+  // Downloads a page as `name` from the active tab (a link with a download
+  // attribute, clicked) and waits for it to finish.
+  void DownloadInActiveTab(Profile* profile, const std::string& name) {
+    content::WebContents* tab = tabs()->GetActiveWebContents();
+    ASSERT_EQ(profile, ProfileOf(tab));
     content::DownloadTestObserverTerminal finished(
         profile->GetDownloadManager(), 1,
-        content::DownloadTestObserver::ON_DANGEROUS_DOWNLOAD_FAIL);
-    ui_test_utils::NavigateToURLWithDisposition(
-        browser(), embedded_test_server()->GetURL("/downloads/a_zip_file.zip"),
-        WindowOpenDisposition::kCurrentTab,
-        ui_test_utils::BROWSER_TEST_NO_WAIT);
+        content::DownloadTestObserver::ON_DANGEROUS_DOWNLOAD_ACCEPT);
+    ASSERT_TRUE(content::ExecJs(
+        tab,
+        "const a = document.createElement('a');"
+        "a.href = '/title2.html'; a.download = '" +
+            name + "'; document.body.appendChild(a); a.click();"));
     finished.WaitForFinished();
   }
 
@@ -405,9 +413,13 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileBrowserTest,
                        SwitchToTabStaysInProfile) {
   const GURL work_page = PageOn("work.example");
   const GURL home_page = PageOn("home.example");
+  // Each behind another tab of its Space: the matcher leaves out the active
+  // tab.
   ASSERT_TRUE(OpenTyped(work_page));
+  ASSERT_TRUE(OpenTyped(PageOn("other.example")));
   spaces_->SwitchTo(default_space_);
   ASSERT_TRUE(OpenTyped(home_page));
+  ASSERT_TRUE(OpenTyped(PageOn("other.example")));
 
   EXPECT_TRUE(
       ProviderClient()->GetTabMatcher().IsTabOpenWithURL(home_page, nullptr));
@@ -436,13 +448,16 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileBrowserTest,
 // shown, and one started in the Default Space while it is.
 IN_PROC_BROWSER_TEST_F(KoanActiveProfileBrowserTest,
                        DownloadsShowInTheirProfilesBubble) {
-  ASSERT_TRUE(downloads_.CreateUniqueTempDir());
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    ASSERT_TRUE(downloads_.CreateUniqueTempDir());
+  }
   DownloadToScratch(host());
   DownloadToScratch(work());
   ASSERT_TRUE(Bubble());
 
   ASSERT_TRUE(OpenTyped(PageOn("work.example")));
-  ASSERT_NO_FATAL_FAILURE(DownloadInActiveTab(work()));
+  ASSERT_NO_FATAL_FAILURE(DownloadInActiveTab(work(), "work.txt"));
   EXPECT_EQ(DownloadBubbleUpdateServiceFactory::GetForProfile(work()),
             Bubble()->update_service());
   EXPECT_TRUE(base::test::RunUntil([&] { return BubbleRows() == 1u; }));
@@ -452,7 +467,7 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileBrowserTest,
             Bubble()->update_service());
   EXPECT_EQ(0u, BubbleRows());
   ASSERT_TRUE(OpenTyped(PageOn("home.example")));
-  ASSERT_NO_FATAL_FAILURE(DownloadInActiveTab(host()));
+  ASSERT_NO_FATAL_FAILURE(DownloadInActiveTab(host(), "home.txt"));
   EXPECT_TRUE(base::test::RunUntil([&] { return BubbleRows() == 1u; }));
 
   // Each profile's list has its own download only.
@@ -503,7 +518,9 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileBrowserTest,
   base::test::TestFuture<void> deleted;
   ASSERT_TRUE(DeleteSpaceProfile(host(), work_dir_, deleted.GetCallback()));
   ASSERT_TRUE(deleted.Wait());
-  EXPECT_EQ(host(), ActiveProfile()->profile());
+  // Its Space is Default's now (the Spaces' update is posted).
+  EXPECT_TRUE(base::test::RunUntil(
+      [&] { return ActiveProfile()->profile() == host(); }));
   EXPECT_EQ(host(), OmniboxProfile());
   EXPECT_EQ(DownloadBubbleUpdateServiceFactory::GetForProfile(host()),
             Bubble()->update_service());
