@@ -83,6 +83,7 @@
 #include "ui/base/window_open_disposition.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/widget/widget.h"
 #include "url/gurl.h"
@@ -443,10 +444,15 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
   ToolbarActionViewModel* action =
       container()->GetActionForId(both_in_work_->id());
   ASSERT_TRUE(action && action->IsShowingPopup());
-  // In this window: its widget's parents lead to the window's.
-  const views::Widget* in = views::Widget::GetWidgetForNativeView(
+  // In this window: the bubble points at a widget of it (the window's, or
+  // one of its child widgets, e.g. the sidebar's in compact mode).
+  views::Widget* popup_widget = views::Widget::GetWidgetForNativeView(
       action->GetPopupNativeViewForTesting());
-  ASSERT_TRUE(in);
+  ASSERT_TRUE(popup_widget && popup_widget->widget_delegate());
+  views::BubbleDialogDelegate* bubble =
+      popup_widget->widget_delegate()->AsBubbleDialogDelegate();
+  ASSERT_TRUE(bubble);
+  const views::Widget* in = bubble->anchor_widget();
   const views::Widget* window_widget =
       BrowserView::GetBrowserViewForBrowser(browser())->GetWidget();
   while (in && in != window_widget) {
@@ -546,7 +552,10 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
   // Then it follows; Default's action has no shortcut here any more.
   ASSERT_TRUE(WaitForShown(work()));
   EXPECT_FALSE(container()->GetActionForId(default_only_->id()));
-  EXPECT_FALSE(ShowsOtherProfile(browser()));
+  // (The window the container has now is Work's; the window itself, still
+  // Default's, is another profile's than the tab.)
+  EXPECT_FALSE(ShowsOtherProfile(profile_extensions()->window()));
+  EXPECT_TRUE(ShowsOtherProfile(browser()));
   EXPECT_EQ(0, WindowsOf(work()));
 }
 
