@@ -1,5 +1,4 @@
 diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
-index f2a9542aea8d31977a7918886c41d5d9a49617af..64c2c5d5d517e87c594f4a580edafc990efa412f 100644
 --- a/chrome/browser/ui/browser_tabrestore.cc
 +++ b/chrome/browser/ui/browser_tabrestore.cc
 @@ -37,6 +37,8 @@
@@ -11,20 +10,41 @@ index f2a9542aea8d31977a7918886c41d5d9a49617af..64c2c5d5d517e87c594f4a580edafc99
  #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
  #include "ui/gfx/geometry/size.h"
  #include "ui/gfx/range/range.h"
-@@ -72,6 +74,9 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+@@ -68,10 +70,17 @@
+   // SessionStorageNamespaceHandle objects. Also remove the
+   // session_storage_namespace_handle.h include since we only need that to
+   // assign into the map.
++  // Koan: a real profile's tab restores into its profile
++  // (koan_session_data.h).
++  Profile* const profile = koan::ProfileOfRestoredTab(
++      browser->GetProfile(), extra_data, &session_storage_namespace);
+   content::SessionStorageNamespaceHandleMap session_storage_namespace_map =
        content::CreateMapWithDefaultSessionStorageNamespace(
-           browser->GetProfile(), session_storage_namespace);
-   WebContents::CreateParams create_params(browser->GetProfile());
+-          browser->GetProfile(), session_storage_namespace);
+-  WebContents::CreateParams create_params(browser->GetProfile());
++          profile, session_storage_namespace);
++  WebContents::CreateParams create_params(profile);
 +  // Koan: a saved user container's tab restores into its container.
-+  create_params.site_instance = koan::containers::SiteInstanceForRestoredTab(
-+      browser->GetProfile(), extra_data);
++  create_params.site_instance =
++      koan::containers::SiteInstanceForRestoredTab(profile, extra_data);
    create_params.initially_hidden = initially_hidden;
    create_params.desired_renderer_state =
        WebContents::CreateParams::kNoRendererProcess;
-@@ -92,6 +97,8 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+@@ -80,7 +89,7 @@
+   std::unique_ptr<WebContents> web_contents =
+       WebContents::CreateWithSessionStorage(create_params,
+                                             session_storage_namespace_map);
+-  apps::SetAppIdForWebContents(browser->GetProfile(), web_contents.get(),
++  apps::SetAppIdForWebContents(profile, web_contents.get(),
+                                extension_app_id);
+ 
+   glic::RestoreGlicStateFromExtraData(web_contents.get(), extra_data);
+@@ -91,7 +100,9 @@
+ 
    std::vector<std::unique_ptr<NavigationEntry>> entries =
        ContentSerializedNavigationBuilder::ToNavigationEntries(
-           navigations, browser->GetProfile());
+-          navigations, browser->GetProfile());
++          navigations, profile);
 +  koan::OnRestoringTab(web_contents.get(), extra_data, from_session_restore,
 +                       entries, selected_navigation);
  

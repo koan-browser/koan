@@ -1875,6 +1875,10 @@ void KoanWorkspaceController::KeepStartupEssential() {
 
 void KoanWorkspaceController::OnSessionRestored(Profile* profile,
                                                 int tab_count) {
+  if (profile == browser_view_->GetProfile()) {
+    // Its tabs are back: their profiles' unused session data can go.
+    DeleteStaleProfileSessionData();
+  }
   if (restore_started_ && profile == browser_view_->GetProfile()) {
     restore_started_ = false;
     merge_startup_space_ = pre_restore_space_.has_value();
@@ -3388,11 +3392,13 @@ void KoanWorkspaceController::OnTabStripModelChanged(
       last_active_tabs_[*old_space] = selection.old_tab->GetHandle();
     }
   }
-  // A container's tab carries its container in the session.
+  // A container's tab carries its container in the session, and a real
+  // profile's tab its profile (#752).
   if (change.type() == TabStripModelChange::kInserted) {
     for (const TabStripModelChange::ContentsWithIndex& inserted :
          change.GetInsert()->contents) {
       containers::OnTabInserted(inserted.contents);
+      RecordTabProfile(inserted.contents);
       // The tab the window opened with, if made with it (not restored, nor
       // adopted from another window: those have pages already). Marked as
       // the empty tab by the first update (MarkStartupEmptyTab()).

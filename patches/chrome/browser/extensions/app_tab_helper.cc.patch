@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/extensions/app_tab_helper.cc b/chrome/browser/extensions/app_tab_helper.cc
+--- a/chrome/browser/extensions/app_tab_helper.cc
++++ b/chrome/browser/extensions/app_tab_helper.cc
+@@ -50,6 +50,7 @@
+ #if BUILDFLAG(ENABLE_SESSION_SERVICE)
+ #include "chrome/browser/sessions/session_service.h"
+ #include "chrome/browser/sessions/session_service_factory.h"
++#include "koan/browser/ui/views/koan_session_data.h"
+ #endif
+ 
+ using content::WebContents;
+@@ -100,8 +101,9 @@
+ 
+ #if BUILDFLAG(ENABLE_SESSION_SERVICE)
+   if (extension_app_) {
++    // Koan: the window's session (koan_session_data.h).
+     SessionService* session_service = SessionServiceFactory::GetForProfile(
+-        Profile::FromBrowserContext(web_contents()->GetBrowserContext()));
++        koan::SessionProfileOfTab(web_contents()));
+     if (session_service) {
+       sessions::SessionTabHelper* session_tab_helper =
+           sessions::SessionTabHelper::FromWebContents(web_contents());

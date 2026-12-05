@@ -48,6 +48,16 @@ void OnRestoringContainerTab(
     std::vector<std::unique_ptr<content::NavigationEntry>>& entries,
     int& selected_navigation);
 
+// A restored tab that must not load its pages where it is (its container's
+// or its profile's data is gone, koan_session_data.h's
+// kTabProfileSessionKey): one about:blank entry instead of `entries`, and the
+// tab closes once it is in its window (OnTabInserted()), unless it is the
+// window's only tab.
+void BlankRestoredTab(
+    content::WebContents* contents,
+    std::vector<std::unique_ptr<content::NavigationEntry>>& entries,
+    int& selected_navigation);
+
 // After OnTabInserted(): a tab a page in an agent container's tab opened
 // (a link, window.open; still on its first navigation) joins its container's
 // Space in that window. It is already in the container (the hooks of

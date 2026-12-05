@@ -263,6 +263,13 @@ void OnRestoringContainerTab(
   // Every other container's tab: an agent's never comes back (its task is
   // over), a throwaway user container's data is gone, and whatever `data`
   // says, the pages must not load in the wrong partition.
+  BlankRestoredTab(contents, entries, selected_navigation);
+}
+
+void BlankRestoredTab(
+    content::WebContents* contents,
+    std::vector<std::unique_ptr<content::NavigationEntry>>& entries,
+    int& selected_navigation) {
   entries.clear();
   entries.push_back(content::NavigationController::CreateNavigationEntry(
       GURL(url::kAboutBlankURL), content::Referrer(),

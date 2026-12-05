@@ -649,6 +649,7 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
   std::unique_ptr<content::WebContents> replaced =
       model->DiscardWebContents(old_contents, std::move(contents));
   containers::OnTabInserted(raw_contents);
+  RecordTabProfile(raw_contents);
   RewriteSessionDataSoon(raw_contents);
   // Shown: it loads now (a hidden one does when it is shown).
   if (raw_contents->GetVisibility() != content::Visibility::HIDDEN ||

@@ -84,6 +84,9 @@ struct ItemRecord {
   // The user container the tab is in (containers::Serialize()), or empty.
   // An agent container's tab is never an item.
   std::string container;
+  // The real profile the tab is in (#752, koan_session_data.h's
+  // kTabProfileSessionKey), or empty for Default.
+  std::string profile;
   // The folder a pinned tab is in, or empty.
   std::string folder_id;
 

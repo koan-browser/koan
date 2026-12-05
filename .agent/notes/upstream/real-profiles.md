@@ -97,8 +97,8 @@ of its profile still don't come back after a restart until #752.
 | `OpenTabHelper::OpenTab()` (`chrome.tabs.create`) | **hook** (new patch, 4 lines) | `PlaceExtensionTab()`: a Space of the extension's profile |
 | #744's reopen in place (`ReopenInSpaceProfile()`, its catch-all `MatchTabsToSpaceProfiles()`) | Koan code | it swaps in contents of the tab's own profile, so `MustReopenInSpaceProfile()` is false for a tab of another real profile than its Space's (`ProfileForSpaceTab()`): no swap across profiles (`TabModel::DiscardContents()`'s check), and no host container partition made inside a real profile. Containers still reopen within the host. Moving across profiles is #756's |
 
-Left for the other issues, with their seams: the session (P tabs restore into
-the host after a restart, #752), the toolbar's extensions on a P tab (#753),
+Left for the other issues, with their seams: the session (P tabs restored into
+the host after a restart; fixed in step 5, #752), the toolbar's extensions on a P tab (#753),
 the tabs API's view of windows (a P extension's background page finds no
 window, #754), and moving a tab to a Space of
 another profile, also by a route or a quick window's Move (#756).
@@ -224,8 +224,41 @@ Seams left: the tabs and windows APIs for a P extension (#754: its popup's
 `tabs.query({currentWindow})`, `action.openPopup()` from P, the install
 failure infobar), the Space's empty tab being the host's (#752).
 
+## Step 5: the session keeps each tab in its profile (#752)
+
+The host's `SessionService` records every tab of its windows, a real
+profile's included, with the tab's profile in its extra data
+(`koan.tab_profile`, `kTabProfileSessionKey` in `koan_session_data.h`; only
+for a real profile's tab, so Default's tabs are stored as before). Every
+restore creates the tab in that profile.
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| `GetSessionTabHelperDelegate` (`session_tab_helper_factory.cc`) | **override** (new patch, 1 line) | per-tab commands went to the tab's profile's `SessionService`, which tracks no Koan window and drops them (`ShouldTrackChangesToWindow`); `koan::SessionProfileOfTab()` gives the window's profile. So do Koan's own per-tab data (`WriteToSession()`) and `AppTabHelper` (new patch, 1 line) |
+| `CreateRestoredTab` (`browser_tabrestore.cc`) | **override** (the existing patch grows) | one `Profile* const profile = koan::ProfileOfRestoredTab(...)` replaces the window's profile for the session storage map, `CreateParams`, the container `SiteInstance`, the app id and the entries. Covers startup and crash restore, Recently Closed, `sessions.restore` and Koan's `ReopenAutoClosedTab` |
+| `SessionRestoreImpl::RestoreTab` (`session_restore.cc`) | **override** (the existing patch grows) | the session storage namespace is recreated in the tab's profile's partition (`NavigationControllerImpl` `DCHECK`s a namespace is its partition's) |
+| `StoragePartition::DeleteStaleSessionData` | **reuse** | upstream prunes only the restored profile's; Koan runs it for every loaded Koan profile once the host's session is restored (`DeleteStaleProfileSessionData()`) |
+| `BrowserTabStripModelDelegate::CreateHistoricalTab`, `BrowserLiveTabContext` | **reuse** | a closed tab already goes into the host's Recently Closed; its Koan data (with the profile) comes from `GetExtraDataForTab` |
+| Window sync (`koan_window_sync_items.cc`) | Koan code | an item records its profile (`ItemRecord::profile`, saved only when set); a placeholder with no live page is made in it, and none is made for a profile that is gone |
+
+A tab whose profile is gone (deleted between runs; a Recently Closed entry
+of a deleted profile) is created in the window's profile with one
+about:blank entry and its session storage dropped, and closes once it is in
+its window (`containers::BlankRestoredTab()`, as a deleted container's tab).
+With the flag off nothing changes: per-tab commands go to the tab's profile
+(the window's) and a recorded profile is ignored.
+
+Left for later, with their seams: the pinned-tab startup list
+(`PinnedTabCodec`, read only when the startup setting isn't "continue where
+you left off"), history deletion's tab pruning (`navigation_entry_remover.cc`),
+session sync and saved groups under the host (sync is off in Koan), a real
+profile's extension seeing the host's closed tabs through `chrome.sessions`
+(#754), dropping a deleted profile's Recently Closed entries at deletion (they
+restore as dropped tabs), and `kPinnedTabRestoreToPinnedUrl` read through the
+tab's profile (#759's per-profile settings).
+
 ## Not in this step
 
-Session per profile (#752), extensions UI (#753), migration of containers (#757), per-profile
+Migration of containers (#757), per-profile
 settings (#759). `ForceEphemeralProfiles` doesn't apply to Koan's profiles
 (`UpdateIsEphemeralInStorage()` skips omitted entries).

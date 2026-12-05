@@ -39,6 +39,7 @@
 #include "content/public/browser/web_contents_user_data.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_folder_controller.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
@@ -108,15 +109,22 @@ void RewriteSessionDataSoon(content::WebContents* contents) {
 }
 
 // A placeholder for synced tab `record`: in the profile and container `page`
-// is in (or the record's container, with no page), with a copy of `page`'s
-// history so its row shows the page's title and favicon, and its Koan data.
-// (A page of a Space's real profile, #750, swaps only with a placeholder of
-// its own profile: TabModel::DiscardContents() checks it. Restoring one with
-// no page into its profile is #752's.)
+// is in (or, with no page, the record's real profile, #752, and container),
+// with a copy of `page`'s history so its row shows the page's title and
+// favicon, and its Koan data. (A page of a Space's real profile, #750, swaps
+// only with a placeholder of its own profile: TabModel::DiscardContents()
+// checks it.) Null for a record of a real profile that is gone: its page
+// never loads in another.
 std::unique_ptr<content::WebContents> NewPlaceholder(
     Profile* profile,
     content::WebContents* page,
     const window_sync::ItemRecord& record) {
+  if (!page && !record.profile.empty() && real_profiles::IsEnabled()) {
+    profile = real_profiles::GetLoadedProfile(record.profile);
+    if (!profile) {
+      return nullptr;
+    }
+  }
   content::WebContents::CreateParams params(page ? page->GetBrowserContext()
                                                  : profile);
   params.initially_hidden = true;
@@ -256,7 +264,8 @@ std::vector<window_sync::ItemRecord> KoanWindowSyncClient::LocalItems(
         .custom_title = state ? state->custom_title : std::u16string(),
         .custom_icon = state ? state->custom_icon : std::u16string(),
         .container =
-            container ? containers::Serialize(*container) : std::string()};
+            container ? containers::Serialize(*container) : std::string(),
+        .profile = GetTabSessionData(contents)[kTabProfileSessionKey]};
     if (const KoanFolder* folder =
             !essential && folders
                 ? folders->GetFolder(folders->GetFolderOf(tab))
@@ -535,6 +544,9 @@ void KoanWindowSyncClient::ApplyItems(
     }
     std::unique_ptr<content::WebContents> placeholder = NewPlaceholder(
         browser_view_->GetProfile(), sync_->LivePage(record.id), record);
+    if (!placeholder) {
+      continue;
+    }
     content::WebContents* raw = placeholder.get();
     const bool essential =
         record.kind == window_sync::ItemRecord::Kind::kEssential;
