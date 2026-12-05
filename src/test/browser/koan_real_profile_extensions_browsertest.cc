@@ -445,16 +445,18 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
       container()->GetActionForId(both_in_work_->id());
   ASSERT_TRUE(action && action->IsShowingPopup());
   // In this window: the bubble points at a widget of it (the window's, or
-  // one of its child widgets, e.g. the sidebar's in compact mode).
-  views::Widget* popup_widget = views::Widget::GetWidgetForNativeView(
+  // one of its child widgets, e.g. the sidebar's in compact mode). (The
+  // native view is the popup's page's; its top-level widget is the bubble.)
+  views::Widget* popup_widget = views::Widget::GetTopLevelWidgetForNativeView(
       action->GetPopupNativeViewForTesting());
-  ASSERT_TRUE(popup_widget && popup_widget->widget_delegate());
-  views::BubbleDialogDelegate* bubble =
-      popup_widget->widget_delegate()->AsBubbleDialogDelegate();
-  ASSERT_TRUE(bubble);
-  const views::Widget* in = bubble->anchor_widget();
+  ASSERT_TRUE(popup_widget);
   const views::Widget* window_widget =
       BrowserView::GetBrowserViewForBrowser(browser())->GetWidget();
+  const views::BubbleDialogDelegate* bubble =
+      popup_widget->widget_delegate()
+          ? popup_widget->widget_delegate()->AsBubbleDialogDelegate()
+          : nullptr;
+  const views::Widget* in = bubble ? bubble->anchor_widget() : popup_widget;
   while (in && in != window_widget) {
     in = in->parent();
   }
