@@ -5,7 +5,6 @@
 #ifndef KOAN_BROWSER_PROFILES_KOAN_REAL_PROFILES_H_
 #define KOAN_BROWSER_PROFILES_KOAN_REAL_PROFILES_H_
 
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,7 +16,6 @@
 #include "components/tab_groups/tab_group_color.h"
 #include "koan/browser/profiles/koan_profile_list.h"
 
-class ChromeBrowserMainExtraParts;
 class Profile;
 
 // Koan's real profiles, the browser side (#749, tracker #742,
@@ -77,12 +75,6 @@ bool ClearProfileData(std::string_view dir, base::OnceClosure done);
 // Koan's windows and moved its Spaces to Default first. False (and nothing
 // done) for a profile the list doesn't have.
 bool DeleteProfile(std::string_view dir);
-
-// Koan's part of startup: omits the listed profiles from Chromium's lists
-// before the launch picker is decided on (PreProfileInit()), and loads them
-// all once the initial profile is (PostProfileInit()), before the windows are
-// restored (PreBrowserStart()). Added in ChromeBrowserMainParts::Create().
-std::unique_ptr<ChromeBrowserMainExtraParts> CreateMainParts();
 
 }  // namespace koan::real_profiles
 

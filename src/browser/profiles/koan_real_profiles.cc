@@ -4,6 +4,8 @@
 
 #include "koan/browser/profiles/koan_real_profiles.h"
 
+#include <memory>
+
 #include <algorithm>
 #include <map>
 #include <set>
@@ -13,6 +15,7 @@
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
 #include "base/logging.h"
+#include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -35,6 +38,7 @@
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles_main_parts.h"
 
 namespace koan::real_profiles {
 
@@ -75,6 +79,15 @@ void KeepLoaded(Profile* profile) {
   }
 }
 
+// A profile Chromium made but Koan doesn't list: deleted, so it never shows
+// up (its omitted mark isn't stored) and brings up the launch picker.
+void DeleteUnlisted(const base::FilePath& path) {
+  g_browser_process->profile_manager()
+      ->GetDeleteProfileHelper()
+      .MaybeScheduleProfileForDeletion(path, base::DoNothing(),
+                                       ProfileMetrics::DELETE_PROFILE_SETTINGS);
+}
+
 // `dir`: the new profile's folder, filled in once CreateProfile() found it.
 void OnProfileCreated(const std::string* dir, Profile* profile) {
   if (dir->empty() || !FindProfile(*dir)) {
@@ -84,8 +97,11 @@ void OnProfileCreated(const std::string* dir, Profile* profile) {
   if (!profile) {
     LOG(ERROR) << "Koan profiles: couldn't make " << *dir;
     // Its Spaces read as Default.
-    ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
-    RemoveProfile(update.Get(), *dir);
+    {
+      ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+      RemoveProfile(update.Get(), *dir);
+    }
+    DeleteUnlisted(PathOf(*dir));
     return;
   }
   KeepLoaded(profile);
@@ -132,21 +148,28 @@ void LoadListedProfiles(Profile* initial_profile) {
   }
 }
 
-// Runs `done` once the removal it observes is done, then goes.
+// Runs `done` once the removal it observes is done (or the remover goes
+// with its profile), then goes. RemoveAndReply() tells only a registered
+// observer.
 class ClearObserver : public content::BrowsingDataRemover::Observer {
  public:
-  explicit ClearObserver(base::OnceClosure done) : done_(std::move(done)) {}
+  ClearObserver(content::BrowsingDataRemover* remover, base::OnceClosure done)
+      : remover_(remover), done_(std::move(done)) {
+    remover_->AddObserver(this);
+  }
   ClearObserver(const ClearObserver&) = delete;
   ClearObserver& operator=(const ClearObserver&) = delete;
   ~ClearObserver() override = default;
 
   // content::BrowsingDataRemover::Observer:
   void OnBrowsingDataRemoverDone(uint64_t failed_data_types) override {
+    remover_->RemoveObserver(this);
     std::move(done_).Run();
     delete this;
   }
 
  private:
+  const raw_ptr<content::BrowsingDataRemover> remover_;
   base::OnceClosure done_;
 };
 
@@ -242,6 +265,7 @@ std::optional<std::string> CreateProfile(std::u16string_view name) {
     {
       ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
       if (!AddProfile(update.Get(), found, trimmed, Palette())) {
+        DeleteUnlisted(entry->GetPath());
         return std::nullopt;
       }
     }
@@ -282,11 +306,12 @@ bool ClearProfileData(std::string_view dir, base::OnceClosure done) {
   if (!profile) {
     return false;
   }
-  profile->GetBrowsingDataRemover()->RemoveAndReply(
+  content::BrowsingDataRemover* remover = profile->GetBrowsingDataRemover();
+  remover->RemoveAndReply(
       base::Time(), base::Time::Max(),
       chrome_browsing_data_remover::IMPORTANT_SITES_DATA_TYPES,
       chrome_browsing_data_remover::ALL_ORIGIN_TYPES,
-      new ClearObserver(std::move(done)));
+      new ClearObserver(remover, std::move(done)));
   return true;
 }
 

@@ -22,6 +22,14 @@ source_set("list") {
   ]
 }
 
+# The hook chrome/browser/chrome_browser_main.cc calls
+# (koan_real_profiles_main_parts.h). Header-only, so //chrome/browser:core
+# depends on nothing more; the definition is in :profiles, linked through
+# //koan/browser/ui/views:impl.
+source_set("main_parts") {
+  sources = [ "koan_real_profiles_main_parts.h" ]
+}
+
 # The browser side (koan_real_profiles.h): profiles made, renamed and deleted
 # through ProfileManager, and loaded at startup (a ChromeBrowserMainExtraParts
 # added in chrome/browser/chrome_browser_main.cc).
@@ -32,6 +40,7 @@ source_set("profiles") {
   ]
   public_deps = [
     ":list",
+    ":main_parts",
     "//base",
     "//components/tab_groups",
   ]

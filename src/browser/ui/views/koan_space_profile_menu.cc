@@ -119,13 +119,10 @@ bool CreateNewProfile(base::WeakPtr<Profile> profile,
     case containers::UserContainerNameError::kNone:
       break;
   }
-  if (!done) {
-    ShowNewProfileMessage(model, kKoanNewProfileFailedMessage);
-    return false;
-  }
   if (real_profiles::IsEnabled()) {
     // A Chromium profile of its own (#749); it loads in the background.
-    const std::optional<std::string> dir = real_profiles::CreateProfile(name);
+    const std::optional<std::string> dir =
+        done ? real_profiles::CreateProfile(name) : std::nullopt;
     if (!dir) {
       ShowNewProfileMessage(model, kKoanNewProfileFailedMessage);
       return false;
@@ -138,7 +135,7 @@ bool CreateNewProfile(base::WeakPtr<Profile> profile,
     ScopedListPrefUpdate update(PrefsOf(profile.get()), prefs::kUserContainers);
     container = containers::AddUserContainer(update.Get(), name);
   }
-  if (!container) {
+  if (!container || !done) {
     ShowNewProfileMessage(model, kKoanNewProfileFailedMessage);
     return false;
   }

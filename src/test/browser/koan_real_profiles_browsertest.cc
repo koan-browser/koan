@@ -267,6 +267,20 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfilesBrowserTest,
       work, ProfileKeepAliveOrigin::kHeadlessCommand));
 }
 
+// Clear Data finishes (its observer is the remover's), and refuses a profile
+// that isn't listed.
+IN_PROC_BROWSER_TEST_F(KoanRealProfilesBrowserTest, ClearDataFinishes) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  std::string dir;
+  ASSERT_TRUE(Create(u"Work", &dir));
+  base::test::TestFuture<void> cleared;
+  ASSERT_TRUE(ClearSpaceProfileData(host(), dir, cleared.GetCallback()));
+  EXPECT_TRUE(cleared.Wait());
+  EXPECT_FALSE(ClearSpaceProfileData(host(), "Profile 9", base::DoNothing()));
+  // The profile stays.
+  EXPECT_TRUE(real_profiles::GetLoadedProfile(dir));
+}
+
 // Delete: its Spaces go back to Default, its tabs in the host window close
 // first, it leaves the list and Chromium deletes it; the next start has
 // none of it.
