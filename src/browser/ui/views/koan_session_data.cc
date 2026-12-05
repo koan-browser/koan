@@ -18,12 +18,16 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "components/sessions/content/session_tab_helper.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/session_storage_namespace_handle.h"
+#include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "koan/browser/containers/koan_containers.h"
 #include "koan/browser/koan_switches.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_folders.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
@@ -36,15 +40,43 @@ namespace {
 // Keys of Koan's data in a tab's session extra data.
 constexpr std::string_view kKeyPrefix = "koan.";
 
+// The TabRestoreHook for kTabProfileSessionKey: a tab of a Koan profile that
+// ProfileOfRestoredTab() couldn't put back in it (the profile is gone) never
+// loads its pages in the window's profile.
+void OnRestoringProfileTab(
+    content::WebContents* contents,
+    const std::string& data,
+    bool from_session_restore,
+    std::vector<std::unique_ptr<content::NavigationEntry>>& entries,
+    int& selected_navigation) {
+  if (!real_profiles::IsEnabled() ||
+      real_profiles::DirOf(
+          Profile::FromBrowserContext(contents->GetBrowserContext())) == data) {
+    return;
+  }
+  containers::BlankRestoredTab(contents, entries, selected_navigation);
+}
+
 // The features that act on a tab or window while it is restored.
 constexpr TabRestoreHook kTabRestoreHooks[] = {
     {kPinnedTabSessionKey, &OnRestoringPinnedTab},
     {containers::kContainerSessionKey, &containers::OnRestoringContainerTab},
+    // Last: its blank page is final.
+    {kTabProfileSessionKey, &OnRestoringProfileTab},
 };
 constexpr WindowRestoreHook kWindowRestoreHooks[] = {
     {kFolderSessionKey, &OnRestoringFolders},
     {kShownSpaceSessionKey, &OnRestoringShownSpace},
 };
+
+// `contents`' Koan profile (real_profiles::DirOf()), or empty for the host's
+// tabs, an off-the-record tab and any tab with the flag off.
+std::string TabProfileOf(content::WebContents* contents) {
+  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+  return real_profiles::IsEnabled() && !profile->IsOffTheRecord()
+             ? real_profiles::DirOf(profile)
+             : std::string();
+}
 
 // Koan's entries of a restored tab's or window's extra data.
 std::map<std::string, std::string> KoanEntries(
@@ -72,8 +104,9 @@ std::map<std::string, std::string>* WindowStore(
 void WriteToSession(content::WebContents* contents,
                     const std::string& key,
                     const std::string& data) {
-  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
-  SessionService* session = SessionServiceFactory::GetForProfile(profile);
+  // The window's session: a tab of a Koan profile is the host's.
+  SessionService* session =
+      SessionServiceFactory::GetForProfile(SessionProfileOfTab(contents));
   const SessionID window_id =
       sessions::SessionTabHelper::IdForWindowContainingTab(contents);
   const SessionID tab_id = sessions::SessionTabHelper::IdForTab(contents);
@@ -159,7 +192,66 @@ std::map<std::string, std::string> GetTabSessionData(
     content::WebContents* contents) {
   KoanTabSessionData* store =
       contents ? KoanTabSessionData::FromWebContents(contents) : nullptr;
-  return store ? store->data() : std::map<std::string, std::string>();
+  std::map<std::string, std::string> data =
+      store ? store->data() : std::map<std::string, std::string>();
+  // The tab's profile as it is now, whether or not RecordTabProfile() ran.
+  if (contents) {
+    if (const std::string dir = TabProfileOf(contents); dir.empty()) {
+      data.erase(kTabProfileSessionKey);
+    } else {
+      data[kTabProfileSessionKey] = dir;
+    }
+  }
+  return data;
+}
+
+Profile* SessionProfileOfTab(content::WebContents* contents) {
+  Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+  if (!real_profiles::IsEnabled()) {
+    return profile;
+  }
+  tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(contents);
+  BrowserWindowInterface* window =
+      tab ? tab->GetBrowserWindowInterface() : nullptr;
+  return window ? window->GetProfile() : profile;
+}
+
+Profile* ProfileOfRestoredTab(
+    Profile* window_profile,
+    const std::map<std::string, std::string>& extra_data,
+    content::SessionStorageNamespaceHandle** session_storage) {
+  auto it = extra_data.find(kTabProfileSessionKey);
+  if (!real_profiles::IsEnabled() || it == extra_data.end() ||
+      it->second.empty() || window_profile->IsOffTheRecord()) {
+    return window_profile;
+  }
+  if (Profile* profile = real_profiles::GetLoadedProfile(it->second)) {
+    return profile;
+  }
+  // Gone: OnRestoringProfileTab() blanks the tab.
+  if (session_storage) {
+    *session_storage = nullptr;
+  }
+  return window_profile;
+}
+
+void RecordTabProfile(content::WebContents* contents) {
+  const std::string dir = TabProfileOf(contents);
+  if (GetTabSessionData(contents, kTabProfileSessionKey) != dir) {
+    SetTabSessionData(contents, kTabProfileSessionKey, dir);
+  }
+}
+
+void DeleteStaleProfileSessionData() {
+  if (!real_profiles::IsEnabled()) {
+    return;
+  }
+  for (const real_profiles::KoanProfile& listed :
+       real_profiles::GetProfiles()) {
+    if (Profile* profile = real_profiles::GetLoadedProfile(listed.dir)) {
+      profile->GetDefaultStoragePartition()->DeleteStaleSessionData();
+    }
+  }
 }
 
 void OnRestoringTab(

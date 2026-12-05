@@ -42,6 +42,7 @@
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
+#include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_bar.h"
 #include "koan/browser/ui/views/koan_url_bar_controller.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
@@ -142,6 +143,22 @@ class KoanSpaceFirstTabBrowserTest : public InProcessBrowserTest {
     return std::nullopt;
   }
 
+  // Each tab of the window: its URL, container, Space and Koan session data
+  // (for a failure's message).
+  std::string DescribeTabs() {
+    std::string out;
+    for (int i = 0; i < tab_strip()->count(); ++i) {
+      tabs::TabInterface* tab = tab_strip()->GetTabAtIndex(i);
+      out += "\n  " + tab->GetContents()->GetVisibleURL().spec() + " [" +
+             ProfileOf(tab) + "] " +
+             (tab->GetGroup() ? tab->GetGroup()->ToString() : "-");
+      for (const auto& [key, data] : GetTabSessionData(tab->GetContents())) {
+        out += " " + key + "=" + data;
+      }
+    }
+    return out;
+  }
+
   // A real click on `space`'s button in the bottom bar.
   void ClickSpaceButton(const tab_groups::TabGroupId& space) {
     views::View* button = nullptr;
@@ -206,7 +223,8 @@ class KoanSpaceFirstTabBrowserTest : public InProcessBrowserTest {
     // a Space of its own for that tab for a while, until it merges.)
     ASSERT_TRUE(base::test::RunUntil([&] {
       return SpaceNamed(u"A") && spaces()->GetSpaces().size() >= 2u;
-    })) << base::JoinString(SpaceNames(browser()), u",");
+    })) << base::JoinString(SpaceNames(browser()), u",")
+        << DescribeTabs();
     const std::optional<tab_groups::TabGroupId> a = SpaceNamed(u"A");
     ASSERT_TRUE(a);
     const tab_groups::TabGroupId start = spaces()->GetSpaces()[0].id == *a

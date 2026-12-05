@@ -254,9 +254,9 @@ namespace {
 
 // Whether `to`'s placeholder for `item` can take `from`'s page: one of the
 // same profile. A Space's real profile's page (#750) swaps only with a
-// placeholder of its profile (TabModel::DiscardContents() checks it); one
-// made with no live page is the host's until #752 restores it into its
-// profile, and the page stays where it is.
+// placeholder of its profile (TabModel::DiscardContents() checks it), which
+// placeholders are, live page or not (#752); else the page stays where it
+// is.
 bool SameProfile(const KoanWindowSync::Window& from,
                  const KoanWindowSync::Window& to,
                  const std::string& item) {

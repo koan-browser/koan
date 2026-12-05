@@ -323,15 +323,20 @@ base::DictValue WindowSyncModel::ToValue() const {
   }
   base::ListValue items;
   for (const ItemRecord& item : items_) {
-    items.Append(base::DictValue()
-                     .Set("id", item.id)
-                     .Set("kind", KindName(item.kind))
-                     .Set("space", item.space_id)
-                     .Set("url", item.url)
-                     .Set("title", item.custom_title)
-                     .Set("icon", item.custom_icon)
-                     .Set("container", item.container)
-                     .Set("folder", item.folder_id));
+    base::DictValue dict = base::DictValue()
+                               .Set("id", item.id)
+                               .Set("kind", KindName(item.kind))
+                               .Set("space", item.space_id)
+                               .Set("url", item.url)
+                               .Set("title", item.custom_title)
+                               .Set("icon", item.custom_icon)
+                               .Set("container", item.container)
+                               .Set("folder", item.folder_id);
+    // (Only for a profile's tab: Default's is stored as before #752.)
+    if (!item.profile.empty()) {
+      dict.Set("profile", item.profile);
+    }
+    items.Append(std::move(dict));
   }
   base::ListValue folders;
   for (const FolderRecord& folder : folders_) {
@@ -421,6 +426,7 @@ void WindowSyncModel::FromValue(const base::DictValue& value) {
            .custom_title = base::UTF8ToUTF16(string_of(*dict, "title")),
            .custom_icon = base::UTF8ToUTF16(string_of(*dict, "icon")),
            .container = string_of(*dict, "container"),
+           .profile = string_of(*dict, "profile"),
            .folder_id = string_of(*dict, "folder")});
     }
   }

@@ -12,6 +12,7 @@
 #include <vector>
 
 class BrowserWindowInterface;
+class Profile;
 
 namespace koan {
 class KoanBrowserViewController;
@@ -19,6 +20,7 @@ class KoanBrowserViewController;
 
 namespace content {
 class NavigationEntry;
+class SessionStorageNamespaceHandle;
 class WebContents;
 }  // namespace content
 
@@ -91,6 +93,51 @@ struct WindowRestoreHook {
                        const std::string& data,
                        bool from_session_restore);
 };
+
+// --- Tabs of Koan's real profiles (#752) ---
+//
+// With features::kKoanRealProfiles on, a Space's tabs are WebContents of the
+// Space's own profile ("Profile N") inside windows of the host profile
+// (Default). The session is the window's: the host's SessionService records
+// every tab of its windows, each with the profile it is of under
+// kTabProfileSessionKey, and a restore (startup, crash, Recently Closed,
+// chrome.sessions, an auto-closed tab) creates each tab in that profile.
+
+// The tab's profile (koan_real_profiles.h's DirOf(); absent for the host's
+// tabs).
+inline constexpr char kTabProfileSessionKey[] = "koan.tab_profile";
+
+// The profile whose SessionService records `contents`' per-tab commands
+// (navigations, title, pinned, extra data): its window's, so that a tab of a
+// real profile in a host window lands in the host's session. Upstream asked
+// the tab's own profile, whose SessionService tracks no window and drops
+// them (SessionServiceBase::ShouldTrackChangesToWindow()). The tab's profile
+// when it isn't in a window, and always with the flag off. Called from
+// GetSessionTabHelperDelegate() (session_tab_helper_factory.cc) and
+// AppTabHelper.
+Profile* SessionProfileOfTab(content::WebContents* contents);
+
+// The profile a tab with `extra_data` restores into: the loaded Koan profile
+// its kTabProfileSessionKey names, else `window_profile`. A tab whose profile
+// is gone (deleted between runs) gets `window_profile`, and its restore hook
+// blanks it and closes it once it is in its window; `session_storage`, if
+// given, is then dropped (it was that profile's). Called from
+// CreateRestoredTab() (browser_tabrestore.cc) and, for the session storage it
+// recreates, SessionRestoreImpl::RestoreTab() (session_restore.cc).
+Profile* ProfileOfRestoredTab(
+    Profile* window_profile,
+    const std::map<std::string, std::string>& extra_data,
+    content::SessionStorageNamespaceHandle** session_storage = nullptr);
+
+// Records `contents`' profile in its session data (kTabProfileSessionKey),
+// or drops a stale record. Called when a tab enters a window, so that the
+// session has it at once (a crash can't restore the tab without it).
+void RecordTabProfile(content::WebContents* contents);
+
+// Once the host's session is restored: each Koan profile's session storage
+// and session-only cookies that no restored tab uses go, as upstream does
+// for the restored profile (StoragePartition::DeleteStaleSessionData()).
+void DeleteStaleProfileSessionData();
 
 // --- For tests ---
 

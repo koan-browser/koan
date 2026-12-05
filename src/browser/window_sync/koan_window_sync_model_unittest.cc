@@ -451,6 +451,28 @@ TEST(WindowSyncModelTest, RealProfileRoundTripsOnlyWhenSet) {
   EXPECT_TRUE(model.SetSpaces(moved));
 }
 
+// A synced tab's real profile (#752) is saved with it, so a placeholder made
+// with no live page is in that profile; Default's tabs are saved as before.
+TEST(WindowSyncModelTest, ItemProfileRoundTripsOnlyWhenSet) {
+  WindowSyncModel model;
+  model.SetSpaces({Space("a")});
+  ItemRecord work = Pinned("w", "a");
+  work.profile = "Profile 1";
+  model.SetItems({Essential("e"), work});
+  const base::DictValue saved = model.ToValue();
+  const base::ListValue* items = saved.FindList("items");
+  ASSERT_TRUE(items);
+  ASSERT_EQ(2u, items->size());
+  EXPECT_FALSE((*items)[0].GetDict().contains("profile"));
+  EXPECT_EQ("Profile 1", *(*items)[1].GetDict().FindString("profile"));
+
+  WindowSyncModel restored;
+  restored.FromValue(saved);
+  EXPECT_EQ(model.items(), restored.items());
+  EXPECT_EQ("", restored.items()[0].profile);
+  EXPECT_EQ("Profile 1", restored.items()[1].profile);
+}
+
 TEST(WindowSyncModelTest, MalformedPrefsLeaveItUnseeded) {
   WindowSyncModel model;
   model.FromValue(base::DictValue());
