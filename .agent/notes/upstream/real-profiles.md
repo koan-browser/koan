@@ -56,11 +56,43 @@ is behind `features::kKoanRealProfiles` (off by default, chrome://flags
 | `ScopedProfileKeepAlive` origin | **reuse** `kHeadlessCommand` | no Koan origin without patching the enum; it is upstream's origin for a profile that belongs to no window |
 | `DeleteProfileHelper::MaybeScheduleProfileForDeletion` | **reuse** | Koan closes the profile's tabs in host windows first |
 | Chromium's profile UI (avatar menu, picker, `last_active_profiles`) | **later, #751** | omitted entries already keep them out of the lists; the full lock is #751 |
-| A Space's tabs opening in its profile | **later, #750** | this step only stores the profile |
+| A Space's tabs opening in its profile | **#750**, below | |
+
+## Step 2: a Space's tabs are its profile's (#750)
+
+One rule, in `koan_space_containers.h` (`ProfileForNewTab()`): a new tab is
+made in, in order, its opener's profile (`window.open()` shares the
+BrowsingInstance); an extension's (`chrome.tabs.create()`: the source is
+`SiteInstance::CreateForURL(extension's context)`, `OpenTabHelper::OpenTab()`),
+which also moves it to the first Space of that profile; in a Spaces window,
+the profile of the Space it lands in (the one asked for, its page's, the
+active one, or a route's: `ProfileForSpaceTab()`); in a normal window without
+Spaces, its page's; else the window's. A Space whose profile hasn't loaded
+yet (just made) gives the window's until it has, and its empty tab follows
+then (`real_profiles::WhenLoaded()`). chrome://settings stays the host's
+until #759 (Koan's settings sections read the host's prefs).
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| `CreateTargetContents` (`browser_navigator.cc`) | **override** (C2's hunk grows) | the one place a new tab's `WebContents` is made: in its first `SiteInstance`'s context, which C2 gives the Space's profile |
+| `NavigateImpl`'s "link from a different profile" check (`:942`) | **override** | compared with the window's profile it dropped the source of every navigation from a Space's tab (the URL bar opened a new tab, links lost `window.opener` and the referrer); compared with the tab's profile it drops only a source of another profile than the tab |
+| `NavigateImpl`'s `initiating_profile` (`:674`) | **reuse** (left the window's) | it picks windows (`GetOrCreateBrowser`, Switch to Tab's search, Incognito); setting it to a Space's profile would open real windows of that profile (#751's lock) |
+| web-app navigation capturing (`MaybeHandleAppNavigation`) | **lock** for a source of another profile | the app windows are the host's (#751 owns P's apps) |
+| `TabLifecycleUnit::FinishDiscard` | **override** (C3's hunk) | the replacement in `old_contents`' context: `TabModel::DiscardContents()` `CHECK_EQ`s it (the audit's crash row 1) |
+| `TabFeatures::WillDiscardContents` | **override** (new patch, 2 hunks) | the replacement's autofill, content-settings and other helpers from the tab's profile, as `Init()` does |
+| `GetIndexOfExistingTabMatchingURL` (Switch to Tab, singletons) | **reuse** #743's hook | `IsOutsideSpaceProfile()` also leaves out a tab of another profile than a tab for its page would open in here |
+| Window sync's placeholder (`koan_window_sync_items.cc`) | Koan code | made in the live page's profile, so the swap passes `TabModel::DiscardContents()`'s check (the audit's crash row 2; restoring one with no live page into its profile is #752) |
+| Glance, the quick window, the Space's empty tab | Koan code | `ProfileForSpaceTab()`; Glance in its tab's profile |
+
+Left for the other issues, with their seams: the session (P tabs restore into
+the host after a restart, #752), the toolbar's extensions on a P tab (#753),
+the tabs API's view of windows (a P extension's background page finds no
+window, #754), the omnibox's provider (#755), and moving a tab to a Space of
+another profile, also by a route or a quick window's Move (#756).
 
 ## Not in this step
 
-Tabs in the profile (#750), Chromium profile UI lock (#751), session per
+Chromium profile UI lock (#751), session per
 profile (#752), extensions UI (#753), migration of containers (#757), per-profile
 settings (#759). `ForceEphemeralProfiles` doesn't apply to Koan's profiles
 (`UpdateIsEphemeralInStorage()` skips omitted entries).

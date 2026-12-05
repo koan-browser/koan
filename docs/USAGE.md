@@ -824,8 +824,17 @@ belongs to a Space, and new tabs open in the active one.
   Profile and the Create-a-Space form list these profiles, and the Space
   remembers its profile across restarts. Every profile loads when Koan
   starts and stays loaded; none shows in Chromium's own profile menus or
-  picker. Not yet: a Space's tabs opening in its profile (#750), and moving
-  today's profiles over (#757).
+  picker. A Space's tabs are tabs of its profile (#750): Cmd+T, the URL bar,
+  the Space's new tab page, bookmarks, Essentials, New Split, links from
+  other apps, Space routes, Glance (and its Expand and Split), the quick
+  window's page and `chrome.tabs.create()` all open there, and a link keeps
+  the profile of its page (with its `window.opener` and referrer). An
+  extension's new tab opens in a Space of the extension's profile. A tab
+  unloaded (Memory Saver, Unload, Unload Space) reloads in its profile.
+  chrome://settings stays Default's for now (per-profile settings are
+  #759). Not yet: restoring the tabs into their profiles after a restart
+  (#752), the toolbar's extensions (#753), moving a tab to a Space of
+  another profile (#756), and moving today's profiles over (#757).
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
   Privacy and security > Delete browsing data) clears every profile too:
   "Cookies and other site data" and "Cached images and files", for the time
