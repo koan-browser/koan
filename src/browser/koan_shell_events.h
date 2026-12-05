@@ -10,9 +10,12 @@
 #include "base/functional/callback.h"
 #include "content/public/browser/web_ui_message_handler.h"
 
+class BrowserWindowInterface;
+
 namespace content {
 class WebContents;
-}
+class WebUIDataSource;
+}  // namespace content
 
 namespace koan {
 
@@ -25,11 +28,24 @@ struct BrowserCommands {
 
 // Messages between the core and the shell. Core to shell: WebUI listener
 // events, once the shell says "koanShellReady" ("koan-new-tab",
-// "koan-window-state" {maximized}). Shell to core: the URL bar's
-// commands, "koanCommandStates" (which of them are enabled now) and
-// "koanRunCommand" (run one by name). Only the commands named in
+// "koan-window-state" {maximized}, "koan-sidebar" {collapsed}). Shell to
+// core: the URL bar's commands, "koanCommandStates" (which of them are
+// enabled now) and "koanRunCommand" (run one by name), and
+// "koanSetSidebarCollapsed" [collapsed]. Only the commands named in
 // koan_shell_events.cc can be run this way.
+//
+// Compact mode (the sidebar hidden) is upstream's vertical tab strip collapse
+// state (VerticalTabStripStateController): per window, saved with the session,
+// new windows take the last one's, and Chromium's toggle command and key
+// (Ctrl+Shift+L, Cmd+Shift+L on macOS) drive it. The handler is that
+// controller's delegate while the shell listens, and keeps upstream's tab
+// strip mode vertical, which that command needs. Its state when the shell
+// loads is in `source`'s load-time data ("koanSidebarCollapsed"), so the
+// first frame is already right.
+// Note: .agents/notes/features/compact-mode.md
 std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
+    BrowserWindowInterface* browser,
+    content::WebUIDataSource* source,
     BrowserCommands commands);
 
 // Ctrl+T: asks the shell in `shell_contents` to open the URL bar for a new

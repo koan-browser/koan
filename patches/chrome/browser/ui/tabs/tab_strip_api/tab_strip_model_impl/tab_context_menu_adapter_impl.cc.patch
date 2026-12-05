@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/tab_context_menu_adapter_impl.cc b/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/tab_context_menu_adapter_impl.cc
+index bcc48f54fcc262576b2cbf13eb583ebd9c5b996a..c81c3aa1503d3fa80cce4eb908658352d486d39a 100644
+--- a/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/tab_context_menu_adapter_impl.cc
++++ b/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/tab_context_menu_adapter_impl.cc
+@@ -11,6 +11,7 @@
+ #include "chrome/browser/ui/tabs/tab_menu_model.h"
+ #include "chrome/browser/ui/tabs/tab_menu_model_delegate.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "koan/browser/koan_menus.h"
+ #include "mojo/public/mojom/base/error.mojom.h"
+ #include "ui/base/base_window.h"
+ #include "ui/base/mojom/menu_source_type.mojom.h"
+@@ -45,6 +46,8 @@ TabContextMenuAdapterImpl::ShowTabContextMenu(tabs::TabHandle handle,
+   auto menu_model = std::make_unique<TabMenuModel>(
+       context_menu_controller_.get(), TabMenuModelDelegate::From(browser_),
+       tab_strip_model_, tab_index);
++  // Koan: no horizontal/vertical tabs switch (koan_menus.h).
++  koan::AdjustTabMenu(*menu_model);
+ 
+   TabMenuModel* menu_model_ptr = menu_model.get();
+   context_menu_controller_->LoadModel(std::move(menu_model), menu_model_ptr);

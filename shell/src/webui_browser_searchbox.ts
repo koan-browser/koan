@@ -411,10 +411,7 @@ export class WebuiBrowserSearchboxElement extends
   }
 
   protected runCommand_(scored: ScoredCommand) {
-    this.fire('koan-run-command', {
-      id: scored.command.id,
-      shell: !!scored.command.shell,
-    });
+    this.fire('koan-run-command', {id: scored.command.id});
   }
 
   protected onCommandClick_(e: MouseEvent) {

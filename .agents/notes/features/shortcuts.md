@@ -1,6 +1,6 @@
 # Shortcuts
 
-> Status: built (Linux gaps: #496, #497, #502) · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: built (Linux gaps: #496, #497, #502) · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/koan_shortcut_table.*`, `src/browser/ui/views/koan_shortcuts.*`, `src/browser/ui/views/koan_keyboard_state*`, `src/browser/koan_welcome_shortcuts.*`
 > Related: [command-palette](command-palette.md), [settings](settings.md), [welcome](welcome.md), [url-bar](url-bar.md), [window-chrome](window-chrome.md), [Zen keyboard research](../research/zen/behaviour/keyboard-shortcuts.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
@@ -9,6 +9,30 @@
 Koan's keyboard layer: Zen's default shortcuts (ZenKeyboardShortcuts.mjs, shortcuts version 21) on top of Chromium's,
 one data table shared by the key handler, the shortcut editor, the menus and the command palette, plus Zen's Ctrl+Tab
 options. Koan has it so a Zen user's hands work unchanged in a Chromium browser.
+
+
+## New shell (rethink/v1, 2026-12-06)
+
+The Lit shell uses Chromium's own key table (`accelerator_table.cc`, registered by `WebUIBrowserWindow`); Koan's Zen
+table is not ported. Checked on Linux with CDP key events that carry a native key code (only those reach browser
+accelerators; without one DevTools marks them `skip_if_unhandled`):
+
+| Key | Result |
+| --- | --- |
+| Ctrl+T | Koan: opens the floating URL bar (`webui_browser_window.cc` hook) |
+| Ctrl+H, Ctrl+J | Open History / Downloads in a tab, shown in the shell |
+| Ctrl+Shift+T, Ctrl+W | Reopen and close tabs |
+| Ctrl+Tab, Ctrl+1, Ctrl+9 | Next tab (wraps), first tab, last tab |
+| Ctrl+Shift+N | Incognito window; the shell renders (no Incognito marking in the sidebar yet) |
+| Ctrl+Shift+L | Compact mode ([compact-mode](compact-mode.md)), per window |
+| F11 | Browser fullscreen, shell keeps its layout (`fullscreen-mode="browser"`) |
+| Ctrl+F | Find bar; was over the sidebar's tabs, now top right of the page (`koan_find_bar.cc`) |
+| Ctrl+= / Ctrl+- | Zoom works; no zoom indicator (Webium anchors the zoom bubble to a page action it lacks) |
+| Ctrl+P | Print preview opens; its top sits at the window's top edge, not the page's |
+
+Keys handled by the core reach it even when the shell has focus, as long as the shell renderer answers: a key in the
+shell goes to the shell first and only unhandled keys reach the accelerator table. A hung shell holds keys until the
+input ack times out (Chromium's hang path).
 
 ## Product
 

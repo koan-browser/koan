@@ -9,8 +9,8 @@
 // otherwise a query of 3+ characters that doesn't look like an address shows
 // up to three good matches under the results, never taking Enter from them.
 //
-// Browser commands run in the core by name (src/browser/koan_shell_events.cc
-// lists what it accepts); shell commands run here. Scoring is Zen's
+// Commands run in the core by name (src/browser/koan_shell_events.cc lists
+// what it accepts). Scoring is Zen's
 // (ZenUBActionsProvider): cheap enough for ~40 commands on every keystroke.
 
 // TODO(koan): localize the labels with the rest of the shell's strings.
@@ -22,8 +22,6 @@ export interface OmniboxCommand {
   icon: string;
   // Shortcut shown on the row: [macOS, Linux].
   shortcut?: [string, string];
-  // Runs in the shell instead of the core.
-  shell?: boolean;
 }
 
 export const COMMANDS: OmniboxCommand[] = [
@@ -77,7 +75,7 @@ export const COMMANDS: OmniboxCommand[] = [
    shortcut: ['⌃⌘F', 'F11']},
   {id: 'toggle-sidebar', label: 'Toggle sidebar',
    keywords: ['compact mode', 'hide sidebar'], icon: 'webui-browser:sidebar',
-   shell: true},
+   shortcut: ['⇧⌘L', 'Ctrl+Shift+L']},
   {id: 'history', label: 'History', icon: 'cr:history',
    shortcut: ['⌘Y', 'Ctrl+H']},
   {id: 'downloads', label: 'Downloads', icon: 'cr:download',
@@ -184,7 +182,7 @@ export function isCommandsMode(input: string): boolean {
 export function matchCommands(
     input: string, enabled: Record<string, boolean>): ScoredCommand[] {
   const available =
-      COMMANDS.filter(command => command.shell || enabled[command.id] !== false);
+      COMMANDS.filter(command => enabled[command.id] !== false);
   if (isCommandsMode(input)) {
     const query = input.slice(1).trim().toLowerCase();
     if (!query) {

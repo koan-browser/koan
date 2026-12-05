@@ -1,6 +1,6 @@
 # Compact mode and layouts
 
-> Status: built · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: built · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_compact_mode_controller.*`, `koan_compact_mode.h`, `koan_content_card.*`,
 > `koan_content_radius.h`, `koan_outside_window_tracker.*`; prefs in `src/browser/koan_prefs.{h,cc}`
 > Related: [sidebar-tabs](sidebar-tabs.md), [window-chrome](window-chrome.md), [url-bar](url-bar.md),
@@ -14,6 +14,33 @@
 Zen's window layout in Chromium: the page as a floating rounded card, two layouts (single toolbar, the default, and
 multiple toolbars), and compact mode, which hides the sidebar and/or toolbar until the pointer reaches an edge. One
 per-window controller owns all three; every state is a profile pref shared by all windows.
+
+
+## New shell (rethink/v1, 2026-12-06)
+
+The Lit shell's compact mode (sidebar hidden, peeks at the left edge) is **upstream's vertical tab strip collapse
+state**, not a Koan pref: `tabs::VerticalTabStripStateController` already keeps it per window, writes it into the
+window's session data (`vertical_tab_strip_collapsed`) so session restore brings each window back as it was, and
+copies the last active window's state into `vertical_tabs.collapsed_state`, which new windows start from. Chrome's
+own command `IDC_TOGGLE_VERTICAL_TABS_COLLAPSE` and its key, Ctrl+Shift+L (Cmd+Shift+L on macOS), toggle it, from
+the accelerator table, so the core handles the key whether the shell or the page has focus. Zen and Arc use Cmd+S /
+Ctrl+S, which takes Save Page from every site; Chrome's key costs nothing and needs no Koan binding.
+
+- `src/browser/koan_shell_events.cc`: the shell's message handler is the controller's `Delegate` while the shell
+  listens (a collapse request applies at once; the shell animates). It sends `koan-sidebar` {collapsed} on ready and
+  on every change, takes `koanSetSidebarCollapsed` [bool] from the sidebar button (which flips at once, input never
+  waits), and maps the URL bar's `toggle-sidebar` command to the upstream command. The initial state is in the
+  shell's load-time data (`koanSidebarCollapsed`), so the first frame is right after a reload or restart.
+- The command is enabled only while upstream's tab strip mode is vertical (`CommandActionUpdater` mirrors the
+  collapse action, which `UpdateCollapseActionItem()` enables only then), so the handler keeps `vertical_tabs.enabled`
+  true; Koan's tabs are always vertical anyway. Chrome's Settings > Appearance > "Tab strip position" can still pick
+  Top; the mode observer flips it back (not tried through Settings yet). Hiding that row needs a settings patch (open question below).
+- Verified 2026-12-06 (Linux, Wayland, CDP keys with native key codes): button and Ctrl+Shift+L from shell and page;
+  state survives a shell reload and a clean quit (CDP `Browser.close`); Ctrl+N opens with the last state; two
+  windows keep their own states across a restart; works in an Incognito window. After a crash (`kill`), the crash
+  restore reuses the startup window, so that window takes `vertical_tabs.collapsed_state` (which may be up to ~10 s
+  stale, prefs write lazily), not its session value: upstream behaviour, same as Chrome's bubble restore.
+- Not done: upstream's "expand on hover" pref (`vertical_tabs.expand_on_hover`) is ignored; the shell always peeks.
 
 ## Product
 
@@ -102,6 +129,10 @@ per-window controller owns all three; every state is a profile pref shared by al
 
 ## Decisions
 
+- 2026-12-06: new shell: compact mode is upstream's per-window vertical tab strip collapse state, toggled by
+  Chrome's Ctrl+Shift+L / Cmd+Shift+L; no Koan pref, no Koan key (agent's choice in the button audit follow-up,
+  [findings](../findings/shell-buttons-2026-12-05.md); owner to confirm the key).
+
 - 2026-10-19: own controller, not `ImmersiveModeController`; sidebar via expand-on-hover at width 0, toolbar via
   layer transform (ff0b9b8).
 - 2026-10-19: card through `MultiContentsView` insets + rounded active contents, same as split view (102f78a).
@@ -124,6 +155,9 @@ per-window controller owns all three; every state is a profile pref shared by al
   https://github.com/koan-browser/koan/pull/573, https://github.com/koan-browser/koan/pull/581.
 
 ## Open questions
+
+- New shell: Chrome's Settings > Appearance still offers "Tab strip position" (Top / Side) and, with Side, "Expand
+  on hover"; Top means nothing in Koan. Hiding it is a settings patch or Koan's own settings page (owner's call).
 
 - Pending permission prompt ignores Esc / Block after a resize with compact hiding the toolbar https://github.com/koan-browser/koan/issues/175
 - Revealed sidebar is not Zen's inset, rounded, shadowed floating panel (ZEN_PARITY "Different", no issue).

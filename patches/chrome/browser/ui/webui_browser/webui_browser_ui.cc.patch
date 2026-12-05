@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_ui.cc b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
-index a334f467b158c77378e264e8a259a938651618cf..12ab4ece399e00b0b7a9cdb76ca33e32dd4c9e37 100644
+index a334f467b158c77378e264e8a259a938651618cf..f515b323b8713c2b1f5d30cda0142f3c858b42a5 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_ui.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
 @@ -13,6 +13,7 @@
@@ -21,26 +21,29 @@ index a334f467b158c77378e264e8a259a938651618cf..12ab4ece399e00b0b7a9cdb76ca33e32
  #include "services/network/public/mojom/content_security_policy.mojom.h"
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/views/interaction/element_tracker_views.h"
-@@ -117,6 +122,28 @@ WebUIBrowserUI::WebUIBrowserUI(content::WebUI* web_ui)
+@@ -117,6 +122,31 @@ WebUIBrowserUI::WebUIBrowserUI(content::WebUI* web_ui)
                                IDR_WEBUI_BROWSER_WEBUI_BROWSER_HTML);
    source->AddResourcePaths(kTabStripApiResources);
    source->AddResourcePaths(kWebuiToolbarSharedResources);
 +  // Koan: messages between the core and the shell (Ctrl+T's URL bar, the
-+  // URL bar's commands). The handler lives no longer than the Browser.
-+  web_ui->AddMessageHandler(koan::CreateShellEventsHandler({
-+      .is_enabled = base::BindRepeating(
-+          [](BrowserWindowInterface* browser, int id) {
-+            return browser && chrome::IsCommandEnabled(browser, id);
-+          },
-+          base::Unretained(browser_.get())),
-+      .execute = base::BindRepeating(
-+          [](BrowserWindowInterface* browser, int id) {
-+            if (browser) {
-+              chrome::ExecuteCommand(browser, id);
-+            }
-+          },
-+          base::Unretained(browser_.get())),
-+  }));
++  // URL bar's commands, the sidebar). The handler lives no longer than the
++  // Browser.
++  web_ui->AddMessageHandler(koan::CreateShellEventsHandler(
++      browser_.get(), source,
++      {
++          .is_enabled = base::BindRepeating(
++              [](BrowserWindowInterface* browser, int id) {
++                return browser && chrome::IsCommandEnabled(browser, id);
++              },
++              base::Unretained(browser_.get())),
++          .execute = base::BindRepeating(
++              [](BrowserWindowInterface* browser, int id) {
++                if (browser) {
++                  chrome::ExecuteCommand(browser, id);
++                }
++              },
++              base::Unretained(browser_.get())),
++      }));
 +  // Koan: a crashed shell reloads instead of leaving a blank window.
 +  koan::ReloadShellAfterCrash(web_ui->GetWebContents());
 +  // Koan: --koan-shell-source serves the shell from a folder.
@@ -50,7 +53,7 @@ index a334f467b158c77378e264e8a259a938651618cf..12ab4ece399e00b0b7a9cdb76ca33e32
  
    static constexpr webui::LocalizedString kStrings[] = {
        // Localized strings (alphabetical order).
-@@ -203,7 +230,8 @@ void WebUIBrowserUI::CreatePageHandler(
+@@ -203,7 +233,8 @@ void WebUIBrowserUI::CreatePageHandler(
    content::WebContents* web_contents = web_ui()->GetWebContents();
    // TODO(crbug.com/445510209): Pass `metrics_reporter_` after installing a
    // WebUIOmniboxHandler.

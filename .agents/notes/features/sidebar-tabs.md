@@ -1,6 +1,6 @@
 # Sidebar and vertical tabs
 
-> Status: built · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: built · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_sidebar_*`, `koan_tab_*`, `koan_recent_tab_walk*`, `koan_vertical_tabs_policy.*`, `koan_browser_view_controller.*`, `src/browser/koan_vertical_tabs.*`, `src/browser/koan_tab_*`; patches listed under Tech
 > Related: [compact-mode](compact-mode.md), [window-chrome](window-chrome.md), [url-bar](url-bar.md), [spaces](spaces.md), [pinned-essentials](pinned-essentials.md), [folders](folders.md), [split-view](split-view.md), [shortcuts](shortcuts.md), [upstream audit](../upstream/vertical-tabs.md), [auto-close design](../upstream/tab-auto-close.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
@@ -11,6 +11,15 @@ Space's pinned section, a separator with Clear, + New Tab and the tabs, and Zen'
 vertical tab strip with Koan's rows and rules mounted in it, plus Koan's own tab drag. This note also owns the tab
 rules around it: tab menu plumbing, Ctrl+Tab recent walk, which tab is selected on close, closing the last tab,
 unloading, closing unused tabs, and the per-window hub (`KoanBrowserViewController`) every feature hangs off.
+
+
+## New shell (rethink/v1, 2026-12-06)
+
+The tab right-click menu is upstream's `TabMenuModel`, shown by `TabContextMenuAdapterImpl`. With upstream's tab
+strip mode kept vertical ([compact-mode](compact-mode.md)), it says "New tab below" / "Close tabs below";
+`koan::AdjustTabMenu()` (`src/browser/koan_menus.cc`) removes its "Show tabs horizontally" switch, and
+`koan::AdjustAppMenu()` the same switch in the app menu's More tools. Left as upstream: "Add tab to reading list"
+(not checked whether the shell can show the reading list anywhere; if not, it should go too).
 
 ## Product
 

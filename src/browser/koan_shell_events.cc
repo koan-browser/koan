@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include "base/callback_list.h"
 #include "base/containers/fixed_flat_map.h"
 #include "base/containers/flat_map.h"
 #include "base/functional/bind.h"
@@ -15,8 +16,10 @@
 #include "base/scoped_observation.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
+#include "content/public/browser/web_ui_data_source.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_observer.h"
 
@@ -59,6 +62,7 @@ constexpr auto kCommands = base::MakeFixedFlatMap<std::string_view, int>({
     {"settings", IDC_OPTIONS},
     {"split-view", IDC_NEW_SPLIT_TAB},
     {"task-manager", IDC_TASK_MANAGER_MAIN_MENU},
+    {"toggle-sidebar", IDC_TOGGLE_VERTICAL_TABS_COLLAPSE},
     {"view-source", IDC_VIEW_SOURCE},
     {"zoom-in", IDC_ZOOM_PLUS},
     {"zoom-out", IDC_ZOOM_MINUS},
@@ -74,12 +78,17 @@ base::flat_map<content::WebContents*, ShellEventsHandler*>& Handlers() {
   return *handlers;
 }
 
-class ShellEventsHandler : public content::WebUIMessageHandler,
-                           public views::WidgetObserver {
+class ShellEventsHandler
+    : public content::WebUIMessageHandler,
+      public views::WidgetObserver,
+      public tabs::VerticalTabStripStateController::Delegate {
  public:
-  explicit ShellEventsHandler(BrowserCommands commands)
-      : commands_(std::move(commands)) {}
-  ~ShellEventsHandler() override { Forget(); }
+  ShellEventsHandler(BrowserWindowInterface* browser, BrowserCommands commands)
+      : browser_(browser), commands_(std::move(commands)) {}
+  ~ShellEventsHandler() override {
+    StopDrivingSidebar();
+    Forget();
+  }
 
   // content::WebUIMessageHandler:
   void RegisterMessages() override {
@@ -94,6 +103,10 @@ class ShellEventsHandler : public content::WebUIMessageHandler,
         "koanRunCommand",
         base::BindRepeating(&ShellEventsHandler::HandleRunCommand,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanSetSidebarCollapsed",
+        base::BindRepeating(&ShellEventsHandler::HandleSetSidebarCollapsed,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptAllowed() override {
@@ -103,6 +116,7 @@ class ShellEventsHandler : public content::WebUIMessageHandler,
 
   void OnJavascriptDisallowed() override {
     widget_observation_.Reset();
+    StopDrivingSidebar();
     Forget();
   }
 
@@ -119,11 +133,32 @@ class ShellEventsHandler : public content::WebUIMessageHandler,
     widget_observation_.Reset();
   }
 
+  // tabs::VerticalTabStripStateController::Delegate: the shell animates the
+  // sidebar itself, so a collapse request takes effect at once. The
+  // controller calls this once from SetDelegate() and again from its
+  // destructor, with a callback that does nothing.
+  void SetCollapsedStateUpdatedCallback(
+      base::RepeatingCallback<void(bool)> callback) override {
+    if (set_collapsed_) {
+      sidebar_ = nullptr;
+      collapse_subscription_ = {};
+      mode_subscription_ = {};
+    }
+    set_collapsed_ = std::move(callback);
+  }
+  bool IsCollapsing() override { return false; }
+  void RequestCollapse(bool collapse) override {
+    if (set_collapsed_) {
+      set_collapsed_.Run(collapse);
+    }
+  }
+
   void Fire(const char* event) { FireWebUIListener(event, base::Value()); }
 
  private:
   void HandleReady(const base::ListValue&) {
     AllowJavascript();
+    DriveSidebar();
     views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
         web_ui()->GetWebContents()->GetNativeView());
     if (!widget) {
@@ -134,6 +169,64 @@ class ShellEventsHandler : public content::WebUIMessageHandler,
       widget_observation_.Observe(widget);
     }
     SendWindowState(widget, /*force=*/true);
+  }
+
+  // Drives the window's sidebar state and sends it now and on every change.
+  void DriveSidebar() {
+    if (!sidebar_ && browser_) {
+      sidebar_ = tabs::VerticalTabStripStateController::From(browser_);
+      if (sidebar_) {
+        sidebar_->SetDelegate(this);
+        collapse_subscription_ =
+            sidebar_->RegisterOnCollapseChanged(base::BindRepeating(
+                &ShellEventsHandler::SendSidebarState, base::Unretained(this)));
+        mode_subscription_ =
+            sidebar_->RegisterOnModeChanged(base::BindRepeating(
+                &ShellEventsHandler::KeepTabsVertical, base::Unretained(this)));
+        KeepTabsVertical(sidebar_);
+      }
+    }
+    if (sidebar_) {
+      SendSidebarState(sidebar_->GetCollapseState());
+    }
+  }
+
+  // Koan's tabs are always in the sidebar, so upstream's tab strip mode stays
+  // vertical: its collapse command (and key) is enabled only then, and its
+  // menus say "below". Chrome's Settings can still pick "Top"; this undoes it.
+  void KeepTabsVertical(tabs::VerticalTabStripStateController* controller) {
+    if (!controller->ShouldDisplayVerticalTabs()) {
+      controller->SetVerticalTabsEnabled(true);
+    }
+  }
+
+  void StopDrivingSidebar() {
+    collapse_subscription_ = {};
+    mode_subscription_ = {};
+    if (sidebar_) {
+      sidebar_->SetDelegate(nullptr);
+      sidebar_ = nullptr;
+    }
+    set_collapsed_.Reset();
+  }
+
+  void SendSidebarState(tabs::VerticalTabStripCollapseState state) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    FireWebUIListener(
+        "koan-sidebar",
+        base::Value(base::DictValue().Set(
+            "collapsed",
+            state != tabs::VerticalTabStripCollapseState::kExpanded)));
+  }
+
+  // [collapsed]: the shell's sidebar button (it shows the change at once).
+  void HandleSetSidebarCollapsed(const base::ListValue& args) {
+    if (args.empty() || !args[0].is_bool() || !sidebar_) {
+      return;
+    }
+    sidebar_->RequestCollapse(args[0].GetBool());
   }
 
   void SendWindowState(views::Widget* widget, bool force) {
@@ -183,7 +276,15 @@ class ShellEventsHandler : public content::WebUIMessageHandler,
     }
   }
 
+  // The window. The handler lives no longer than it.
+  raw_ptr<BrowserWindowInterface> browser_;
   const BrowserCommands commands_;
+  // The window's sidebar state while the shell listens; null once the
+  // controller is gone (it tells its delegate as it goes).
+  raw_ptr<tabs::VerticalTabStripStateController> sidebar_ = nullptr;
+  base::RepeatingCallback<void(bool)> set_collapsed_;
+  base::CallbackListSubscription collapse_subscription_;
+  base::CallbackListSubscription mode_subscription_;
   bool maximized_ = false;
   base::ScopedObservation<views::Widget, views::WidgetObserver>
       widget_observation_{this};
@@ -194,8 +295,12 @@ class ShellEventsHandler : public content::WebUIMessageHandler,
 }  // namespace
 
 std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
+    BrowserWindowInterface* browser,
+    content::WebUIDataSource* source,
     BrowserCommands commands) {
-  return std::make_unique<ShellEventsHandler>(std::move(commands));
+  auto* sidebar = tabs::VerticalTabStripStateController::From(browser);
+  source->AddBoolean("koanSidebarCollapsed", sidebar && sidebar->IsCollapsed());
+  return std::make_unique<ShellEventsHandler>(browser, std::move(commands));
 }
 
 bool OpenUrlBarForNewTab(content::WebContents* shell_contents) {

@@ -48,8 +48,9 @@ source_set("frameless_frame_view") {
   ]
 }
 
-# Events from the core to the shell (Ctrl+T opens the URL bar for a new tab),
-# and reloading the shell after its renderer crashes.
+# Events between the core and the shell (Ctrl+T opens the URL bar for a new
+# tab, window and sidebar state, the URL bar's commands), and reloading the
+# shell after its renderer crashes.
 source_set("shell_events") {
   sources = [
     "koan_shell_events.cc",
@@ -63,6 +64,7 @@ source_set("shell_events") {
   ]
   deps = [
     "//chrome/app:command_ids",
+    "//chrome/browser/ui/tabs",
     "//ui/views",
   ]
   if (use_aura) {
@@ -84,5 +86,32 @@ source_set("session_defaults") {
   sources = [
     "koan_session_defaults.cc",
     "koan_session_defaults.h",
+  ]
+}
+
+# Upstream menus adjusted for Koan's always-vertical sidebar. Called from the
+# tab context menu adapter and WebUIBrowserPageHandler::OpenAppMenu().
+source_set("menus") {
+  sources = [
+    "koan_menus.cc",
+    "koan_menus.h",
+  ]
+  deps = [
+    "//chrome/app:command_ids",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//ui/menus",
+  ]
+}
+
+# Where the find bar goes (over the page, not under the sidebar's URL bar).
+# Called from FindBarOwnerWebUIBrowser::GetFindBarBoundingBox().
+source_set("find_bar") {
+  sources = [
+    "koan_find_bar.cc",
+    "koan_find_bar.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/gfx/geometry",
   ]
 }

@@ -77,7 +77,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
       locationIcon_: {state: true, type: String},
       tabStripInset_: {state: true, type: Number},
       // Compact mode: the sidebar hides and peeks over the page when the
-      // pointer reaches the window's left edge.
+      // pointer reaches the window's left edge. The core owns it ("koan-sidebar",
+      // upstream's vertical tab strip collapse state: per window, restored
+      // with the session, Ctrl+Shift+L).
       compact_: {type: Boolean, reflect: true, attribute: 'compact'},
       peek_: {type: Boolean, reflect: true, attribute: 'peek'},
       inactive_: {
@@ -103,9 +105,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
       loadTimeData.getInteger('tabStripInset') :
       0;
   protected accessor inactive_: boolean = false;
-  // TODO(koan): compact mode is window state; keep it in the core (a pref)
-  // once the core API exists, so it survives a shell restart.
-  protected accessor compact_: boolean = false;
+  protected accessor compact_: boolean =
+      loadTimeData.valueExists('koanSidebarCollapsed') &&
+      loadTimeData.getBoolean('koanSidebarCollapsed');
   protected accessor peek_: boolean = false;
   private peekTimer_: number = 0;
   // The active tab as last reported, so the pill can show its address again.
@@ -370,6 +372,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
     addWebUiListener(
         'koan-window-state',
         (state: {maximized: boolean}) => this.maximized_ = state.maximized);
+    addWebUiListener(
+        'koan-sidebar',
+        (state: {collapsed: boolean}) => this.setCompact_(state.collapsed));
     this.addEventListener(
         'koan-new-tab-request', () => this.openUrlBarForNewTab_());
     // The URL bar asks to switch to an open tab.
@@ -383,26 +388,14 @@ export class WebuiBrowserAppElement extends CrLitElement {
     // A command picked in the URL bar: the bar closes and the page gets focus
     // first, so what the command opens (Find, a dialog) takes it from there.
     this.addEventListener('koan-run-command', (e: Event) => {
-      const {id, shell} = (e as CustomEvent<{id: string, shell: boolean}>).detail;
+      const {id} = (e as CustomEvent<{id: string}>).detail;
       this.sinkAddressBar_();
       this.$.contentRegion.activeWebview?.setActive(true);
-      if (shell) {
-        this.runShellCommand_(id);
-      } else {
-        // eslint-disable-next-line no-restricted-properties
-        chrome.send('koanRunCommand', [id]);
-      }
+      // eslint-disable-next-line no-restricted-properties
+      chrome.send('koanRunCommand', [id]);
     });
     // eslint-disable-next-line no-restricted-properties
     chrome.send('koanShellReady');
-  }
-
-  private runShellCommand_(id: string) {
-    switch (id) {
-      case 'toggle-sidebar':
-        this.onToggleCompactClick_();
-        break;
-    }
   }
 
   private openUrlBarForNewTab_() {
@@ -460,8 +453,18 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.sinkAddressBar_();
   }
 
+  // The button shows the change at once; the core confirms it.
   protected onToggleCompactClick_() {
-    this.compact_ = !this.compact_;
+    this.setCompact_(!this.compact_);
+    // eslint-disable-next-line no-restricted-properties
+    chrome.send('koanSetSidebarCollapsed', [this.compact_]);
+  }
+
+  private setCompact_(compact: boolean) {
+    if (compact === this.compact_) {
+      return;
+    }
+    this.compact_ = compact;
     this.peek_ = false;
   }
 
