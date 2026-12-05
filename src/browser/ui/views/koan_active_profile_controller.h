@@ -85,7 +85,8 @@ class KoanActiveProfileController : public TabStripModelObserver,
 
  private:
   void Apply(Profile* profile);
-  // The window's Reading List, bookmarks and history side panels are made
+  // The window's Reading List, bookmarks and history (by date, and Journeys,
+  // which the app menu's History opens) side panels are made
   // anew for the profile shown: their pages are made in a profile
   // (ActiveProfileOf() in their coordinators), so one that is open is shown
   // again, and the others' cached pages go.

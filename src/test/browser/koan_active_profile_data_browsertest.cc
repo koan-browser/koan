@@ -44,6 +44,7 @@
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
 #include "chrome/browser/ui/side_panel/side_panel_entry_key.h"
+#include "chrome/browser/ui/side_panel/side_panel_registry.h"
 #include "chrome/browser/ui/side_panel/side_panel_ui.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -375,7 +376,8 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileDataBrowserTest,
   EXPECT_TRUE(base::test::RunUntil([&] { return BarButton(u"Later mark"); }));
 }
 
-// The Reading List, bookmarks and history side panels are made in the
+// The Reading List, bookmarks and history (by date, and Journeys where it is
+// supported) side panels are made in the
 // active Space's profile, and an open one is shown again in the other
 // profile after a Space switch.
 IN_PROC_BROWSER_TEST_F(KoanActiveProfileDataBrowserTest,
@@ -384,9 +386,15 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileDataBrowserTest,
   ASSERT_TRUE(side_panel);
   side_panel->DisableAnimationsForTesting();
   side_panel->SetNoDelaysForTesting(true);
-  const SidePanelEntryId ids[] = {SidePanelEntryId::kReadingList,
-                                  SidePanelEntryId::kBookmarks,
-                                  SidePanelEntryId::kHistory};
+  // History clusters (Journeys, the app menu's "Show history in side
+  // panel") only where it is supported.
+  std::vector<SidePanelEntryId> ids = {SidePanelEntryId::kReadingList,
+                                       SidePanelEntryId::kBookmarks,
+                                       SidePanelEntryId::kHistory};
+  if (SidePanelRegistry::From(browser())->GetEntryForKey(
+          SidePanelEntryKey(SidePanelEntryId::kHistoryClusters))) {
+    ids.push_back(SidePanelEntryId::kHistoryClusters);
+  }
   for (const SidePanelEntryId id : ids) {
     SCOPED_TRACE(static_cast<int>(id));
     EXPECT_EQ(work(), ProfileOf(side_panel->GetWebContentsForTest(id)));

@@ -149,7 +149,8 @@ bookmark bubble and the editor it opens, Move to Reading List, marking a
 page read) uses the **tab's own profile** (`TabDataProfile()`): the star
 (`BookmarkTabHelper`) already reads the tab's, so the two agree. A list the
 window shows (the bookmarks bar and the menus it opens, the app menu's
-Bookmarks and History, the Reading List, bookmarks and history side panels,
+Bookmarks and History, the Reading List, bookmarks and history side panels
+(by date, and Journeys),
 Library > History) is the **active Space's profile's** (`ActiveProfileOf()`,
 the URL bar's). They differ only on the Space's hidden empty tab (the
 host's, step 2) and on a tab of another profile in a Space (#756). The tab
@@ -180,8 +181,8 @@ switch and shows an open one again (`ReloadProfileSidePanels()`, posted).
 | `AppMenu::CreateBookmarkMenu()` | **override** (grown patch) | the delegate over `ActiveProfileWindowOf()`; the observation removed through the delegate's own service |
 | `BookmarkSubMenuModel`, `ReadingListSubMenuModel` | **reuse** | the window's (Show bookmarks bar is the window's setting); their commands are the ones above |
 | `RecentTabsSubMenuModel::BuildLocalEntries()` | **override** (new patch, 5 lines) | one recently closed list for every profile (the window's, #752 keeps the tab's profile in its data): a closed tab of another profile is left out. Windows, Spaces and splits stay. Cmd+Shift+T stays global (undo the last close) |
-| Reading List, bookmarks (⌘B) and history (`kByDateHistoryInSidePanel`, off by default) side panels | **override** (3 new 1-line patches + `side_panel/BUILD.gn`) | each coordinator makes its WebUI in the window's profile; their page handlers already find the window through `webui::GetBrowserWindowInterface()` |
-| History clusters (Journeys), tabs from other devices, comments side panels | **not done** | off in Koan (no Journeys, no sync, no collaboration) |
+| Reading List, bookmarks (⌘B), history (`kByDateHistoryInSidePanel`, off by default) and history clusters (Journeys: the app menu's History > Show history in side panel) side panels | **override** (4 new 1-line patches + `side_panel/BUILD.gn`) | each coordinator makes its WebUI in the window's profile; their page handlers already find the window through `webui::GetBrowserWindowInterface()` |
+| Tabs from other devices, comments side panels | **not done** | off in Koan (no sync, no collaboration) |
 | Koan's Library > History | Koan code | follows `AddProfileChangedCallback()`: the profile's history, its auto-closed tabs and Clear history / Forget; the recently closed tabs are the window's, filtered by profile (`IsClosedTabOfProfile()`); Which profile? is gone (`Profiles()` is empty) |
 | Koan's tab auto-closer | Koan code | a closed tab goes in its own profile's `koan.auto_closed_tabs`; each window watches every real profile's history for deletions (`ObserveHistoryOf()`), and a profile's deletion forgets only its closed tabs. The setting and its notice stay the host's (#759) |
 | Koan's page notifications | Koan code | a real profile's page or service worker names the Space of a tab of its site, else the active Space if it uses the profile, else the first that does, else the profile's name; a click on a closed tab's notification shows its Space in the host window. A worker's `openWindow()` is #751's |

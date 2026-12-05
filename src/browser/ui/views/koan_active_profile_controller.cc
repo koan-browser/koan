@@ -211,7 +211,7 @@ void KoanActiveProfileController::ReloadProfileSidePanels() {
   std::optional<SidePanelEntryId> shown;
   for (const SidePanelEntryId id :
        {SidePanelEntryId::kReadingList, SidePanelEntryId::kBookmarks,
-        SidePanelEntryId::kHistory}) {
+        SidePanelEntryId::kHistory, SidePanelEntryId::kHistoryClusters}) {
     const SidePanelEntryKey key(id);
     SidePanelEntry* entry = registry->GetEntryForKey(key);
     if (!entry) {

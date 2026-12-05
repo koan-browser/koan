@@ -857,7 +857,8 @@ belongs to a Space, and new tabs open in the active one.
   bookmark a page into its tab's profile, and Move to Reading List adds it
   to that profile's list; the bookmarks bar, its folder menus, the ⋮
   menu's Bookmarks and History (its recently closed tabs), the Reading
-  List, bookmarks and history side panels and the Library's History (its
+  List, bookmarks and history side panels (History > Show history in side
+  panel) and the Library's History (its
   pages and closed tabs, and Clear history) show the active Space's
   profile's, and an open side panel shows the other profile's after a
   Space switch. Bookmarks per Space still work inside a profile: a
