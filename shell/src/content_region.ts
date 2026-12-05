@@ -69,6 +69,19 @@ export class ContentRegionElement extends CrLitElement {
     this.requestUpdate();
   }
 
+  // Koan: a tab's page was unloaded (discarded). Surface Embed doesn't follow
+  // the tab to the page it loads next (it shows a sad face), so its webview
+  // is made anew, keeping whether it is shown.
+  // Note: .agents/notes/features/pinned-tabs.md
+  reattachTab(tabId: string) {
+    if (!this.hasTab(tabId)) {
+      return;
+    }
+    const active = this.activeWebview === this.webviews.get(tabId);
+    this.removeTab(tabId);
+    this.createWebView(tabId, active);
+  }
+
   removeTab(tabId: string) {
     const webview = this.webviews.get(tabId);
     assert(webview);

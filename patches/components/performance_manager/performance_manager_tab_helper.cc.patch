@@ -1,5 +1,5 @@
 diff --git a/components/performance_manager/performance_manager_tab_helper.cc b/components/performance_manager/performance_manager_tab_helper.cc
-index 974706ccf8249a28b72631af5c68865c00e9560a..31c4a05d001a0e8a865a46d261b62b59f08da789 100644
+index 974706ccf8249a28b72631af5c68865c00e9560a..85f3e86893210777fcf82b211f4a966f107f8a5e 100644
 --- a/components/performance_manager/performance_manager_tab_helper.cc
 +++ b/components/performance_manager/performance_manager_tab_helper.cc
 @@ -465,6 +465,14 @@ void PerformanceManagerTabHelper::OnFrameVisibilityChanged(
@@ -17,3 +17,26 @@ index 974706ccf8249a28b72631af5c68865c00e9560a..31c4a05d001a0e8a865a46d261b62b59
    ViewportIntersection viewport_intersection = [&]() {
      switch (visibility) {
        case blink::mojom::FrameVisibility::kNotRendered:
+@@ -791,7 +799,22 @@ void PerformanceManagerTabHelper::AboutToBeDiscarded(
+   base::WeakPtr<PageNode> new_page_node =
+       PerformanceManager::GetPrimaryPageNodeForWebContents(new_contents);
+   CHECK(new_page_node);
++
++  // Koan: a Surface Embed child (a WebUI browser's tab) is its WebContents'
++  // primary page, embedded in the browser's own WebUI. PageNodeImpl's check
++  // that a discarded page has no embedder predates Surface Embed: unhook it
++  // for the discard, and hook it back when the page node stays (a discard
++  // that keeps the WebContents).
++  FrameNodeImpl* surface_embedder = web_contents()->GetSurfaceEmbedConnector()
++                                        ? page_node_->embedder_frame_node()
++                                        : nullptr;
++  if (surface_embedder) {
++    page_node_->ClearEmbedderFrameNode();
++  }
+   page_node_->OnAboutToBeDiscarded(new_page_node);
++  if (surface_embedder && new_page_node.get() == page_node_.get()) {
++    page_node_->SetEmbedderFrameNode(surface_embedder);
++  }
+ }
+ 
+ void PerformanceManagerTabHelper::BindDocumentCoordinationUnit(
