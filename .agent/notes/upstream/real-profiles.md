@@ -100,8 +100,47 @@ of its profile still don't come back after a restart until #752.
 Left for the other issues, with their seams: the session (P tabs restore into
 the host after a restart, #752), the toolbar's extensions on a P tab (#753),
 the tabs API's view of windows (a P extension's background page finds no
-window, #754), the omnibox's provider (#755), and moving a tab to a Space of
+window, #754), and moving a tab to a Space of
 another profile, also by a route or a quick window's Move (#756).
+
+## Step 3: the window's UI follows the active Space's profile (#755)
+
+One rule, `ActiveProfileOf(window)` (`koan_space_containers.h`): in a window
+with Spaces, the active Space's profile (`ProfileForSpaceTab()`, so the
+Space's, not its hidden empty tab's, which is the host's); in a window
+without Spaces, its active tab's when Koan hosts that profile; else the
+window's. `KoanActiveProfileController` (per window) follows it on a tab or
+Space switch (a `TabStripModelObserver`, in the same task as
+`Browser::OnActiveTabChanged()`, so nothing is drawn with the old profile), a
+Space's profile set or loaded (`AddSpacesChangedCallback()`), and goes back
+to the window's profile before a shown profile is destroyed
+(`ProfileObserver::OnProfileWillBeDestroyed()`). Off, or in Incognito, it
+does nothing.
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| `LocationBarView::Init()` → `ChromeOmniboxClient(…, browser_->GetProfile())` → `ChromeAutocompleteProviderClient` | **override** (new patch: `OmniboxController::SwapClientForKoan()`) | every provider takes its stores (history, `InMemoryURLIndex`, shortcuts, bookmarks, `TemplateURLService`, top sites, tab matcher, zero-suggest cache) from the provider client, and several keep them from their constructor (`KeywordProvider`, `ShortcutsProvider`), so a client that changes profile in place isn't safe. Koan makes a client and a controller per profile the URL bar shows and swaps them; the others stay on the `LocationBarView` (an owned class property) so a Space switch makes nothing and a match the edit model still holds keeps its provider. The client also brings the classifier, keyword mode, favicons and what is recorded on accept (shortcuts, the action predictor, prefetch) |
+| Rebuilding the whole omnibox (controller and view) | **rejected** | `OmniboxViewViews` and the popup keep the controller; rebuilding them flickers and loses the typed text |
+| The text in the box | kept | upstream saves the leaving tab's state and restores the new tab's in `LocationBarView::Update()`; the swap only clears the popup's result (`StopAutocomplete(true)`) |
+| IPH rows (`show_iph_matches`) | **off** for a Space's profile | `ChromeOmniboxClient::OpenIphLink()` navigates with `NavigateParams(profile)` and no window, which would make a real window of that profile (#751's lock) |
+| `SelectedKeywordView` (`GetKeywordIcon`, `SetKeyword`) | **override** (new patch, 2 lines) | it reads the window's `TemplateURLService`; a keyword only the Space's profile has would show no name |
+| `TabMatcherDesktop::GetOpenWebContents()` window filter | **override** (#474's hunk grows) | it looks only at windows of its profile; a Space's profile has none. `HostsProfileTabs()` adds the host windows, and `IsOutsideOmniboxProfile()` keeps only the tabs of the URL bar's profile |
+| `GetIndexOfExistingTabMatchingURL()` with `params.browser == nullptr` | **fix** (#743's hunk) | #747's review: the Space of the window looked in decides |
+| Container history filters (#474, #525, #725: `FilterSpaceHistoryMatches()`, the Library's Which profile?) | **retired** with the flag on | a real profile has its own history; the Default Space's URL bar would have hidden pages its old containers visited. With the flag off they stay as they were. "Keep history apart" stays in Settings (it is #759's page) and does nothing with the flag on |
+| `@gemini`/`@aimode` (`AiStarterPackFilter`) | Koan code | one for each Space profile the URL bar shows, as for the window's |
+| `DownloadBubbleUIController` (`profile_`, `update_service_`, `offline_manager_`) | **override** (new patch: `SetProfileForKoan()`) | **the active profile's downloads**, not every profile's labelled: upstream's bubble and its update service are one profile's (a per-profile `KeyedService` with its caches), so following the active profile reuses them whole, where a merged list would mean a second cache and a patched model; and it is the rule the URL bar and history already follow (a profile is a separate browser, as in Arc, and the screen-sharing case of #474). A Work download in progress shows again when a Work Space is shown, and chrome://downloads in a Work tab shows Work's |
+| `DownloadBubbleUpdateService`'s window notifications (8 × `GetForProfile(profile_)->ForEach`) | **override** (new patch) | `ForEachDownloadBubbleWindow()`: the windows whose bubble shows that service |
+| `IsForDownload` (`GetForDownload()`: the password prompt of a scanned archive), `may_show_details` | **override** | a window that shows the profile's downloads; the window's own profile's last active window |
+| `FindBrowserToShowAnimation` | **reuse** | finds the download's tab's window, any profile |
+| The Library's Downloads, Zen's download animation | Koan code | the Library re-reads on a profile change; the animation watches every profile the window has shown, and plays for this window's tabs |
+| `ExtensionSidePanelManager` (window-scoped) | **override** (new patch: `SetProfileForKoan()`) | it lists the window's profile's extensions; the tab-scoped managers already use the tab's profile |
+| `ExtensionViewHostFactory::CreateSidePanelHost` | **override** (new patch, 1 line) | it made the page in the window's profile (also for a tab's entry); now the tab's, or the window's active profile |
+| The URL pill's "blank page" check (`IsBlankPage()`) | Koan code | the tab's own profile (its search engine's new tab page) |
+
+Left for later: the bookmark star and Cmd+D, Reading List, the history side
+panels, the app menu's history, Library > History and the tab auto-closer
+(each reads the host; the audit's other #755 rows), and notifications naming
+their Space. They are filed as a follow-up of #755.
 
 ## Not in this step
 
