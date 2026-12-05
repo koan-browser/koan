@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/ui/scoped_tabbed_browser_displayer.cc b/chrome/browser/ui/scoped_tabbed_browser_displayer.cc
+--- a/chrome/browser/ui/scoped_tabbed_browser_displayer.cc
++++ b/chrome/browser/ui/scoped_tabbed_browser_displayer.cc
+@@ -8,12 +8,18 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "koan/browser/ui/views/koan_profile_windows.h"
+ 
+ namespace chrome {
+ 
+ ScopedTabbedBrowserDisplayer::ScopedTabbedBrowserDisplayer(Profile* profile) {
+   browser_ =
+       ProfileBrowserCollection::GetForProfile(profile)->FindTabbedBrowser();
++  // Koan: a Koan profile's tabs open in a Koan window
++  // (koan/browser/ui/views/koan_profile_windows.h).
++  if (!browser_) {
++    browser_ = koan::FindHostWindowForProfile(profile);
++  }
+   if (!browser_ && GetBrowserWindowCreationStatusForProfile(*profile) ==
+                        BrowserWindowInterface::CreationStatus::kOk) {
+     BrowserWindowCreateParams params(profile, /*from_user_gesture=*/true);

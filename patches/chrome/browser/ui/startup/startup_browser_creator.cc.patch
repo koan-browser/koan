@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/ui/startup/startup_browser_creator.cc b/chrome/browser/ui/startup/startup_browser_creator.cc
+--- a/chrome/browser/ui/startup/startup_browser_creator.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator.cc
+@@ -97,6 +97,7 @@
+ #include "content/public/common/content_switches.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/common/switches.h"
++#include "koan/browser/ui/views/koan_profile_windows.h"
+ #include "printing/buildflags/buildflags.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -1728,6 +1729,10 @@
+     }
+   }
+ #endif
++  // Koan: a Koan profile's tabs open in the host's windows
++  // (koan/browser/ui/views/koan_profile_windows.h).
++  command_line_profile_directory = koan::StartupProfileDirectory(
++      command_line, command_line_profile_directory);
+   if (!command_line_profile_directory.empty()) {
+     return {.path = user_data_dir.Append(command_line_profile_directory),
+             .mode = StartupProfileMode::kBrowserWindow};

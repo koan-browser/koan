@@ -18,6 +18,7 @@ source_set("list") {
   deps = [
     "//chrome/common:constants",
     "//components/prefs",
+    "//koan/browser:features",
     "//koan/browser:prefs",
   ]
 }

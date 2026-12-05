@@ -31,6 +31,7 @@ source_set("views") {
     "koan_page_notifications.h",
     "koan_pinned.h",
     "koan_pinned_tabs_hooks.h",
+    "koan_profile_windows.h",
     "koan_quick_window.h",
     "koan_session_data.h",
     "koan_sidebar_animation.h",
@@ -553,6 +554,7 @@ source_set("impl") {
     "koan_pinned_tab_views.h",
     "koan_pinned_tabs.cc",
     "koan_pinned_tabs.h",
+    "koan_profile_windows.cc",
     "koan_quick_window_controller.cc",
     "koan_quick_window_controller.h",
     "koan_scroll_capture.h",
@@ -736,6 +738,7 @@ source_set("impl") {
     "//chrome/browser/search",
     "//chrome/browser/search_engines",
     "//chrome/browser/sessions",
+    "//chrome/browser/tab_contents",
     "//chrome/browser/tab_group_sync:factories",
     "//chrome/browser/themes",
     "//chrome/browser/ui:browser_actions",
@@ -796,6 +799,7 @@ source_set("impl") {
     "//chrome/browser/ui/views/tabs/shared",
     "//chrome/browser/ui/views/tabs/tab",
     "//chrome/browser/ui/views/toolbar",
+    "//chrome/browser/ui/window_feature_controller",
 
     # VersionUpdater (koan_version_updater.cc), which help/BUILD.gn.patch
     # leaves to Koan on the Mac and Linux.

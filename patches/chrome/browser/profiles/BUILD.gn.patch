@@ -1,8 +1,16 @@
 diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
-index a85eb865e50f1951ddc82e60c614d455de44bfc0..a4c027cdee5a8f771edc5b3acaa2b701cc93b535 100644
+index a85eb865e50f1951ddc82e60c614d455de44bfc0..74060f2e55929a2123f909826c1cc21167e3d9ec 100644
 --- a/chrome/browser/profiles/BUILD.gn
 +++ b/chrome/browser/profiles/BUILD.gn
-@@ -698,6 +698,8 @@ source_set("profile_util_impl") {
+@@ -549,6 +549,7 @@ source_set("profile_manager_impl") {
+     "//content/public/browser",
+     "//extensions/buildflags",
+     "//google_apis",
++    "//koan/browser/profiles:list",
+   ]
+ 
+   if (enable_extensions) {
+@@ -698,6 +699,8 @@ source_set("profile_util_impl") {
      "//components/policy/core/common",
      "//components/pref_registry",
      "//components/prefs",

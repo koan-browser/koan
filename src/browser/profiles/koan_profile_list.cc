@@ -13,6 +13,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/common/chrome_constants.h"
 #include "components/prefs/pref_service.h"
+#include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 
 namespace koan::real_profiles {
@@ -161,6 +162,12 @@ bool IsListedProfilePath(const PrefService& local_state,
   return FindProfile(local_state.GetList(prefs::kRealProfiles),
                      path.BaseName().AsUTF8Unsafe())
       .has_value();
+}
+
+bool IsHostedProfilePath(const PrefService& local_state,
+                         const base::FilePath& path) {
+  return features::IsRealProfilesEnabled() &&
+         IsListedProfilePath(local_state, path);
 }
 
 std::string ListedSpaceProfile(const base::ListValue& list,

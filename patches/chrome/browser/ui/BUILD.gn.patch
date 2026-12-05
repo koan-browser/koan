@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..26731aef04569a189dfaff4ecd50e52fb24a1d33 100644
+index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..88e58ce0a0bd0d554127e6a109b82e57a552f3af 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -517,6 +517,8 @@ if (!is_android) {
@@ -11,7 +11,15 @@ index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..26731aef04569a189dfaff4ecd50e52f
        "//third_party/blink/public/common:headers",
        "//ui/gfx/geometry",
        "//ui/gfx/range",
-@@ -583,6 +585,8 @@ if (!is_android) {
+@@ -531,6 +533,7 @@ if (!is_android) {
+       ":browser_window_header",
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/browser_window:create_browser_window",
++      "//koan/browser/ui/views",
+     ]
+   }
+ 
+@@ -583,6 +586,8 @@ if (!is_android) {
        "//components/tab_groups",
        "//components/tabs:public",
        "//content/public/browser",
@@ -20,7 +28,7 @@ index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..26731aef04569a189dfaff4ecd50e52f
        "//ui/base",
        "//ui/base/mojom:ui_base_types",
      ]
-@@ -645,6 +649,7 @@ if (!is_android) {
+@@ -645,6 +650,7 @@ if (!is_android) {
        "//components/webapps/common",
        "//content/public/browser",
        "//extensions/buildflags",
@@ -28,7 +36,7 @@ index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..26731aef04569a189dfaff4ecd50e52f
      ]
      if (enable_extensions_core) {
        deps += [
-@@ -777,6 +782,7 @@ if (!is_android) {
+@@ -777,6 +783,7 @@ if (!is_android) {
        "//content/public/browser",
        "//content/public/common",
        "//extensions/buildflags",
@@ -36,7 +44,7 @@ index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..26731aef04569a189dfaff4ecd50e52f
        "//printing/buildflags",
        "//ui/actions",
        "//ui/base",
-@@ -976,6 +982,7 @@ if (!is_android) {
+@@ -976,6 +983,7 @@ if (!is_android) {
        "//content/public/browser",
        "//content/public/common",
        "//extensions/buildflags",
@@ -44,7 +52,7 @@ index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..26731aef04569a189dfaff4ecd50e52f
        "//pdf:features",
        "//printing/buildflags",
        "//ui/actions",
-@@ -1462,6 +1469,7 @@ if (!is_android) {
+@@ -1462,6 +1470,7 @@ if (!is_android) {
        "//components/web_modal",
        "//content/public/browser",
        "//content/public/common",
@@ -52,7 +60,7 @@ index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..26731aef04569a189dfaff4ecd50e52f
        "//net",
        "//third_party/blink/public/common",
        "//ui/base",
-@@ -1519,6 +1527,8 @@ source_set("layout_constants") {
+@@ -1519,6 +1528,8 @@ source_set("layout_constants") {
      "//chrome/browser/ui:ui_features",
      "//chrome/common:chrome_features",
      "//components/omnibox/common",
@@ -61,7 +69,7 @@ index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..26731aef04569a189dfaff4ecd50e52f
      "//ui/base",
      "//ui/base:features",
    ]
-@@ -2270,6 +2280,7 @@ if (toolkit_views) {
+@@ -2270,6 +2281,7 @@ if (toolkit_views) {
        "//components/ui_metrics",
        "//content/public/browser",
        "//content/public/common",
