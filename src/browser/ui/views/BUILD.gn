@@ -838,6 +838,7 @@ source_set("impl") {
     "//koan/browser:renderer_switches",
     "//koan/browser:shortcut_table",
     "//koan/browser:space_title",
+    "//koan/browser:switch_to_tab",
     "//koan/browser:tab_auto_close",
     "//koan/browser:tab_hooks",
     "//koan/browser:vertical_tabs",

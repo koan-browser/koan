@@ -79,6 +79,7 @@
 #include "koan/browser/ui/views/koan_sidebar_nav_view.h"
 #include "koan/browser/ui/views/koan_sidebar_tabs_controller.h"
 #include "koan/browser/ui/views/koan_site_panel_actions.h"
+#include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_strip_on_share.h"
 #include "koan/browser/ui/views/koan_toast.h"
@@ -146,8 +147,9 @@ namespace {
 constexpr int kZeroSuggestRetries = 10;
 constexpr base::TimeDelta kZeroSuggestRetryDelay = base::Milliseconds(150);
 
-// Whether a tab of this profile is on `url` (ignoring the fragment), which is
-// what Navigate()'s kSwitchToTab looks for.
+// Whether a tab of this profile, and of the profile of `browser`'s Space
+// (#743), is on `url` (ignoring the fragment), which is what Navigate()'s
+// kSwitchToTab looks for.
 bool HasOpenTabWithUrl(BrowserWindowInterface* browser, const GURL& url) {
   for (BrowserWindowInterface* other : GetAllBrowserWindowInterfaces()) {
     if (other->GetProfile() != browser->GetProfile()) {
@@ -155,8 +157,9 @@ bool HasOpenTabWithUrl(BrowserWindowInterface* browser, const GURL& url) {
     }
     const TabStripModel* model = other->GetTabStripModel();
     for (int i = 0; i < model->count(); ++i) {
-      if (model->GetWebContentsAt(i)->GetLastCommittedURL().EqualsIgnoringRef(
-              url)) {
+      content::WebContents* contents = model->GetWebContentsAt(i);
+      if (contents->GetLastCommittedURL().EqualsIgnoringRef(url) &&
+          !IsOutsideSpaceProfile(browser, contents)) {
         return true;
       }
     }

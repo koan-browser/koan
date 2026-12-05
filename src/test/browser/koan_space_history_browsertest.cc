@@ -326,8 +326,11 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest, SwitchToTabStaysInProfile) {
                            first_);
   EXPECT_TRUE(IsOutsideOmniboxProfile(profile(), work_tab));
 
+  // Profiles are about cookies, not history: with Keep history apart off,
+  // another profile's tab is still left out (#743).
   profile()->GetPrefs()->SetBoolean(prefs::kSpacesSeparateHistory, false);
-  EXPECT_FALSE(IsOutsideOmniboxProfile(profile(), work_tab));
+  EXPECT_TRUE(IsOutsideOmniboxProfile(profile(), work_tab));
+  EXPECT_FALSE(IsOutsideOmniboxProfile(profile(), home_tab));
 }
 
 // The Library's profile filter: it queries one profile's visits by their tag,

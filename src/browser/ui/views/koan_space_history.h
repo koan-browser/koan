@@ -35,9 +35,10 @@ void TagImportedVisits(Profile* profile,
 
 // TabMatcherDesktop::GetOpenWebContents(): whether the URL bar of `profile`
 // leaves out `contents`, an open tab, from Switch to Tab, its open-tab rows
-// and the tabs search: with Keep history apart for each profile on, a tab of
-// another Space profile than the one the URL bar shows the history of
-// (koan_space_history_index.h, #474).
+// and the tabs search: a tab of another profile than the active Space's of
+// the window being typed in (koan::IsOutsideSpaceProfile(),
+// koan_space_containers.h, #743), whether or not Keep history apart for
+// each profile is on (profiles are about cookies, not history).
 bool IsOutsideOmniboxProfile(Profile* profile, content::WebContents* contents);
 
 }  // namespace koan

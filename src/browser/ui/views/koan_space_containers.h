@@ -7,11 +7,13 @@
 
 #include "base/memory/scoped_refptr.h"
 
+class BrowserWindowInterface;
 class GURL;
 struct NavigateParams;
 
 namespace content {
 class SiteInstance;
+class WebContents;
 }  // namespace content
 
 namespace koan {
@@ -28,6 +30,16 @@ namespace koan {
 scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
     const NavigateParams& params,
     const GURL& url);
+
+// Switch to Tab (#743): whether `tab`, an open tab, is left out of the open
+// tabs the URL bar of `window` (the window being typed in) offers and
+// switches to, and of the tabs Navigate() looks in for a kSwitchToTab or
+// kSingletonTab (GetIndexOfExistingTabMatchingURL(), any window): a tab of
+// another profile than `window`'s active Space's (koan::CanSwitchToTab(),
+// koan_switch_to_tab.h), and an agent's tab. A window without Spaces has
+// its active tab's profile. With no `window`, only an agent's tab is.
+bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
+                           content::WebContents* tab);
 
 }  // namespace koan
 
