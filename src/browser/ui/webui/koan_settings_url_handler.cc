@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "content/public/browser/browser_context.h"
+#include "koan/browser/koan_features.h"
 #include "koan/browser/ui/webui/koan_settings_url.h"
 #include "url/gurl.h"
 
@@ -16,6 +17,9 @@ bool RewriteLegacySettingsURL(GURL* url,
     return false;
   }
   std::optional<GURL> settings_url = SettingsURLForLegacyURL(*url);
+  if (!settings_url && features::IsRealProfilesEnabled()) {
+    settings_url = ProfilesURLForChromiumProfileURL(*url);
+  }
   if (!settings_url) {
     return false;
   }

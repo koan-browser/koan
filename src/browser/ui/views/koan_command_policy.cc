@@ -25,6 +25,7 @@
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_vertical_tabs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_compact_mode.h"
 #include "koan/browser/ui/views/koan_glance_controller.h"
@@ -89,6 +90,12 @@ enum class Owner {
   // (koan_updates.h). Otherwise upstream's (an outdated build's bubble, or
   // its relaunch).
   kUpdates,
+  // Real profiles (#751, features::kKoanRealProfiles): Chromium's own
+  // profile UI is locked. Koan's profiles are made and changed in Settings
+  // and used by Spaces; no profile has a window, menu or picker of its own.
+  // Ctrl+Shift+M (the avatar menu), the app menu's Profile submenu (Add,
+  // Manage profiles, Guest, Close profile) do nothing and aren't offered.
+  kProfiles,
 };
 
 struct Row {
@@ -225,6 +232,21 @@ constexpr Row kRows[] = {
        chrome::MaybeUpdateChrome(browser);
      }},
 
+    // Real profiles: Chromium's profile UI.
+    {kActionShowAvatarMenu, IDC_SHOW_AVATAR_MENU, Owner::kProfiles, nullptr,
+     /*hidden=*/true},
+    {kActionProfileSubmenu, IDC_PROFILE_MENU_IN_APP_MENU, Owner::kProfiles,
+     nullptr, /*hidden=*/true},
+    {kActionAddNewProfile, IDC_ADD_NEW_PROFILE, Owner::kProfiles, nullptr,
+     /*hidden=*/true},
+    {kActionManageChromeProfiles, IDC_MANAGE_CHROME_PROFILES, Owner::kProfiles,
+     nullptr, /*hidden=*/true},
+    {kActionOpenGuestProfile, IDC_OPEN_GUEST_PROFILE, Owner::kProfiles, nullptr,
+     /*hidden=*/true},
+    // Would close every Koan window: they are all the host's.
+    {kActionCloseProfile, IDC_CLOSE_PROFILE, Owner::kProfiles, nullptr,
+     /*hidden=*/true},
+
 #if BUILDFLAG(IS_MAC)
     // Fullscreen: View > Always Show Toolbar in Full Screen, ⇧⌘F.
     {kActionToggleFullscreenToolbar, IDC_TOGGLE_FULLSCREEN_TOOLBAR,
@@ -276,6 +298,8 @@ bool Installs(Owner owner, BrowserView* browser_view) {
     case Owner::kBookmarksBar:
     case Owner::kUpdates:
       return true;
+    case Owner::kProfiles:
+      return real_profiles::IsEnabled();
   }
 }
 
@@ -330,6 +354,8 @@ bool Takes(const Row& row, BrowserWindowInterface* browser) {
       }
       updates::RestartToUpdate(
           browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr);
+      return true;
+    case Owner::kProfiles:
       return true;
   }
 }

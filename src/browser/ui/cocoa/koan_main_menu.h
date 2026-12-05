@@ -38,7 +38,10 @@ void ExtendDockMenu(NSMenu* dock_menu);
 void RefreshMainMenuKeys();
 
 // Whether the Profiles menu is removed from the menu bar: Zen has none
-// (browser.profiles.enabled=false). ProfileMenuController shows the menu
+// (browser.profiles.enabled=false), and with real profiles (#751) Koan's
+// profiles have no windows to switch to. Then AppController makes no
+// ProfileMenuController, so the Dock menu lists no profiles either.
+// ProfileMenuController shows the menu
 // again whenever it has content, so hiding the item is not enough; called from
 // -[AppController initProfileMenu].
 bool HidesProfilesMenu();

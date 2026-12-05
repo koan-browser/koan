@@ -25,11 +25,39 @@ const GURL& SettingsPagesURL() {
   return *url;
 }
 
+// Chromium's profile picker (chrome::kChromeUIProfilePickerHost) and the
+// Customize Profile page of chrome://settings (its route "/manageProfile").
+constexpr char kProfilePickerHost[] = "profile-picker";
+constexpr char kManageProfilePath[] = "/manageProfile";
+// Koan's Profiles settings: Settings > Tab Management.
+constexpr char kProfilesPanePath[] = "/koan/tabs";
+
 }  // namespace
 
 bool IsSettingsURL(const GURL& url) {
   return url.SchemeIs(SettingsPagesURL().scheme()) &&
          url.host() == SettingsPagesURL().host();
+}
+
+std::optional<GURL> ProfilesURLForChromiumProfileURL(const GURL& url) {
+  if (!url.SchemeIs(SettingsPagesURL().scheme())) {
+    return std::nullopt;
+  }
+  std::string_view path = url.path();
+  while (path.size() > 1 && path.back() == '/') {
+    path.remove_suffix(1);
+  }
+  const bool picker = url.host() == kProfilePickerHost;
+  const bool manage_profile = IsSettingsURL(url) && path == kManageProfilePath;
+  if (!picker && !manage_profile) {
+    return std::nullopt;
+  }
+  GURL::Replacements replacements;
+  replacements.SetHostStr(SettingsPagesURL().host());
+  replacements.SetPathStr(kProfilesPanePath);
+  replacements.ClearQuery();
+  replacements.ClearRef();
+  return url.ReplaceComponents(replacements);
 }
 
 std::optional<GURL> SettingsURLForLegacyURL(const GURL& url) {
