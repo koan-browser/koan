@@ -591,10 +591,12 @@ an offline backup too.
    `scripts/ci/flatpak_repo_nightly_key.asc`. Without the secrets they
    change nothing; a `sign` job that has the secrets but not these files
    fails, and then no nightly is published.
-3. **Make the `nightly` environment** (Settings → Environments; a nightly
-   run after this lands makes an empty one by itself, then set its rules):
-   no required reviewers, deployment branches "Selected branches and tags"
-   with only `develop`. Then its four secrets:
+3. **Make the `nightly` environment** (Settings → Environments): no
+   required reviewers, deployment branches "Selected branches and tags"
+   with only `develop`. **Set that branch rule before adding any secret.**
+   A job that names an environment which doesn't exist creates it, with no
+   protection, so a nightly run after this lands may already have made an
+   unprotected `nightly`: check its rules either way. Then its four secrets:
    ```sh
    gh secret set KOAN_NIGHTLY_UPDATE_SIGNING_KEY --env nightly < nightly-update.pem
    base64 < nightly-cert.p12 | gh secret set KOAN_NIGHTLY_CODESIGN_P12 --env nightly
