@@ -27,6 +27,7 @@
 #include "chrome/browser/ui/tabs/split_tab_metrics.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/common/webui_url_constants.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "components/performance_manager/public/decorators/page_live_state_decorator.h"
@@ -252,9 +253,10 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
 }
 
 // An about:blank page moved into a Space with a profile (found by hand: going
-// to a restored about:blank entry in the profile's new SiteInstance failed
-// content's one-partition-per-BrowsingInstance CHECK). It reopens without its
-// back/forward list, and what it loads next is in the profile.
+// to a restored about:blank entry in the profile's new SiteInstance, or
+// anywhere after an about:blank it committed, failed content's
+// one-partition-per-BrowsingInstance CHECK). It reopens as the new tab page,
+// without its back/forward list, and what it loads next is in the profile.
 IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
                        AnAboutBlankPageMovesWithoutACrash) {
   const std::string work = AddProfile(u"Work");
@@ -267,7 +269,9 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
   spaces_->MoveTabsToSpace({blank}, work_space);
   EXPECT_EQ(work_space, blank->GetGroup());
   ASSERT_TRUE(content::WaitForLoadStop(blank->GetContents()));
-  EXPECT_TRUE(blank->GetContents()->GetLastCommittedURL().IsAboutBlank());
+  EXPECT_EQ(GURL(chrome::kChromeUINewTabURL),
+            blank->GetContents()->GetVisibleURL());
+  EXPECT_EQ(work, ProfileOf(blank));
   ASSERT_TRUE(NavigateTab(blank, Page("after-blank")));
   EXPECT_EQ(work, ProfileOf(blank));
   // Nothing reopens it again.

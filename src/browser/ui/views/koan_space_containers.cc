@@ -313,8 +313,11 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
   // a history with an about: page: going to that restored entry in the new
   // partition's SiteInstance, whose site isn't set yet, fails content's
   // CHECK that a BrowsingInstance keeps one partition (the navigation asks
-  // for the SiteInstance's principal's, the default). Such a tab loads its
-  // page afresh, without its back/forward list.
+  // for the SiteInstance's principal's, the default), and so does any
+  // navigation after an about:blank that SiteInstance committed. Such a tab
+  // loads its page afresh, without its back/forward list; an about: page as
+  // the new tab page, which gives the SiteInstance its site, as a Space's
+  // empty tab in a profile has it (MatchEmptyTabsToSpaceContainers()).
   bool restores = HasPages(old_navigation);
   for (int i = 0; restores && i < old_navigation.GetEntryCount(); ++i) {
     restores = !old_navigation.GetEntryAtIndex(i)->GetURL().SchemeIs(
@@ -335,7 +338,9 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
         content::RestoreType::kRestored, &entries);
   }
   if ((goes_to_pending || !restores) && url.is_valid() && !url.is_empty()) {
-    content::NavigationController::LoadURLParams load(url);
+    content::NavigationController::LoadURLParams load(
+        url.SchemeIs(url::kAboutScheme) ? GURL(chrome::kChromeUINewTabURL)
+                                        : url);
     if (goes_to_pending) {
       load.referrer = pending->GetReferrer();
       load.transition_type = pending->GetTransitionType();

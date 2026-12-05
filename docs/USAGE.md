@@ -670,7 +670,8 @@ belongs to a Space, and new tabs open in the active one.
   dragging it onto the Space, a split, a folder moved there) reloads in
   that Space's profile, in the same place, with its back and forward
   history; a `window.open()` tab a route sends there reloads with its
-  page, and loses its link to the page that opened it. Changing a Space's
+  page, and loses its link to the page that opened it. A blank page
+  (about:blank) becomes a new tab page there. Changing a Space's
   profile (Set Profile) reloads its tabs in the new one; if one of them
   holds something a reload loses (text typed into a form, media playing,
   a camera or screen capture), Koan asks first. Settings pages (chrome://) stay where
