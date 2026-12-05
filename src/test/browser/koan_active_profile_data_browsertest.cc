@@ -12,6 +12,7 @@
 // names its Space. Nothing crosses profiles. Off, everything stays the
 // window's.
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -495,16 +496,20 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileDataBrowserTest,
 // deleting that profile's history of the page forgets it.
 IN_PROC_BROWSER_TEST_F(KoanActiveProfileDataBrowserTest,
                        AutoClosedTabsKeepTheirProfile) {
-  const GURL page = PageOn("idle.example");
-  chrome::AddTabAt(browser(), page, -1, /*foreground=*/false);
-  content::WebContents* idle = tabs()->GetWebContentsAt(tabs()->count() - 1);
-  ASSERT_TRUE(content::WaitForLoadStop(idle));
-  ASSERT_EQ(work(), ProfileOf(idle));
-  ASSERT_TRUE(base::test::RunUntil([&] {
-    tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(idle);
-    return tab && tab->GetGroup().has_value();
-  }));
-  const auto has_tab = [&] {
+  // Two Work tabs in the background.
+  const GURL kept = PageOn("idle-kept.example");
+  const GURL reopened = PageOn("idle-reopened.example");
+  for (const GURL& page : {kept, reopened}) {
+    chrome::AddTabAt(browser(), page, -1, /*foreground=*/false);
+    content::WebContents* idle = tabs()->GetWebContentsAt(tabs()->count() - 1);
+    ASSERT_TRUE(content::WaitForLoadStop(idle));
+    ASSERT_EQ(work(), ProfileOf(idle));
+    ASSERT_TRUE(base::test::RunUntil([&] {
+      tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(idle);
+      return tab && tab->GetGroup().has_value();
+    }));
+  }
+  const auto has_tab = [&](const GURL& page) {
     for (int i = 0; i < tabs()->count(); ++i) {
       if (tabs()->GetWebContentsAt(i)->GetLastCommittedURL() == page) {
         return true;
@@ -512,7 +517,6 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileDataBrowserTest,
     }
     return false;
   };
-  idle = nullptr;
   // Older than the switch's second, then the setting on (the notice shown).
   Wait(base::Milliseconds(1500));
   host()->GetPrefs()->SetTime(prefs::kAutoCloseNoticeTime,
@@ -521,32 +525,35 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileDataBrowserTest,
   KoanTabAutoCloser* closer = controller()->tab_auto_closer();
   ASSERT_TRUE(closer);
   closer->CheckNowForTesting();
-  ASSERT_TRUE(base::test::RunUntil([&] { return !has_tab(); }));
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return !has_tab(kept) && !has_tab(reopened); }));
 
+  // Kept with Work, not with the host.
   std::vector<auto_close::ClosedTab> closed = GetAutoClosedTabs(work());
-  ASSERT_EQ(1u, closed.size());
-  EXPECT_EQ(page, closed[0].url);
+  ASSERT_EQ(2u, closed.size());
   EXPECT_TRUE(GetAutoClosedTabs(host()).empty());
 
-  ASSERT_TRUE(ReopenAutoClosedTab(browser(), work(), closed[0].id,
+  // The Library's Reopen, from Work's list.
+  const auto it =
+      std::ranges::find(closed, reopened, &auto_close::ClosedTab::url);
+  ASSERT_NE(it, closed.end());
+  ASSERT_TRUE(ReopenAutoClosedTab(browser(), work(), it->id,
                                   /*background=*/true));
-  EXPECT_TRUE(GetAutoClosedTabs(work()).empty());
-  ASSERT_TRUE(base::test::RunUntil([&] { return has_tab(); }));
+  ASSERT_TRUE(base::test::RunUntil([&] { return has_tab(reopened); }));
+  closed = GetAutoClosedTabs(work());
+  ASSERT_EQ(1u, closed.size());
+  EXPECT_EQ(kept, closed[0].url);
 
-  // Closed again, then the page's history deleted in Work: forgotten.
-  Wait(base::Milliseconds(1500));
-  closer->CheckNowForTesting();
-  ASSERT_TRUE(base::test::RunUntil(
-      [&] { return GetAutoClosedTabs(work()).size() == 1u; }));
-  // The host's history of it goes first: Work's closed tab stays.
+  // The host's history of the page deleted: Work's closed tab stays.
   HistoryServiceFactory::GetForProfile(host(),
                                        ServiceAccessType::EXPLICIT_ACCESS)
-      ->DeleteURLs({page});
-  Wait(base::Milliseconds(300));
+      ->DeleteURLs({kept});
+  Wait(base::Milliseconds(500));
   EXPECT_EQ(1u, GetAutoClosedTabs(work()).size());
+  // Work's: forgotten.
   HistoryServiceFactory::GetForProfile(work(),
                                        ServiceAccessType::EXPLICIT_ACCESS)
-      ->DeleteURLs({page});
+      ->DeleteURLs({kept});
   EXPECT_TRUE(
       base::test::RunUntil([&] { return GetAutoClosedTabs(work()).empty(); }));
 }
@@ -634,10 +641,24 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileDataFlagOffBrowserTest,
   sessions::TabRestoreService* restore =
       TabRestoreServiceFactory::GetForProfile(profile);
   ASSERT_TRUE(restore);
-  chrome::AddTabAt(browser(), GURL("data:text/html,<title>Closed</title>"), -1,
-                   /*foreground=*/true);
+  restore->LoadTabsFromLastSession();
+  ASSERT_TRUE(base::test::RunUntil([&] { return restore->IsLoaded(); }));
+  ASSERT_TRUE(embedded_test_server()->Start());
+  NavigateParams params(browser(),
+                        embedded_test_server()->GetURL("/title1.html"),
+                        ui::PAGE_TRANSITION_TYPED);
+  params.disposition = WindowOpenDisposition::kNewForegroundTab;
+  ui_test_utils::NavigateToURL(&params);
+  content::WebContents* contents = params.navigated_or_inserted_contents;
+  ASSERT_TRUE(contents);
+  // Koan puts a new tab in its Space in a posted task.
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    tabs::TabInterface* tab =
+        tabs::TabInterface::MaybeGetFromContents(contents);
+    return tab && tab->GetGroup().has_value();
+  }));
   TabStripModel* tabs = browser()->GetTabStripModel();
-  tabs->CloseWebContentsAt(tabs->active_index(),
+  tabs->CloseWebContentsAt(tabs->GetIndexOfWebContents(contents),
                            TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
   ASSERT_TRUE(
       base::test::RunUntil([&] { return !restore->entries().empty(); }));
