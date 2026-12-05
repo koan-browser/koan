@@ -16,6 +16,7 @@
 
 #include "base/functional/bind.h"
 #include "base/run_loop.h"
+#include "base/strings/strcat.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/values.h"
@@ -287,13 +288,15 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   BrowserWindowInterface* window = OtherNormalWindow(browser());
   ASSERT_TRUE(window);
   EXPECT_EQ(host(), window->GetProfile());
-  content::WebContents* contents =
-      window->GetTabStripModel()->GetActiveWebContents();
-  ASSERT_TRUE(contents);
-  EXPECT_EQ(work, contents->GetBrowserContext());
+  // Its new tab page is the window's Space's empty tab, the host's until #752
+  // (#750), and the Space shown is the profile's.
   EXPECT_TRUE(base::test::RunUntil([&] {
-    return InSpaceOf(window->GetTabStripModel()->GetActiveWebContents(), dir);
+    KoanWorkspaceController* spaces = GetSpaces(window);
+    const std::optional<tab_groups::TabGroupId> active =
+        spaces ? spaces->GetActiveSpace() : std::nullopt;
+    return active && spaces->GetSpaceProfile(*active) == dir;
   }));
+  EXPECT_EQ(0u, NormalWindows(work));
 }
 
 // chrome:// pages opened for the profile (ShowSingletonTab(), Settings,
@@ -354,12 +357,25 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   EXPECT_EQ(1u, NormalWindows());
   EXPECT_EQ(1, TabsOf(browser(), work));
 
+  // A page (an empty one would be the new window's Space's empty tab, the
+  // host's, #750).
+  embedded_test_server()->RegisterRequestHandler(base::BindRepeating(
+      [](const net::test_server::HttpRequest&)
+          -> std::unique_ptr<net::test_server::HttpResponse> {
+        auto response = std::make_unique<net::test_server::BasicHttpResponse>();
+        response->set_content_type("text/html");
+        response->set_content("<!doctype html><title>Work page</title>");
+        return response;
+      }));
+  ASSERT_TRUE(embedded_test_server()->Start());
+  const GURL page = embedded_test_server()->GetURL("/work");
   auto create_window =
       base::MakeRefCounted<extensions::WindowsCreateFunction>();
   create_window->set_extension(extension.get());
   std::optional<base::Value> window =
       extensions::api_test_utils::RunFunctionAndReturnSingleResult(
-          create_window.get(), R"([{"url": "about:blank"}])", work);
+          create_window.get(),
+          base::StrCat({R"([{"url": ")", page.spec(), R"("}])"}), work);
   ASSERT_TRUE(window && window->is_dict());
   EXPECT_EQ(0u, NormalWindows(work));
   ASSERT_EQ(2u, NormalWindows());

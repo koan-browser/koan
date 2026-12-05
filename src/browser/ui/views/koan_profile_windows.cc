@@ -212,8 +212,12 @@ void PlaceTab(tabs::TabInterface* tab, const std::string& dir, bool show) {
 // opened makes them in its first update, which is posted as its first tab
 // is added, and a synced one takes the other windows' Spaces once it joins
 // window sync, a little later. `hops` tasks later, then again a few times
-// while the tab is not in a Space of its profile.
-void PlaceTabSoon(content::WebContents* contents,
+// while the tab is not in a Space of its profile. By the tab once it is in
+// a window: a window's first empty page becomes its Space's empty tab,
+// whose page is the host's (#750's MatchEmptyTabsToSpaceContainers()), and
+// the tab's Space still takes the profile.
+void PlaceTabSoon(base::WeakPtr<content::WebContents> contents,
+                  tabs::TabHandle handle,
                   const std::string& dir,
                   bool show,
                   int hops,
@@ -222,16 +226,17 @@ void PlaceTabSoon(content::WebContents* contents,
       FROM_HERE,
       base::BindOnce(
           [](base::WeakPtr<content::WebContents> contents,
-             const std::string& dir, bool show, int hops, int checks) {
-            if (!contents) {
-              return;
+             tabs::TabHandle handle, const std::string& dir, bool show,
+             int hops, int checks) {
+            tabs::TabInterface* tab = handle.Get();
+            if (!tab && contents) {
+              tab = tabs::TabInterface::MaybeGetFromContents(contents.get());
             }
             if (hops > 1) {
-              PlaceTabSoon(contents.get(), dir, show, hops - 1, checks);
+              PlaceTabSoon(contents, tab ? tab->GetHandle() : handle, dir, show,
+                           hops - 1, checks);
               return;
             }
-            tabs::TabInterface* tab =
-                tabs::TabInterface::MaybeGetFromContents(contents.get());
             if (!tab) {
               return;
             }
@@ -242,10 +247,11 @@ void PlaceTabSoon(content::WebContents* contents,
                 spaces && tab->GetGroup() ? spaces->GetSpace(*tab->GetGroup())
                                           : std::nullopt;
             if (spaces && (!space || space->profile != dir) && checks > 1) {
-              PlaceTabSoon(contents.get(), dir, show, 1, checks - 1);
+              PlaceTabSoon(contents, tab->GetHandle(), dir, show, 1,
+                           checks - 1);
             }
           },
-          contents->GetWeakPtr(), dir, show, hops, checks),
+          contents, handle, dir, show, hops, checks),
       checks < 5 ? base::Milliseconds(200) : base::TimeDelta());
 }
 
@@ -545,7 +551,11 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
         PlaceTab(tab, dir, foreground);
       }
     } else {
-      PlaceTabSoon(contents, dir, foreground, /*hops=*/1);
+      tabs::TabInterface* tab =
+          tabs::TabInterface::MaybeGetFromContents(contents);
+      PlaceTabSoon(contents->GetWeakPtr(),
+                   tab ? tab->GetHandle() : tabs::TabHandle(), dir, foreground,
+                   /*hops=*/1);
     }
   }
   return handle;
@@ -630,7 +640,8 @@ bool PrepareReparentAcrossProfiles(BrowserWindowInterface* source,
   }
   // Else (and for a window that has just opened) after the window's next
   // update, which the move posts.
-  PlaceTabSoon(contents, dir, /*show=*/true, /*hops=*/2);
+  PlaceTabSoon(contents->GetWeakPtr(), tabs::TabHandle(), dir, /*show=*/true,
+               /*hops=*/2);
   return true;
 }
 
