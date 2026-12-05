@@ -12,6 +12,8 @@ import("//tools/grit/repack.gni")
 # target of their own. See "Which test to write" in CONTRIBUTING.md.
 test("koan_unittests") {
   sources = [
+    "//koan/browser/containers/koan_agent_processes_unittest.cc",
+    "//koan/browser/containers/koan_container_grants_unittest.cc",
     "//koan/browser/containers/koan_user_containers_unittest.cc",
     "//koan/browser/importer/koan_chromium_profile_reader_unittest.cc",
     "//koan/browser/importer/koan_chromium_settings_reader_unittest.cc",
@@ -78,6 +80,8 @@ test("koan_unittests") {
     "//koan/browser:space_title",
     "//koan/browser:switch_to_tab",
     "//koan/browser:tab_auto_close",
+    "//koan/browser/containers:agent_processes",
+    "//koan/browser/containers:grants",
     "//koan/browser/containers:user_containers",
     "//koan/browser/importer:extensions_reader",
     "//koan/browser/importer:open_tabs",
@@ -169,6 +173,7 @@ source_set("browsertests_impl") {
     "browser/koan_agent_autofill_browsertest.cc",
     "browser/koan_agent_capture_browsertest.cc",
     "browser/koan_agent_pause_watch_browsertest.cc",
+    "browser/koan_agent_profile_browsertest.cc",
     "browser/koan_agent_secret_lock_browsertest.cc",
     "browser/koan_bookmark_bar_overflow_browsertest.cc",
     "browser/koan_bookmark_spaces_browsertest.cc",
@@ -233,6 +238,7 @@ source_set("browsertests_impl") {
     "//chrome/browser/extensions",
     "//chrome/browser/extensions:test_support",
     "//chrome/browser/extensions/api/history",
+    "//chrome/browser/file_system_access",
     "//chrome/browser/history",
     "//chrome/browser/importer",
     "//chrome/browser/metrics",
@@ -341,6 +347,7 @@ source_set("browsertests_impl") {
     "//koan/browser/agent:autofill_hooks",
     "//koan/browser/agent:browser",
     "//koan/browser/agent:capture",
+    "//koan/browser/agent:tab_hooks",
     "//koan/browser/containers",
     "//koan/browser/containers:partition",
     "//koan/browser/containers:proxies",

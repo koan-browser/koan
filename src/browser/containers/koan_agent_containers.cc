@@ -37,6 +37,7 @@
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/common/chrome_constants.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/tab_groups/tab_group_id.h"
@@ -54,6 +55,7 @@
 #include "koan/browser/containers/koan_containers.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "third_party/blink/public/common/storage_key/storage_key.h"
 #include "ui/base/base_window.h"
@@ -72,8 +74,8 @@ constexpr char16_t kDefaultSpaceName[] = u"Agent";
 constexpr size_t kMaxSavedNameLength = 64;
 
 // The agent containers started in a profile and not yet ended, with their
-// Space's name and whether they are in the user's partition (kUserPartition). A
-// throwaway container that isn't here can't get new tabs.
+// Space's name and whether they are in the user's partition (kUserPartition,
+// kProfile). A throwaway container that isn't here can't get new tabs.
 class StartedContainers : public base::SupportsUserData::Data {
  public:
   static StartedContainers& For(Profile* profile) {
@@ -88,8 +90,11 @@ class StartedContainers : public base::SupportsUserData::Data {
 
   struct Started {
     std::u16string space_name;
-    // A kUserPartition task: its tabs are in the user's partition.
+    // A kUserPartition or kProfile task: its tabs are in the user's
+    // partition.
     bool user_partition = false;
+    // A kProfile task: its tabs have processes of their own.
+    bool own_processes = false;
   };
   std::map<std::string, Started>& started() { return started_; }
 
@@ -148,6 +153,24 @@ bool IsAllowedProfile(Profile* profile) {
   return profile && !profile->IsOffTheRecord() && profile->IsRegularProfile();
 }
 
+// One of the user's real profiles (features::kKoanRealProfiles), whose tabs
+// live in the host's windows (#751).
+bool IsRealProfile(Profile* profile) {
+  return IsAllowedProfile(profile) && real_profiles::IsEnabled() &&
+         !real_profiles::DirOf(profile).empty();
+}
+
+// The profile whose windows hold `profile`'s tabs: the host (Default) for a
+// real profile, else `profile`. Null if the host isn't loaded.
+Profile* WindowProfile(Profile* profile) {
+  if (!IsRealProfile(profile)) {
+    return profile;
+  }
+  ProfileManager* manager = g_browser_process->profile_manager();
+  return manager->GetProfileByPath(
+      manager->user_data_dir().Append(chrome::kInitialProfile));
+}
+
 bool IsValidSavedName(const std::string& name) {
   if (name.empty() || name.size() > kMaxSavedNameLength ||
       !base::IsStringUTF8(name)) {
@@ -178,9 +201,13 @@ ContainerId SavedContainerNamed(Profile* profile, const std::string& name) {
 }
 
 // Where the agent's Spaces go: the user's most recently active normal window
-// of `profile` that has Spaces.
+// of `profile` (of the host, for a real profile) that has Spaces.
 BrowserWindowInterface* FindWindow(Profile* profile) {
   BrowserWindowInterface* found = nullptr;
+  profile = WindowProfile(profile);
+  if (!profile) {
+    return nullptr;
+  }
   ProfileBrowserCollection::GetForProfile(profile)->ForEach(
       [&](BrowserWindowInterface* browser) {
         if (browser->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
@@ -295,14 +322,18 @@ class ContainerTabOpener : public agent::AgentTabOpener {
     }
     StartingTasks().insert(key);
     Profile* profile = TaskProfile();
+    // The profile the task starts in: the user's, or a real profile it was
+    // granted.
+    Profile* start_in = profile;
     std::optional<AgentContainerOptions> options =
-        profile ? OptionsForTask(profile, request, &starting.saved_id)
-                : std::nullopt;
-    if (!options) {
+        profile
+            ? OptionsForTask(profile, request, &starting.saved_id, &start_in)
+            : std::nullopt;
+    if (!options || !start_in) {
       OnStarted(key, base::unexpected(AgentContainerError::kProfileNotAllowed));
       return;
     }
-    StartAgentContainer(profile, *options,
+    StartAgentContainer(start_in, *options,
                         // Never destroyed (InstallAgentTabOpener()).
                         base::BindOnce(&ContainerTabOpener::OnStarted,
                                        base::Unretained(this), key));
@@ -363,11 +394,13 @@ class ContainerTabOpener : public agent::AgentTabOpener {
   }
 
   // What a new task starts, or nullopt if it may not; `saved_id` is set to
-  // the saved container it gets, if any.
+  // the saved container it gets, if any, and `start_in` to the real profile
+  // it gets (null if that isn't loaded), if any.
   std::optional<AgentContainerOptions> OptionsForTask(
       Profile* profile,
       const agent::AgentTabRequest& request,
-      std::string* saved_id) const {
+      std::string* saved_id,
+      Profile** start_in) const {
     // A saved container holds logins, so naming one is never enough (the
     // name is the agent's own string): the user must have granted it to this
     // client (maintainer review of #202). A refused request opens nothing
@@ -375,6 +408,11 @@ class ContainerTabOpener : public agent::AgentTabOpener {
     std::map<std::string, std::string, std::less<>> saved;
     for (const SavedContainer& container : GetSavedAgentContainers(profile)) {
       saved[container.name] = container.id.id;
+    }
+    // And the user's real profiles, which hold the user's own logins: the
+    // same grant, and Your logins on (ChooseTaskPlace()).
+    for (const GrantableProfile& real : GetGrantableProfiles(profile)) {
+      saved.emplace(real.name, real.grant_id);
     }
     std::set<std::string, std::less<>> in_use;
     for (const auto& [task, container] : Tasks()) {
@@ -402,6 +440,13 @@ class ContainerTabOpener : public agent::AgentTabOpener {
         options.saved_name = request.saved_container;
         *saved_id = choice.container_id;
         break;
+      case TaskPlace::kProfile: {
+        options.mode = AgentMode::kProfile;
+        const std::optional<std::string> dir =
+            ProfileDirOfGrantId(choice.container_id);
+        *start_in = dir ? real_profiles::GetLoadedProfile(*dir) : nullptr;
+        break;
+      }
       case TaskPlace::kStrict:
         options.mode = AgentMode::kStrict;
         break;
@@ -463,17 +508,20 @@ void EndAgentTask(const std::string& client_id, const std::string& task) {
 
 namespace {
 
-// Records a started container of `profile`, its Space's name and whether its
-// tabs are in the user's partition, and runs `done` with it, asynchronously.
+// Records a started container of `profile`, its Space's name, whether its
+// tabs are in the user's partition and whether they have processes of their
+// own, and runs `done` with it, asynchronously.
 void FinishStart(Profile* profile,
                  const ContainerId& container,
                  const std::u16string& space_name,
                  base::OnceCallback<void(AgentContainerResult)> done,
-                 bool user_partition = false) {
+                 bool user_partition = false,
+                 bool own_processes = false) {
   StartedContainers::For(profile).started()[container.id] = {
       .space_name =
           space_name.empty() ? std::u16string(kDefaultSpaceName) : space_name,
-      .user_partition = user_partition};
+      .user_partition = user_partition,
+      .own_processes = own_processes};
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE,
       base::BindOnce(std::move(done),
@@ -546,6 +594,17 @@ void StartAgentContainer(Profile* profile,
                   options.space_name, std::move(done),
                   /*user_partition=*/true);
       return;
+    case AgentMode::kProfile:
+      if (!IsRealProfile(profile)) {
+        fail(AgentContainerError::kProfileNotAllowed);
+        return;
+      }
+      FinishStart(profile,
+                  {.kind = ContainerKind::kAgent,
+                   .id = NewContainerId(/*persistent=*/false)},
+                  options.space_name, std::move(done),
+                  /*user_partition=*/true, /*own_processes=*/true);
+      return;
     case AgentMode::kSaved:
       if (!IsValidSavedName(options.saved_name)) {
         fail(AgentContainerError::kInvalidName);
@@ -566,6 +625,8 @@ void StartAgentContainer(Profile* profile,
 }
 
 void EnsureAgentWindow(Profile* profile, base::OnceClosure ready) {
+  // A real profile's tabs are in the host's windows.
+  profile = WindowProfile(profile);
   if (!IsAllowedProfile(profile) || FindWindow(profile)) {
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
                                                              std::move(ready));
@@ -602,6 +663,7 @@ content::WebContents* OpenAgentTab(Profile* profile,
     return nullptr;
   }
   const bool user_partition = task->second.user_partition;
+  const bool own_processes = task->second.own_processes;
   BrowserWindowInterface* browser = FindWindow(profile);
   if (!browser) {
     return nullptr;
@@ -617,11 +679,14 @@ content::WebContents* OpenAgentTab(Profile* profile,
   // container tab's does (SiteInstanceForRestoredTab()).
   const bool blank = url.IsAboutBlank();
   // In the container, or in the user's partition (upstream's SiteInstance
-  // for a new tab), as the agent's.
+  // for a new tab), as the agent's; in a real profile, in a BrowsingInstance
+  // that gets processes of its own (koan_agent_processes.h), marked before
+  // the WebContents makes its first frame's.
   content::WebContents::CreateParams create_params(
-      profile, user_partition ? scoped_refptr<content::SiteInstance>()
-                              : CreateSiteInstance(profile, container,
-                                                   blank ? GURL() : url));
+      profile, own_processes    ? CreateAgentProcessSiteInstance(profile)
+               : user_partition ? scoped_refptr<content::SiteInstance>()
+                                : CreateSiteInstance(profile, container,
+                                                     blank ? GURL() : url));
   // In the background: never the active tab, never shown.
   create_params.initially_hidden = true;
   std::unique_ptr<content::WebContents> owned =
@@ -657,8 +722,9 @@ content::WebContents* OpenAgentTab(Profile* profile,
   }
   const int index = tab_strip->InsertWebContentsAt(
       tab_strip->count(), std::move(owned), AddTabTypes::ADD_NONE);
-  if (!CreateBackgroundSpace(tab_strip, index, task->second.space_name,
-                             kAgentSpaceIcon)) {
+  if (!CreateBackgroundSpace(
+          tab_strip, index, task->second.space_name, kAgentSpaceIcon,
+          own_processes ? real_profiles::DirOf(profile) : std::string())) {
     // The window lost its Spaces in between: never leave the agent's tab
     // loose among the user's.
     tab_strip->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
@@ -671,15 +737,17 @@ std::vector<content::WebContents*> GetContainerTabs(
     Profile* profile,
     const ContainerId& container) {
   std::vector<content::WebContents*> tabs;
-  if (!IsAllowedProfile(profile)) {
+  Profile* window_profile = WindowProfile(profile);
+  if (!IsAllowedProfile(profile) || !window_profile) {
     return tabs;
   }
-  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
-      [&](BrowserWindowInterface* browser) {
+  ProfileBrowserCollection::GetForProfile(window_profile)
+      ->ForEach([&](BrowserWindowInterface* browser) {
         TabStripModel* tab_strip = browser->GetTabStripModel();
         for (int i = 0; tab_strip && i < tab_strip->count(); ++i) {
           content::WebContents* contents = tab_strip->GetWebContentsAt(i);
-          if (ContainerOf(contents) == container) {
+          if (ContainerOf(contents) == container &&
+              contents->GetBrowserContext() == profile) {
             tabs.push_back(contents);
           }
         }
@@ -692,7 +760,12 @@ void EndAgentContainer(Profile* profile, const ContainerId& container) {
   if (!IsAllowedProfile(profile) || container.kind != ContainerKind::kAgent) {
     return;
   }
-  StartedContainers::For(profile).started().erase(container.id);
+  std::map<std::string, StartedContainers::Started>& started =
+      StartedContainers::For(profile).started();
+  const auto task = started.find(container.id);
+  const bool user_partition =
+      task != started.end() && task->second.user_partition;
+  started.erase(container.id);
   for (content::WebContents* contents : GetContainerTabs(profile, container)) {
     tabs::TabInterface* tab = tabs::TabInterface::GetFromContents(contents);
     TabStripModel* tab_strip =
@@ -711,7 +784,8 @@ void EndAgentContainer(Profile* profile, const ContainerId& container) {
     StrictProfiles().erase(profile->GetPath());
     return;
   }
-  if (container.persistent()) {
+  // The user's own partition, or a real profile's: nothing to clear.
+  if (user_partition || container.persistent()) {
     return;
   }
   // An in-memory partition lives as long as the profile (browser_context.h);
@@ -766,6 +840,22 @@ void DeleteSavedAgentContainer(Profile* profile, const std::string& name) {
   profile->AsyncObliterateStoragePartition(
       PartitionConfigFor(profile, *container).partition_domain(),
       base::DoNothing(), base::DoNothing());
+}
+
+std::vector<GrantableProfile> GetGrantableProfiles(Profile* profile) {
+  std::vector<GrantableProfile> grantable;
+  if (!IsAllowedProfile(profile) || !real_profiles::IsEnabled()) {
+    return grantable;
+  }
+  const base::DictValue& saved =
+      profile->GetPrefs()->GetDict(prefs::kAgentSavedContainers);
+  for (const real_profiles::KoanProfile& real : real_profiles::GetProfiles()) {
+    if (!saved.Find(real.name)) {
+      grantable.push_back(
+          {.name = real.name, .grant_id = ProfileGrantId(real.dir)});
+    }
+  }
+  return grantable;
 }
 
 bool CreateSavedAgentContainer(Profile* profile, const std::string& name) {

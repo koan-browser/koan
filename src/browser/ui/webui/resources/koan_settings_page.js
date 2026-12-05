@@ -744,11 +744,15 @@ function renderAgentContainers(query) {
       add();
     }
   });
+  // The user's real profiles (#760) come after the saved containers: one is
+  // the user's own, with their logins, and is never deleted here.
   const containers = agentContainers.containers.map(container => h(
       'div', {class: 'row saved-container'},
       h('div', {class: 'saved-container-header'},
-        h('span', {class: 'saved-container-name'}, container.name),
-        h('button', {
+        h('span', {class: 'saved-container-name'},
+          container.profile ? `${container.name} (your profile)` :
+                              container.name),
+        ...(container.profile ? [] : [h('button', {
           class: 'reset-button',
           onclick: () => {
             if (confirm(`Delete “${container.name}”? Its logins, cookies ` +
@@ -756,7 +760,7 @@ function renderAgentContainers(query) {
               sendWithPromise('koanDeleteAgentContainer', container.name);
             }
           },
-        }, 'Delete')),
+        }, 'Delete')])),
       ...(agentContainers.clients.length ?
               agentContainers.clients.map(client => {
                 const input = h('input', {
@@ -781,7 +785,13 @@ function renderAgentContainers(query) {
             'saved one, which keeps its logins between tasks. Only the ' +
             'agents you tick here may use a saved container, and only when ' +
             'they ask for it by name. Your choices last until Koan quits or ' +
-            'you stop all agents.'),
+            'you stop all agents.' +
+            (agentContainers.containers.some(c => c.profile) ?
+                 ' An agent you tick under one of your profiles may work ' +
+                     'there, with that profile’s logins, while Your logins ' +
+                     'is on and Strict is off. What agents can use applies ' +
+                     'there too.' :
+                 '')),
       ...containers,
       h('div', {class: 'row theme-paste'},
         h('div', {class: 'theme-actions'}, name,

@@ -47,7 +47,26 @@ std::u16string List(const std::vector<AgentCapability>& capabilities) {
   return text;
 }
 
+// SetAgentAccessPrefsSource()'s. Set once, on the UI thread, at startup.
+AgentAccessPrefsSource g_prefs_source = nullptr;
+
 }  // namespace
+
+void SetAgentAccessPrefsSource(AgentAccessPrefsSource source) {
+  g_prefs_source = source;
+}
+
+const PrefService* AgentAccessPrefsOf(content::BrowserContext* context) {
+  if (!context) {
+    return nullptr;
+  }
+  if (g_prefs_source) {
+    return g_prefs_source(context);
+  }
+  return user_prefs::UserPrefs::IsInitialized(context)
+             ? user_prefs::UserPrefs::Get(context)
+             : nullptr;
+}
 
 void DenyAllAgentAccess(PrefService* prefs) {
   for (AgentCapability capability : kAgentCapabilities) {
@@ -65,8 +84,7 @@ bool AgentMay(const PrefService* prefs, AgentCapability capability) {
 }
 
 bool AgentMay(content::BrowserContext* context, AgentCapability capability) {
-  return context && user_prefs::UserPrefs::IsInitialized(context) &&
-         AgentMay(user_prefs::UserPrefs::Get(context), capability);
+  return AgentMay(AgentAccessPrefsOf(context), capability);
 }
 
 bool LimitsTakeOverToSite(const PrefService* prefs) {
@@ -76,8 +94,7 @@ bool LimitsTakeOverToSite(const PrefService* prefs) {
 }
 
 bool LimitsTakeOverToSite(content::BrowserContext* context) {
-  return !context || !user_prefs::UserPrefs::IsInitialized(context) ||
-         LimitsTakeOverToSite(user_prefs::UserPrefs::Get(context));
+  return LimitsTakeOverToSite(AgentAccessPrefsOf(context));
 }
 
 bool BlocksAgent(const content::WebContents* contents,
@@ -97,7 +114,13 @@ bool BlocksAgentFrame(content::RenderFrameHost* frame,
 
 bool BlocksAgentProcess(content::RenderProcessHost* process,
                         AgentCapability capability) {
-  return IsAgentProcess(process) &&
+  // An agent tab's own process: as decided when its tab was made
+  // (CreateAgentProcessSiteInstance()), which the process was started with.
+  if (capability == AgentCapability::kExtensions &&
+      IsAgentTabProcess(process)) {
+    return IsAgentTabProcessWithoutExtensions(process);
+  }
+  return (IsAgentProcess(process) || IsAgentTabProcess(process)) &&
          !AgentMay(process->GetBrowserContext(), capability);
 }
 

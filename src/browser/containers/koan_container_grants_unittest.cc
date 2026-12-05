@@ -141,5 +141,57 @@ TEST(ContainerGrantsTest, SavedAndStrictWinOverLogins) {
   }
 }
 
+// The user's real profiles (#760) are granted as saved containers are, by an
+// id no container has.
+TEST(ContainerGrantsTest, ProfileGrantIds) {
+  EXPECT_EQ(ProfileGrantId("Profile 1"), "profile:Profile 1");
+  EXPECT_EQ(ProfileDirOfGrantId(ProfileGrantId("Profile 1")), "Profile 1");
+  EXPECT_FALSE(ProfileDirOfGrantId("sgithub"));
+  EXPECT_FALSE(ProfileDirOfGrantId("profile:"));
+  EXPECT_FALSE(ProfileDirOfGrantId(""));
+}
+
+Saved WithWork() {
+  Saved saved = TwoSaved();
+  saved.emplace("Work", ProfileGrantId("Profile 1"));
+  return saved;
+}
+
+// Naming a profile is never enough either; with a grant it is a profile
+// task, which several tasks may hold at once.
+TEST(ContainerGrantsTest, AProfileNeedsAGrant) {
+  ContainerGrants grants;
+  EXPECT_EQ(ChooseContainer(grants, kAlice, "Work", WithWork(), InUse()).kind,
+            Kind::kRefused);
+  grants.Set({.id = kAlice}, "sgithub", true);
+  EXPECT_EQ(ChooseContainer(grants, kAlice, "Work", WithWork(), InUse()).kind,
+            Kind::kRefused);
+  grants.Set({.id = kAlice}, ProfileGrantId("Profile 1"), true);
+  const ContainerChoice work =
+      ChooseContainer(grants, kAlice, "Work", WithWork(), InUse());
+  EXPECT_EQ(work.kind, Kind::kProfile);
+  EXPECT_EQ(work.container_id, ProfileGrantId("Profile 1"));
+  EXPECT_EQ(ChooseContainer(grants, kBob, "Work", WithWork(), InUse()).kind,
+            Kind::kRefused);
+  EXPECT_EQ(ChooseContainer(grants, kAlice, "Work", WithWork(),
+                            InUse{ProfileGrantId("Profile 1")})
+                .kind,
+            Kind::kProfile);
+}
+
+// A profile holds the user's own logins: only with Your logins on and strict
+// mode off, whatever the grant.
+TEST(ContainerGrantsTest, AProfileNeedsLoginsAndNoStrictMode) {
+  EXPECT_EQ(ChooseTaskPlace(Kind::kProfile, /*strict=*/false, /*logins=*/true),
+            TaskPlace::kProfile);
+  EXPECT_EQ(ChooseTaskPlace(Kind::kProfile, /*strict=*/false,
+                            /*logins=*/false),
+            TaskPlace::kRefused);
+  EXPECT_EQ(ChooseTaskPlace(Kind::kProfile, /*strict=*/true, /*logins=*/true),
+            TaskPlace::kRefused);
+  EXPECT_EQ(ChooseTaskPlace(Kind::kProfile, /*strict=*/true, /*logins=*/false),
+            TaskPlace::kRefused);
+}
+
 }  // namespace
 }  // namespace koan::containers

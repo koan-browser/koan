@@ -140,13 +140,15 @@ std::optional<tab_groups::TabGroupId> ProfileSpace(
     const std::string& dir) {
   const std::vector<KoanWorkspaceController::SpaceInfo> all =
       spaces.GetSpaces();
+  // Never an agent's Space of the profile (#760): the user's tabs aren't
+  // the agent's.
   for (const KoanWorkspaceController::SpaceInfo& space : all) {
-    if (space.active && space.profile == dir) {
+    if (space.active && space.profile == dir && !IsAgentSpace(space.id)) {
       return space.id;
     }
   }
   for (const KoanWorkspaceController::SpaceInfo& space : all) {
-    if (space.profile == dir) {
+    if (space.profile == dir && !IsAgentSpace(space.id)) {
       return space.id;
     }
   }

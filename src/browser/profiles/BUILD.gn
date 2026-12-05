@@ -58,6 +58,7 @@ source_set("profiles") {
     "//content/public/browser",
     "//koan/browser:features",
     "//koan/browser:prefs",
+    "//koan/browser/containers:partition",
     "//koan/browser/containers:user_containers",
   ]
 }

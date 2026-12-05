@@ -121,6 +121,33 @@ bool IsAgentContents(const content::WebContents* contents);
 // is still the user's.
 bool IsAgentTab(const content::WebContents* contents);
 
+// Agent tabs with processes of their own (koan_agent_processes.h): an
+// agent's own tab in one of the user's real profiles (AgentMode::kProfile),
+// whose renderer processes no tab of the user's shares.
+//
+// A new SiteInstance of `context`, in a new BrowsingInstance marked as such a
+// tab's: what such a tab is made with. Whether its processes get the
+// profile's extensions is decided now, from "What agents can use" > Your
+// extensions (koan_agent_access.h), and holds for the tab's processes, also
+// those its pages' navigations and noopener windows get later; a tab made
+// after the user changes the switch gets other processes.
+scoped_refptr<content::SiteInstance> CreateAgentProcessSiteInstance(
+    content::BrowserContext* context);
+// Whether `contents` is such a tab, and `process` one of such a tab's.
+bool HasAgentProcesses(const content::WebContents* contents);
+bool IsAgentTabProcess(content::RenderProcessHost* process);
+// Whether `process`, one of such a tab's, was made to run without the
+// profile's extensions (CreateAgentProcessSiteInstance()). False for any
+// other.
+bool IsAgentTabProcessWithoutExtensions(content::RenderProcessHost* process);
+// CreateTargetContents() (koan::SiteInstanceForNewTab()), for a tab a page
+// opens with no opener (Cmd-click, middle-click, the context menu): if
+// `source` (the page's SiteInstance) is such a tab's, a new SiteInstance for
+// the new tab, which is one too (CreateAgentProcessSiteInstance()); else
+// null.
+scoped_refptr<content::SiteInstance> SiteInstanceForAgentProcessTab(
+    content::SiteInstance* source);
+
 // Whether `frame` is in an agent container (IsAgentFrame()) or in an agent's
 // own tab in the user's partition. For the frame-keyed blocks that must also
 // hold in the user's partition: pickers, passkeys, protocol handlers, search
@@ -195,8 +222,8 @@ std::unique_ptr<content::WebContents> InheritAgentTab(
     std::unique_ptr<content::WebContents> contents);
 
 // TabLifecycleUnit::FinishDiscard(): the SiteInstance for the WebContents that
-// replaces a discarded `old_contents`, so the tab reloads in its container;
-// null when it isn't in one.
+// replaces a discarded `old_contents`, so the tab reloads in its container,
+// or in processes of its own (HasAgentProcesses()); null when neither.
 scoped_refptr<content::SiteInstance> SiteInstanceForReplacement(
     content::WebContents* old_contents);
 
@@ -223,7 +250,9 @@ void SetUserContainerCheck(UserContainerCheck check);
 
 // BrowserWebContentsDelegate::IsPrerender2Supported(): whether `contents` may
 // prerender. Not in a container: content builds a prerendered page in the
-// default partition and swaps it into the tab.
+// default partition and swaps it into the tab. Nor in an agent tab with
+// processes of its own (HasAgentProcesses()): it would build the page in a
+// BrowsingInstance of the user's, in their processes.
 bool AllowsPrerender(const content::WebContents& contents);
 
 // --- Agent blocks (.agent/notes/agent-control.md section 7.2) ---

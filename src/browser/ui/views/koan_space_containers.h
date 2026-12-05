@@ -36,7 +36,9 @@ namespace koan {
 // opens in the container of the Space it opens in (Cmd+T, the URL bar,
 // bookmarks, links from other apps, New Split, a page's links, extensions),
 // or of the Space a route sends it to. An agent's page's tabs keep its
-// partition (koan::containers::SiteInstanceForNewTab()). Windows without
+// partition (koan::containers::SiteInstanceForNewTab()), and an agent's tab
+// with processes of its own (in a real profile, #760) opens its tabs in its
+// profile, with processes of their own. Windows without
 // Spaces and pinned tabs: the page's partition only, as before. With real
 // profiles on, a tab whose profile (ProfileForNewTab()) isn't the window's
 // starts in a new SiteInstance of that profile.

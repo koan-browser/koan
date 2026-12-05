@@ -2,7 +2,15 @@ diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser
 index a2638c2..53eb53d 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -5807,6 +5807,11 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+@@ -185,6 +185,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "content/public/common/widget_type.h"
+ #include "ipc/constants.mojom.h"
++#include "koan/browser/containers/koan_agent_processes.h"
+ #include "media/base/media_switches.h"
+ #include "net/base/url_util.h"
+ #include "net/http/http_util.h"
+@@ -5807,8 +5808,18 @@
        // as long as they preserve the guest's StoragePartition.
        site_instance =
            SiteInstance::CreateForGuest(GetBrowserContext(), partition_config);
@@ -13,8 +21,15 @@ index a2638c2..53eb53d 100644
 +          GetBrowserContext(), params.target_url, partition_config);
      } else {
        site_instance = SiteInstance::Create(GetBrowserContext());
++      // Koan: an agent tab's window has processes of its own too
++      // (koan/browser/containers/koan_agent_processes.h).
++      koan::containers::InheritAgentBrowsingInstance(
++          source_site_instance->GetBrowsingInstanceId().GetUnsafeValue(),
++          site_instance->GetBrowsingInstanceId().GetUnsafeValue());
      }
-@@ -9943,6 +9948,31 @@ void WebContentsImpl::RunFileChooser(
+   } else {
+     site_instance = source_site_instance;
+@@ -9943,6 +9954,31 @@
    OPTIONAL_TRACE_EVENT1("content", "WebContentsImpl::RunFileChooser",
                          "render_frame_host", render_frame_host);
  

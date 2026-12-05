@@ -431,7 +431,7 @@ base::ScopedClosureRunner PlaceExtensionTab(Profile* profile,
   TabStripModel* tab_strip = params.browser->GetTabStripModel();
   for (const KoanWorkspaceController::SpaceInfo& info : spaces->GetSpaces()) {
     if (ProfileForSpaceTab(params.browser, info.id, params.url) != profile ||
-        !tab_strip->group_model() ||
+        IsAgentSpace(info.id) || !tab_strip->group_model() ||
         !tab_strip->group_model()->ContainsTabGroup(info.id)) {
       continue;
     }
@@ -474,6 +474,14 @@ bool IsFromOtherProfile(const NavigateParams& params) {
 scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
     const NavigateParams& params,
     const GURL& url) {
+  // A page of an agent's tab with processes of its own (in a real profile,
+  // #760): its new tab has its own too, in its profile, and is the agent's
+  // (containers::InheritAgentTab()).
+  if (scoped_refptr<content::SiteInstance> agent =
+          containers::SiteInstanceForAgentProcessTab(
+              params.source_site_instance.get())) {
+    return agent;
+  }
   Profile* profile = params.browser->GetProfile();
   // Real profiles: a tab of a Space's profile starts there, in no container
   // (a Space with a real profile has none).

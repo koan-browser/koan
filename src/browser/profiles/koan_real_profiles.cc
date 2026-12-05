@@ -36,6 +36,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "content/public/browser/browsing_data_remover.h"
+#include "koan/browser/containers/koan_agent_access.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
@@ -174,6 +175,20 @@ class ClearObserver : public content::BrowsingDataRemover::Observer {
   base::OnceClosure done_;
 };
 
+// containers::AgentAccessPrefsOf(): the tabs of one of Koan's profiles take
+// the host's "What agents can use" switches, which Settings shows (#760). A
+// profile's own are its defaults, every switch on. Null, so every block
+// applies, without the host.
+const PrefService* AgentAccessPrefs(content::BrowserContext* context) {
+  Profile* profile = Profile::FromBrowserContext(context);
+  if (IsEnabled() && !DirOf(profile).empty()) {
+    Profile* host = g_browser_process->profile_manager()->GetProfileByPath(
+        PathOf(chrome::kInitialProfile));
+    return host ? host->GetPrefs() : nullptr;
+  }
+  return profile->GetPrefs();
+}
+
 class RealProfilesMainParts : public ChromeBrowserMainExtraParts {
  public:
   RealProfilesMainParts() = default;
@@ -183,6 +198,7 @@ class RealProfilesMainParts : public ChromeBrowserMainExtraParts {
 
   // ChromeBrowserMainExtraParts:
   void PreProfileInit() override {
+    containers::SetAgentAccessPrefsSource(&AgentAccessPrefs);
     if (IsEnabled()) {
       OmitListedProfiles();
     }

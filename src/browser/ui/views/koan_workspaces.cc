@@ -4150,14 +4150,19 @@ std::optional<tab_groups::TabGroupId> CreateBackgroundSpace(
     TabStripModel* tab_strip,
     int index,
     const std::u16string& name,
-    const std::u16string& icon) {
+    const std::u16string& icon,
+    const std::string& profile) {
   KoanWorkspaceController* spaces =
       KoanWorkspaceController::FromTabStrip(tab_strip);
   if (!spaces || !spaces->IsEnabled()) {
     return std::nullopt;
   }
-  return spaces->CreateTemporaryBackgroundSpace(index,
-                                                {.name = name, .icon = icon});
+  return spaces->CreateTemporaryBackgroundSpace(
+      index, {.name = name, .icon = icon, .profile = profile});
+}
+
+bool IsAgentSpace(const tab_groups::TabGroupId& space) {
+  return TemporarySpaces().contains(space);
 }
 
 bool KeepsOtherSpacesRunning(const tabs::TabInterface* tab) {

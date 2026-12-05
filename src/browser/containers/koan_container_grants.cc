@@ -5,8 +5,28 @@
 #include "koan/browser/containers/koan_container_grants.h"
 
 #include "base/no_destructor.h"
+#include "base/strings/strcat.h"
 
 namespace koan::containers {
+
+namespace {
+
+// Container ids are lowercase letters, so no id has the prefix.
+constexpr std::string_view kProfileGrantPrefix = "profile:";
+
+}  // namespace
+
+std::string ProfileGrantId(std::string_view dir) {
+  return base::StrCat({kProfileGrantPrefix, dir});
+}
+
+std::optional<std::string> ProfileDirOfGrantId(std::string_view grant_id) {
+  if (!grant_id.starts_with(kProfileGrantPrefix) ||
+      grant_id.size() == kProfileGrantPrefix.size()) {
+    return std::nullopt;
+  }
+  return std::string(grant_id.substr(kProfileGrantPrefix.size()));
+}
 
 ContainerGrants::ContainerGrants() = default;
 ContainerGrants::~ContainerGrants() = default;
@@ -87,8 +107,13 @@ ContainerChoice ChooseContainer(
     return {.kind = Kind::kThrowaway};
   }
   auto it = saved.find(requested_name);
-  if (it == saved.end() || !grants.IsGranted(client_id, it->second) ||
-      in_use.contains(it->second)) {
+  if (it == saved.end() || !grants.IsGranted(client_id, it->second)) {
+    return {.kind = Kind::kRefused};
+  }
+  if (ProfileDirOfGrantId(it->second)) {
+    return {.kind = Kind::kProfile, .container_id = it->second};
+  }
+  if (in_use.contains(it->second)) {
     return {.kind = Kind::kRefused};
   }
   return {.kind = Kind::kSaved, .container_id = it->second};
@@ -102,6 +127,8 @@ TaskPlace ChooseTaskPlace(ContainerChoice::Kind choice,
       return TaskPlace::kRefused;
     case ContainerChoice::Kind::kSaved:
       return TaskPlace::kSaved;
+    case ContainerChoice::Kind::kProfile:
+      return strict || !logins ? TaskPlace::kRefused : TaskPlace::kProfile;
     case ContainerChoice::Kind::kThrowaway:
       break;
   }
