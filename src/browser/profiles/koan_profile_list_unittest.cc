@@ -9,9 +9,11 @@
 
 #include "base/files/file_path.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/test/scoped_feature_list.h"
 #include "base/values.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/testing_pref_service.h"
+#include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -161,6 +163,32 @@ TEST(KoanProfileListTest, ListedProfilePathIsByFolderName) {
       local_state, user_data.Append(FILE_PATH_LITERAL("Profile 2"))));
   EXPECT_FALSE(IsListedProfilePath(
       local_state, user_data.Append(FILE_PATH_LITERAL("Default"))));
+}
+
+// #751: a listed profile has no windows of its own only with the flag on, by
+// full path or folder name (the last used profile is stored as a name).
+TEST(KoanProfileListTest, HostedOnlyWithTheFlag) {
+  TestingPrefServiceSimple local_state;
+  local_state.registry()->RegisterListPref(prefs::kRealProfiles);
+  base::ListValue list;
+  ASSERT_TRUE(AddProfile(list, "Profile 1", u"Work", kPalette));
+  local_state.SetList(prefs::kRealProfiles, std::move(list));
+  const base::FilePath user_data(FILE_PATH_LITERAL("/home/u/User Data"));
+  const base::FilePath listed =
+      user_data.Append(FILE_PATH_LITERAL("Profile 1"));
+  {
+    base::test::ScopedFeatureList off;
+    off.InitAndDisableFeature(features::kKoanRealProfiles);
+    EXPECT_FALSE(IsHostedProfilePath(local_state, listed));
+  }
+  base::test::ScopedFeatureList on(features::kKoanRealProfiles);
+  EXPECT_TRUE(IsHostedProfilePath(local_state, listed));
+  EXPECT_TRUE(IsHostedProfilePath(
+      local_state, base::FilePath(FILE_PATH_LITERAL("Profile 1"))));
+  EXPECT_FALSE(IsHostedProfilePath(
+      local_state, user_data.Append(FILE_PATH_LITERAL("Default"))));
+  EXPECT_FALSE(IsHostedProfilePath(
+      local_state, user_data.Append(FILE_PATH_LITERAL("Profile 2"))));
 }
 
 // The Space <-> profile mapping.
