@@ -59,6 +59,7 @@
 #include "ui/base/window_open_disposition.h"
 #include "ui/menus/simple_menu_model.h"
 #include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace koan {
 
@@ -246,6 +247,31 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
     EXPECT_FALSE(menu.GetIndexOfCommandId(spaces->GetCommandIdAt(i)))
         << spaces->GetCommandIdAt(i);
   }
+}
+
+// An about:blank page moved into a Space with a profile (found by hand: going
+// to a restored about:blank entry in the profile's new SiteInstance failed
+// content's one-partition-per-BrowsingInstance CHECK). It reopens without its
+// back/forward list, and what it loads next is in the profile.
+IN_PROC_BROWSER_TEST_F(KoanSpaceProfileTabsBrowserTest,
+                       AnAboutBlankPageMovesWithoutACrash) {
+  const std::string work = AddProfile(u"Work");
+  tabs::TabInterface* blank = Open(Page("before-blank"));
+  ASSERT_TRUE(blank);
+  ASSERT_TRUE(NavigateTab(blank, GURL(url::kAboutBlankURL)));
+  const tab_groups::TabGroupId work_space = AddSpace(u"Work", work);
+  tab_strip()->ActivateTabAt(IndexOf(blank));
+
+  spaces_->MoveTabsToSpace({blank}, work_space);
+  EXPECT_EQ(work_space, blank->GetGroup());
+  ASSERT_TRUE(content::WaitForLoadStop(blank->GetContents()));
+  EXPECT_TRUE(blank->GetContents()->GetLastCommittedURL().IsAboutBlank());
+  ASSERT_TRUE(NavigateTab(blank, Page("after-blank")));
+  EXPECT_EQ(work, ProfileOf(blank));
+  // Nothing reopens it again.
+  content::WebContents* contents = blank->GetContents();
+  base::RunLoop().RunUntilIdle();
+  EXPECT_EQ(contents, blank->GetContents());
 }
 
 // A tab drag dropped on another Space (Zen's drag across Spaces): the tabs

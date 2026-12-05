@@ -309,8 +309,18 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
   ReopenedInSpace::CreateForWebContents(contents.get(), space_container);
 
   // Its pages, as a session restore brings them back: serialized, so that no
-  // entry keeps a SiteInstance (and so the partition) of the old profile.
-  if (HasPages(old_navigation)) {
+  // entry keeps a SiteInstance (and so the partition) of the old profile. Not
+  // a history with an about: page: going to that restored entry in the new
+  // partition's SiteInstance, whose site isn't set yet, fails content's
+  // CHECK that a BrowsingInstance keeps one partition (the navigation asks
+  // for the SiteInstance's principal's, the default). Such a tab loads its
+  // page afresh, without its back/forward list.
+  bool restores = HasPages(old_navigation);
+  for (int i = 0; restores && i < old_navigation.GetEntryCount(); ++i) {
+    restores = !old_navigation.GetEntryAtIndex(i)->GetURL().SchemeIs(
+        url::kAboutScheme);
+  }
+  if (restores) {
     std::vector<sessions::SerializedNavigationEntry> navigations;
     for (int i = 0; i < old_navigation.GetEntryCount(); ++i) {
       navigations.push_back(
@@ -324,8 +334,7 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
         old_navigation.GetLastCommittedEntryIndex(),
         content::RestoreType::kRestored, &entries);
   }
-  if ((goes_to_pending || !HasPages(old_navigation)) && url.is_valid() &&
-      !url.is_empty()) {
+  if ((goes_to_pending || !restores) && url.is_valid() && !url.is_empty()) {
     content::NavigationController::LoadURLParams load(url);
     if (goes_to_pending) {
       load.referrer = pending->GetReferrer();

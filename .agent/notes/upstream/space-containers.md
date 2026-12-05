@@ -670,6 +670,14 @@ inactive pane of the split shown needs the active tab to change and come back.
 - A moved tab reloads (it can't keep its document: another partition is another process). Form
   input the renderer saved in the page state comes back on reload where the site allows it; Set
   Profile asks first when a tab holds state.
+- A tab whose history has an about: page (about:blank) reopens without its back/forward list, loading
+  its page afresh: going to a restored about:blank entry in the new partition's SiteInstance, whose
+  site isn't set yet, fails content's CHECK that a BrowsingInstance keeps one partition
+  (`BrowsingInstance::ComputeSiteInfoForURL()`; `NavigationRequest::GetUrlInfo()` asks for the
+  SiteInstance's principal's partition, the default one while no site is set). Found by hand on the PR
+  build (a release-build crash); `AnAboutBlankPageMovesWithoutACrash` guards it. Such a tab, never
+  given a site, reads as the default partition (`ContainerOf()`), which the "reopened there already"
+  rule above keeps from reopening again; what it loads next is in the Space's partition.
 - A routed `window.open()` tab loses `window.opener`, and a POST that was on its way isn't sent again
   (the reopened tab shows the history it had).
 - Tab ids change for extensions (`tabs.onReplaced`, as a discard), and the tab's sessionStorage stays
