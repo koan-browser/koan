@@ -33,6 +33,7 @@ constexpr char kIdKey[] = "id";
 constexpr size_t kExtensionIdLength = 32;
 
 constinit thread_local const std::string* g_calling_extension = nullptr;
+constinit thread_local bool g_webui_call = false;
 
 bool IsExtensionId(std::string_view id) {
   return id.size() == kExtensionIdLength &&
@@ -219,13 +220,18 @@ bool IsExtensionOffForRequest(
 ScopedExtensionCall::ScopedExtensionCall(std::string_view extension_id)
     : extension_id_(extension_id),
       reset_(&g_calling_extension,
-             extension_id_.empty() ? nullptr : &extension_id_) {}
+             extension_id_.empty() ? nullptr : &extension_id_),
+      webui_reset_(&g_webui_call, extension_id_.empty()) {}
 
 ScopedExtensionCall::~ScopedExtensionCall() = default;
 
 bool IsCallingExtensionOffIn(content::WebContents* contents) {
   return g_calling_extension &&
          IsExtensionOffInContents(contents, *g_calling_extension);
+}
+
+bool IsWebUICall() {
+  return g_webui_call;
 }
 
 std::string_view CallingExtensionId() {

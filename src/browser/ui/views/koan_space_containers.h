@@ -87,8 +87,8 @@ Profile* ProfileForNewTab(const NavigateParams& params, const GURL& url);
 // names no extension in the NavigateParams. When the window has no Space of
 // `profile` (or no Spaces), the window opens it as a tab of `profile` in a
 // new Space of it (#754, koan_profile_windows.h) until the result goes, which
-// the caller keeps until it has navigated. Nothing for an Essential, or with
-// real profiles off.
+// the caller keeps until it has navigated; an Essential (pinned) is made in
+// `profile` the same way, in no Space. Nothing with real profiles off.
 [[nodiscard]] base::ScopedClosureRunner PlaceExtensionTab(
     Profile* profile,
     NavigateParams& params);

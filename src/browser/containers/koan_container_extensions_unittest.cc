@@ -312,12 +312,15 @@ TEST_F(ContainerExtensionsTest, TheCallingExtensionIsTheOneRunning) {
     ScopedExtensionCall call(kPasswords);
     EXPECT_TRUE(IsCallingExtensionOffIn(work_tab.get()));
     EXPECT_EQ(CallingExtensionId(), kPasswords);
+    EXPECT_FALSE(IsWebUICall());
     {
       // A function no extension calls (WebUI).
       ScopedExtensionCall webui("");
       EXPECT_FALSE(IsCallingExtensionOffIn(work_tab.get()));
+      EXPECT_TRUE(IsWebUICall());
     }
     EXPECT_TRUE(IsCallingExtensionOffIn(work_tab.get()));
+    EXPECT_FALSE(IsWebUICall());
   }
   {
     ScopedExtensionCall call(kShopping);
@@ -325,6 +328,7 @@ TEST_F(ContainerExtensionsTest, TheCallingExtensionIsTheOneRunning) {
   }
   EXPECT_FALSE(IsCallingExtensionOffIn(work_tab.get()));
   EXPECT_TRUE(CallingExtensionId().empty());
+  EXPECT_FALSE(IsWebUICall());
 }
 
 }  // namespace

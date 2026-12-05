@@ -82,6 +82,9 @@ constexpr char kBackground[] = R"(
   chrome.tabs.onRemoved.addListener((id) => { self.removed.push(id); });
   chrome.webNavigation.onCommitted.addListener(
       (details) => { self.committed.push(details.url); });
+  self.groupsRemoved = [];
+  chrome.tabGroups.onRemoved.addListener(
+      (group) => { self.groupsRemoved.push(group.id); });
   chrome.test.sendMessage('ready');
 )";
 
@@ -191,15 +194,17 @@ class KoanProfileExtensionTabsBrowserTest : public InProcessBrowserTest {
                 "(tabs) => tabs.map((t) => t.url || t.pendingUrl).join('\\n')");
   }
 
-  // Whether the listener's list (self.created, ...) has `value` (a number
-  // or a quoted string).
+  // Whether the listener's list (self.created, ...) has `value`: a number
+  // (a tab or group id, matched exactly) or a quoted string (a part of a
+  // URL).
   bool Heard(Profile* profile,
              const std::string& list,
              const std::string& value) {
     return Run(profile,
-               base::StrCat({"chrome.test.sendScriptResult(self.", list,
-                             ".some((v) => String(v).includes(String(", value,
-                             "))));"}))
+               base::StrCat({"const want = ", value,
+                             "; chrome.test.sendScriptResult(self.", list,
+                             ".some((v) => typeof want === 'number' ? v === "
+                             "want : String(v).includes(want)));"}))
         .GetIfBool()
         .value_or(false);
   }
@@ -475,6 +480,21 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
   EXPECT_EQ(host(), ProfileOf(host_created));
   EXPECT_EQ(default_space_, SpaceOf(host_created));
 
+  // An Essential (pinned) from Work: Work's too.
+  {
+    ui_test_utils::TabAddedWaiter added(browser());
+    const std::string result =
+        Call(work(),
+             "chrome.tabs.create({pinned: true, url: '" +
+                 embedded_test_server()->GetURL("/title1.html?pinned").spec() +
+                 "'})",
+             "(t) => t.id");
+    content::WebContents* pinned = added.Wait();
+    EXPECT_EQ(base::NumberToString(TabIdOf(pinned)), result);
+    EXPECT_EQ(work(), ProfileOf(pinned));
+    EXPECT_TRUE(tabs::TabInterface::GetFromContents(pinned)->IsPinned());
+  }
+
   // A profile with no Space: its tab makes one, named after it.
   const std::string lab_dir = NewProfile(u"Lab");
   ASSERT_FALSE(lab_dir.empty());
@@ -550,6 +570,22 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
             Call(work(), "chrome.tabGroups.get(" + default_id + ")"));
   EXPECT_EQ(office_id, Call(work(), "chrome.tabGroups.get(" + office_id + ")",
                             "(g) => g.id"));
+
+  // Closing a Space of Work: onRemoved reaches Work's extension only, though
+  // the group is empty by then.
+  spaces_->CreateSpace(u"Studio", u"", {}, std::string(), work_dir_);
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 3));
+  const tab_groups::TabGroupId studio = *spaces_->GetActiveSpace();
+  ASSERT_TRUE(OpenInActiveSpace("/title1.html?studio"));
+  const std::string studio_id =
+      base::NumberToString(extensions::ExtensionTabUtil::GetGroupId(studio));
+  EXPECT_EQ("[" + office_id + "," + studio_id + "]",
+            Call(work(), "chrome.tabGroups.query({})", ids));
+  spaces_->DeleteSpaceForSync(studio);
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  EXPECT_TRUE(base::test::RunUntil(
+      [&] { return Heard(work(), "groupsRemoved", studio_id); }));
+  EXPECT_FALSE(Heard(host(), "groupsRemoved", studio_id));
 }
 
 }  // namespace koan

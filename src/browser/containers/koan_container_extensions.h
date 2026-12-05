@@ -144,6 +144,7 @@ class ScopedExtensionCall {
  private:
   const std::string extension_id_;
   base::AutoReset<const std::string*> reset_;
+  base::AutoReset<bool> webui_reset_;
 };
 
 // Whether the extension whose function is running (ScopedExtensionCall) is
@@ -153,6 +154,12 @@ bool IsCallingExtensionOffIn(content::WebContents* contents);
 
 // The extension whose function is running (ScopedExtensionCall), or empty.
 std::string_view CallingExtensionId();
+
+// Whether the function running (ScopedExtensionCall) is a WebUI page's, which
+// calls with no extension (chrome://bookmarks, the bookmarks side panel): it
+// sees every tab, as upstream (space-extensions.md, "Callers with no
+// extension"; #754's tab lookups, koan_profile_extension_tabs.h).
+bool IsWebUICall();
 
 // --- The stores every profile shares (#544) ---
 //

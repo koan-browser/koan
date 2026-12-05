@@ -90,6 +90,13 @@ Profile* WindowEventProfileFor(content::BrowserContext* context,
 bool HidesTabFromExtensionsOf(content::BrowserContext* context,
                               content::WebContents* contents);
 
+// HidesTabFromExtensionsOf() for ExtensionTabUtil::GetTabById(), which also
+// serves the lookups by a tab's own context (messaging, webNavigation): not
+// while a WebUI page's function runs (no extension), which sees every tab as
+// in the listings.
+bool HidesTabFromLookupOf(content::BrowserContext* context,
+                          content::WebContents* contents);
+
 // The same for `extension`, where upstream has only the extension
 // (BrowserExtensionWindowController::CreateTabList(),
 // ExtensionTabUtil::GetScrubTabBehavior()): its profile is the one whose
@@ -118,7 +125,9 @@ content::WebContents* TabUnlessHiddenFrom(
 // hidden from `context`'s extensions: the Space is another profile's (its
 // real profile, or the window's for a Space of Default and any other group).
 // tabGroups.get/query/update/move, tabs.group({groupId}) and the tabGroups
-// events.
+// events. A Space's profile is read from its tabs, so an empty group (the
+// moment it is made, and when it closes) has the profile it last had with
+// tabs; one never seen with tabs is the window's.
 bool HidesGroupFromExtensionsOf(content::BrowserContext* context,
                                 TabStripModel* model,
                                 const tab_groups::TabGroupId& group);

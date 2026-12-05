@@ -5,9 +5,12 @@
 #include "koan/browser/ui/views/koan_profile_extension_tabs.h"
 
 #include <optional>
+#include <string>
 #include <vector>
 
+#include "base/containers/flat_map.h"
 #include "base/files/file_path.h"
+#include "base/no_destructor.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/extensions/window_controller.h"
 #include "chrome/browser/extensions/window_controller_list.h"
@@ -15,13 +18,16 @@
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/chrome_constants.h"
 #include "chrome/common/extensions/api/tabs.h"
+#include "components/tabs/public/tab_group.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/extension.h"
+#include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 
@@ -43,6 +49,14 @@ bool IsHosted(const Profile* profile) {
 bool IsHost(const Profile* profile) {
   return profile && !profile->IsOffTheRecord() &&
          profile->GetBaseName() == base::FilePath(chrome::kInitialProfile);
+}
+
+// The profile folder (empty for Default) each Space had when it last had
+// tabs, for when it has none: the moment it is made, and as it closes.
+base::flat_map<tab_groups::TabGroupId, std::string>& KnownSpaceProfiles() {
+  static base::NoDestructor<base::flat_map<tab_groups::TabGroupId, std::string>>
+      known;
+  return *known;
 }
 
 // The profile whose registry holds `extension`, this very object.
@@ -71,9 +85,11 @@ Profile* OwnerOf(const extensions::Extension& extension) {
 
 bool ShowsWindowToExtensionsOf(BrowserWindowInterface* window,
                                content::BrowserContext* context) {
+  // (The tabs API's "normal" windows, as the controller's type text below.)
   return window && IsHosted(ProfileOf(context)) &&
          IsHost(window->GetProfile()) &&
-         window->GetType() == BrowserWindowInterface::TYPE_NORMAL;
+         (window->GetType() == BrowserWindowInterface::TYPE_NORMAL ||
+          window->GetType() == BrowserWindowInterface::TYPE_FLOATING);
 }
 
 bool ShowsWindowToExtensionsOf(const extensions::WindowController* window,
@@ -136,6 +152,12 @@ bool HidesTabFromExtensionsOf(content::BrowserContext* context,
          ProfileOf(context)->GetOriginalProfile();
 }
 
+bool HidesTabFromLookupOf(content::BrowserContext* context,
+                          content::WebContents* contents) {
+  return !containers::IsWebUICall() &&
+         HidesTabFromExtensionsOf(context, contents);
+}
+
 bool HidesTabFromExtension(const extensions::Extension* extension,
                            content::WebContents* contents) {
   if (!real_profiles::IsEnabled() || !extension || !contents) {
@@ -160,15 +182,26 @@ bool HidesGroupFromExtensionsOf(content::BrowserContext* context,
     return false;
   }
   Profile* profile = ProfileOf(context)->GetOriginalProfile();
-  if (KoanWorkspaceController* spaces =
-          KoanWorkspaceController::FromTabStrip(model)) {
+  KoanWorkspaceController* spaces =
+      KoanWorkspaceController::FromTabStrip(model);
+  if (!spaces) {
+    return model->profile()->GetOriginalProfile() != profile;
+  }
+  const TabGroupModel* groups = model->group_model();
+  const bool has_tabs = groups && groups->ContainsTabGroup(group) &&
+                        !groups->GetTabGroup(group)->IsEmpty();
+  base::flat_map<tab_groups::TabGroupId, std::string>& known =
+      KnownSpaceProfiles();
+  if (has_tabs) {
     const std::optional<KoanWorkspaceController::SpaceInfo> space =
         spaces->GetSpace(group);
-    if (space && !space->profile.empty()) {
-      return space->profile != real_profiles::DirOf(profile);
-    }
+    known[group] = space ? space->profile : std::string();
   }
-  return model->profile()->GetOriginalProfile() != profile;
+  const auto it = known.find(group);
+  if (it == known.end()) {
+    return model->profile()->GetOriginalProfile() != profile;
+  }
+  return it->second != real_profiles::DirOf(profile);
 }
 
 }  // namespace koan

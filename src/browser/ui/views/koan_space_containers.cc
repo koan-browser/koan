@@ -392,9 +392,12 @@ Profile* ProfileForNavigation(NavigateParams& params,
 base::ScopedClosureRunner PlaceExtensionTab(Profile* profile,
                                             NavigateParams& params) {
   if (!params.browser || !HasRealProfiles(params.browser->GetProfile()) ||
-      !IsHostedProfile(profile, params.browser->GetProfile()) ||
-      (params.tabstrip_add_types & AddTabTypes::ADD_PINNED)) {
+      !IsHostedProfile(profile, params.browser->GetProfile())) {
     return {};
+  }
+  if (params.tabstrip_add_types & AddTabTypes::ADD_PINNED) {
+    // An Essential, in no Space: still the profile's.
+    return HostProfileTabsInScope(params.browser, profile);
   }
   KoanWorkspaceController* spaces =
       KoanWorkspaceController::FromTabStrip(params.browser->GetTabStripModel());

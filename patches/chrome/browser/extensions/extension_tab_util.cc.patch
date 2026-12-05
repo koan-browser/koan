@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/extensions/extension_tab_util.cc b/chrome/browser/extensions/extension_tab_util.cc
-index aeb80f6..d686676 100644
+index aeb80f6..5902493 100644
 --- a/chrome/browser/extensions/extension_tab_util.cc
 +++ b/chrome/browser/extensions/extension_tab_util.cc
 @@ -54,6 +54,10 @@
@@ -65,7 +65,7 @@ index aeb80f6..d686676 100644
 +                target_contents,
 +                koan::containers::AgentCapability::kExtensions) ||
 +            koan::containers::IsCallingExtensionOffIn(target_contents) ||
-+            koan::HidesTabFromExtensionsOf(profile, target_contents)) {
++            koan::HidesTabFromLookupOf(profile, target_contents)) {
 +          return false;
 +        }
          if (out_window) {
