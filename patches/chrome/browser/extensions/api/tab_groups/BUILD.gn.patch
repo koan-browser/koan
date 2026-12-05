@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/extensions/api/tab_groups/BUILD.gn b/chrome/browser/extensions/api/tab_groups/BUILD.gn
+index 04a5ac8..e600d34 100644
+--- a/chrome/browser/extensions/api/tab_groups/BUILD.gn
++++ b/chrome/browser/extensions/api/tab_groups/BUILD.gn
+@@ -35,6 +35,7 @@ source_set("tab_groups") {
+     "//components/tabs:public",
+     "//content/public/browser",
+     "//extensions/common",
++    "//koan/browser/ui/views",
+     "//ui/gfx/range",
+   ]
+ 

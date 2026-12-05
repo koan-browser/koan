@@ -1,0 +1,24 @@
+diff --git a/chrome/browser/extensions/api/tabs/windows_api.cc b/chrome/browser/extensions/api/tabs/windows_api.cc
+index 1d7e8f5..ece3702 100644
+--- a/chrome/browser/extensions/api/tabs/windows_api.cc
++++ b/chrome/browser/extensions/api/tabs/windows_api.cc
+@@ -40,6 +40,7 @@
+ #include "extensions/common/extension.h"
+ #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+ #include "extensions/common/permissions/permissions_data.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
+ #include "ui/base/base_window.h"
+ #include "ui/base/mojom/window_show_state.mojom.h"
+ #include "ui/base/page_transition_types.h"
+@@ -1239,6 +1240,11 @@ ExtensionFunction::ResponseAction WindowsRemoveFunction::Run() {
+           &window_controller, &error)) {
+     return RespondNow(Error(std::move(error)));
+   }
++  // Koan: a Koan profile's extension doesn't close a Koan window, which holds
++  // other profiles' tabs too (koan_profile_extension_tabs.h).
++  if (koan::ShowsWindowToExtensionsOf(window_controller, browser_context())) {
++    return RespondNow(Error(koan::kSharedWindowError));
++  }
+ 
+   // TODO(https://crbug.com/432056907): Determine if we need locked-fullscreen
+   // support on desktop android.

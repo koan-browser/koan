@@ -874,10 +874,15 @@ belongs to a Space, and new tabs open in the active one.
   profile's extension items; an extension installed from a Space's tab (the
   Web Store, Load unpacked) goes into its profile, and Manage Extensions
   opens that profile's chrome://extensions. uBlock Origin is on in every
-  profile. Not yet: restoring the tabs into their profiles after a restart
-  (#752), an extension of a Space's profile finding its window through the
-  tabs and windows APIs (#754), moving a tab to a Space of another profile
-  (#756), and moving today's profiles over (#757).
+  profile. A profile's extensions see Koan's windows as theirs, with only
+  that profile's tabs and Spaces in them (#754): `chrome.tabs`,
+  `chrome.windows`, `chrome.tabGroups`, `chrome.scripting` and
+  `chrome.webNavigation` list, change and report only their own profile's
+  tabs, another profile's tab id fails as a closed tab's does, and an
+  extension can't close a Koan window; Default's extensions likewise see
+  only Default's tabs. Not yet: restoring the tabs into their profiles after
+  a restart (#752), moving a tab to a Space of another profile (#756), and
+  moving today's profiles over (#757).
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
   Privacy and security > Delete browsing data) clears every profile too:
   "Cookies and other site data" and "Cached images and files", for the time

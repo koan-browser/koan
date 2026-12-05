@@ -52,6 +52,7 @@
 #include "koan/browser/koan_switch_to_tab.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
+#include "koan/browser/ui/views/koan_profile_windows.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
@@ -388,16 +389,18 @@ Profile* ProfileForNavigation(NavigateParams& params,
   return ProfileForNewTab(params, params.url);
 }
 
-void PlaceExtensionTab(Profile* profile, NavigateParams& params) {
+base::ScopedClosureRunner PlaceExtensionTab(Profile* profile,
+                                            NavigateParams& params) {
   if (!params.browser || !HasRealProfiles(params.browser->GetProfile()) ||
       !IsHostedProfile(profile, params.browser->GetProfile()) ||
       (params.tabstrip_add_types & AddTabTypes::ADD_PINNED)) {
-    return;
+    return {};
   }
   KoanWorkspaceController* spaces =
       KoanWorkspaceController::FromTabStrip(params.browser->GetTabStripModel());
   if (!spaces) {
-    return;
+    // A window without Spaces: the tab is still the profile's.
+    return HostProfileTabsInScope(params.browser, profile);
   }
   const Landing landing = LandingOf(params, *spaces, params.url);
   const std::optional<tab_groups::TabGroupId> space =
@@ -405,7 +408,7 @@ void PlaceExtensionTab(Profile* profile, NavigateParams& params) {
           ? landing.routed
           : (landing.space ? landing.space : spaces->GetActiveSpace());
   if (ProfileForSpaceTab(params.browser, space, params.url) == profile) {
-    return;
+    return {};
   }
   TabStripModel* tab_strip = params.browser->GetTabStripModel();
   for (const KoanWorkspaceController::SpaceInfo& info : spaces->GetSpaces()) {
@@ -422,8 +425,11 @@ void PlaceExtensionTab(Profile* profile, NavigateParams& params) {
                              prefs::kShowNewTabButtonTop)
                              ? tabs.start()
                              : tabs.end());
-    return;
+    return {};
   }
+  // No Space of the profile here: the window opens the tab as the profile's,
+  // in a new Space of it (NavigateInHostWindow()), as for any tab it hosts.
+  return HostProfileTabsInScope(params.browser, profile);
 }
 
 content::BrowserContext* BrowserContextForNewTab(

@@ -641,6 +641,21 @@ BrowserWindowInterface* FindHostWindowForProfile(Profile* profile) {
   return window;
 }
 
+base::ScopedClosureRunner HostProfileTabsInScope(BrowserWindowInterface* window,
+                                                 Profile* profile) {
+  if (!window || !IsHosted(profile) || window->GetProfile() != HostProfile()) {
+    return {};
+  }
+  WillHostProfileTabs(window, profile);
+  return base::ScopedClosureRunner(base::BindOnce(
+      [](base::WeakPtr<BrowserWindowInterface> window) {
+        std::erase_if(HostedWindows(), [&window](const HostedWindow& hosted) {
+          return !hosted.window || hosted.window.get() == window.get();
+        });
+      },
+      window->GetWeakPtr()));
+}
+
 bool PrepareReparentAcrossProfiles(BrowserWindowInterface* source,
                                    content::WebContents* contents,
                                    BrowserWindowInterface* target) {

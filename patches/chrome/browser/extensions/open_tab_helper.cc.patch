@@ -1,4 +1,5 @@
 diff --git a/chrome/browser/extensions/open_tab_helper.cc b/chrome/browser/extensions/open_tab_helper.cc
+index e18669b..d46e62f 100644
 --- a/chrome/browser/extensions/open_tab_helper.cc
 +++ b/chrome/browser/extensions/open_tab_helper.cc
 @@ -29,6 +29,7 @@
@@ -9,13 +10,13 @@ diff --git a/chrome/browser/extensions/open_tab_helper.cc b/chrome/browser/exten
  #include "ui/base/base_window.h"
  #include "ui/base/page_transition_types.h"
  #include "ui/base/window_open_disposition.h"
-@@ -236,6 +237,10 @@
+@@ -236,6 +237,10 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
      add_types |= AddTabTypes::ADD_PINNED;
    }
    navigate_params.tabstrip_add_types = add_types;
 +  // Koan: an extension of a Space's real profile opens its tab in a Space of
-+  // that profile (#750).
-+  koan::PlaceExtensionTab(
++  // that profile (#750, #754), until it has navigated.
++  base::ScopedClosureRunner koan_placed = koan::PlaceExtensionTab(
 +      Profile::FromBrowserContext(function.browser_context()), navigate_params);
  
    // Ensure that this navigation will not get 'captured' into PWA windows, as

@@ -1,0 +1,77 @@
+diff --git a/chrome/browser/extensions/api/tabs/windows_event_router.cc b/chrome/browser/extensions/api/tabs/windows_event_router.cc
+index 719c121..a637f95 100644
+--- a/chrome/browser/extensions/api/tabs/windows_event_router.cc
++++ b/chrome/browser/extensions/api/tabs/windows_event_router.cc
+@@ -26,6 +26,7 @@
+ #include "extensions/common/event_args.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
+ #include "extensions/common/mojom/event_dispatcher.mojom.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/browser_process_platform_part.h"
+@@ -117,7 +118,10 @@ bool WillDispatchWindowFocusedEvent(
+   // from chromium's windows.
+   if (window_controller) {
+     window_id = window_controller->GetWindowId();
+-    new_active_context = window_controller->profile();
++    // Koan: a Koan window is also the window of Koan's profiles
++    // (koan_profile_extension_tabs.h), as in the router's checks below.
++    new_active_context =
++        koan::WindowEventProfileFor(browser_context, window_controller);
+   }
+ 
+   if (dispatch_separate_event_out) {
+@@ -199,7 +203,8 @@ void WindowsEventRouter::OnWindowControllerAdded(
+   if (!HasEventListener(windows::OnCreated::kEventName)) {
+     return;
+   }
+-  if (!profile_->IsSameOrParent(window_controller->profile())) {
++  if (!profile_->IsSameOrParent(window_controller->profile()) &&
++      !koan::ShowsWindowToExtensionsOf(window_controller, profile_)) {  // Koan
+     return;
+   }
+   // Ignore any windows without an associated browser (e.g., AppWindows).
+@@ -223,7 +228,8 @@ void WindowsEventRouter::OnWindowControllerRemoved(
+   if (!HasEventListener(windows::OnRemoved::kEventName)) {
+     return;
+   }
+-  if (!profile_->IsSameOrParent(window_controller->profile())) {
++  if (!profile_->IsSameOrParent(window_controller->profile()) &&
++      !koan::ShowsWindowToExtensionsOf(window_controller, profile_)) {  // Koan
+     return;
+   }
+   // Ignore any windows without an associated browser (e.g., AppWindows).
+@@ -243,7 +249,8 @@ void WindowsEventRouter::OnWindowBoundsChanged(
+   if (!HasEventListener(windows::OnBoundsChanged::kEventName)) {
+     return;
+   }
+-  if (!profile_->IsSameOrParent(window_controller->profile())) {
++  if (!profile_->IsSameOrParent(window_controller->profile()) &&
++      !koan::ShowsWindowToExtensionsOf(window_controller, profile_)) {  // Koan
+     return;
+   }
+   // Ignore any windows without an associated browser (e.g., AppWindows).
+@@ -288,7 +295,8 @@ void WindowsEventRouter::OnActiveWindowChanged(
+     WindowController* window_controller) {
+   int window_id = extension_misc::kUnknownWindowId;
+   if (window_controller &&
+-      profile_->IsSameOrParent(window_controller->profile())) {
++      (profile_->IsSameOrParent(window_controller->profile()) ||
++       koan::ShowsWindowToExtensionsOf(window_controller, profile_))) {  // Koan
+     window_id = window_controller->GetWindowId();
+   }
+ 
+@@ -314,9 +322,9 @@ void WindowsEventRouter::DispatchEvent(events::HistogramValue histogram_value,
+                                        const std::string& event_name,
+                                        WindowController* window_controller,
+                                        scoped_refptr<const EventArgs> args) {
+-  auto event =
+-      std::make_unique<Event>(histogram_value, event_name, std::move(args),
+-                              window_controller->profile());
++  auto event = std::make_unique<Event>(  // Koan: and a Koan window's.
++      histogram_value, event_name, std::move(args),
++      koan::WindowEventProfileFor(profile_, window_controller));
+   event->will_dispatch_callback =
+       base::BindRepeating(&WillDispatchWindowEvent, window_controller);
+   EventRouter::Get(profile_)->BroadcastEvent(std::move(event));

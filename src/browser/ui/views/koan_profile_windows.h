@@ -82,6 +82,13 @@ void WillHostProfileTabs(BrowserWindowInterface* window, Profile* profile);
 // caller makes one, which Browser::Create() makes the host's).
 BrowserWindowInterface* FindHostWindowForProfile(Profile* profile);
 
+// WillHostProfileTabs() until the result goes: chrome.tabs.create() of an
+// extension of `profile` in `window` when the window has no Space of it
+// (PlaceExtensionTab(), #754). Nothing for another profile.
+[[nodiscard]] base::ScopedClosureRunner HostProfileTabsInScope(
+    BrowserWindowInterface* window,
+    Profile* profile);
+
 // web_app::ReparentWebContentsIntoBrowserImpl() (web_app_launch_utils.cc.
 // patch), whose CHECK wants both windows of one profile: whether moving
 // `contents` (a tab of a Koan profile) from `source` to `target` across
