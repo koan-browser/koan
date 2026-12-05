@@ -241,6 +241,9 @@ class KoanUrlBarController
   // Posted after the omnibox got focus: an invisible focus closes the bar
   // again.
   void CloseIfFocusInvisible();
+  // Close(), after a press elsewhere in the window that left the focus in the
+  // bar (KoanUrlBarBackdrop).
+  void CloseIfStillEditing();
   // Z23: posted when the focus came back with the window, or the popup was
   // rebuilt for the card. Restores on-focus, empty or typed suggestions;
   // `came_back`: with the window, when the page's address, untouched, gets

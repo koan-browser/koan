@@ -368,6 +368,10 @@ source_set("browsertests_impl") {
   ]
   if (is_linux) {
     sources += [
+      # A click on a Space's button through Aura, as Wayland's events come,
+      # then the first page there (#776).
+      "browser/koan_space_first_tab_browsertest.cc",
+
       # The sidebar's touchpad swipe through Aura, as Wayland's events come.
       "browser/koan_space_swipe_browsertest.cc",
 
