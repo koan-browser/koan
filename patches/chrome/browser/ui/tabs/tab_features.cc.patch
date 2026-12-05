@@ -1,0 +1,25 @@
+diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
+--- a/chrome/browser/ui/tabs/tab_features.cc
++++ b/chrome/browser/ui/tabs/tab_features.cc
+@@ -1505,7 +1505,10 @@
+                                       content::WebContents* new_contents) {
+   CHECK_EQ(old_contents, tab->GetContents(), base::NotFatalUntil::M162);
+ 
+-  Profile* profile = tab->GetBrowserWindowInterface()->GetProfile();
++  // Koan: the tab's profile, not the window's (a Space's real profile, #750),
++  // as Init() has it.
++  Profile* profile =
++      Profile::FromBrowserContext(new_contents->GetBrowserContext());
+ 
+   CreateSessionServiceTabHelper(new_contents);
+ 
+@@ -1563,8 +1566,7 @@
+   side_panel_registry_->Deregister(
+       SidePanelEntry::Key(SidePanelEntry::Id::kMerchantTrust));
+ 
+-  if (web_app::AreWebAppsEnabled(
+-          tab->GetBrowserWindowInterface()->GetProfile())) {
++  if (web_app::AreWebAppsEnabled(profile)) {
+     web_app::WebAppTabHelper::Create(tab, new_contents);
+   }
+ 
