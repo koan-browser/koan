@@ -306,6 +306,63 @@ profile's Space, where #756's catch-all reopens it as that profile's tab
 its profile, so it goes to the window's (the host's) extensions; its
 `onUpdated` and the later events go to its own profile's.
 
+## Agent tabs in a real profile (#760)
+
+Agent containers (throwaway, saved, strict) stay partitions of the host, B3
+unchanged. What is new is an agent task in one of the user's real profiles P
+(`AgentMode::kProfile`, `koan_agent_containers.h`): `koan open --saved Work`
+by an agent the user ticked for "Work (your profile)" in Settings > Agent
+Control > Saved containers (`ProfileGrantId()` in `ContainerGrants`, the
+saved containers' grants), only with Your logins on and strict mode off
+(`ChooseTaskPlace()`; a profile holds the user's own logins). A saved
+container wins a name it shares with a profile. The task's tabs are
+`WebContents` of P, marked as the agent's (`SetAgentTab()`, as Your logins'
+tabs in Default), in a temporary agent Space whose profile is P in the host's
+window (`CreateBackgroundSpace(..., dir)`; `IsAgentSpace()` keeps #751's
+redirects and `chrome.tabs.create()` from putting the user's P tabs there).
+`FindWindow()`, `EnsureAgentWindow()` and `GetContainerTabs()` look in the
+host's windows for P (the audit's #760 row on `koan_agent_containers.cc`).
+
+**The switches are the host's.** Every agent block reads "What agents can use"
+and the take-over limit through `AgentAccessPrefsOf(context)`
+(`koan_agent_access.h`); `koan_real_profiles.cc` sets its source: a listed
+profile reads Default's prefs (what Settings shows), not its own (its
+defaults, every switch on). Without the host, null: every block applies.
+So passwords, autofill, history, the extensions' per-tab blocks (tab ids,
+debugger, webRequest by frame, webNavigation) and the take-over limit hold in
+P's agent tabs as in Default's; the blocks without a switch (pickers,
+passkeys, downloads, open-tab sync, `@tabs`, search engines, ...) key on the
+mark and already did.
+
+**Processes of their own.** In Default, an agent tab with Your logins shares
+the user's processes, so content scripts still run there (documented). In P,
+the tab's `BrowsingInstance`s are marked (`koan_agent_processes.h`) and
+content keeps marked and unmarked ones out of each other's processes:
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| `RenderProcessHostImpl::IsSuitableHost` | **hook** (new patch) | every reuse path (sole process per site, subframe/worker reuse, empty hosts, over the process limit, `ReuseExistingProcessIfPossible`) asks it; `ContentBrowserClient::IsSuitableHost()` gets no `IsolationContext` |
+| `GetProcessHostForSiteInstance`'s new process | **hook** (same patch) | marked when made for a marked `BrowsingInstance`, before `Init()` |
+| `SpareRenderProcessHostManagerImpl::MaybeTakeSpare` | **hook** (new patch) | the spare was initialised with the profile's extensions; taking and then refusing it would `NOTREACHED` |
+| `RenderFrameHostManager::ConvertToSiteInstance` | **hook** (new patch) | a cross-site navigation (proactive swap, COOP) makes a new `BrowsingInstance` here: it inherits the mark, as the fixed partition is copied |
+| `WebContentsImpl::CreateNewWindow` (noopener) | **hook** (C1's hunk grows) | the new window's new `BrowsingInstance` |
+| `CreateTargetContents` (Cmd-click, the context menu) | Koan code | `koan::SiteInstanceForNewTab()` gives a new marked `SiteInstance` of P for a marked source |
+| `TabLifecycleUnit::FinishDiscard` | Koan code (C3) | `SiteInstanceForReplacement()` gives a new marked one |
+| Prerender (`IsPrerender2Supported`) | Koan code (C4) | `AllowsPrerender()` is false: the prerendered page's `BrowsingInstance` would be the user's |
+| `RendererStartupHelper`, `WebRequestAPI` (B3) | **reuse** | `BlocksAgentProcess()` is also true for a marked process with Your extensions off: no extension is loaded there (content scripts, APIs, `externally_connectable`), no worker request is proxied |
+
+Left as in Default's agent tabs, or by design: a service worker or shared
+worker of the page runs in a `BrowsingInstance` of its own, unmarked (it is
+P's, shared with the user's tabs of the same origin, as P's storage is), so
+its fetches reach P's webRequest listeners; the user's extensions with the
+tabs permission still list agent tabs (#754 owns the tabs API's view); Your
+extensions switched off during a task applies to processes made after that
+(as B3 in containers). Leases of the user's own P tabs follow the lease
+rules: per-tab blocks apply, the process stays the user's.
+
+Guards: `KoanAgentProfileBrowserTest.*`, `KoanAgentProfileFlagOffBrowserTest.NothingChanges`,
+`AgentProcessesTest.*`, `ContainerGrantsTest.AProfile*` (koan_unittests).
+
 ## Not in this step
 
 Migration of containers (#757), per-profile

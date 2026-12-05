@@ -341,6 +341,7 @@ merges. The main source profile goes to Default.
   partition (B3), so it needs a per-tab decision: agent tabs get their own process (a separate
   BrowsingInstance with process isolation), and `RendererStartupHelper` skips P's extensions for
   it. This is its own issue.
+  Done in #760: `real-profiles.md`, "Agent tabs in a real profile".
 
 ### Implementation issues (filed 2026-12-05)
 

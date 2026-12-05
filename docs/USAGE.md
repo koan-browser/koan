@@ -880,9 +880,16 @@ belongs to a Space, and new tabs open in the active one.
   `chrome.webNavigation` list, change and report only their own profile's
   tabs, another profile's tab id fails as a closed tab's does, and an
   extension can't close a Koan window; Default's extensions likewise see
-  only Default's tabs. Not yet: restoring the tabs into their profiles after
-  a restart (#752), moving a tab to a Space of another profile (#756), and
-  moving today's profiles over (#757).
+  only Default's tabs. An agent may work in one of these profiles only if
+  you tick it for that agent under Settings > Agent Control > Saved
+  containers ("Work (your profile)") and it asks for it by name (`koan open
+  --saved Work`), with Your logins on and Strict off (#760): its tabs are
+  tabs of Work, in an agent Space of Work, with renderer processes none of
+  your own tabs share, so "What agents can use" applies there as in Default
+  (Your extensions off: Work's extensions don't run in them at all). Not
+  yet: restoring the tabs into their profiles after a restart (#752),
+  moving a tab to a Space of another profile (#756), and moving today's
+  profiles over (#757).
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
   Privacy and security > Delete browsing data) clears every profile too:
   "Cookies and other site data" and "Cached images and files", for the time
@@ -2529,7 +2536,13 @@ new, empty one for each task, cleared when the task ends. **Saved containers**
 ("GitHub bot"). Add one by name and tick the agents that may use it; an agent
 gets it only if you ticked it **and** it asks for that container by name, and
 never while another task has it open. Delete removes its cookies and site data.
-The ticks last until Koan quits or you press Stop, like the approvals.
+The ticks last until Koan quits or you press Stop, like the approvals. With
+real profiles on (chrome://flags **Koan real profiles**), your profiles are
+listed there too ("Work (your profile)"): an agent you tick may work in Work,
+with Work's logins, when it asks for it by name, and only while Your logins is
+on and Strict is off. Its tabs get renderer processes of their own, so with
+Your extensions off none of Work's extensions run in them (no content
+scripts, no webRequest, no messaging), while your own Work tabs keep them.
 
 **Strict** (Settings > Agent Control) goes further: each task gets a hidden
 profile of its own, with none of your settings, extensions or permissions, in
@@ -2744,8 +2757,9 @@ An agent-created Space disappears when its last tab closes. User tabs you
 opened in that Space stay open when the agent ends its task.
 The agent's Space and tabs open in the background: the tab you're on (an
 Essential too) and the Space you're in stay as they are.
-`koan open --saved <name>` uses a saved container you allowed that agent;
-otherwise it is refused, never opened in a throwaway one instead.
+`koan open --saved <name>` uses a saved container, or one of your profiles,
+that you allowed that agent; otherwise it is refused, never opened in a
+throwaway one instead.
 
 An agent that uses Vercel's agent-browser runs `koan agent-browser <args>`.
 The first time, Koan asks you to approve **koan-relay** (started by the

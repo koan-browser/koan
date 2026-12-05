@@ -905,6 +905,15 @@ container. The pairing and task prompts show what the tabs get, and the user can
 With *Your logins* off there is no free run in the user's own jar: an agent gets the default partition only through a
 per-tab lease the user approved.
 
+**One of the user's real profiles (#760, `kKoanRealProfiles`).** Settings > Agent Control > Saved containers also lists
+the user's real profiles ("Work (your profile)"), ticked per client like a saved container. `koan open --saved Work`
+by a ticked client, with *Your logins* on and Strict off, opens the task's tabs as tabs of Work (`AgentMode::kProfile`):
+its logins, marked as the agent's own as in Default, in an agent Space of Work in the host's window. They read the
+host's switches (`AgentAccessPrefsOf()`), and get renderer processes no tab of the user's shares
+(`koan_agent_processes.h`), so *Your extensions* off keeps Work's content scripts and extension APIs out of them too,
+unlike an agent tab in Default's own partition. Details: `.agent/notes/upstream/real-profiles.md`, "Agent tabs in a
+real profile".
+
 #### Autofill for agents (`koan autofill`; user, 2026-11-20)
 
 "I want agents to use my browser exactly the way I do. That means agents should be able to use my autofills but should
