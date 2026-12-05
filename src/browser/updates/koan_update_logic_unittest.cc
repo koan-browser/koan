@@ -508,8 +508,7 @@ TEST(KoanUpdateLogicTest, NightlyReleasePageUrl) {
   EXPECT_EQ(ReleasePageUrl(kNightly, "windows-x86_64").spec(),
             "https://github.com/koan-browser/koan/releases/");
   EXPECT_TRUE(IsReleasesPageUrl(ReleasePageUrl(kNightly, kPlatformMacArm64)));
-  EXPECT_TRUE(
-      IsReleasesPageUrl(ReleasePageUrl(kNightly, kPlatformLinuxX8664)));
+  EXPECT_TRUE(IsReleasesPageUrl(ReleasePageUrl(kNightly, kPlatformLinuxX8664)));
 }
 
 TEST(KoanUpdateLogicTest, FlatpakInstallCommand) {
