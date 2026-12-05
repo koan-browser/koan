@@ -48,11 +48,12 @@ version="$(jget "$work/koan-update.json" version)"
 url="$(jget "$work/koan-update.json" platforms "$PLATFORM" url)"
 commit="$(jget "$work/koan-update.json" platforms "$PLATFORM" flatpak_commit)"
 fetch "$url" "$work/file"
+# ${a[@]+"${a[@]}"}: bash 3.2 (macOS) calls an empty array unbound under set -u.
 commit_args=()
 [[ -z $commit ]] || commit_args=(--flatpak-commit "$commit")
 "${manifest_tool[@]}" verify --channel nightly --manifest "$work/koan-update.json" \
   --file "$work/file" --platform "$PLATFORM" --public-key-file "$PUBLIC_KEY" \
-  "${commit_args[@]}"
+  ${commit_args[@]+"${commit_args[@]}"}
 echo "$TAG: $version, $url"
 
 if [[ -s $PREVIOUS ]]; then
