@@ -47,6 +47,7 @@
 #include "koan/browser/profiles/koan_profile_list.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
+#include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_window_sync_hooks.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/browser/ui/webui/koan_settings_url.h"
@@ -157,8 +158,8 @@ std::u16string ProfileName(const std::string& dir) {
 }
 
 // Puts `tab` (a tab of the Koan profile `dir`) into a Space of its profile
-// in its window: the one the window has (ProfileSpace()), else the window's
-// only Space when the window opened for this tab, else a new Space.
+// in its window: the one the window has (ProfileSpace()), else a new Space
+// named after the profile (shown only for a foreground tab).
 void PlaceTab(tabs::TabInterface* tab, const std::string& dir, bool show) {
   BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
   KoanWorkspaceController* spaces = SpacesOf(window);
@@ -187,15 +188,9 @@ void PlaceTab(tabs::TabInterface* tab, const std::string& dir, bool show) {
     }
     return;
   }
+  // A new Space: never the window's own Space given the profile, which in a
+  // synced window is every window's (the user's Default Space).
   const std::u16string name = ProfileName(dir);
-  if (current && spaces->IsLaunchSpace(*current) &&
-      model->group_model()->GetTabGroup(*current)->ListTabs().length() == 1) {
-    spaces->SetSpaceProfile(*current, dir);
-    if (!name.empty()) {
-      spaces->RenameSpace(*current, name);
-    }
-    return;
-  }
   if (show) {
     spaces->CreateSpaceFromTabs({index}, {.name = name, .profile = dir});
     return;
@@ -216,28 +211,59 @@ void PlaceTab(tabs::TabInterface* tab, const std::string& dir, bool show) {
 // a window: a window's first empty page becomes its Space's empty tab,
 // whose page is the host's (#750's MatchEmptyTabsToSpaceContainers()), and
 // the tab's Space still takes the profile.
+// The tab PlaceTabSoon() was to place became `window`'s Space's empty tab, a
+// new tab of the host's (#750's MatchEmptyTabsToSpaceContainers()): the
+// window shows a Space of the profile, a new one from that empty tab if it
+// has none.
+void ShowProfileSpace(BrowserWindowInterface* window, const std::string& dir) {
+  KoanWorkspaceController* spaces = SpacesOf(window);
+  if (!spaces) {
+    return;
+  }
+  if (const std::optional<tab_groups::TabGroupId> space =
+          ProfileSpace(*spaces, dir)) {
+    spaces->SwitchTo(*space);
+    return;
+  }
+  TabStripModel* model = window->GetTabStripModel();
+  tabs::TabInterface* active = model->GetActiveTab();
+  // (Only the empty tab: a page the user has there stays in its Space.)
+  if (active && !active->IsPinned() && IsEmptyTab(active)) {
+    spaces->CreateSpaceFromTabs({model->GetIndexOfTab(active)},
+                                {.name = ProfileName(dir), .profile = dir});
+  }
+}
+
 void PlaceTabSoon(base::WeakPtr<content::WebContents> contents,
                   tabs::TabHandle handle,
                   const std::string& dir,
                   bool show,
                   int hops,
-                  int checks = 5) {
+                  int checks = 5,
+                  base::WeakPtr<BrowserWindowInterface> window = nullptr) {
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE,
       base::BindOnce(
           [](base::WeakPtr<content::WebContents> contents,
              tabs::TabHandle handle, const std::string& dir, bool show,
-             int hops, int checks) {
+             int hops, int checks,
+             base::WeakPtr<BrowserWindowInterface> window) {
             tabs::TabInterface* tab = handle.Get();
             if (!tab && contents) {
               tab = tabs::TabInterface::MaybeGetFromContents(contents.get());
             }
+            if (tab) {
+              window = tab->GetBrowserWindowInterface()->GetWeakPtr();
+            }
             if (hops > 1) {
               PlaceTabSoon(contents, tab ? tab->GetHandle() : handle, dir, show,
-                           hops - 1, checks);
+                           hops - 1, checks, window);
               return;
             }
             if (!tab) {
+              if (window && show) {
+                ShowProfileSpace(window.get(), dir);
+              }
               return;
             }
             PlaceTab(tab, dir, show);
@@ -247,11 +273,11 @@ void PlaceTabSoon(base::WeakPtr<content::WebContents> contents,
                 spaces && tab->GetGroup() ? spaces->GetSpace(*tab->GetGroup())
                                           : std::nullopt;
             if (spaces && (!space || space->profile != dir) && checks > 1) {
-              PlaceTabSoon(contents, tab->GetHandle(), dir, show, 1,
-                           checks - 1);
+              PlaceTabSoon(contents, tab->GetHandle(), dir, show, 1, checks - 1,
+                           window);
             }
           },
-          contents, handle, dir, show, hops, checks),
+          contents, handle, dir, show, hops, checks, window),
       checks < 5 ? base::Milliseconds(200) : base::TimeDelta());
 }
 
