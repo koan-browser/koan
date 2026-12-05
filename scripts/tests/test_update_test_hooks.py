@@ -158,6 +158,20 @@ class NightlyKeyHeaderTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, (key, identity))
         self.assertFalse(out.exists(), (key, identity))
 
+  def test_the_committed_nightly_files_are_their_own(self):
+    # Committed by the owner (#771): one key and one SHA-1 each, never the
+    # release ones.
+    nightly = public_key_header.read_key(
+        pathlib.Path(public_key_header.NIGHTLY_KEY).read_text())
+    release = public_key_header.read_key(
+        (UPDATES / 'koan_update_public_key.txt').read_text())
+    self.assertNotEqual(nightly, release)
+    nightly_sha1 = public_key_header.read_identity(
+        pathlib.Path(public_key_header.NIGHTLY_IDENTITY).read_text())
+    release_sha1 = public_key_header.read_identity(
+        (ROOT / 'scripts' / 'ci' / 'codesign_identity.txt').read_text())
+    self.assertNotEqual(nightly_sha1, release_sha1)
+
   def test_default_paths_are_the_committed_ones(self):
     self.assertEqual(
         pathlib.Path(public_key_header.NIGHTLY_KEY),
