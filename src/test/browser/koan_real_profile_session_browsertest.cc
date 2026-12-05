@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
@@ -209,7 +210,8 @@ class KoanRealProfileSessionBrowserTest : public InProcessBrowserTest {
         {u"Office", kWorkDir, "work", UrlsUrl()},
         {u"Games", kPlayDir, "play", VersionUrl()},
     };
-    std::vector<content::WebContents*> opened;
+    // Each tab with the page it ends on.
+    std::vector<std::pair<content::WebContents*, GURL>> opened;
     for (const Step& step : steps) {
       NewSpace(browser(), step.space, step.profile);
       content::WebContents* tab = OpenTab(
@@ -218,15 +220,15 @@ class KoanRealProfileSessionBrowserTest : public InProcessBrowserTest {
       ASSERT_TRUE(tab);
       EXPECT_EQ(step.profile, real_profiles::DirOf(ProfileOf(tab)));
       Load(tab, step.last == VersionUrl() ? UrlsUrl() : VersionUrl());
-      opened.push_back(tab);
+      opened.emplace_back(tab, step.last);
     }
     // Settled, then saved (a full rebuild of the session file).
     base::RunLoop().RunUntilIdle();
     FlushSession(browser());
     // The last navigations, after the rebuild.
-    for (size_t i = 0; i < opened.size(); ++i) {
-      tabs()->ActivateTabAt(tabs()->GetIndexOfWebContents(opened[i]));
-      Load(opened[i], steps[i].last);
+    for (const auto& [tab, last] : opened) {
+      tabs()->ActivateTabAt(tabs()->GetIndexOfWebContents(tab));
+      Load(tab, last);
     }
     base::RunLoop().RunUntilIdle();
     FlushSession(browser());
