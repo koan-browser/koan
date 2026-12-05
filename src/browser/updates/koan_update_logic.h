@@ -185,9 +185,18 @@ base::TimeDelta NextCheckDelay(base::Time last_check, base::Time now);
 std::string BuildStamp(std::string_view koan_version,
                        std::string_view chromium_version);
 
+// Whether `version` is a develop nightly's (a pre-release with a "nightly"
+// identifier, e.g. "0.0.4-alpha.1.nightly.20261205012300").
+bool IsNightlyVersion(std::string_view version);
+
 // A version's release page (releases/tag/v<version>), or an empty URL if
-// `version` isn't one.
-GURL ReleasePageUrl(std::string_view version);
+// `version` isn't one. Nightlies have no release of their own: theirs is the
+// rolling pre-release of `platform` (releases/tag/nightly on mac-arm64,
+// releases/tag/nightly-linux on linux-x86_64), and the list of releases
+// (kReleasesUrlPrefix) on any other platform.
+GURL ReleasePageUrl(
+    std::string_view version,
+    std::optional<std::string_view> platform = CurrentPlatform());
 
 // Where to report what broke.
 GURL IssuesUrl();
