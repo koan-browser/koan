@@ -442,6 +442,7 @@ from `EssentialsProfileKey()` for a Space (`SpaceData::profile`) and
 | Chromium's pinned list (`PinnedTabCodec`, a start without session restore) | **left** | URLs only, read into the host; #752's note leaves it too |
 | The pinned URL's favicon (`FetchPinnedIcon()`) | Koan code | from the tab's profile's favicon database |
 | Close behaviour and Change Label (`CloseButtonUnloads()`, `RenameTabsEnabled()`) | Koan code | read from the window's (the host's) prefs, as the rest of Koan's settings until #759; they read the tab's profile's defaults before |
+| An agent's Space of a real profile (#760) | Koan code | shows the default grid and gives its profile none (`IsAgentSpace()`), as an agent container's Space does: it is the agent's, not the user's |
 | Migration of container Essentials | **#757** | moving a container's tabs into its new profile puts its Essentials in that profile's grid by this rule |
 
 ## Not in this step
