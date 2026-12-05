@@ -22,14 +22,11 @@ build_webui("build") {
   ts_files = [
     "app.html.ts",
     "app.ts",
-    "bookmark.html.ts",
-    "bookmark.ts",
-    "bookmark_bar.html.ts",
-    "bookmark_bar.ts",
-    "bookmarks/bookmark_tree_node.html.ts",
-    "bookmarks/bookmark_tree_node.ts",
-    "bookmarks/bookmarks.html.ts",
-    "bookmarks/bookmarks.ts",
+    "bookmarks/bookmark_editor.html.ts",
+    "bookmarks/bookmark_editor.ts",
+    "bookmarks/bookmarks_panel.html.ts",
+    "bookmarks/bookmarks_panel.ts",
+    "bookmarks/bookmarks_store.ts",
     "content_region.ts",
     "extension.html.ts",
     "extension.ts",
@@ -59,9 +56,8 @@ build_webui("build") {
 
   css_files = [
     "app.css",
-    "bookmark.css",
-    "bookmarks/bookmark_tree_node.css",
-    "bookmarks/bookmarks.css",
+    "bookmarks/bookmark_editor.css",
+    "bookmarks/bookmarks_panel.css",
     "content_region.css",
     "extension.css",
     "extensions_bar.css",
@@ -78,7 +74,6 @@ build_webui("build") {
     # TODO(crbug.com/439641430): fix mojo ts bindings to account for cross
     # reference import issue.
     "$root_gen_dir/components/tabs/public/mojom/tabs.mojom-webui.ts",
-    "$root_gen_dir/chrome/browser/ui/webui_browser/bookmark_bar.mojom-webui.ts",
     "$root_gen_dir/chrome/browser/ui/webui_browser/browser.mojom-webui.ts",
     "$root_gen_dir/components/browser_apis/bookmarks/bookmarks_api.mojom-webui.ts",
     "$root_gen_dir/components/browser_apis/tab_strip/node_id_converter.ts",

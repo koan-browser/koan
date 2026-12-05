@@ -21,6 +21,8 @@ strip mode kept vertical ([compact-mode](compact-mode.md)), it says "New tab bel
 `koan::AdjustAppMenu()` the same switch in the app menu's More tools. Left as upstream: "Add tab to reading list"
 (not checked whether the shell can show the reading list anywhere; if not, it should go too).
 
+The footer's bookmark button swaps the tab list for the bookmarks panel ([bookmarks](bookmarks.md)).
+
 ## Product
 
 - Always vertical, always expanded (163-500 px, default 230, Zen's). No horizontal tabs, no icon rail, no "Expand

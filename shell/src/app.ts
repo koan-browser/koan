@@ -2,7 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import './bookmark_bar.js';
+import './bookmarks/bookmark_editor.js';
+import './bookmarks/bookmarks_panel.js';
 import './content_region.js';
 import './extensions_bar.js';
 import './icons.html.js';
@@ -29,6 +30,9 @@ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getCss} from './app.css.js';
 import {getHtml} from './app.html.js';
+import type {BookmarkEditorElement} from './bookmarks/bookmark_editor.js';
+import type {BookmarksPanelElement} from './bookmarks/bookmarks_panel.js';
+import {bookmarksStore} from './bookmarks/bookmarks_store.js';
 import {browserProxyFactory, FullscreenContext, SecurityIcon} from './browser.mojom-webui.js';
 import type {ContentRegionElement} from './content_region.js';
 import type {SidePanelElement} from './side_panel.js';
@@ -41,6 +45,8 @@ export interface WebuiBrowserAppElement {
     address: WebuiBrowserSearchboxElement,
     appMenuButton: HTMLElement,
     avatarButton: HTMLElement,
+    bookmarkEditor: BookmarkEditorElement,
+    bookmarksButton: HTMLElement,
     backButton: HTMLElement,
     forwardButton: HTMLElement,
     locationIconButton: HTMLElement,
@@ -87,6 +93,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
         reflect: true,
         attribute: 'inactive',
       },
+      // The sidebar shows the bookmarks panel in place of the tabs. Shell
+      // state: lost with the shell, like an open menu.
+      bookmarksShown_: {type: Boolean, reflect: true, attribute: 'bookmarks'},
+      bookmarksCreated_: {state: true, type: Boolean},
+      // The active page is bookmarked: the URL bar's star is filled.
+      starred_: {state: true, type: Boolean},
     };
   }
 
@@ -109,6 +121,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
       loadTimeData.valueExists('koanSidebarCollapsed') &&
       loadTimeData.getBoolean('koanSidebarCollapsed');
   protected accessor peek_: boolean = false;
+  protected accessor bookmarksShown_: boolean = false;
+  protected accessor bookmarksCreated_: boolean = false;
+  protected accessor starred_: boolean = false;
+  // A star click is waiting for the core; the star shows filled meanwhile.
+  private starTimer_: number = 0;
+  // Where focus goes when the bookmark editor closes.
+  private editorFromStar_ = false;
   private peekTimer_: number = 0;
   // The active tab as last reported, so the pill can show its address again.
   private activeTab_: TabData|null = null;
@@ -181,12 +200,80 @@ export class WebuiBrowserAppElement extends CrLitElement {
     browserProxyFactory.getInstance().handler.openAppMenu();
   }
 
+  // Bookmarks -------------------------------------------------------------
+
   protected onBookmarksClick_() {
-    if (this.showingSidePanel_ && this.$.sidePanel.isShowingBookmarks()) {
-      this.closeSidePanel_();
+    this.showBookmarks_(!this.bookmarksShown_);
+  }
+
+  // The panel slides in over the tab list's place; it is built the first
+  // time it opens.
+  private async showBookmarks_(show: boolean) {
+    this.bookmarksShown_ = show;
+    if (show) {
+      this.bookmarksCreated_ = true;
+      await this.updateComplete;
+      this.bookmarksPanel_?.focusSearch();
+    } else if (this.bookmarksPanel_?.matches(':focus-within')) {
+      this.$.contentRegion.activeWebview?.setActive(true);
+    }
+  }
+
+  private get bookmarksPanel_(): BookmarksPanelElement|null {
+    return this.shadowRoot.querySelector('koan-bookmarks-panel');
+  }
+
+  protected onBookmarksPanelClose_() {
+    this.showBookmarks_(false);
+  }
+
+  private updateStar_() {
+    if (this.starTimer_) {
+      return;
+    }
+    const url = this.activeTab_?.url;
+    this.starred_ = !!url && bookmarksStore.isBookmarked(url);
+  }
+
+  // The core bookmarks the page (as Ctrl+D does) and asks for the editor.
+  protected onStarClick_() {
+    this.editorFromStar_ = true;
+    this.starred_ = true;
+    clearTimeout(this.starTimer_);
+    // Rolled back if the core never confirms it.
+    this.starTimer_ = setTimeout(() => {
+      this.starTimer_ = 0;
+      this.updateStar_();
+    }, 1000);
+    // eslint-disable-next-line no-restricted-properties
+    chrome.send('koanRunCommand', ['bookmark-tab']);
+  }
+
+  // Ctrl+D or the star: the core has bookmarked `url`.
+  private showBookmarkEditor_(url: string, alreadyBookmarked: boolean) {
+    clearTimeout(this.starTimer_);
+    this.starTimer_ = 0;
+    this.updateStar_();
+    const star = this.shadowRoot.querySelector<HTMLElement>('#starButton');
+    const rect = star?.getBoundingClientRect();
+    // Under the pill, unless the sidebar is out of view (compact mode).
+    const visible = !!rect && rect.width > 0 && rect.right > 0 &&
+        (!this.compact_ || this.peek_);
+    const slot = this.shadowRoot.querySelector<HTMLElement>('#addressSlot')!
+                     .getBoundingClientRect();
+    const title = this.activeTab_?.url === url ? this.activeTab_.title : '';
+    this.$.bookmarkEditor.show(
+        url, alreadyBookmarked, title,
+        visible ? {x: slot.left, y: slot.bottom + 6} : null);
+  }
+
+  protected onBookmarkEditorClosed_() {
+    const fromStar = this.editorFromStar_;
+    this.editorFromStar_ = false;
+    if (fromStar) {
+      this.shadowRoot.querySelector<HTMLElement>('#starButton')?.focus();
     } else {
-      this.showingSidePanel_ = true;
-      this.$.sidePanel.showBookmarks();
+      this.$.contentRegion.activeWebview?.setActive(true);
     }
   }
 
@@ -335,6 +422,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
       }
     }
     this.showLocationIconButton_ = !isNTP;
+    this.updateStar_();
     if (revert || switched || !this.$.address.matches(':focus-within')) {
       this.$.address.setInputText(displayUrl);
     }
@@ -375,6 +463,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
     addWebUiListener(
         'koan-sidebar',
         (state: {collapsed: boolean}) => this.setCompact_(state.collapsed));
+    addWebUiListener(
+        'koan-bookmark-editor',
+        (event: {url: string, alreadyBookmarked: boolean}) =>
+            this.showBookmarkEditor_(event.url, event.alreadyBookmarked));
+    // The star needs the bookmarks; they load after the first frame.
+    bookmarksStore.subscribe(() => this.updateStar_());
+    setTimeout(() => bookmarksStore.load());
     this.addEventListener(
         'koan-new-tab-request', () => this.openUrlBarForNewTab_());
     // The URL bar asks to switch to an open tab.
@@ -390,6 +485,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.addEventListener('koan-run-command', (e: Event) => {
       const {id} = (e as CustomEvent<{id: string}>).detail;
       this.sinkAddressBar_();
+      // The shell's own command.
+      if (id === 'bookmarks-panel') {
+        this.showBookmarks_(true);
+        return;
+      }
       this.$.contentRegion.activeWebview?.setActive(true);
       // eslint-disable-next-line no-restricted-properties
       chrome.send('koanRunCommand', [id]);

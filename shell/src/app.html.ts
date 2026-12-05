@@ -62,14 +62,32 @@ export function getHtml(this: WebuiBrowserAppElement) {
         <cr-icon id="locationIcon" icon="webui-browser:${this.locationIcon_}">
         </cr-icon>
       </cr-button>
+      <button id="starButton" type="button"
+          title="${this.starred_ ? 'Edit bookmark' : 'Bookmark this page'}"
+          aria-label="${this.starred_ ? 'Edit bookmark' : 'Bookmark this page'}"
+          aria-pressed="${this.starred_}"
+          ?hidden="${!this.showLocationIconButton_}"
+          @click="${this.onStarClick_}">
+        <cr-icon icon="${this.starred_ ? 'cr:star-filled' : 'koan:star-outline'}">
+        </cr-icon>
+      </button>
     </div>
     </div>
-    <div class="tabstripDiv" @mousedown="${this.onTabDragMousedown_}">
-      <webui-browser-tab-strip id="tabstrip"
-          ?inactive-frame="${this.inactive_}" @tab-added="${this.onTabAdded_}"
-          @tab-closed="${this.onTabClosed_}"
-          @tab-updated="${this.onTabUpdated_}">
-      </webui-browser-tab-strip>
+    <div id="sidebarViews">
+      <div class="tabstripDiv" @mousedown="${this.onTabDragMousedown_}"
+          ?inert="${this.bookmarksShown_}">
+        <webui-browser-tab-strip id="tabstrip"
+            ?inactive-frame="${this.inactive_}" @tab-added="${this.onTabAdded_}"
+            @tab-closed="${this.onTabClosed_}"
+            @tab-updated="${this.onTabUpdated_}">
+        </webui-browser-tab-strip>
+      </div>
+      ${this.bookmarksCreated_ ? html`
+        <koan-bookmarks-panel id="bookmarksPanel"
+            ?inert="${!this.bookmarksShown_}"
+            @close="${this.onBookmarksPanelClose_}">
+        </koan-bookmarks-panel>
+      ` : html``}
     </div>
     <div id="sidebarFooter">
       <webui-browser-extensions-bar id="extensionsBar">
@@ -77,6 +95,7 @@ export function getHtml(this: WebuiBrowserAppElement) {
       <div class="spacer"></div>
       <cr-icon-button id="bookmarksButton"
           iron-icon="webui-browser:bookmark-filled" title="Bookmarks"
+          aria-pressed="${this.bookmarksShown_}"
           @click="${this.onBookmarksClick_}">
       </cr-icon-button>
       <cr-icon-button id="avatarButton" iron-icon="cr:person-filled"
@@ -87,8 +106,6 @@ export function getHtml(this: WebuiBrowserAppElement) {
           title="$i18n{appMenuTooltip}" @click="${this.onAppMenuClick_}">
       </cr-icon-button>
     </div>
-    <webui-browser-bookmark-bar id="bookmarkBar" hidden>
-    </webui-browser-bookmark-bar>
   </div>
   <div id="main">
     <content-region id="contentRegion"
@@ -99,5 +116,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
   </div>
 </div>
 
+<koan-bookmark-editor id="bookmarkEditor"
+    @editor-closed="${this.onBookmarkEditorClosed_}">
+</koan-bookmark-editor>
 <!--_html_template_end_-->`;
 }

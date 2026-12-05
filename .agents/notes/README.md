@@ -40,6 +40,7 @@ Code wins. When a note and the code disagree, fix the note in the same change.
 | [compact-mode](features/compact-mode.md)             | Compact mode, single and multiple toolbar layouts, the content card     |
 | [window-chrome](features/window-chrome.md)           | Traffic lights, window controls, corners, glass, window drag, gestures  |
 | [url-bar](features/url-bar.md)                       | URL pill and floating bar, omnibox rows, zero suggest, new tab page     |
+| [bookmarks](features/bookmarks.md)                   | Bookmarks panel in the sidebar, URL bar star, Ctrl+D editor             |
 | [command-palette](features/command-palette.md)       | Command palette and command registry                                    |
 | [shortcuts](features/shortcuts.md)                   | Zen shortcut table, shortcut editor                                     |
 | [spaces](features/spaces.md)                         | Spaces: switching, swipe, Space bar and menus, moving tabs              |

@@ -315,18 +315,126 @@ webui-browser-searchbox[dropdown-is-visible] {
   shape-rendering: geometricPrecision;
 }
 
-/* Tabs */
+/* The star: on the pill's right, shown on hover or focus, and always when
+ * the page is bookmarked. */
+#starButton {
+  position: absolute;
+  z-index: 101;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  background-color: transparent;
+  opacity: 0;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--color-searchbox-foreground);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
 
-.tabstripDiv {
+#starButton[hidden] {
+  display: none;
+}
+
+#addressBox:hover #starButton,
+#starButton:focus-visible,
+#starButton[aria-pressed='true'] {
+  opacity: 1;
+}
+
+#starButton:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+#starButton:active {
+  scale: 0.9;
+}
+
+#starButton:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline-offset: -2px;
+}
+
+#starButton[aria-pressed='true'] {
+  --iron-icon-fill-color: var(--color-sys-primary);
+}
+
+#starButton[aria-pressed='true'] cr-icon {
+  animation: koan-star-pop var(--koan-dur-slow) var(--koan-ease-spring);
+}
+
+@keyframes koan-star-pop {
+  from {
+    transform: scale(0.5);
+  }
+}
+
+/* Out of the way while the address is being edited. */
+#addressBox:popover-open #starButton,
+webui-browser-searchbox:focus-within ~ #starButton {
+  display: none;
+}
+
+/* Tabs and bookmarks share the sidebar's middle: one slides out to the left
+ * as the other slides in from the right. */
+
+#sidebarViews {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+}
+
+.tabstripDiv,
+koan-bookmarks-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      visibility 0s linear 0s;
+}
+
+.tabstripDiv {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: none;
 }
 
-#bookmarkBar {
-  display: none;
+koan-bookmarks-panel {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  opacity: 0;
+  transform: translateX(24px);
+  visibility: hidden;
+  transition-delay: 0s, 0s, var(--koan-dur-base);
+}
+
+:host([bookmarks]) koan-bookmarks-panel {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+:host([bookmarks]) .tabstripDiv {
+  opacity: 0;
+  transform: translateX(-24px);
+  visibility: hidden;
+  transition-delay: 0s, 0s, var(--koan-dur-base);
+}
+
+/* The footer's bookmarks button reads as on while the panel shows. */
+#bookmarksButton[aria-pressed='true'] {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 /* Compact mode: the sidebar slides off the left edge and the page takes the

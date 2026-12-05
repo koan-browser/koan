@@ -47,6 +47,7 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 - [ ] Layout modes and compact mode ([current](../features/compact-mode.md))
 - [ ] Window frame: traffic lights, corners, glass, gestures ([current](../features/window-chrome.md))
 - [ ] URL bar and new tab page ([current](../features/url-bar.md))
+- [ ] Bookmarks: sidebar panel, star and Ctrl+D card, first cut in the new shell, needs owner sign-off ([note](../features/bookmarks.md))
 - [ ] Command palette ([current](../features/command-palette.md))
 - [ ] Keyboard shortcuts ([current](../features/shortcuts.md))
 - [ ] Spaces ([current](../features/spaces.md))
