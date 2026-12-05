@@ -7,7 +7,10 @@ StoragePartition), and on `omnibox-lockdown.md` for the URL bar.
 **Real profiles (#755).** With `kKoanRealProfiles` on, each profile has its own `HistoryService` and
 the URL bar is the active Space's profile's (`real-profiles.md`, step 3), so the URL bar's filter
 (`FilterSpaceHistoryMatches()`) and the Library's Which profile? filter are off. Switch to Tab keeps
-only the URL bar's profile's tabs. Everything below is for the flag off (containers). Zen and Brave are MPL-2.0. They were read
+only the URL bar's profile's tabs. Since #784 the Library's History lists the active Space's profile's
+history and closed tabs (the window's recently closed, filtered by each tab's Space profile), the
+auto-closer keeps a closed tab with its own profile, and "Keep history apart for each profile" is
+hidden (`real-profiles.md`, step 5). Everything below is for the flag off (containers). Zen and Brave are MPL-2.0. They were read
 for behaviour only, and none of their code is in Koan.
 
 ## What others do

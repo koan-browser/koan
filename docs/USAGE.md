@@ -851,10 +851,23 @@ belongs to a Space, and new tabs open in the active one.
   search engine and keyword shortcuts, and records what you pick there;
   the downloads bubble and the Library's Downloads list that profile's
   downloads; an extension's side panel is there in its own profile's
-  Spaces. Switching Space switches them all; what you typed stays. (Keep
+  Spaces. Switching Space switches them all; what you typed stays. A
+  profile's bookmarks, reading list and history are its own (#784): ⌘D,
+  Bookmark This Page and the bookmark bubble (and the editor it opens)
+  bookmark a page into its tab's profile, and Move to Reading List adds it
+  to that profile's list; the bookmarks bar, its folder menus, the ⋮
+  menu's Bookmarks and History (its recently closed tabs), the Reading
+  List, bookmarks and history side panels and the Library's History (its
+  pages and closed tabs, and Clear history) show the active Space's
+  profile's, and an open side panel shows the other profile's after a
+  Space switch. Bookmarks per Space still work inside a profile: a
+  bookmark's Spaces are picked among the Spaces of its profile. A tab
+  Close tabs I haven't used for closes is kept with its own profile, and a
+  notification of a profile's page names its Space (or the profile). Keep
   history apart for each profile and the Library's Which profile? filter
-  are for the older profiles and do nothing here: each real profile has
-  its own history.) A profile has no windows of its own (#751): whatever would open
+  are for the older profiles and are gone here: each real profile has its
+  own history. ⌘⇧T still reopens the last tab you closed, of any profile.
+  A profile has no windows of its own (#751): whatever would open
   one (a page's notification, a download opened in Koan, a chrome:// page
   or a tab an extension of the profile opens, `--profile-directory`) opens
   a tab of the profile in a Koan window instead, in a Space that uses the
