@@ -354,8 +354,9 @@ content keeps marked and unmarked ones out of each other's processes:
 Left as in Default's agent tabs, or by design: a service worker or shared
 worker of the page runs in a `BrowsingInstance` of its own, unmarked (it is
 P's, shared with the user's tabs of the same origin, as P's storage is), so
-its fetches reach P's webRequest listeners; the user's extensions with the
-tabs permission still list agent tabs (#754 owns the tabs API's view).
+its fetches reach P's webRequest listeners; P's extensions with the tabs
+permission still list P's agent tabs (as Default's list Default's: #754's
+per-profile view), but can't address them by id with Your extensions off.
 
 **Your extensions changed during a task** applies to the agent's tabs made
 after the change. The mark has a group, decided when the tab is made (with
