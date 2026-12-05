@@ -857,9 +857,18 @@ belongs to a Space, and new tabs open in the active one.
   them. Chromium's profile menu (Ctrl+Shift+M), the app menu's Profile
   submenu, chrome://profile-picker and chrome://settings/manageProfile are
   gone: the last two open Settings > Tab Management. On the Mac there is no
-  Profiles menu, and the Dock menu lists no profiles. Not yet: restoring the tabs into their profiles after a restart
-  (#752), the toolbar's extensions (#753), moving a tab to a Space of
-  another profile (#756), and moving today's profiles over (#757).
+  Profiles menu, and the Dock menu lists no profiles. The extensions are the
+  front tab's profile's (#753): the URL bar's extension buttons, the
+  extensions menu (and the site access you give there), pins, badges, popups
+  (they run in the profile, so their storage is its own) and keyboard
+  shortcuts change with the Space; a tab's right-click menu has its
+  profile's extension items; an extension installed from a Space's tab (the
+  Web Store, Load unpacked) goes into its profile, and Manage Extensions
+  opens that profile's chrome://extensions. uBlock Origin is on in every
+  profile. Not yet: restoring the tabs into their profiles after a restart
+  (#752), an extension of a Space's profile finding its window through the
+  tabs and windows APIs (#754), moving a tab to a Space of another profile
+  (#756), and moving today's profiles over (#757).
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
   Privacy and security > Delete browsing data) clears every profile too:
   "Cookies and other site data" and "Cached images and files", for the time

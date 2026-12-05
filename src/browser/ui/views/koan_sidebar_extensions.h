@@ -28,8 +28,10 @@
 #include "ui/views/view_observer.h"
 
 class BrowserView;
+class BrowserWindowInterface;
 class ExtensionsContainer;
 class ExtensionsMenuCoordinator;
+class Profile;
 class ToolbarActionViewModel;
 
 namespace views {
@@ -59,7 +61,9 @@ namespace koan {
 // in koan_extensions_hooks.h).
 //
 // An extension that is off in the active tab's Space profile has no button
-// (#473, koan_container_extensions.h).
+// (#473, koan_container_extensions.h). With real profiles the buttons are the
+// active tab's profile's (#753): the container is made anew for it
+// (koan_profile_extensions.h), and these follow.
 //
 // As in Chromium's toolbar, a button can be dragged along the pill to reorder
 // the pinned extensions (ToolbarActionsModel::MovePinnedAction(), with the
@@ -99,7 +103,16 @@ class KoanSidebarExtensionsView : public views::View,
   // koan_extensions_hooks.h): the buttons it kept shown may hide.
   void OnPopupClosed();
 
+  // The toolbar's extensions container is about to be made anew for another
+  // profile (KoanProfileExtensions): the buttons and menus, which use its
+  // view models, go. Then it is there: the buttons are the new profile's.
+  void WillResetContainer();
+  void OnContainerReset();
+
   base::WeakPtr<KoanSidebarExtensionsView> GetWeakPtr();
+
+  // The extensions that have a button, in order.
+  std::vector<std::string> GetActionIdsForTesting() const;
 
   // views::View:
   void AddedToWidget() override;
@@ -155,6 +168,10 @@ class KoanSidebarExtensionsView : public views::View,
   // The window's extensions container (the toolbar's), which owns the view
   // models. Null while it isn't there (window teardown).
   ExtensionsContainer* GetContainer() const;
+  // The profile whose extensions the container shows, and the window it was
+  // made for (KoanProfileExtensions::profile() and window()).
+  Profile* GetProfile() const;
+  BrowserWindowInterface* GetWindow() const;
   content::WebContents* GetActiveContents() const;
   ToolbarActionViewModel* GetModel(const std::string& action_id) const;
 

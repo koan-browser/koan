@@ -1,8 +1,7 @@
 diff --git a/chrome/browser/ui/tabs/tab_menu_model.cc b/chrome/browser/ui/tabs/tab_menu_model.cc
-index 20e06faa8beddb24a5c608d420226b8e10b0381e..f98e11a372120f2ad8ccb9ed197b61c852dcca2b 100644
 --- a/chrome/browser/ui/tabs/tab_menu_model.cc
 +++ b/chrome/browser/ui/tabs/tab_menu_model.cc
-@@ -65,6 +65,7 @@
+@@ -63,6 +63,7 @@
  #include "content/public/browser/context_menu_params.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/buildflags/buildflags.h"
@@ -10,7 +9,30 @@ index 20e06faa8beddb24a5c608d420226b8e10b0381e..f98e11a372120f2ad8ccb9ed197b61c8
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/ui_base_features.h"
  #include "ui/base/window_open_disposition.h"
-@@ -698,6 +699,9 @@ void TabMenuModel::Build(int index) {
+@@ -679,8 +680,12 @@
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   if (base::FeatureList::IsEnabled(
+           extensions_features::kExtensionTabContextMenu)) {
++    // Koan: the tab's profile's extensions (a Space's real profile), not the
++    // window's.
++    Profile* const koan_tab_profile = Profile::FromBrowserContext(
++        tab_strip_->GetWebContentsAt(index)->GetBrowserContext());
+     extension_items_ = std::make_unique<extensions::ContextMenuMatcher>(
+-        tab_strip_->profile(), delegate(), this,
++        koan_tab_profile, delegate(), this,
+         base::BindRepeating([](const extensions::MenuItem* item) {
+           return item->contexts().Contains(extensions::MenuItem::TAB);
+         }));
+@@ -689,7 +694,7 @@
+     // Iterate over all extensions that have menu items loaded in the
+     // MenuManager.
+     for (const auto& key :
+-         extensions::MenuManager::Get(tab_strip_->profile())->ExtensionIds()) {
++         extensions::MenuManager::Get(koan_tab_profile)->ExtensionIds()) {
+       extension_items_->AppendExtensionItems(key, std::u16string(),
+                                              &extension_index,
+                                              /*is_action_menu=*/false);
+@@ -715,6 +720,9 @@
                 tab_strip_->IsContextMenuCommandEnabled(
                     index,
                     TabStripModel::CommandCloseTabsToRight));

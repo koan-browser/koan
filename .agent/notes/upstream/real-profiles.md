@@ -172,6 +172,58 @@ are synced (`WillOpenWindowForNavigation()`, as upstream's path): it has no
 Spaces, so P's tab there has none. chrome://settings opened for P is the
 host's, in P's Space, as #750 keeps it until #759.
 
+## Step 4: the extensions UI follows the active tab (#753)
+
+A window's extensions are its front tab's profile's: the toolbar's
+extensions container (hidden in the single toolbar, but it owns the view
+models, popups, the actions' shortcuts and the extensions menu), the URL
+pill's buttons, pins (each profile's `ToolbarActionsModel`), badges, popups
+(made in the profile, so `chrome.storage` is its own), the menu's site
+access, and the extensions' named shortcuts. The tab's profile, not the
+Space's (step 3's `ActiveProfileOf()`): the Space's hidden empty tab is the
+host's (step 2), and an extension of P can't run on a host tab (no
+`ExtensionAction` there, no popup), so a Space of P with no page in front
+shows Default's extensions until #752 makes that tab P's; then the two rules
+agree. The window-level extension side panels are step 3's and follow the
+Space; an action that opens its side panel reaches them through the window.
+
+Design. Upstream's extensions UI takes its profile once, from the window it
+is given (`browser->GetProfile()` in `ExtensionsToolbarDesktop`,
+`ExtensionsToolbarViewModel`, `ExtensionActionViewModel::Create`,
+`ExtensionsMenuViewModel`, `ExtensionPopup`, `CreatePopupHost`), and reaches
+the window only through `BrowserWindowInterface` (user data, `GetWindow()`,
+features). So Koan gives it a `KoanProfileWindow` (`koan_profile_window.h`):
+every call forwarded to the window, except `GetProfile()`. On an active-tab
+change, `KoanProfileExtensions` (per window, `koan_profile_extensions.h`)
+posts a task that has `ToolbarView::ResetExtensionsContainer()` (new hook)
+make the container anew over the profile's window (which the container owns);
+the pill drops its buttons and menus first and rebuilds after. Posted: a
+popup's link may switch the tab from inside the popup's own call stack, and
+the old container closes its popups synchronously. For the one task between,
+`HidesExtensionAction()` hides the old profile's buttons, and the guards
+below make its actions inert. `Navigate()` unwraps the window first
+(`UnwrapProfileWindow()`), so a tab the UI opens (Manage Extensions, options,
+the Web Store) lands as any tab does (#750).
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| `ToolbarView`'s extensions container | **override** (new method `ResetExtensionsContainer()`) | no way to give an existing container another profile; made anew at the same index and flex order |
+| `ExtensionsToolbarDesktop` and its view models, menu, popups | **reuse** over a `KoanProfileWindow` | the profile they take from the window is the tab's; no patch |
+| `ExtensionKeybindingRegistryViews` (window's, `BrowserWindowFeatures`) | **reuse** + a second one of the tab's profile while its tab is in front (profile constructor); the window's passes the key on (`IsCommandOffInWindow()` in `ExecuteCommands()`) | both register the same accelerators at high priority; the active profile's runs |
+| `ExtensionActionRunner::RunAction` | **guard** (the #473 hunk grows) | another profile's `Extension` has no `ExtensionAction` in the tab's profile (crash row 4) |
+| `HasPopupOnActiveTab` (`chrome.action.openPopup`) | **guard** (new patch) | the container is the tab's profile's; another profile's extension would hit `ShowToolbarActionPopupForAPICall()`'s null action (crash row 8 and the CHECK behind it). A P extension's `openPopup()` still finds no window of P (#754) |
+| `ExtensionsMenuViewModel` site access | **reuse** | made for the profile window: the CHECKs at `:676, 733, 911` see the tab's profile, and the grant goes into its `PermissionsManager` (crash row 5) |
+| `ExtensionActionViewModel::TriggerPopup` CHECK (`:762`) | **reuse** | the action is the tab's profile's (crash row 6) |
+| `ExtensionInstallUIDesktop`'s `FindOrCreateVisibleBrowser` | **hook** (new patch) | a real profile has no window; the post-install dialog goes in Koan's window with its tab. The install prompt already uses the tab (`extension_install_prompt_show_params.cc:44`); webstorePrivate installs into the Web Store tab's profile. `OnInstallFailure`'s infobar still looks for a window of P and shows nothing (#754) |
+| `TabMenuModel::Build`'s extension items (`:692`) | **override** (2 lines) | the tab's profile's `MenuManager` |
+| `UnloadController` (`:376`) | **override** (1 line) | a P extension page's beforeunload runs |
+| chrome://extensions | **reuse** #750 | a new tab for it opens in the active Space's profile; Switch to Tab never takes another profile's |
+| uBlock Origin | **reuse** | `koan::ublock::OnInstalledExtensionsLoaded()` runs per profile; a new real profile gets it on its first load |
+
+Seams left: the tabs and windows APIs for a P extension (#754: its popup's
+`tabs.query({currentWindow})`, `action.openPopup()` from P, the install
+failure infobar), the Space's empty tab being the host's (#752).
+
 ## Not in this step
 
 Session per profile (#752), extensions UI (#753), migration of containers (#757), per-profile

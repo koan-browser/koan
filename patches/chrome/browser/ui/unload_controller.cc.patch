@@ -1,5 +1,4 @@
 diff --git a/chrome/browser/ui/unload_controller.cc b/chrome/browser/ui/unload_controller.cc
-index 9cefffb0e2bf7c7e1f8a9b3d539b18e1a0114b34..007b59d60d5d78199f101272eb1469a2b81abbd6 100644
 --- a/chrome/browser/ui/unload_controller.cc
 +++ b/chrome/browser/ui/unload_controller.cc
 @@ -48,6 +48,7 @@
@@ -10,7 +9,7 @@ index 9cefffb0e2bf7c7e1f8a9b3d539b18e1a0114b34..007b59d60d5d78199f101272eb1469a2
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
  #include "chrome/browser/profiles/profile.h"
-@@ -178,6 +179,10 @@ void UnloadController::OnWindowClosing() {
+@@ -178,6 +179,10 @@
      return;
    }
  
@@ -21,3 +20,14 @@ index 9cefffb0e2bf7c7e1f8a9b3d539b18e1a0114b34..007b59d60d5d78199f101272eb1469a2
    if (!HandleBeforeClose()) {
      return;
    }
+@@ -372,8 +377,9 @@
+   // be killed if they make any network requests, and the extension shouldn't
+   // be doing any work if it's removed.
+   GURL url = contents->GetLastCommittedURL();
++  // Koan: the tab's profile's (a Space's real profile), not the window's.
+   if (url.SchemeIs(extensions::kExtensionScheme) &&
+-      !extensions::ExtensionRegistry::Get(browser_->GetProfile())
++      !extensions::ExtensionRegistry::Get(contents->GetBrowserContext())
+            ->enabled_extensions()
+            .GetExtensionOrAppByURL(url)) {
+     return false;
