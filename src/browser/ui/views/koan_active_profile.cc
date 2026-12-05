@@ -24,8 +24,8 @@
 #include "koan/browser/ui/views/koan_active_profile_controller.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_profile_window.h"
+#include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_containers.h"
-#include "koan/browser/ui/views/koan_workspaces.h"
 
 namespace koan {
 
@@ -99,7 +99,7 @@ bool HidesRecentlyClosedEntry(BrowserWindowInterface* window,
 
 bool IsClosedTabOfProfile(const std::map<std::string, std::string>& data,
                           const Profile* profile) {
-  const auto stored = data.find(kSpaceProfileSessionKey);
+  const auto stored = data.find(kTabProfileSessionKey);
   return real_profiles::SpaceProfileIfListed(
              stored == data.end() ? std::string_view() : stored->second) ==
          real_profiles::DirOf(profile);

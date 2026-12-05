@@ -280,7 +280,10 @@ constexpr char kDefaultThemeData[] = "{}";
 constexpr char kSpaceContainerSessionKey[] = "koan.space_container";
 constexpr char kNoSpaceContainer[] = "none";
 
-// Where a Space's real profile is kept (#749): kSpaceProfileSessionKey.
+// Where a Space's real profile is kept (#749), in the same way: a listed
+// profile's folder. A Space that uses Default has none, so its tabs' data is
+// as it was before kKoanRealProfiles.
+constexpr char kSpaceProfileSessionKey[] = "koan.space_profile";
 
 // A Space's container as SpaceData has it: a valid saved user container,
 // Serialize()d, or empty.

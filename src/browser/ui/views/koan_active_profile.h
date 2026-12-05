@@ -86,17 +86,18 @@ Profile* TabDataProfile(BrowserWindowInterface* window,
 BrowserWindowInterface* ActiveProfileWindowOf(BrowserWindowInterface* window);
 
 // RecentTabsSubMenuModel (the app menu's History): whether `entry` of the
-// window's recently closed list, which holds every profile's closed tabs,
-// is left out: a closed tab of another profile than the one `window` shows
-// (ActiveProfileOf()), as the Library's closed tabs. Windows, Spaces and
-// splits are listed. False with the flag off.
+// window's recently closed list, which holds every profile's closed tabs
+// (#752), is left out: a closed tab of another profile than the one `window`
+// shows (ActiveProfileOf()), as the Library's closed tabs. Windows, Spaces
+// and splits are listed. False with the flag off.
 bool HidesRecentlyClosedEntry(BrowserWindowInterface* window,
                               const sessions::tab_restore::Entry& entry);
 
 // Whether a closed tab whose Koan session data is `data` (a recently closed
-// tab's extra data, an auto-closed tab's) was a tab of `profile`, by its
-// Space's profile (kSpaceProfileSessionKey): what the app menu's History and
-// the Library's closed tabs list for `profile` with real profiles.
+// tab's extra data, an auto-closed tab's) was a tab of `profile`, by the
+// profile it restores into (kTabProfileSessionKey, #752): what the app
+// menu's History and the Library's closed tabs list for `profile` with real
+// profiles.
 bool IsClosedTabOfProfile(const std::map<std::string, std::string>& data,
                           const Profile* profile);
 

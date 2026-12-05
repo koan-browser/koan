@@ -597,7 +597,7 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
     const std::u16string needle = base::i18n::ToLower(query());
     const ProfileChoice shown = ShownProfile();
     // A closed tab's profile is the container its session data names; with
-    // real profiles, its Space's profile.
+    // real profiles, the profile it restores into (#752).
     const bool with_real_profiles = real_profiles::IsEnabled();
     const auto in_shown_profile =
         [&](const std::map<std::string, std::string>& data) {
