@@ -21,6 +21,7 @@
 #include "extensions/common/constants.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
+#include "koan/browser/koan_switch_to_tab.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
@@ -57,7 +58,44 @@ std::string ContainerOfTabSpace(content::WebContents* contents) {
                                    : std::string();
 }
 
+// The profile of `window`, for Switch to Tab: its active Space's container,
+// Serialize()d (empty for Default); in a window without Spaces (Incognito,
+// a quick window), its active tab's user container.
+std::string ProfileOfWindow(BrowserWindowInterface* window) {
+  TabStripModel* tab_strip = window->GetTabStripModel();
+  if (KoanWorkspaceController* spaces =
+          KoanWorkspaceController::FromTabStrip(tab_strip)) {
+    if (const std::optional<tab_groups::TabGroupId> space =
+            spaces->GetActiveSpace()) {
+      const std::optional<containers::ContainerId> container =
+          containers::SpaceContainerFromString(
+              spaces->GetSpaceContainer(*space));
+      return container ? containers::Serialize(*container) : std::string();
+    }
+  }
+  const std::optional<containers::ContainerId> container =
+      containers::ContainerOf(tab_strip->GetActiveWebContents());
+  return container && container->kind == containers::ContainerKind::kUser
+             ? containers::Serialize(*container)
+             : std::string();
+}
+
 }  // namespace
+
+bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
+                           content::WebContents* tab) {
+  SwitchToTabCandidate candidate;
+  candidate.agent = containers::IsAgentContents(tab);
+  if (!window || candidate.agent) {
+    return candidate.agent;
+  }
+  candidate.container_page = IsContainerUrl(tab->GetVisibleURL());
+  if (const std::optional<containers::ContainerId> container =
+          containers::ContainerOf(tab)) {
+    candidate.profile = containers::Serialize(*container);
+  }
+  return !CanSwitchToTab(ProfileOfWindow(window), candidate);
+}
 
 scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
     const NavigateParams& params,

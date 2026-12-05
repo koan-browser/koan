@@ -23,7 +23,11 @@
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/location_bar/location_bar_view.h"
+#include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
 #include "components/history/core/browser/history_database.h"
 #include "components/history/core/browser/history_db_task.h"
 #include "components/keyed_service/core/service_access_type.h"
@@ -39,6 +43,7 @@
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/omnibox/koan_omnibox_hooks.h"
 #include "koan/browser/ui/views/koan_history_matches.h"
+#include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_space_history_index.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "url/gurl.h"
@@ -58,6 +63,30 @@ constexpr base::TimeDelta kRereadDelay = base::Seconds(1);
 std::string AsHistoryProfile(const std::string& container) {
   return containers::HistoryAppIdForProfile(container).empty() ? std::string()
                                                                : container;
+}
+
+// The window of `profile` whose URL bar is being typed in: the most recently
+// active one whose URL bar has the focus, else the last active one (an
+// autocomplete run without a focused URL bar).
+BrowserWindowInterface* OmniboxWindow(Profile* profile) {
+  ProfileBrowserCollection* windows =
+      profile ? ProfileBrowserCollection::GetForProfile(profile) : nullptr;
+  if (!windows) {
+    return nullptr;
+  }
+  BrowserWindowInterface* typed_in = nullptr;
+  windows->ForEach(
+      [&](BrowserWindowInterface* browser) {
+        BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
+        LocationBarView* bar = view ? view->GetLocationBarView() : nullptr;
+        if (bar && bar->omnibox_view() && bar->omnibox_view()->HasFocus()) {
+          typed_in = browser;
+          return false;
+        }
+        return true;
+      },
+      BrowserCollection::Order::kActivation);
+  return typed_in ? typed_in : windows->GetLastActiveBrowser();
 }
 
 // The profile of the URL bar being typed in, when `prefs` are the prefs of
@@ -489,15 +518,7 @@ void TagImportedVisits(Profile* profile,
 }
 
 bool IsOutsideOmniboxProfile(Profile* profile, content::WebContents* contents) {
-  const std::optional<std::string> shown = OmniboxHistoryProfile(profile);
-  if (!shown) {
-    return false;
-  }
-  const std::optional<containers::ContainerId> container =
-      containers::ContainerOf(contents);
-  return *shown != (container
-                        ? AsHistoryProfile(containers::Serialize(*container))
-                        : std::string());
+  return IsOutsideSpaceProfile(OmniboxWindow(profile), contents);
 }
 
 void FilterSpaceHistoryMatches(AutocompleteProviderClient& client,

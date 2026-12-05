@@ -60,6 +60,14 @@ source_set("copy_urls") {
   public_deps = [ "//base" ]
 }
 
+# Which open tabs Switch to Tab may land on (#743). Pure logic.
+source_set("switch_to_tab") {
+  sources = [
+    "koan_switch_to_tab.cc",
+    "koan_switch_to_tab.h",
+  ]
+}
+
 # Which page chrome://newtab shows, called from chrome/browser/search/search.cc.
 source_set("new_tab_page") {
   sources = [

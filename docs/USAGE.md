@@ -262,8 +262,12 @@ for the keyboard too). The box is empty after ⌘T, and an empty box lists
 your open tabs (most recent first, each with **Switch to Tab**; Enter
 switches to it) and then your most visited sites, all from the browser itself
 with no request to a search engine. As you type, a site that is already
-open in a tab (in any window or Space) also says **Switch to Tab** beside
-its address, and opening it goes to that tab. On an empty box, **Tab** enters the
+open in a tab (in any window or Space with the same profile as the Space
+you type in) also says **Switch to Tab** beside its address, and opening it
+goes to that tab. A tab of another profile (other cookies and logins) or an
+agent's tab is never offered nor switched to: the page opens in a new tab of
+this Space's profile instead. Pages such as Settings, which belong to no
+profile, are found from any Space. On an empty box, **Tab** enters the
 command palette (the ">" mode). The pill is empty meanwhile. Esc, a click
 outside the card or opening a result (or running an action) closes it;
 switching to another window and back leaves it as it was. In compact mode,
@@ -692,8 +696,8 @@ belongs to a Space, and new tabs open in the active one.
   Workspaces > **Keep history apart for each profile**, on). Each visit
   records the profile of its tab. In a Space with a profile, the address
   bar suggests only that profile's pages: history, past searches, the
-  shortcuts it learned, the most visited sites of the empty bar, and
-  Switch to Tab only for that profile's tabs (also in the tabs search). A
+  shortcuts it learned, and the most visited sites of the empty bar
+  (Switch to Tab offers only that profile's tabs, on or off). A
   Space without a profile shows the Default profile's, which includes
   everything visited before this came, and imported history. A page
   visited in two profiles shows in both. A tab moved to another Space
