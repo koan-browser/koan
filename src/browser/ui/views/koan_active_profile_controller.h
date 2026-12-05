@@ -5,9 +5,14 @@
 #ifndef KOAN_BROWSER_UI_VIEWS_KOAN_ACTIVE_PROFILE_CONTROLLER_H_
 #define KOAN_BROWSER_UI_VIEWS_KOAN_ACTIVE_PROFILE_CONTROLLER_H_
 
+#include <memory>
+#include <vector>
+
 #include "base/callback_list.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/profiles/profile_manager_observer.h"
@@ -15,16 +20,21 @@
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 
 class BrowserView;
+class BrowserWindowInterface;
 class Profile;
 
 namespace koan {
+
+class KoanProfileWindow;
 
 // Per window, with real profiles on (#755, koan_active_profile.h): keeps the
 // window's own UI that shows a profile's data on the profile of its active
 // Space (ActiveProfileOf()): the URL bar (koan_omnibox_profile.h), the
 // downloads bubble and Zen's download animation, the window's extension
-// side-panel entries, and (through AddProfileChangedCallback()) the
-// Library's downloads. It follows a tab switch at once, in the same task as
+// side-panel entries, the bookmarks bar, the Reading List, bookmarks and
+// history side panels (#784), and (through AddProfileChangedCallback()) the
+// Library's downloads and history and the bookmarks per Space. It follows a
+// tab switch at once, in the same task as
 // upstream's own (so nothing is drawn in between), a Space's profile being
 // set or loading, and a shown profile going away (back to the window's
 // first). The URL bar is checked on every update, also when the profile is
@@ -55,6 +65,12 @@ class KoanActiveProfileController : public TabStripModelObserver,
   // Follows ActiveProfileOf() now, if it changed.
   void Update();
 
+  // The window as `profile` sees it (koan::ActiveProfileWindowOf()): the
+  // window itself for its own profile, else a KoanProfileWindow kept until
+  // `profile` is destroyed (so a bookmarks bar or menu made over it never
+  // outlives it).
+  BrowserWindowInterface* ProfileWindow(Profile* profile);
+
   // TabStripModelObserver:
   void OnTabStripModelChanged(
       TabStripModel* tab_strip_model,
@@ -69,15 +85,24 @@ class KoanActiveProfileController : public TabStripModelObserver,
 
  private:
   void Apply(Profile* profile);
+  // The window's Reading List, bookmarks and history side panels are made
+  // anew for the profile shown: their pages are made in a profile
+  // (ActiveProfileOf() in their coordinators), so one that is open is shown
+  // again, and the others' cached pages go.
+  void ReloadProfileSidePanels();
 
   const raw_ptr<BrowserView> browser_view_;
   raw_ptr<Profile> profile_;
   bool active_ = false;
   base::CallbackListSubscription spaces_changed_;
-  base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
+  // The profiles shown (and their windows) other than the window's own.
+  base::ScopedMultiSourceObservation<Profile, ProfileObserver>
+      profile_observations_{this};
+  std::vector<std::unique_ptr<KoanProfileWindow>> profile_windows_;
   base::ScopedObservation<ProfileManager, ProfileManagerObserver>
       profile_manager_observation_{this};
   base::RepeatingCallbackList<void(Profile*)> profile_changed_;
+  base::WeakPtrFactory<KoanActiveProfileController> weak_factory_{this};
 };
 
 }  // namespace koan

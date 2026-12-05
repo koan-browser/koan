@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/ui/views/side_panel/bookmarks/bookmarks_side_panel_coordinator.cc b/chrome/browser/ui/views/side_panel/bookmarks/bookmarks_side_panel_coordinator.cc
+--- a/chrome/browser/ui/views/side_panel/bookmarks/bookmarks_side_panel_coordinator.cc
++++ b/chrome/browser/ui/views/side_panel/bookmarks/bookmarks_side_panel_coordinator.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/common/webui_url_constants.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/omnibox/browser/vector_icons.h"
++#include "koan/browser/ui/views/koan_space_containers.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/models/image_model.h"
+@@ -63,7 +64,8 @@
+           scope, base::RepeatingClosure(), base::RepeatingClosure(),
+           std::make_unique<WebUIContentsWrapperT<BookmarksSidePanelUI>>(
+               GURL(chrome::kChromeUIBookmarksSidePanelURL),
+-              scope.GetBrowserWindowInterface().GetProfile(),
++              // Koan: the profile the window shows (koan_space_containers.h).
++              koan::ActiveProfileOf(&scope.GetBrowserWindowInterface()),
+               IDS_BOOKMARK_MANAGER_TITLE,
+               /*esc_closes_ui=*/false));
+   bookmarks_web_view->SetProperty(views::kElementIdentifierKey,

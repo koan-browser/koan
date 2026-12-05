@@ -51,6 +51,7 @@
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switch_to_tab.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
+#include "koan/browser/ui/views/koan_active_profile.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
@@ -313,6 +314,20 @@ Profile* ActiveProfileOf(BrowserWindowInterface* window) {
   }
   content::WebContents* active = tab_strip->GetActiveWebContents();
   Profile* tab = active ? ProfileOf(active->GetBrowserContext()) : nullptr;
+  return IsHostedProfile(tab, window_profile) ? tab : window_profile;
+}
+
+// koan_active_profile.h.
+Profile* TabDataProfile(BrowserWindowInterface* window,
+                        content::WebContents* contents) {
+  Profile* window_profile = window->GetProfile();
+  if (!HasRealProfiles(window_profile)) {
+    return window_profile;
+  }
+  if (!contents && window->GetTabStripModel()) {
+    contents = window->GetTabStripModel()->GetActiveWebContents();
+  }
+  Profile* tab = contents ? ProfileOf(contents->GetBrowserContext()) : nullptr;
   return IsHostedProfile(tab, window_profile) ? tab : window_profile;
 }
 

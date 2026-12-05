@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/ui/views/side_panel/reading_list/reading_list_side_panel_coordinator.cc b/chrome/browser/ui/views/side_panel/reading_list/reading_list_side_panel_coordinator.cc
+--- a/chrome/browser/ui/views/side_panel/reading_list/reading_list_side_panel_coordinator.cc
++++ b/chrome/browser/ui/views/side_panel/reading_list/reading_list_side_panel_coordinator.cc
+@@ -15,14 +15,17 @@
+ #include "chrome/browser/ui/side_panel/side_panel_registry.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/views/side_panel/reading_list/read_later_side_panel_web_view.h"
++#include "koan/browser/ui/views/koan_space_containers.h"
+ 
+ namespace {
+ std::unique_ptr<views::View> CreateReadingListWebView(
+     Profile* profile,
+     TabStripModel* tab_strip_model,
+     SidePanelEntryScope& scope) {
++  // Koan: the profile the window shows (koan_space_containers.h).
+   return std::make_unique<ReadLaterSidePanelWebView>(
+-      profile, tab_strip_model, scope, base::RepeatingClosure());
++      koan::ActiveProfileOf(&scope.GetBrowserWindowInterface()),
++      tab_strip_model, scope, base::RepeatingClosure());
+ }
+ }  // namespace
+ 

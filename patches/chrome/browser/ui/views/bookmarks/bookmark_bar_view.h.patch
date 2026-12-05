@@ -1,0 +1,24 @@
+diff --git a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h
+--- a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h
++++ b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.h
+@@ -101,6 +101,11 @@
+   // Returns the current browser.
+   BrowserWindowInterface* browser() const { return browser_; }
+ 
++  // Koan: shows the bookmarks of `browser`'s profile from now on, `browser`
++  // being this window as the profile it shows sees it
++  // (koan::ActiveProfileWindowOf(), koan_active_profile.h).
++  void SetBrowserForKoan(BrowserWindowInterface* browser);
++
+   void AddObserver(BookmarkBarViewObserver* observer);
+   void RemoveObserver(BookmarkBarViewObserver* observer);
+ 
+@@ -485,7 +490,7 @@
+   raw_ptr<ButtonSeparatorView> bookmarks_separator_view_ = nullptr;
+   raw_ptr<ButtonSeparatorView> saved_tab_groups_separator_view_ = nullptr;
+ 
+-  const raw_ptr<BrowserWindowInterface> browser_;
++  raw_ptr<BrowserWindowInterface> browser_;
+   raw_ptr<BrowserView> browser_view_;
+   std::unique_ptr<BookmarkBarUIController> controller_;
+ 

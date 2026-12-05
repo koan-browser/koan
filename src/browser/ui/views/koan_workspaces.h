@@ -82,6 +82,11 @@ class KoanSpaceHeaderView;
 class KoanSpaceMenu;
 class SlideOutLayers;
 
+// Where a tab's Space's real profile is kept in its session data (#749),
+// and so in a closed tab's: a listed profile's folder. A Space that uses
+// Default has none, so its tabs' data is as it was before kKoanRealProfiles.
+inline constexpr char kSpaceProfileSessionKey[] = "koan.space_profile";
+
 // Zen's Spaces for one window, built on upstream tab group focus mode
 // (features::kTabGroupsFocusing): a Space is a tab group, the active Space
 // is the focused group, so the sidebar shows only its tabs (plus the pinned
