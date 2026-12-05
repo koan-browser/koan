@@ -534,12 +534,28 @@ void UpdateInstaller::OnSettingsChanged() {
   Run(flow_.OnModeChanged(CurrentInstallMode()));
 }
 
-void UpdateInstaller::OnChannelChanged() {
+void UpdateInstaller::OnChannelChanged(UpdateChannel channel) {
   pending_.reset();
   if (!started_ || rolling_back_) {
     return;
   }
-  Run(flow_.OnChannelChanged());
+  Run(flow_.OnChannelChanged(channel));
+}
+
+void UpdateInstaller::DiscardStaged() {
+  LOG(WARNING) << "Koan " << update_.version
+               << " was staged for the Nightly channel; removing it";
+  reminder_timer_.Stop();
+  // Chromium's app menu badge and "Relaunch to update" go too.
+  g_browser_process->GetBuildState()->SetUpdate(BuildState::UpdateType::kNone,
+                                                base::Version(), std::nullopt);
+  // After a prepare that may still run on the same sequence.
+  InstallMarker marker;
+  marker.app = location_.app;
+  marker.staged = StagingDir(location_, updates_dir_, update_.version)
+                      .Append(StagedAppName(location_.app));
+  file_runner_->PostTask(FROM_HERE,
+                         base::BindOnce(&RemoveInstall, marker, updates_dir_));
 }
 
 void UpdateInstaller::PrepareRestart(base::OnceCallback<void(bool)> callback) {
@@ -563,6 +579,9 @@ void UpdateInstaller::Run(Step step) {
       return;
     case Step::kCancel:
       CancelDownload();
+      return;
+    case Step::kDiscardStaged:
+      DiscardStaged();
       return;
     case Step::kAskUser:
       CancelDownload();

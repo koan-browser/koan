@@ -215,8 +215,11 @@ void FlatpakInstaller::OnSettingsChanged() {
   Run(flow_.OnModeChanged(CurrentInstallMode()));
 }
 
-void FlatpakInstaller::OnChannelChanged() {
-  Run(flow_.OnChannelChanged());
+void FlatpakInstaller::OnChannelChanged(UpdateChannel channel) {
+  // Not InstallFlow::OnChannelChanged(): what the portal installed is
+  // installed, and starts at the next launch whichever channel is chosen (it
+  // came from the remote this Koan was installed from).
+  Run(flow_.OnChecksTurnedOff());
   // What the other channel found goes, unless the portal is installing it or
   // has installed it (it is newer than this build either way).
   if (flow_.stage() == Stage::kIdle && !updating_ && !installed_) {
@@ -233,6 +236,9 @@ void FlatpakInstaller::Run(Step step) {
   NotifyStatus();
   switch (step) {
     case Step::kNone:
+      return;
+    case Step::kDiscardStaged:
+      // Never asked for (OnChannelChanged()).
       return;
     case Step::kCancel:
       // An update the portal runs can't be stopped; it ends on its own, and

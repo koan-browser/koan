@@ -121,13 +121,17 @@ def main(argv):
     print('%s: %s' % (deps[-1] if deps else args.input, e), file=sys.stderr)
     return 1
   text = header(raw, nightly_raw, nightly_sha1 or '')
-  # Only rewrite a changed header, so a no-op run recompiles nothing.
+  # Only rewrite a changed header, so a no-op run recompiles nothing, but
+  # touch it, so it is newer than the folder the depfile may name and ninja
+  # doesn't run this again at every build.
   try:
     with open(args.output) as f:
       same = f.read() == text
   except OSError:
     same = False
-  if not same:
+  if same:
+    os.utime(args.output)
+  else:
     with open(args.output, 'w') as f:
       f.write(text)
   if args.depfile:

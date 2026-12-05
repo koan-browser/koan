@@ -330,7 +330,7 @@ class Updater {
     check_timer_.Stop();
     loader_.reset();
     if (installer_) {
-      installer_->OnChannelChanged();
+      installer_->OnChannelChanged(channel_);
     }
     if (CanCheck()) {
       Check();

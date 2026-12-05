@@ -495,6 +495,9 @@ enum class Step {
   kOfferManual,
   // Stop the download or the wait for a retry (the settings changed).
   kCancel,
+  // Remove the copy staged or being prepared, and take back "Restart to
+  // update": it is a nightly, and Koan now follows Releases.
+  kDiscardStaged,
 };
 
 class InstallFlow {
@@ -528,11 +531,12 @@ class InstallFlow {
   // stops (the partial file stays). A staged copy stays ready, as Firefox
   // still installs an update it has staged.
   Step OnChecksTurnedOff();
-  // The update channel changed (#764): as when checks are turned off, a
-  // download, or the wait for Update, of the other channel's version stops,
-  // and a staged copy stays ready (it is newer than this build, and signed
-  // for its channel). The new channel's check finds what comes next.
-  Step OnChannelChanged();
+  // The update channel changed to `channel` (#764): as when checks are
+  // turned off, a download, or the wait for Update, stops. A staged copy (or
+  // one being prepared) stays if it is a release: it is newer than this
+  // build. A nightly is discarded on the way to Releases, which only ever
+  // install releases. The new channel's check finds what comes next.
+  Step OnChannelChanged(UpdateChannel channel);
 
   Stage stage() const { return stage_; }
   const std::string& version() const { return version_; }

@@ -98,6 +98,11 @@ h1 + .group {
   margin-top: 8px;
 }
 
+/* display: flex would win over [hidden] (no command for this choice). */
+.option-command[hidden] {
+  display: none;
+}
+
 .option-command-text {
   display: block;
   padding: 8px 10px;

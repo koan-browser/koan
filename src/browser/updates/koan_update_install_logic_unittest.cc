@@ -553,31 +553,64 @@ TEST(KoanUpdateInstallTest, FlowStopsWhenChecksAreTurnedOff) {
   EXPECT_EQ(preparing.stage(), Stage::kReady);
 }
 
+constexpr char kStagedNightly[] = "0.0.4-rc.99.nightly.20261205012300";
+
 TEST(KoanUpdateInstallTest, FlowDropsTheOtherChannelsRelease) {
   // A release downloading when the channel moves to Nightly: it stops, and
   // the nightly found next is taken instead.
   InstallFlow downloading;
   downloading.OnUpdateFound("0.0.4", InstallMode::kAutomatic, std::nullopt);
-  EXPECT_EQ(downloading.OnChannelChanged(), Step::kCancel);
+  EXPECT_EQ(downloading.OnChannelChanged(UpdateChannel::kNightly),
+            Step::kCancel);
   EXPECT_EQ(downloading.stage(), Stage::kIdle);
-  EXPECT_EQ(downloading.OnUpdateFound("0.0.4-rc.99.nightly.20261205012300",
-                                      InstallMode::kAutomatic, std::nullopt),
+  EXPECT_EQ(downloading.OnUpdateFound(kStagedNightly, InstallMode::kAutomatic,
+                                      std::nullopt),
             Step::kDownload);
-  EXPECT_EQ(downloading.version(), "0.0.4-rc.99.nightly.20261205012300");
+  EXPECT_EQ(downloading.version(), kStagedNightly);
 
   InstallFlow asking;
   asking.OnUpdateFound("0.0.4", InstallMode::kAskFirst, std::nullopt);
-  EXPECT_EQ(asking.OnChannelChanged(), Step::kCancel);
+  EXPECT_EQ(asking.OnChannelChanged(UpdateChannel::kNightly), Step::kCancel);
   EXPECT_EQ(asking.OnUserAccepted(), Step::kNone);
 
-  // Staged: it is newer than this build and signed for its channel, so it
-  // still installs at the restart.
+  // A staged release: it is newer than this build, so it still installs at
+  // the restart, whichever channel is chosen.
+  for (UpdateChannel channel :
+       {UpdateChannel::kNightly, UpdateChannel::kRelease}) {
+    InstallFlow ready;
+    ready.OnUpdateFound("0.0.4", InstallMode::kAutomatic, std::nullopt);
+    ready.OnDownloaded(DownloadResult::kOk);
+    ready.OnPrepared(std::nullopt);
+    EXPECT_EQ(ready.OnChannelChanged(channel), Step::kNone);
+    EXPECT_EQ(ready.stage(), Stage::kReady);
+  }
+}
+
+// Releases install only releases: a nightly staged (or being prepared) goes
+// when the channel moves back to Releases.
+TEST(KoanUpdateInstallTest, FlowDiscardsAStagedNightlyOnReleases) {
   InstallFlow ready;
-  ready.OnUpdateFound("0.0.4", InstallMode::kAutomatic, std::nullopt);
+  ready.OnUpdateFound(kStagedNightly, InstallMode::kAutomatic, std::nullopt);
   ready.OnDownloaded(DownloadResult::kOk);
   ready.OnPrepared(std::nullopt);
-  EXPECT_EQ(ready.OnChannelChanged(), Step::kNone);
+  ASSERT_EQ(ready.stage(), Stage::kReady);
+  // Still the Nightly channel (a second notification): it stays.
+  EXPECT_EQ(ready.OnChannelChanged(UpdateChannel::kNightly), Step::kNone);
   EXPECT_EQ(ready.stage(), Stage::kReady);
+  EXPECT_EQ(ready.OnChannelChanged(UpdateChannel::kRelease),
+            Step::kDiscardStaged);
+  EXPECT_EQ(ready.stage(), Stage::kIdle);
+
+  InstallFlow preparing;
+  preparing.OnUpdateFound(kStagedNightly, InstallMode::kAutomatic,
+                          std::nullopt);
+  preparing.OnDownloaded(DownloadResult::kOk);
+  ASSERT_EQ(preparing.stage(), Stage::kPreparing);
+  EXPECT_EQ(preparing.OnChannelChanged(UpdateChannel::kRelease),
+            Step::kDiscardStaged);
+  // The prepare that was running ends without announcing anything.
+  EXPECT_EQ(preparing.OnPrepared(std::nullopt), Step::kNone);
+  EXPECT_EQ(preparing.stage(), Stage::kIdle);
 }
 
 TEST(KoanUpdateInstallTest, RestartDecisions) {

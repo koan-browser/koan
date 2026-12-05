@@ -651,7 +651,13 @@ Step InstallFlow::OnModeChanged(InstallMode mode) {
   return Step::kNone;
 }
 
-Step InstallFlow::OnChannelChanged() {
+Step InstallFlow::OnChannelChanged(UpdateChannel channel) {
+  if ((stage_ == Stage::kPreparing || stage_ == Stage::kReady) &&
+      channel == UpdateChannel::kRelease &&
+      ChannelOfVersion(version_) == UpdateChannel::kNightly) {
+    stage_ = Stage::kIdle;
+    return Step::kDiscardStaged;
+  }
   return OnChecksTurnedOff();
 }
 
