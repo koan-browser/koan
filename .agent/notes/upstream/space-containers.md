@@ -631,7 +631,10 @@ inactive pane of the split shown needs the active tab to change and come back.
   partition isn't the Space's container, unless it is an agent's tab or one an agent leases
   (`IsAgentContents()`), on a page no container holds (rule 2: chrome://, extension pages), a
   `window.open()` tab that hasn't asked for its first page (its opener may still write into it), or in
-  a deleted profile (its tabs are closing, #477). Window sync's placeholders are left too.
+  a deleted profile (its tabs are closing, #477). Window sync's placeholders are left too, and so is a
+  tab already reopened in that container that still reads as another (logged once): whatever kept it
+  out would do so every time, and every update would reload it. The first CI run had such a loop in
+  the three browser tests that restart into a Space with a profile.
 - **The helper** (`koan::ReopenInSpaceProfile(tab, container)`, `koan_space_containers.cc`): a new
   WebContents in the Space's container (as a discard makes one: hidden if the old one was, no renderer
   until it loads, its last active time), the old history serialized in (or, for a page still on its

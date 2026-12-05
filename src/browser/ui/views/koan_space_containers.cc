@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/logging.h"
 #include "base/memory/weak_ptr.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
@@ -32,6 +33,7 @@
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_user_data.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_containers.h"
 #include "koan/browser/containers/koan_user_containers.h"
@@ -61,6 +63,28 @@ bool IsContainerUrl(const GURL& url) {
          url.SchemeIs(url::kBlobScheme) || url.SchemeIsFile() ||
          url == GURL(chrome::kChromeUINewTabURL);
 }
+
+// The container a tab was reopened in (ReopenInSpaceProfile()). A tab that
+// is still in another one is never reopened in it again: whatever kept it
+// out would do so each time, and every update would reload it.
+class ReopenedInSpace : public content::WebContentsUserData<ReopenedInSpace> {
+ public:
+  ~ReopenedInSpace() override = default;
+
+  const std::string& container() const { return container_; }
+  // Whether the mismatch was logged already.
+  bool logged = false;
+
+ private:
+  friend WebContentsUserData;
+  ReopenedInSpace(content::WebContents* contents, std::string container)
+      : WebContentsUserData(*contents), container_(std::move(container)) {}
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+
+  const std::string container_;
+};
+
+WEB_CONTENTS_USER_DATA_KEY_IMPL(ReopenedInSpace);
 
 // Whether `navigation` has committed a page (or has restored ones): not
 // only the initial blank entry a new tab starts with.
@@ -206,9 +230,20 @@ bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
   }
   const std::optional<containers::ContainerId> container =
       containers::ContainerOf(contents);
+  const std::string tab_container =
+      container ? containers::Serialize(*container) : std::string();
   // (Most tabs: in their Space's profile.)
-  if ((container ? containers::Serialize(*container) : std::string()) ==
-      space_container) {
+  if (tab_container == space_container) {
+    return false;
+  }
+  if (ReopenedInSpace* reopened = ReopenedInSpace::FromWebContents(contents);
+      reopened && reopened->container() == space_container) {
+    if (!reopened->logged) {
+      reopened->logged = true;
+      LOG(WARNING) << "Koan: a tab reopened in its Space's profile ("
+                   << space_container << ") is in \"" << tab_container << "\" ("
+                   << contents->GetVisibleURL().scheme() << "); left there";
+    }
     return false;
   }
   content::NavigationController& navigation = contents->GetController();
@@ -221,7 +256,7 @@ bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
                         !navigation.GetPendingEntry(),
       .space_container = space_container};
   if (container) {
-    facts.tab_container = containers::Serialize(*container);
+    facts.tab_container = tab_container;
     facts.deleted_profile =
         container->kind == containers::ContainerKind::kUser &&
         SpaceContainerIfListed(
@@ -271,6 +306,7 @@ bool ReopenInSpaceProfile(tabs::TabInterface* tab,
   params.last_active_time_ticks = old_contents->GetLastActiveTimeTicks();
   std::unique_ptr<content::WebContents> contents =
       content::WebContents::Create(params);
+  ReopenedInSpace::CreateForWebContents(contents.get(), space_container);
 
   // Its pages, as a session restore brings them back: serialized, so that no
   // entry keeps a SiteInstance (and so the partition) of the old profile.

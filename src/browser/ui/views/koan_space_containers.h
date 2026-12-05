@@ -52,8 +52,10 @@ bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
 // (Serialize()d, empty for none), has to be reopened for that
 // (containers::MustReopenInSpaceProfile()). Not an agent's tab or one an
 // agent holds, a page no container holds (chrome://settings), window.open()'s
-// tab before its first page, a deleted profile's tab (it is closing), or
-// window sync's placeholder for a page in another window.
+// tab before its first page, a deleted profile's tab (it is closing),
+// window sync's placeholder for a page in another window, or a tab reopened
+// there already that still isn't in it (logged once: nothing reopens a tab
+// on every update).
 bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
                               const std::string& space_container);
 
