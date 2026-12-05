@@ -23,10 +23,10 @@ The container's volumes were copied over the network into the repo checkout, in 
 
 Not moved: the container's XFCE profile (`koan-desktop`) and the empty `koan-cache`.
 
-The tree was built at `/koan` in the container and now sits at another absolute path. GN and siso use paths relative
-to `out/Koan`, so incremental builds should still work; if the first build recompiles everything or siso complains
-about its state, delete `out/Koan/.siso_*` and run `gn gen out/Koan` again before rebuilding from scratch (a full build
-there is hours, not the container's day).
+The tree was built at `/koan` in the container and now sits at another absolute path. GN's commands are relative to
+`out/Koan`, but siso's saved state (`.siso_fs_state`) keys every file by absolute path, so after the move siso had no
+record of any output and rebuilt everything. To move a built tree, keep its absolute path (a symlink or bind mount at
+the old path) and build from there.
 
 ## Build and run there
 
@@ -44,3 +44,17 @@ Chromium's build dependencies are Ubuntu-oriented (`install-build-deps.py`); on 
 sysroot that `gclient sync` already fetched, and anything missing shows up as a link or runtime error. Restart Koan to
 see shell changes (an in-place reload crashes the browser). Add `--remote-debugging-port=9222` to inspect the shell
 over DevTools.
+
+## First build on the native machine (2026-12-05)
+
+- The copied tree did not build incrementally: siso planned the whole build again (~87k steps). The copy kept
+  mtimes; the cause is siso's state keyed by absolute path (above). The first run overwrote the old state, so one
+  full native build it is.
+- `err: spawn helper: EOF` from siso meant its helper process was killed, not a compiler fault: an agent harness
+  (T3 Code) runs the agent in a systemd scope and stops the whole cgroup when it restarts the agent, taking every
+  child with it (`setsid`/`nohup` do not escape a cgroup). Re-run the build; finished steps are kept.
+- pnpm 11 no longer reads the `pnpm` field of `package.json`, so esbuild's postinstall was blocked
+  (`ERR_PNPM_IGNORED_BUILDS`). The allow-list now lives in `shell/pnpm-workspace.yaml` (`allowBuilds`).
+- First full native build: about 2 h of build time at 16 jobs (interrupted twice, finished 18:54). Koan then ran
+  under Wayland (the container was X11) with the Koan shell from `--koan-shell-source`: sidebar, URL pill, vertical
+  tabs and the page card all drawn, no crash at startup.
