@@ -324,40 +324,45 @@ TEST(ContainerLineTest, OnlyAnotherUserContainerShows) {
 
 TEST(EssentialsProfilesTest, OffShowsEveryEssentialInOneGrid) {
   EssentialsProfiles profiles;
-  profiles.shown = kWork;
-  profiles.spaces = {kWork, kHome};
-  EXPECT_EQ(std::nullopt, profiles.GridOf(kHome));
-  EXPECT_TRUE(profiles.Shows(kHome));
-  EXPECT_TRUE(profiles.Shows(std::nullopt));
+  profiles.shown = "work";
+  profiles.spaces = {"work", "home"};
+  EXPECT_EQ("", profiles.GridOf("home"));
+  EXPECT_TRUE(profiles.Shows("home"));
+  EXPECT_TRUE(profiles.Shows(""));
 }
 
 TEST(EssentialsProfilesTest, OnlyTheActiveSpacesProfileShows) {
   EssentialsProfiles profiles;
   profiles.separate = true;
-  profiles.spaces = {kWork, kHome};
+  profiles.spaces = {"work", "home"};
   // A Space with a profile shows its profile's Essentials only.
-  profiles.shown = kWork;
-  EXPECT_TRUE(profiles.Shows(kWork));
-  EXPECT_FALSE(profiles.Shows(kHome));
-  EXPECT_FALSE(profiles.Shows(std::nullopt));
+  profiles.shown = "work";
+  EXPECT_TRUE(profiles.Shows("work"));
+  EXPECT_FALSE(profiles.Shows("home"));
+  EXPECT_FALSE(profiles.Shows(""));
   // A Space without one shows the Essentials without one.
-  profiles.shown = std::nullopt;
-  EXPECT_TRUE(profiles.Shows(std::nullopt));
-  EXPECT_FALSE(profiles.Shows(kWork));
+  profiles.shown = "";
+  EXPECT_TRUE(profiles.Shows(""));
+  EXPECT_FALSE(profiles.Shows("work"));
 }
 
 TEST(EssentialsProfilesTest, AProfileNoSpaceHasIsInTheDefaultGrid) {
-  const ContainerId agent{.kind = ContainerKind::kAgent, .id = "tagent"};
-  const ContainerId old{.kind = ContainerKind::kUser, .id = "sold"};
   EssentialsProfiles profiles;
   profiles.separate = true;
-  profiles.spaces = {kWork};
-  EXPECT_EQ(kWork, profiles.GridOf(kWork));
-  EXPECT_EQ(std::nullopt, profiles.GridOf(old));
-  EXPECT_EQ(std::nullopt, profiles.GridOf(agent));
-  EXPECT_EQ(std::nullopt, profiles.GridOf(std::nullopt));
-  EXPECT_TRUE(profiles.Shows(old));
-  EXPECT_FALSE(profiles.Shows(kWork));
+  profiles.spaces = {"work"};
+  EXPECT_EQ("work", profiles.GridOf("work"));
+  EXPECT_EQ("", profiles.GridOf("old"));
+  EXPECT_EQ("", profiles.GridOf(""));
+  EXPECT_TRUE(profiles.Shows("old"));
+  EXPECT_FALSE(profiles.Shows("work"));
+}
+
+TEST(EssentialsProfilesTest, OnlyAUserContainerHasAKey) {
+  const ContainerId agent{.kind = ContainerKind::kAgent, .id = "tagent"};
+  EXPECT_EQ(Serialize(kWork), EssentialsKeyOf(kWork));
+  EXPECT_NE(EssentialsKeyOf(kWork), EssentialsKeyOf(kHome));
+  EXPECT_EQ("", EssentialsKeyOf(agent));
+  EXPECT_EQ("", EssentialsKeyOf(std::nullopt));
 }
 
 }  // namespace

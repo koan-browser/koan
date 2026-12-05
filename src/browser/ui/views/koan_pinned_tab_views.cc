@@ -21,6 +21,7 @@
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/tabs/tab_style.h"
 #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
@@ -107,12 +108,19 @@ KoanTabRow* RowFor(const tabs::TabInterface* tab) {
 }
 
 // Zen's zen.tabs.rename-tabs (prefs::kRenameTabs).
+// The window's setting: a tab of a Space's real profile (#780) is in a
+// window of the host, whose settings Koan's are until #759.
 bool RenameTabsEnabled(const tabs::TabInterface* tab) {
-  return tab && tab->GetContents() &&
-         Profile::FromBrowserContext(tab->GetContents()->GetBrowserContext())
-             ->GetOriginalProfile()
-             ->GetPrefs()
-             ->GetBoolean(prefs::kRenameTabs);
+  if (!tab || !tab->GetContents()) {
+    return false;
+  }
+  const BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
+  const Profile* profile = window
+                               ? window->GetProfile()
+                               : Profile::FromBrowserContext(
+                                     tab->GetContents()->GetBrowserContext());
+  return profile->GetOriginalProfile()->GetPrefs()->GetBoolean(
+      prefs::kRenameTabs);
 }
 
 // "Back to pinned url" under the label while the reset button is hovered.

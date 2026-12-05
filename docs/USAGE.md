@@ -900,10 +900,17 @@ belongs to a Space, and new tabs open in the active one.
   --saved Work`), with Your logins on and Strict off (#760): its tabs are
   tabs of Work, in an agent Space of Work, with renderer processes none of
   your own tabs share, so "What agents can use" applies there as in Default
-  (Your extensions off: Work's extensions don't run in them at all). Not
-  yet: restoring the tabs into their profiles after a restart (#752),
-  moving a tab to a Space of another profile (#756), and moving today's
-  profiles over (#757).
+  (Your extensions off: Work's extensions don't run in them at all). Each
+  profile has its own Essentials (#780), Default's included, as Arc keeps
+  Favorites per profile: the grid shows the Essentials of the shown Space's
+  profile, an Essential is a tab of its profile (its logins are that
+  profile's), a tab you add to Essentials goes into its profile's grid and
+  stays in its profile when you take it out again, and the other windows
+  show it in the same profile's grid; after a restart it is back in its
+  profile's grid. (Profile-specific Essentials off in Settings > Pinned
+  Tabs still shows every Essential in every Space.) Not yet: moving a tab
+  to a Space of another profile (#756), and moving today's profiles over
+  (#757).
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >
   Privacy and security > Delete browsing data) clears every profile too:
   "Cookies and other site data" and "Cached images and files", for the time

@@ -140,12 +140,13 @@ class SpaceImport {
     for (const ImportedItem& tab : essentials) {
       const std::string container =
           ContainerFor(tab.profile).value_or(std::string());
-      const std::string grid = separate ? container : std::string();
-      int& used = in_grid
-                      .try_emplace(
-                          grid, window_->pinned->EssentialsCountIn(
-                                    containers::SpaceContainerFromString(grid)))
-                      .first->second;
+      // (A tab of the window's profile: Default with real profiles on.)
+      const std::string grid =
+          separate ? EssentialsProfileKey(container, std::string())
+                   : std::string();
+      int& used =
+          in_grid.try_emplace(grid, window_->pinned->EssentialsCountIn(grid))
+              .first->second;
       if (used < KoanPinnedTabController::kMaxEssentials) {
         ++used;
         AddTab(tab, model()->IndexOfFirstNonPinnedTab(), std::nullopt,

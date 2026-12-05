@@ -40,7 +40,6 @@
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tabs/public/split_tab_data.h"
 #include "components/tabs/public/tab_group.h"
-#include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/ui/color/koan_look.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
@@ -800,7 +799,7 @@ void KoanTabDrag::Drop() {
   if (!essentials && !tabs.empty() && pinned && !IsSidebarCollapsed() &&
       IsOverEssentials(last_point_) &&
       !GetEssentialsProfiles(browser_view_)
-           .Shows(containers::ContainerOf(tabs.front()->GetContents()))) {
+           .Shows(EssentialsProfileOf(tabs.front()->GetContents()))) {
     if (KoanBrowserViewController* koan =
             KoanBrowserViewController::From(browser_view_)) {
       koan->toast()->Show(

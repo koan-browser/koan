@@ -637,9 +637,8 @@ class KoanWorkspaceController : public TabStripModelObserver,
   containers::EssentialsProfiles ComputeEssentialsProfiles() const;
   void UpdateEssentialsProfiles();
   void ShowActiveEssential();
-  // The grid `space` shows (nullopt: the default profile's).
-  std::optional<containers::ContainerId> EssentialsGridOfSpace(
-      const tab_groups::TabGroupId& space) const;
+  // The grid `space` shows (empty: the default profile's).
+  std::string EssentialsGridOfSpace(const tab_groups::TabGroupId& space) const;
 
   tab_groups::TabGroupId NewSpaceGroup(const std::vector<int>& indices);
   // UnloadSpace() without the toast; returns how many tabs stayed loaded.
