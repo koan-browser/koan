@@ -87,6 +87,11 @@ BrowserWindowInterface* QuickWindowHome(Profile* profile);
 std::string QuickWindowContainer(const KoanWorkspaceController* spaces,
                                  const GURL& url);
 
+// With real profiles (#750), the profile of that Space's tabs
+// (ProfileForSpaceTab(), koan_space_containers.h); `home`'s profile
+// otherwise.
+Profile* QuickWindowPageProfile(BrowserWindowInterface* home, const GURL& url);
+
 // How OpenQuickWindow() loads its page.
 struct QuickWindowLoad {
   ui::PageTransition transition = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
@@ -102,11 +107,13 @@ struct QuickWindowLoad {
 // Whether OpenQuickWindow() can make a window for `profile`.
 bool CanOpenQuickWindow(Profile* profile);
 // Opens `url` in a new quick window of `profile` (not off the record), its
-// page in `container`'s partition, on the display for new windows. Returns
-// the window, or null if none can be made.
+// page in `container`'s partition of `page_profile` (a Space's real profile;
+// null for `profile`), on the display for new windows. Returns the window,
+// or null if none can be made.
 BrowserWindowInterface* OpenQuickWindow(Profile* profile,
                                         const GURL& url,
                                         const std::string& container,
+                                        Profile* page_profile,
                                         const QuickWindowLoad& load);
 
 // New Quick Window (Arc's Cmd+Option+N): the floating URL bar of `profile`'s

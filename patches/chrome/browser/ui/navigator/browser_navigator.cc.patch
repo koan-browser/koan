@@ -21,12 +21,12 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
          BrowserWindowCreateParams browser_params(profile, params.user_gesture);
          browser_params.should_trigger_session_restore =
              should_trigger_session_restore;
-@@ -579,6 +585,14 @@
+@@ -579,9 +585,20 @@
        params.opener ? params.opener->GetSiteInstance()
                      : tab_util::GetSiteInstanceForNewTab(
                            params.browser->GetProfile(), url);
 +  // Koan: a tab opened from a container's tab stays in its container; one
-+  // no page opened takes its Space's.
++  // no page opened takes its Space's (its container, or its real profile).
 +  if (!params.opener) {
 +    if (scoped_refptr<content::SiteInstance> koan_container =
 +            koan::SiteInstanceForNewTab(params, url)) {
@@ -34,9 +34,16 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
 +    }
 +  }
  
++  // Koan: in the profile of that SiteInstance (a Space's real profile).
    WebContents::CreateParams create_params(
-       params.browser->GetProfile(), initial_site_instance_for_new_contents);
-@@ -600,7 +614,13 @@
+-      params.browser->GetProfile(), initial_site_instance_for_new_contents);
++      koan::BrowserContextForNewTab(
++          params, initial_site_instance_for_new_contents.get()),
++      initial_site_instance_for_new_contents);
+   create_params.main_frame_name = params.frame_name;
+   if (params.opener) {
+     create_params.opener_id = params.opener->GetGlobalId();
+@@ -600,7 +617,13 @@
    }
  #endif
  
@@ -51,22 +58,35 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
  }
  
  }  // namespace
-@@ -864,6 +884,14 @@
+@@ -864,6 +887,15 @@
  
    std::unique_ptr<web_app::NavigationCapturingProcess> app_navigation =
        web_app::NavigationCapturingProcess::MaybeHandleAppNavigation(*params);
 +  // Koan: a link in a container's tab never moves into an app's window, which
-+  // is in the default partition.
++  // is in the default partition, nor one in a Space's real profile.
 +  if (koan::containers::IsContainerSiteInstance(
 +          params->source_site_instance.get()) ||
 +      koan::containers::IsContainerContents(params->source_contents) ||
-+      koan::containers::IsAgentTab(params->source_contents)) {
++      koan::containers::IsAgentTab(params->source_contents) ||
++      koan::IsFromOtherProfile(*params)) {
 +    app_navigation.reset();
 +  }
  
    std::optional<web_app::NavigationCapturingOverride> override_params =
        app_navigation
-@@ -968,6 +996,8 @@
+@@ -939,7 +971,10 @@
+ 
+   // Navigate() must not return early after this point.
+ 
+-  if (GetSourceProfile(params) != params->browser->GetProfile()) {
++  // Koan: the profile of the tab, not the window's: a Space's tabs are of its
++  // real profile, and keep their source in it.
++  if (GetSourceProfile(params) !=
++      koan::ProfileForNavigation(*params, contents_to_navigate_or_insert)) {
+     // A tab is being opened from a link from a different profile, we must reset
+     // source information that may cause state to be shared.
+     params->opener = nullptr;
+@@ -968,6 +1003,8 @@
        params->user_gesture == false) {
      params->window_action = NavigateParams::WindowAction::kShowWindowInactive;
    }

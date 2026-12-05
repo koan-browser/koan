@@ -5,15 +5,19 @@
 #ifndef KOAN_BROWSER_UI_VIEWS_KOAN_SPACE_CONTAINERS_H_
 #define KOAN_BROWSER_UI_VIEWS_KOAN_SPACE_CONTAINERS_H_
 
+#include <optional>
 #include <string>
 
 #include "base/memory/scoped_refptr.h"
+#include "components/tab_groups/tab_group_id.h"
 
 class BrowserWindowInterface;
 class GURL;
+class Profile;
 struct NavigateParams;
 
 namespace content {
+class BrowserContext;
 class SiteInstance;
 class WebContents;
 }  // namespace content
@@ -32,10 +36,73 @@ namespace koan {
 // bookmarks, links from other apps, New Split, a page's links, extensions),
 // or of the Space a route sends it to. An agent's page's tabs keep its
 // partition (koan::containers::SiteInstanceForNewTab()). Windows without
-// Spaces and pinned tabs: the page's partition only, as before.
+// Spaces and pinned tabs: the page's partition only, as before. With real
+// profiles on, a tab whose profile (ProfileForNewTab()) isn't the window's
+// starts in a new SiteInstance of that profile.
 scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
     const NavigateParams& params,
     const GURL& url);
+
+// --- Real profiles (features::kKoanRealProfiles, #750, tracker #742) ---
+//
+// The window's profile (the host, Default) owns every Koan window, and a
+// Space with a real profile has its tabs as WebContents of that profile in
+// the window's one tab strip (.agent/notes/upstream/real-profiles.md). With
+// the flag off, every function here returns the window's profile.
+
+// The profile a new tab of `space` in `window` is created in: the Space's
+// real profile once it is loaded, else the window's. chrome://settings stays
+// the window's (Koan's settings are the host's until #759). For the tabs Koan
+// makes outside Navigate(): Glance, the quick window. (Not the Space's empty
+// tab, the window's: ProfileForNavigation().)
+Profile* ProfileForSpaceTab(BrowserWindowInterface* window,
+                            const std::optional<tab_groups::TabGroupId>& space,
+                            const GURL& url);
+
+// The profile of the new tab Navigate() makes for `params` (no tab to
+// navigate yet). In order:
+// - an opener's (window.open() shares its BrowsingInstance);
+// - an extension page's (its links; the PDF viewer's tabs), when Koan hosts
+//   that profile;
+// - in a window with Spaces, ProfileForSpaceTab() of the Space it lands in
+//   (the one asked for, a page's own, else the active one; a route's);
+// - in a normal window without Spaces (a New Blank Window), the source
+//   page's, when Koan hosts it;
+// - else the window's (Incognito, popups, app windows).
+Profile* ProfileForNewTab(const NavigateParams& params, const GURL& url);
+
+// OpenTabHelper::OpenTab() (chrome.tabs.create()), before it navigates: a
+// new tab an extension of `profile` opens goes to the first Space of
+// `profile` when the Space it would land in has another profile (at the top
+// of it, as PlaceUnindexedTab() puts a new tab; its end with
+// zen.view.show-newtab-button-top off), and so is made in `profile`. Upstream
+// names no extension in the NavigateParams. Nothing when no Space has it, for
+// an Essential, or with real profiles off.
+void PlaceExtensionTab(Profile* profile, NavigateParams& params);
+
+// NavigateImpl() in browser_navigator.cc, where upstream drops the source
+// (opener, referrer, source contents) of a navigation from another profile
+// than the window's: the profile the navigation's tab is in. `target` is the
+// tab already chosen (a singleton, the contents to insert) or null; the
+// current tab's, or ProfileForNewTab() for a new one. So a link or the URL
+// bar in a Space's tab keeps its source, and only a tab that lands in
+// another profile loses it. The Space's empty tab stays the window's (it
+// holds the Space across a restart until #752): a page loaded in it opens in
+// a new tab of the Space's profile instead (`params.disposition`).
+Profile* ProfileForNavigation(NavigateParams& params,
+                              content::WebContents* target);
+
+// CreateTargetContents(): the browser context the new tab is created in, its
+// first SiteInstance's (`site_instance`, an opener's or
+// SiteInstanceForNewTab()'s), else the window's.
+content::BrowserContext* BrowserContextForNewTab(
+    const NavigateParams& params,
+    content::SiteInstance* site_instance);
+
+// Whether `params` comes from a page of another profile than its window's
+// (a Space's real profile): web-app navigation capturing, which would take
+// the link into an app window of the window's profile, is off for it.
+bool IsFromOtherProfile(const NavigateParams& params);
 
 // Switch to Tab (#743): whether `tab`, an open tab, is left out of the open
 // tabs the URL bar of `window` (the window being typed in) offers and
@@ -53,9 +120,11 @@ bool IsOutsideSpaceProfile(BrowserWindowInterface* window,
 // (containers::MustReopenInSpaceProfile()). Not an agent's tab or one an
 // agent holds, a page no container holds (chrome://settings), window.open()'s
 // tab before its first page, a deleted profile's tab (it is closing),
-// window sync's placeholder for a page in another window, or a tab reopened
+// window sync's placeholder for a page in another window, a tab reopened
 // there already that still isn't in it (logged once: nothing reopens a tab
-// on every update).
+// on every update), or, with real profiles on, a tab of another profile than
+// the Space's (ProfileForSpaceTab()): the reopen keeps the tab's profile, and
+// a move across profiles is #756's.
 bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
                               const std::string& space_container);
 

@@ -47,6 +47,7 @@
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_quick_window.h"
 #include "koan/browser/ui/views/koan_quick_window_rules.h"
+#include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_space_routes.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
 #include "koan/browser/ui/views/koan_spaces.h"
@@ -263,6 +264,20 @@ std::string QuickWindowContainer(const KoanWorkspaceController* spaces,
   return space ? spaces->GetSpaceContainer(*space) : std::string();
 }
 
+Profile* QuickWindowPageProfile(BrowserWindowInterface* home, const GURL& url) {
+  const KoanWorkspaceController* spaces = SpacesOf(home);
+  if (!spaces) {
+    return home ? home->GetProfile() : nullptr;
+  }
+  // The Space QuickWindowContainer() takes the container of.
+  std::optional<tab_groups::TabGroupId> space =
+      spaces->space_routing()->RouteFor(url, /*from_external=*/true);
+  if (!space) {
+    space = spaces->GetActiveSpace();
+  }
+  return ProfileForSpaceTab(home, space, url);
+}
+
 bool CanOpenQuickWindow(Profile* profile) {
   return profile && !profile->IsOffTheRecord() &&
          GetBrowserWindowCreationStatusForProfile(*profile) ==
@@ -272,6 +287,7 @@ bool CanOpenQuickWindow(Profile* profile) {
 BrowserWindowInterface* OpenQuickWindow(Profile* profile,
                                         const GURL& url,
                                         const std::string& container,
+                                        Profile* page_profile,
                                         const QuickWindowLoad& load) {
   if (!CanOpenQuickWindow(profile)) {
     return nullptr;
@@ -295,12 +311,16 @@ BrowserWindowInterface* OpenQuickWindow(Profile* profile,
   if (!browser) {
     return nullptr;
   }
-  // The page in the profile of the Space the link would have gone to (#318).
+  // The page in the profile of the Space the link would have gone to (#318),
+  // a real one (#750) in a window of the host's.
+  if (!page_profile) {
+    page_profile = profile;
+  }
   const std::optional<containers::ContainerId> id =
       containers::SpaceContainerFromString(container);
   content::WebContents::CreateParams create(
-      profile,
-      id ? containers::CreateSiteInstance(profile, *id, url) : nullptr);
+      page_profile,
+      id ? containers::CreateSiteInstance(page_profile, *id, url) : nullptr);
 #if defined(USE_AURA)
   // As CreateTargetContents() (browser_navigator.cc).
   if (browser->GetWindow() && browser->GetWindow()->GetNativeWindow()) {
@@ -349,7 +369,7 @@ bool OpenQuickWindowFromUrlBar(BrowserWindowInterface* browser,
   load.extra_headers = extra_headers;
   return OpenQuickWindow(browser->GetProfile(), url,
                          QuickWindowContainer(SpacesOf(browser), url),
-                         load) != nullptr;
+                         QuickWindowPageProfile(browser, url), load) != nullptr;
 }
 
 bool TakeQuickWindowLinks(const std::vector<StartupTab>& tabs,
@@ -406,7 +426,8 @@ bool TakeQuickWindowLinks(const std::vector<StartupTab>& tabs,
     if (quick_window::OpensInQuickWindow(facts)) {
       load.opaque_initiator = tab.is_untrusted_launch;
       if (OpenQuickWindow(profile, tab.url,
-                          QuickWindowContainer(spaces, tab.url), load)) {
+                          QuickWindowContainer(spaces, tab.url),
+                          QuickWindowPageProfile(home, tab.url), load)) {
         took = true;
         continue;
       }

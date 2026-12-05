@@ -23,6 +23,7 @@
 #include "base/uuid.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_removed_reason.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tab_ui_helper.h"
 #include "chrome/browser/ui/tabs/tab_data.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
@@ -106,14 +107,18 @@ void RewriteSessionDataSoon(content::WebContents* contents) {
           contents->GetWeakPtr()));
 }
 
-// A placeholder for synced tab `record`: in the container `page` is in (or
-// the record's, with no page), with a copy of `page`'s history so its row
-// shows the page's title and favicon, and its Koan data.
+// A placeholder for synced tab `record`: in the profile and container `page`
+// is in (or the record's container, with no page), with a copy of `page`'s
+// history so its row shows the page's title and favicon, and its Koan data.
+// (A page of a Space's real profile, #750, swaps only with a placeholder of
+// its own profile: TabModel::DiscardContents() checks it. Restoring one with
+// no page into its profile is #752's.)
 std::unique_ptr<content::WebContents> NewPlaceholder(
     Profile* profile,
     content::WebContents* page,
     const window_sync::ItemRecord& record) {
-  content::WebContents::CreateParams params(profile);
+  content::WebContents::CreateParams params(page ? page->GetBrowserContext()
+                                                 : profile);
   params.initially_hidden = true;
   params.desired_renderer_state =
       content::WebContents::CreateParams::kNoRendererProcess;
@@ -172,8 +177,15 @@ void AdjustPlaceholderTabData(const tabs::TabInterface* tab,
   if (!IsPlaceholder(contents)) {
     return;
   }
-  KoanWindowSync* sync = KoanWindowSync::ForProfile(
-      Profile::FromBrowserContext(contents->GetBrowserContext()));
+  // The window's sync (a placeholder of a Space's real profile is in a
+  // window of the host's, #750).
+  tabs::TabInterface* own = tabs::TabInterface::MaybeGetFromContents(contents);
+  BrowserWindowInterface* window =
+      own ? own->GetBrowserWindowInterface() : nullptr;
+  if (!window) {
+    return;
+  }
+  KoanWindowSync* sync = KoanWindowSync::ForProfile(window->GetProfile());
   content::WebContents* page =
       sync ? sync->LivePage(ItemIdOf(contents)) : nullptr;
   tabs::TabInterface* page_tab =
@@ -434,7 +446,7 @@ void KoanWindowSyncClient::PutPage(const std::string& item,
                                    std::unique_ptr<content::WebContents> page) {
   tabs::TabInterface* tab = FindItemTab(item);
   if (!tab || !CanTakePage(item) ||
-      page->GetBrowserContext() != browser_view_->GetProfile()) {
+      page->GetBrowserContext() != tab->GetContents()->GetBrowserContext()) {
     // Can't happen (KoanWindowSync checks first): the page goes rather than
     // being leaked.
     base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,

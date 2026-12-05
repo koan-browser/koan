@@ -192,6 +192,17 @@ if (dayJob) {
   await rootMouse(sub.root, ['mousePressed', 'mouseReleased'], dayJob.ax + 20,
                   dayJob.ay + dayJob.h / 2);
 }
+// A page Office opens now is Day job's (#750), and so is its
+// chrome://prefs-internals: Koan's Spaces are in the host's prefs, which the
+// first Space's pages read.
+await waitFor(async () => {
+  const back = spaceButtons(await viewTree()).find(b => b.name !== 'Office');
+  if (back && !back.active) {
+    await viewMouse(back.view, 'mousePressed', 5, 5);
+    await viewMouse(back.view, 'mouseReleased', 5, 5);
+  }
+  return spaceButtons(await viewTree()).find(b => b.active)?.name !== 'Office';
+}, 5000);
 const stored = await waitFor(async () => ((await readPref('koan.workspaces.list')) ?? [])
     .find(s => s.title === 'Office' && s.profile === 'Profile 1'), 8000);
 check('The Space Office stores the profile "Profile 1"', !!stored, JSON.stringify(stored));

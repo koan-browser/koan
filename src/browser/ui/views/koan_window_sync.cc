@@ -250,6 +250,24 @@ void KoanWindowSync::OnPageChanged(Window* window, const std::string& item) {
   }
 }
 
+namespace {
+
+// Whether `to`'s placeholder for `item` can take `from`'s page: one of the
+// same profile. A Space's real profile's page (#750) swaps only with a
+// placeholder of its profile (TabModel::DiscardContents() checks it); one
+// made with no live page is the host's until #752 restores it into its
+// profile, and the page stays where it is.
+bool SameProfile(const KoanWindowSync::Window& from,
+                 const KoanWindowSync::Window& to,
+                 const std::string& item) {
+  content::WebContents* page = from.PageOf(item);
+  content::WebContents* placeholder = to.PageOf(item);
+  return page && placeholder &&
+         page->GetBrowserContext() == placeholder->GetBrowserContext();
+}
+
+}  // namespace
+
 void KoanWindowSync::OnWindowClosing(Window* window) {
   if (browser_shutdown::IsTryingToQuit() || applying_) {
     return;
@@ -262,7 +280,8 @@ void KoanWindowSync::OnWindowClosing(Window* window) {
   // (UnloadController runs this before CloseAllTabs()).
   for (const std::string& item :
        model_.OnWindowClosing(window->window_id(), rescue->window_id())) {
-    if (!window->CanGivePage(item) || !rescue->CanTakePage(item)) {
+    if (!window->CanGivePage(item) || !rescue->CanTakePage(item) ||
+        !SameProfile(*window, *rescue, item)) {
       continue;
     }
     applying_ = rescue;
@@ -286,7 +305,7 @@ void KoanWindowSync::MovePage(const std::string& item, Window* to) {
                      : nullptr;
   // The window with the page can't give it (the tab is in a split view
   // there): it stays, and this window keeps showing the placeholder.
-  if (from && !from->CanGivePage(item)) {
+  if (from && (!from->CanGivePage(item) || !SameProfile(*from, *to, item))) {
     return;
   }
   applying_ = to;

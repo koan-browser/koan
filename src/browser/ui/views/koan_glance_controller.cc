@@ -57,13 +57,16 @@
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_renderer_switches.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/color/koan_color_id.h"
 #include "koan/browser/ui/vector_icons/vector_icons.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_content_card.h"
 #include "koan/browser/ui/views/koan_glance.h"
+#include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_split_view.h"
 #include "koan/browser/ui/views/koan_url_bar_controller.h"
+#include "koan/browser/ui/views/koan_workspaces.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/input/web_mouse_event.h"
 #include "third_party/blink/public/mojom/frame/triggering_event_info.mojom-shared.h"
@@ -328,6 +331,22 @@ class KoanGlanceBackdrop : public views::View {
 
 BEGIN_METADATA(KoanGlanceBackdrop)
 END_METADATA
+
+// The profile a Glance page for `url` opens in: its tab's (`source`), else
+// the active Space's (ProfileForSpaceTab()). The window's with real profiles
+// off.
+Profile* GlanceProfile(BrowserView* browser_view,
+                       content::WebContents* source,
+                       const GURL& url) {
+  if (source && real_profiles::IsEnabled()) {
+    return Profile::FromBrowserContext(source->GetBrowserContext());
+  }
+  BrowserWindowInterface* browser = browser_view->browser();
+  const KoanWorkspaceController* spaces =
+      KoanWorkspaceController::FromTabStrip(browser->GetTabStripModel());
+  return ProfileForSpaceTab(
+      browser, spaces ? spaces->GetActiveSpace() : std::nullopt, url);
+}
 
 }  // namespace
 
@@ -777,12 +796,14 @@ void KoanGlanceController::Open(const content::OpenURLParams& params,
   VLOG(1) << "Koan Glance: open";
   source_ = source ? std::make_unique<SourceTracker>(this, source) : nullptr;
 
-  content::WebContents::CreateParams create_params(browser_view_->GetProfile());
   // A Glance from a container's tab opens in that container (Zen: in the
-  // tab's container).
+  // tab's container), and in its profile (a Space's real profile, #750);
+  // with no tab behind it, in the active Space's.
+  Profile* profile = GlanceProfile(browser_view_, source, params.url);
+  content::WebContents::CreateParams create_params(profile);
   if (source) {
     create_params.site_instance = containers::SiteInstanceForNewTab(
-        browser_view_->GetProfile(), source->GetSiteInstance(), params.url);
+        profile, source->GetSiteInstance(), params.url);
   }
   contents_ = content::WebContents::Create(create_params);
   contents_->SetDelegate(this);

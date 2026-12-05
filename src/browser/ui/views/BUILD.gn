@@ -56,6 +56,7 @@ source_set("views") {
   ]
   public_deps = [
     "//base",
+    "//components/tab_groups",
     "//koan/browser:vertical_tabs",
     "//koan/browser/ui/color:tokens",
     "//ui/base",

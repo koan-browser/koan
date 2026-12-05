@@ -9,11 +9,15 @@ diff --git a/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc b/chrome/
  #include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
  #include "url/gurl.h"
  
-@@ -272,6 +273,9 @@
+@@ -271,7 +272,12 @@
+     LifecycleUnitDiscardReason discard_reason,
      uint64_t tab_memory_footprint_estimate) {
    content::WebContents* const old_contents = web_contents();
-   content::WebContents::CreateParams create_params(tab_strip_model_->profile());
-+  // Koan: a container's tab reloads in its container.
+-  content::WebContents::CreateParams create_params(tab_strip_model_->profile());
++  // Koan: in the tab's own profile, not the window's (a Space's real profile,
++  // #750), and a container's tab reloads in its container.
++  content::WebContents::CreateParams create_params(
++      old_contents->GetBrowserContext());
 +  create_params.site_instance =
 +      koan::containers::SiteInstanceForReplacement(old_contents);
    // TODO(fdoray): Consider setting |initially_hidden| to true when the tab is
