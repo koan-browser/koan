@@ -253,18 +253,31 @@ await look(LOOK_MS * 2);
 
 // --- Delete Home.
 step('Delete Profile… on Home, and confirm');
-// (A confirm() blocks the page: accepted from another connection.)
-const accept = setInterval(() => onPage(settings, c =>
-    c.send('Page.handleJavaScriptDialog', { accept: true })).catch(() => {}), 300);
-await clickIn(settings, `koanSettingsRoot.getElementById('profile-summary-Profile 2')` +
-                        `.closest('.row').querySelector('button.destructive')`).catch(() => {});
+const deleteHome = `koanSettingsRoot.getElementById('profile-summary-Profile 2')` +
+                   `.closest('.row').querySelector('button.destructive')`;
+if (process.env.RD) {
+  // The question shows; Return answers OK, with a real key.
+  await clickIn(settings, deleteHome).catch(() => {});
+  await sleep(1500);
+  execFileSync('python3', ['-I', process.env.RD, 'key:Shift_L', 'wait:0.5', 'key:Return',
+                           'wait:1'], { stdio: 'inherit' });
+} else {
+  // (A confirm() would block the page and the protocol's calls into it.)
+  await evalIn(settings, 'window.confirm = () => true');
+  await clickIn(settings, deleteHome);
+}
 list = await waitFor(async () => {
   const r = await rows(settings).catch(() => null);
   return r?.length === 1 && r;
-}, 8000) || await rows(settings);
-clearInterval(accept);
-check('Only Day job is left', list.length === 1 && list[0].name === 'Day job',
+}, 8000) || await rows(settings).catch(() => []);
+check('Only Day job is left', list?.length === 1 && list[0].name === 'Day job',
       JSON.stringify(list));
+const lastState = await waitFor(async () => {
+  const r = await readPref('koan.workspaces.list');
+  return r?.find(s => s.title === 'Office') && r;
+}, 3000);
+check('Office still uses Day job', lastState?.find(s => s.title === 'Office')?.profile === 'Profile 1',
+      JSON.stringify(lastState));
 await look();
 
 check('Nothing fatal in the log', !fatalInLog(), fatalInLog());
