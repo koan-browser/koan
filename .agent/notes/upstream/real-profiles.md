@@ -300,7 +300,8 @@ with no id (upstream picks the least important tab of any profile; the result
 is scrubbed for another profile's tab), and a tab's `index`, which stays its
 index in the window's one tab strip (other profiles' tabs leave gaps), so
 `tabs.move`/`tabs.group` with an index can put P's tab into another
-profile's Space (a move across profiles is #756's). A Space's
+profile's Space, where #756's catch-all reopens it as that profile's tab
+(a new tab id). A Space's
 `tabGroups.onCreated` comes while the group is empty and before Koan saves
 its profile, so it goes to the window's (the host's) extensions; its
 `onUpdated` and the later events go to its own profile's.
