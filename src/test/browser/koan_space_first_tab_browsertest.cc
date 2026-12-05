@@ -33,6 +33,8 @@
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
@@ -111,6 +113,21 @@ class KoanSpaceFirstTabBrowserTest : public InProcessBrowserTest {
              *list[1].GetDict().FindString("container") == alpha;
     }));
     SessionStartupPref::SetStartupPref(profile(), SessionStartupPref(startup));
+    // Every tab with its first page committed before the session is saved:
+    // the session keeps a tab only with a navigation, and A's empty tab is a
+    // new page loading in Alpha (MatchEmptyTabsToSpaceContainers()). Saved
+    // before that, A had no tab in the session and didn't come back (#786).
+    ASSERT_TRUE(base::test::RunUntil([&] {
+      for (tabs::TabInterface* tab : *tab_strip()) {
+        content::NavigationController& controller =
+            tab->GetContents()->GetController();
+        if (controller.GetLastCommittedEntry()->IsInitialEntry() ||
+            tab->GetContents()->IsLoading()) {
+          return false;
+        }
+      }
+      return true;
+    }));
     FlushSession(browser());
   }
 
