@@ -38,8 +38,10 @@
 #include "content/public/browser/browsing_data_remover.h"
 #include "koan/browser/containers/koan_agent_access.h"
 #include "koan/browser/containers/koan_user_containers.h"
+#include "koan/browser/importer/koan_extension_import.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_profile_migration.h"
 #include "koan/browser/profiles/koan_real_profiles_main_parts.h"
 
 namespace koan::real_profiles {
@@ -150,6 +152,21 @@ void LoadListedProfiles(Profile* initial_profile) {
   }
 }
 
+// The extensions an install into a Koan profile left for later (the store
+// couldn't be reached: the migration's, #757, or an import's), tried again
+// at each start, as a window's start does for the host's
+// (koan_import_summary.cc): a Koan profile has no window of its own.
+void ResumeExtensionInstalls() {
+  for (const KoanProfile& listed : GetProfiles()) {
+    Profile* profile = GetLoadedProfile(listed.dir);
+    if (profile && !profile->GetPrefs()
+                        ->GetList(prefs::kImportPendingExtensions)
+                        .empty()) {
+      importer::ResumeExtensionImport(profile, base::DoNothing());
+    }
+  }
+}
+
 // Runs `done` once the removal it observes is done (or the remover goes
 // with its profile), then goes. RemoveAndReply() tells only a registered
 // observer.
@@ -200,12 +217,19 @@ class RealProfilesMainParts : public ChromeBrowserMainExtraParts {
   void PreProfileInit() override {
     containers::SetAgentAccessPrefsSource(&AgentAccessPrefs);
     if (IsEnabled()) {
+      // First, so the containers it makes profiles of are omitted too.
+      MigrateContainersBeforeProfilesLoad();
       OmitListedProfiles();
     }
   }
   void PostProfileInit(Profile* profile, bool is_initial_profile) override {
     if (IsEnabled() && is_initial_profile) {
       LoadListedProfiles(profile);
+      // The migration installs its own (#757); two installs of one
+      // extension at once would collide.
+      if (!FinishContainerMigration(profile)) {
+        ResumeExtensionInstalls();
+      }
     }
   }
 };

@@ -420,8 +420,108 @@ rules: per-tab blocks apply, the process stays the user's.
 Guards: `KoanAgentProfileBrowserTest.*`, `KoanAgentProfileFlagOffBrowserTest.NothingChanges`,
 `AgentProcessesTest.*`, `ContainerGrantsTest.AProfile*` (koan_unittests).
 
+## Step 6: Migration of containers (#757)
+
+With the flag on, the first start turns each saved user container (#318)
+into a real profile, once (`prefs::kProfileMigration`, local state:
+`version`, the `containers` it made, `failed_attempts`). Code:
+`koan_profile_migration.h` (browser side, called from
+`RealProfilesMainParts`), `koan_profile_migration_logic.h` (pure: the host's
+Preferences, the journal, the rewrites) and `koan_profile_migration_files.h`
+(the file moves). No patch.
+
+**Step 1, `PreProfileInit()`, before any profile loads** (so nothing has a
+file open, and the UI thread may block):
+
+1. Read the host's `Preferences` and `Secure Preferences` from disk: its
+   containers (`koan.containers.user`), their extension off-lists (#473),
+   its Chrome Web Store extensions that are on (#645's `ReadExtensions()`)
+   and whether Koan's uBlock Origin is on. A container with a proxy of its
+   own (#445, an SSH tunnel #470) is **kept** as a container: a real profile
+   has no per-profile proxy setting yet (#759), and moving it would send its
+   traffic outside the proxy.
+2. Pick a folder per container with `ProfileManager::
+   GenerateNextProfileDirectoryPath()` (as `CreateMultiProfileAsync()`;
+   never one with an attributes entry, a folder or a pending deletion) and
+   write the journal (`User Data/Koan Profile Migration`, atomically)
+   **before anything moves**.
+3. Per container: rename `Default/Storage/ext/koanuser<id>/def` to
+   `User Data/Profile N` (across volumes: a copy into `Profile N.koan-moving`
+   renamed into place, then the source deleted); move its cache folder
+   (`chrome::GetUserCacheDirectory()` of each; best effort, else deleted);
+   copy the host's `Login Data`, `Web Data` (its `token_service` rows
+   deleted) and `Bookmarks` (each through a temporary name, a database's
+   journal/WAL played back into the copy); copy the storage of the
+   extensions on in it (`importer::CopyExtensionStorage()`: chrome.storage
+   local and sync, the default IndexedDB bucket) and of Koan's uBO if on.
+4. Journal stage `moved`; register: an attributes entry with the name
+   (`ProfileAttributesStorage::AddProfile()`, as `CreateMultiProfileAsync()`
+   does before the profile is made), Koan's list with the container's
+   colour, and the container → profile record. Then #749's
+   `OmitListedProfiles()` omits them and `PostProfileInit()` loads them.
+
+A crash anywhere in 1-4 resumes at the next start from the journal: every
+step can run again (a moved folder is left as it is; a copy only if the
+profile has none). A **failure** (a move or copy that fails) rolls every
+container back: the copied files and extension storage are deleted from
+each `Profile N`, which is renamed back to its partition; the journal goes
+and `failed_attempts` grows (3 at most). Containers keep working.
+
+**Step 2, `PostProfileInit()`, every profile loaded, before the windows
+restore**, at each start until done:
+
+- The host's prefs: the containers leave `koan.containers.user`; Spaces
+  (`koan.workspaces.list`, their pinned tabs' data), window sync's Spaces
+  and items, and the auto-closed tabs' data name the profile instead.
+- In the background: the host's visits tagged with the container's app_id
+  (#474) are added to the profile's history with `HistoryBackend::AddPage()`
+  (time, transition, title, hidden; tagged as before, which also marks them
+  as copied: a profile with a visit of the tag is never copied into again);
+  then the container joins the host's `koan.containers.deleted_history`, so
+  #477's deletion removes them from Default after the session is restored,
+  and again at each start until none is left. The extensions on in it go
+  through #645's `WriteExtensions()` (Chrome Web Store download, silent
+  store install, its state and pin as the host has them); one the store
+  couldn't serve stays pending in the profile and is tried at each start
+  (`ResumeExtensionInstalls()`). Where uBO was off, the profile's own uBO is
+  turned off once Koan installs it.
+- Once all of it is done, the host's and the profiles' prefs are written,
+  then `version` is set and the journal deleted.
+
+**The session needs no rewrite:** a restored tab (session restore,
+Recently Closed, auto-closed tabs, stored pinned tabs, folders) whose
+`koan.container` is a migrated container is created in its profile
+(`ProfileOfRestoredTab()` reads `MigratedContainerProfiles()`), and its
+data is rewritten as it is restored (`koan.tab_profile`, and its Space's
+`koan.space_container` → `koan.space_profile`). Essentials are pinned tabs:
+they come back in their profile and so in its grid (#780 keys grids by a
+tab's profile, PR #791; nothing else stored).
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| A partition's folder layout = a profile folder's | **reuse** | `StoragePartitionImplMap` puts a partition at `<profile>/Storage/ext/<domain>/def` and a profile's default partition at the profile folder, and every partition file is relative to that path: `Network/` (`Cookies`, `Network Persistent State`, `Trust Tokens`, `Reporting and NEL`, `TransportSecurity`, `Device Bound Sessions`; `ProfileNetworkContextService::ConfigureNetworkContextParamsInternal`), `Local Storage`, `Session Storage`, `IndexedDB`, `Service Worker`, `File System`, `WebStorage`, `blob_storage`, `Shared Dictionary`, `Platform Notifications`, `CdmStorage.db`. The HTTP cache and the code cache are under `GetUserCacheDirectory()` of each path (`GetGeneratedCodeCacheSettings`, `StoragePartitionImpl::Initialize`). Session cookies aren't persisted in a partition (`persist_session_cookies` false) |
+| os_crypt | **reuse** | one key per app (the keyring / Keychain entry), so cookies and passwords decrypt in the new profile |
+| `ProfileAttributesStorage::AddProfile()` before the profile exists | **reuse** | `CreateMultiProfileAsync()`'s own order: the profile's prefs take the entry's name when it first loads |
+| `GenerateNextProfileDirectoryPath()` | **reuse** | the numbering every new profile uses |
+| `HistoryBackend::AddPage()` in a `HistoryDBTask` | **reuse** | keeps time, transition, title and the app_id tag; the profile's in-memory index and visited links follow its notices |
+| Per-partition zoom levels (`partition.per_host_zoom_levels.<hash>`) | **not moved** | keyed by the partition path's hash in the host's prefs; a container's zoom levels start over |
+| An extension's `localStorage`, its DNR dynamic rules | **not moved** | as #645: one LevelDB for every origin; per extension folders the importer doesn't copy either |
+
+**Rollback (manual, flag off).** Nothing moves back by itself. With Koan
+closed, for each `"<container>": "Profile N"` in Local State's
+`koan.profiles.migration.containers`: move `Profile N`'s partition files
+(everything but `Preferences`, `Secure Preferences`, `Login Data*`,
+`Web Data*`, `Bookmarks*`, `History*`, `Extensions`, `Local Extension
+Settings`, `Sync Extension Settings`) back to
+`Default/Storage/ext/koanuser<id>/def`; put the container back in
+`Default/Preferences` `koan.containers.user` (`{"id": "<id>", "name":
+..., "color": ...}`); then delete `koan.profiles.migration` and the
+profile's entries in `koan.profiles.real` and `profile.info_cache`. The
+moved history stays in `Profile N/History` (tagged with the container's
+app_id).
+
 ## Not in this step
 
-Migration of containers (#757), per-profile
+Per-profile
 settings (#759). `ForceEphemeralProfiles` doesn't apply to Koan's profiles
 (`UpdateIsEphemeralInStorage()` skips omitted entries).
