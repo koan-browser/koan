@@ -572,7 +572,8 @@ int PlaceRows(views::View* rows,
 // than its Space's (zen.workspaces.hide-default-container-indicator: the
 // Space's own tabs show none), 2px across a row inset by half the corner
 // radius, 3px down an Essentials tile clipped to its corners. An Essential
-// compares with the Space shown.
+// compares with the Space shown. A Space's tabs are in its profile (#744), so
+// a row shows it only in the cases containers::ShowsContainerLine() lists.
 void PaintContainerLine(gfx::Canvas* canvas,
                         const views::View& view,
                         const BrowserView* browser_view,

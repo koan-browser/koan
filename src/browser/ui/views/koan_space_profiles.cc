@@ -501,11 +501,13 @@ bool DeleteSpaceProfile(Profile* profile,
   // 1. Its Spaces go back to Default in every window, while they still read
   // it (a Space reads a profile that isn't listed as Default, so whatever
   // still names it afterwards, a reopened window or the stored Spaces, does
-  // too). Their empty tabs move into Default now (SetSpaceContainer(), #561).
+  // too). Their empty tabs move into Default now (SetSpaceContainer(), #561);
+  // their other tabs close below, not reopen in Default (#744).
   ForEachSpacesWindow(profile, [&](KoanWorkspaceController& spaces) {
     for (const KoanWorkspaceController::SpaceInfo& space : spaces.GetSpaces()) {
       if (space.container == serialized) {
-        spaces.SetSpaceContainer(space.id, std::string());
+        spaces.SetSpaceContainer(space.id, std::string(),
+                                 KoanWorkspaceController::SpaceTabs::kKeep);
       }
     }
   });

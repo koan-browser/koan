@@ -468,6 +468,10 @@ void KoanSpaceRouting::RouteTab(tabs::TabHandle handle,
   }
   model->AddToExistingGroup({model->GetIndexOfTab(tab)}, *target,
                             /*add_to_end=*/true);
+  // In the routed Space's profile (#744). A new tab already is
+  // (koan::SiteInstanceForNewTab()); window.open()'s shares its opener's
+  // partition, and reopens there with the page it asked for.
+  controller_->ReopenTabInSpaceProfile(tab);
   if (stays_in_front) {
     controller_->SwitchTo(*target);
     return;

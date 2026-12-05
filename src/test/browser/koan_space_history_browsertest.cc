@@ -321,16 +321,22 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceHistoryBrowserTest, SwitchToTabStaysInProfile) {
   EXPECT_TRUE(IsOutsideOmniboxProfile(profile(), work_tab));
   EXPECT_FALSE(IsOutsideOmniboxProfile(profile(), home_tab));
 
-  // A tab moved to another Space keeps its profile.
-  spaces_->MoveTabsToSpace({tabs::TabInterface::GetFromContents(work_tab)},
-                           first_);
-  EXPECT_TRUE(IsOutsideOmniboxProfile(profile(), work_tab));
+  // A tab moved to another Space reopens in its profile (#744): it is the
+  // shown profile's now, and Work's is offered nowhere but in Work.
+  tabs::TabInterface* moved = tabs::TabInterface::GetFromContents(work_tab);
+  spaces_->MoveTabsToSpace({moved}, first_);
+  EXPECT_EQ(std::nullopt, containers::ContainerOf(moved->GetContents()));
+  EXPECT_FALSE(IsOutsideOmniboxProfile(profile(), moved->GetContents()));
+  EXPECT_FALSE(IsOutsideOmniboxProfile(profile(), home_tab));
 
   // Profiles are about cookies, not history: with Keep history apart off,
   // another profile's tab is still left out (#743).
   profile()->GetPrefs()->SetBoolean(prefs::kSpacesSeparateHistory, false);
-  EXPECT_TRUE(IsOutsideOmniboxProfile(profile(), work_tab));
+  EXPECT_FALSE(IsOutsideOmniboxProfile(profile(), moved->GetContents()));
   EXPECT_FALSE(IsOutsideOmniboxProfile(profile(), home_tab));
+  spaces_->SwitchTo(work_space_);
+  EXPECT_TRUE(IsOutsideOmniboxProfile(profile(), moved->GetContents()));
+  EXPECT_TRUE(IsOutsideOmniboxProfile(profile(), home_tab));
 }
 
 // The Library's profile filter: it queries one profile's visits by their tag,

@@ -79,7 +79,12 @@ Only a valid, saved user container counts; anything else reads as none.
 
 **Where new tabs go** (`koan::SiteInstanceForNewTab()`, `koan_space_containers.cc`). This is the
 C2 hunk, now calling Koan's Spaces layer instead of the container core directly. The patch stays
-the same size. The rules, in order (`NewTabContainer()`, unit tested):
+the same size. The rules, in order (`NewTabContainer()`, unit tested). **Changed by #744** (see "A tab
+in a Space is in its profile" below): rules 3-6 became "the Space's container", and this list is kept
+for history only. Today's rules are 1 and 2 as here, then 3: an agent's page's tab stays in its
+partition; 4: a routed tab takes the routed Space's container; 5: every other tab (a page's, an
+extension's, any tab no page opened) takes the container of the Space it opens in; 7 as here.
+The rules as #318 had them:
 1. A tab with an opener (`window.open`, same BrowsingInstance): upstream.
 2. A URL that isn't a web page or the new tab page (chrome:// other than chrome://newtab,
    chrome-extension://, devtools://, isolated-app://): upstream, i.e. the default partition.
@@ -131,23 +136,23 @@ changes.
 | What's shared | Bookmarks, passwords, autofill, site permissions (content settings are per profile; Firefox shares them too), extensions, downloads, zoom. As in Firefox's containers. History is kept apart per profile since #474 (`space-history.md`): one history, each visit tagged with its profile. |
 | Notifications / push | Since #478: a page's own notifications (`new Notification()`) are allowed in a Space's profile. Since #530: a service worker's too (`registration.showNotification()`), routed to that profile's worker. Push stays refused there. See "Notifications (#478)" and "Service-worker notifications (#530)" below. Agent containers: all refused, as before. |
 | WebUSB / HID / Serial / Bluetooth | Upstream refuses them in non-default partitions. Kept (Brave keeps it too). |
-| Tab moved to another Space (menu, drag, Move To) | Keeps its partition, as in Zen. A WebContents can't change partition, and reopening would lose the page's state and form input. The colour line then shows it is in another container. |
+| Tab moved to another Space (menu, drag, Move To) | **Since #744:** reopened in place in the Space's container (below). Until #744 it kept its partition, as in Zen, and the colour line showed it. |
 | Tab dragged to another window | Same WebContents, same partition. |
 | Essentials | Each keeps the container it had when it was pinned. New Essentials made by Navigate (an extension's pinned tab) are left to upstream. Zen's `separate-essentials` (Essentials per container) is done in #479: see "Essentials per profile" below. |
 | Pinned tabs | Keep their container. Session restore and `koan.workspaces.list` (`StoredTab` keeps the session data with `koan.container`) restore them into it. |
 | Glance | From a page: the page's partition (C2 via the core, unchanged). |
-| Split view | "New Split" adds a tab through Navigate with no page behind it, so it opens in the Space's container. A split of existing tabs keeps each tab's. |
+| Split view | "New Split" adds a tab through Navigate with no page behind it, so it opens in the Space's container. A split moved or dropped into a Space of another profile reopens pane by pane (#744). |
 | Window sync | The Space's container syncs with its record. Synced pinned tabs and Essentials already copy their tab's container to the placeholder (`koan_window_sync_items.cc`). |
 | Session restore / restart | Saved user containers are on disk. Tabs restore into theirs (`SiteInstanceForRestoredTab`), and Space containers come back with the tabs' session data or the stored list. Storage-partition GC keeps the user's containers: `LoadSavedContainers()` loads them too, which is the C5 hook, unchanged. |
 | A start without session restore | Spaces come back from `koan.workspaces.list` with their container, and their empty tabs are healed into it. Startup pages and Essentials restored from Chromium's pinned list open in the default partition (`PinnedTabCodec` keeps no container). Documented. |
-| Extensions | Content scripts and webRequest run in container tabs as in any tab. `chrome.tabs.create` opens in the default partition (Zen's add-on rule). `chrome.cookies` sees only the default partition (upstream). Documented. |
+| Extensions | Content scripts and webRequest run in container tabs as in any tab. `chrome.tabs.create` opens in the Space's container since #744 (until then the default partition, Zen's add-on rule). `chrome.cookies` sees only the default partition (upstream). Documented. |
 | Downloads | Go through the container's network context, into the profile's one download list. |
 | Incognito | No Spaces, so no containers. No Profile row and no Set Profile. Containers are never made off the record. |
 | Deleting a Space | Its container and data stay, listed for reuse, as Zen leaves containers alone. Deleting a container (and its data) is in Settings (#477, "Managing profiles" below). |
 | Clear browsing data | Clears every user container too, for the same types and time range (#477, below). |
 | URL bar suggestions | Since #474, the history suggestions are the active Space's profile's (`space-history.md`); bookmarks are shared, as in Firefox. Typed URLs open as rule 6. |
 | Switch to Tab | Since #474, only tabs of the active Space's profile (`space-history.md`); off with Keep history apart for each profile, across containers as upstream and Firefox (`switchTabs.searchAllContainers`). Agent tabs stay hidden (existing hook). |
-| Space routing | Rules 3 and 5. The routed tab is created in the routed Space's container before routing moves it. |
+| Space routing | The routed tab is created in the routed Space's container before routing moves it; `window.open()`'s, which shares its opener's partition, reopens there (#744). |
 | Prerender / NoStatePrefetch / preconnect / search prefetch | Off in container tabs (C4, B10, and the search prefetch and browser-side preconnect hooks in `space-proxy.md`). Each would load or connect in the default partition, with its cookies and outside a Space's proxy. Accepted cost. |
 | Discard | The replacement is created in the old tab's partition (C3). |
 | chrome:// pages in a container Space | Open in the default partition (rule 2), except the new tab page. A URL typed into such a page then loads in the default partition. Accepted: settings pages are rare starting points. |
@@ -594,3 +599,88 @@ and Clear browsing data across profiles. Chromium 158 pristine, Zen 1.24b, Firef
   Default at once and the question counts its Essentials; its notifications close; visits a
   crash kept go at the next start (`PRE_PRE_`/`PRE_`/`CrashKeptVisitsGoAtTheNextStart`).
 - `scripts/tests/test_settings_shell.py`: the page's messages are the handler's.
+
+## A tab in a Space is in its profile (#744)
+
+Date: 2026-12-05. Users found tabs of one profile in Spaces of another: a tab kept its partition when
+it changed Space (Zen's rule above), and rule 3 then let its links open more tabs in that partition.
+The owner chose Arc's model for profiles (tracker #742): **a user's tab in a Space is always in that
+Space's profile.** Agent tabs and Essentials keep their own rules.
+
+### What upstream offers
+
+A WebContents can't change partition: its SiteInstances are fixed to it (`CreateForFixedStoragePartition`,
+E§1). So the only way to "move" a tab into another partition is a new WebContents. Upstream already
+swaps a tab's WebContents in place for a discard: `TabStripModel::DiscardWebContents(old, new)` keeps
+the `TabModel` (handle, index, selection, group, split, pinned) and emits `kReplaced`, which the
+lifecycle units, the session service, `TabDragController` and Koan's controllers (pinned tabs, glance,
+media, window sync, session titles) already handle. Window sync uses the same call for its placeholders.
+
+History can't be copied with `NavigationController::CopyStateFrom()`: `CloneWithoutSharing()` keeps
+each `FrameNavigationEntry`'s SiteInstance, i.e. the old partition, and a history navigation would use
+it. Session restore's way has none: `ContentSerializedNavigationBuilder::FromNavigationEntry()` then
+`ToNavigationEntries()` and `NavigationController::Restore(kRestored)`. The page state (scroll, form
+field values the renderer saved) comes along; the page reloads with the new partition's cookies.
+
+`BrowserView` puts a split's pages into its panes only when the active tab changes, so a replaced
+inactive pane of the split shown needs the active tab to change and come back.
+
+### Design
+
+- **The rule** (`containers::MustReopenInSpaceProfile()`, unit tested): reopen a tab of a Space whose
+  partition isn't the Space's container, unless it is an agent's tab or one an agent leases
+  (`IsAgentContents()`), on a page no container holds (rule 2: chrome://, extension pages), a
+  `window.open()` tab that hasn't asked for its first page (its opener may still write into it), or in
+  a deleted profile (its tabs are closing, #477). Window sync's placeholders are left too.
+- **The helper** (`koan::ReopenInSpaceProfile(tab, container)`, `koan_space_containers.cc`): a new
+  WebContents in the Space's container (as a discard makes one: hidden if the old one was, no renderer
+  until it loads, its last active time), the old history serialized in (or, for a page still on its
+  way to its first document, that URL loaded), Koan's per-tab session data copied but the container's
+  record (`containers::OnTabInserted()` writes the new one), then `DiscardWebContents()`. A shown tab
+  loads at once, a hidden one when it is shown. The session data is written again a task later (the
+  session learns of the new tab id in the replace's notifications), the old WebContents is deleted
+  a task later. `KoanWorkspaceController::ReopenTabInSpaceProfile(tab)` calls it with the tab's
+  Space's container.
+- **The paths.** Move To (`MoveTabsToSpace()`), Space routing (`RouteTab()`), the quick window's Move
+  to Space and Set Profile (`SetSpaceContainer()`) reopen at once. A drop (`MoveDraggedTabsToSpace()`,
+  `SplitByDrag()`) reopens in a task of its own, never inside the drag's callbacks. Everything else
+  (folders moved or dropped, pinned tabs regrouped, window sync, a tab dragged in from another window,
+  the launch's tabs merged into a restored Space, upstream's group API) is caught by
+  `MatchTabsToSpaceProfiles()` in every `Update()`: not while a session restore runs (it ends with an
+  update) and not while tabs are dragged (it tries again 250 ms later). A `window.open()` tab left
+  alone until its first page schedules an update when it changes (`OnTabChangedAt()`).
+- **New tabs** (`NewTabContainer()`): a page's tab takes the Space's container (rule 3 can no longer
+  leak a partition into a Space), an extension's too (Zen's add-on rule went: it would only be
+  reopened). The Space of a page's tab is its source tab's, or the active one for an Essential's page.
+- **Set Profile** (`ChangeSpaceProfile()`, the Space menu): asks first with Koan's small question
+  dialog (as Delete Space) when a tab would lose more than its place (`HoldsPageState()`: Memory
+  Saver's form interactions, user edits, audio, picture-in-picture, captures, device connections,
+  DevTools). Window sync's other windows follow through their own update without asking. Deleting a
+  profile sends its Spaces to Default with `SpaceTabs::kKeep`: its tabs close next, as before.
+- **Folder > Convert to Space** gives the new Space the folder's Space's profile, so nothing reopens.
+- **Deleting a Space** closes its tabs (Zen); none moves into another Space, so nothing to reopen.
+- **The colour line** stays for Essentials, and shows on a Space's tab only where the rule leaves one
+  in another profile (a chrome:// page) or for the moment before a dropped tab reopens.
+
+### Costs and decisions
+
+- A moved tab reloads (it can't keep its document: another partition is another process). Form
+  input the renderer saved in the page state comes back on reload where the site allows it; Set
+  Profile asks first when a tab holds state.
+- A routed `window.open()` tab loses `window.opener`, and a POST that was on its way isn't sent again
+  (the reopened tab shows the history it had).
+- Tab ids change for extensions (`tabs.onReplaced`, as a discard), and the tab's sessionStorage stays
+  behind (it is per partition).
+- A session from before #744 with a tab in another profile than its Space's is brought in line by the
+  first update after the restore (the tab isn't loaded yet then, so nothing is lost).
+
+### Tests
+
+`SpaceTabProfileTest` and `NewTabContainerTest` (koan_unittests); `KoanSpaceProfileTabsBrowserTest`:
+Move To (back/forward and the cookies), a drop, a split moved whole, split by drag, routing (a link
+and `window.open()`), an Essential's link, Set Profile in place (index, selection, pinned, folder,
+split, history), Set Profile's question, Delete Space, folders, any other path (upstream's group API;
+chrome:// stays), and a restart (`PRE_`). Updated for the rule: `KoanSpaceContainersBrowserTest.
+{PagesAndMovedTabsTakeTheSpacesProfile,SetProfileReopensTheSpacesTabs}`, `KoanSpaceExtensionsBrowserTest.
+OffInAProfileOnlyThere`, `KoanSpaceHistoryBrowserTest.SwitchToTabStaysInProfile`,
+`KoanEssentialsProfilesBrowserTest` (the Essentials limit).

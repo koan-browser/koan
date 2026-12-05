@@ -123,7 +123,7 @@ class KoanWorkspaceController : public TabStripModelObserver,
     // An emoji, or empty.
     std::u16string icon;
     SpaceTheme theme;
-    // Zen's profile (container) for the Space's new tabs (#318): one of the
+    // Zen's profile (container) of the Space's tabs (#318, #744): one of the
     // user's containers, Serialize()d (koan/browser/containers/
     // koan_user_containers.h), or empty for none, the default partition.
     std::string container;
@@ -275,12 +275,33 @@ class KoanWorkspaceController : public TabStripModelObserver,
   void SetSpaceIcon(const tab_groups::TabGroupId& space,
                     const std::u16string& icon);
   SpaceTheme GetSpaceTheme(const tab_groups::TabGroupId& space) const;
-  // Zen's Set Profile (#318): the container the Space's new tabs open in
-  // (SpaceData::container; empty for none). The tabs it has keep theirs, as
-  // in Zen; its empty tab follows at once (MatchEmptyTabsToSpaceContainers()).
+  // Zen's Set Profile (#318): the container the Space's tabs are in
+  // (SpaceData::container; empty for none). A tab in a Space is in its
+  // profile (Arc's, #744): the Space's tabs reopen in the new one at once
+  // (ReopenTabInSpaceProfile()), its empty tab too
+  // (MatchEmptyTabsToSpaceContainers()). With kKeep only the empty tab
+  // follows: the profile is being deleted, and its tabs close next (#477).
+  enum class SpaceTabs { kReopen, kKeep };
   std::string GetSpaceContainer(const tab_groups::TabGroupId& space) const;
   void SetSpaceContainer(const tab_groups::TabGroupId& space,
-                         const std::string& container);
+                         const std::string& container,
+                         SpaceTabs tabs = SpaceTabs::kReopen);
+  // The Space menu's Set Profile: SetSpaceContainer(), after asking first
+  // when a tab of the Space would lose what a reload loses
+  // (CountTabsLosingState()).
+  void ChangeSpaceProfile(const tab_groups::TabGroupId& space,
+                          const std::string& container);
+  // The tabs of `space` that reopening in `container` would cost more than
+  // their place in their page: unsaved form input or edits, media playing, a
+  // capture or a device connection, DevTools (koan::HoldsPageState()).
+  int CountTabsLosingState(const tab_groups::TabGroupId& space,
+                           const std::string& container) const;
+  // Reopens `tab` in its Space's profile if it is in another
+  // (koan::ReopenInSpaceProfile(), koan_space_containers.h): what every path
+  // that puts a tab into a Space ends with (routing, Move To, a drop, a
+  // split, the quick window, ...). Returns whether it did. Not from inside a
+  // tab strip's notifications or a tab drag's callbacks.
+  bool ReopenTabInSpaceProfile(tabs::TabInterface* tab);
   // The real profile the Space uses (#749, SpaceData::profile; empty for
   // Default). Setting one (with kKoanRealProfiles on: the Set Profile menu)
   // takes the Space out of its container. Its tabs opening in the profile
@@ -324,12 +345,16 @@ class KoanWorkspaceController : public TabStripModelObserver,
   // Library's Spaces, like Zen's).
   void MoveSpace(const tab_groups::TabGroupId& space, int to);
   // Moves the tabs to `space` and shows it on the last of them (Zen's "Move
-  // To" in the tab context menu).
+  // To" in the tab context menu). Tabs of another profile reopen in the
+  // Space's (#744): at once, or with kSoon by the next update, once no tab
+  // drag runs (a drop: never inside a tab drag's callbacks).
+  enum class ReopenTabs { kNow, kSoon };
   void MoveTabsToSpace(const std::vector<tabs::TabInterface*>& tabs,
-                       const tab_groups::TabGroupId& space);
+                       const tab_groups::TabGroupId& space,
+                       ReopenTabs reopen = ReopenTabs::kNow);
   // The same for the tabs of a tab drag dropped in `space` (Zen's drag
   // across Spaces, koan_tab_drag.h): they stay the selection, with the last
-  // one active.
+  // one active. They reopen with kSoon.
   void MoveDraggedTabsToSpace(const std::vector<tabs::TabInterface*>& tabs,
                               const tab_groups::TabGroupId& space);
 
@@ -548,6 +573,14 @@ class KoanWorkspaceController : public TabStripModelObserver,
   // replaced by a new one in the right partition, at its place and with its
   // selection.
   void MatchEmptyTabsToSpaceContainers();
+  // Every other tab of a Space is in the Space's profile too (#744): one that
+  // isn't, however it got there (a drop, window sync, a folder or pinned tab
+  // regrouped, a tab from another window, the launch's tabs merged into a
+  // restored Space), reopens in it (ReopenTabInSpaceProfile()). Not while a
+  // session restore runs or tabs are dragged: once the drag is over.
+  void MatchTabsToSpaceProfiles();
+  // Reopens the tabs that are still there, each in its Space's profile.
+  void ReopenTabsInSpaceProfiles(const std::vector<tabs::TabHandle>& tabs);
   // Zen's container-specific Essentials (#479), in
   // koan_essentials_profiles.cc. UpdateEssentialsProfiles() works out which
   // profile's Essentials the grid shows (the active Space's) and lays the

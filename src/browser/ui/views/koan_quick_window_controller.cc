@@ -35,6 +35,7 @@
 #include "chrome/common/webui_url_constants.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_group.h"
+#include "components/tabs/public/tab_interface.h"
 #include "components/vector_icons/vector_icons.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
@@ -701,13 +702,18 @@ void KoanQuickWindowController::MoveToSpace(
   }
   // As upstream's ConvertPopupToTabbedBrowser(): the page itself moves (a
   // TabModel can't move between window types, so its tab is made anew), so
-  // it neither reloads nor loses its state. It keeps its partition (#318):
-  // in a Space with another profile its colour line shows, as for any moved
-  // tab. This window closes once its tab strip is empty.
+  // it neither reloads nor loses its state, unless the Space has another
+  // profile: there it reopens in the Space's (#744). This window closes once
+  // its tab strip is empty.
   std::unique_ptr<content::WebContents> contents =
       from->DetachWebContentsAtForInsertion(from->active_index());
+  content::WebContents* raw_contents = contents.get();
   to->InsertWebContentsAt(index, std::move(contents), AddTabTypes::ADD_ACTIVE,
                           space);
+  if (spaces && space) {
+    spaces->ReopenTabInSpaceProfile(
+        tabs::TabInterface::MaybeGetFromContents(raw_contents));
+  }
   home->GetWindow()->Show();
   home->GetWindow()->Activate();
 }

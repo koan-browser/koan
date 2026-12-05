@@ -4,27 +4,45 @@
 
 #include "koan/browser/ui/views/koan_space_containers.h"
 
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
+#include "base/functional/bind.h"
+#include "base/memory/weak_ptr.h"
+#include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_change_type.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/webui_url_constants.h"
+#include "components/sessions/content/content_serialized_navigation_builder.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/restore_type.h"
 #include "content/public/browser/security_principal.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition_config.h"
+#include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
-#include "extensions/common/constants.h"
 #include "koan/browser/containers/koan_container_partition.h"
+#include "koan/browser/containers/koan_containers.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_switch_to_tab.h"
+#include "koan/browser/ui/views/koan_session_data.h"
+#include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_space_routing.h"
 #include "koan/browser/ui/views/koan_spaces.h"
+#include "koan/browser/ui/views/koan_window_sync.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "ui/base/page_transition_types.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
@@ -43,19 +61,28 @@ bool IsContainerUrl(const GURL& url) {
          url == GURL(chrome::kChromeUINewTabURL);
 }
 
-// The container of the Space `contents` is a tab of, in its own window;
-// empty for none.
-std::string ContainerOfTabSpace(content::WebContents* contents) {
-  tabs::TabInterface* tab =
-      contents ? tabs::TabInterface::MaybeGetFromContents(contents) : nullptr;
-  BrowserWindowInterface* browser =
-      tab ? tab->GetBrowserWindowInterface() : nullptr;
-  KoanWorkspaceController* spaces =
-      browser
-          ? KoanWorkspaceController::FromTabStrip(browser->GetTabStripModel())
-          : nullptr;
-  return spaces && tab->GetGroup() ? spaces->GetSpaceContainer(*tab->GetGroup())
-                                   : std::string();
+// Whether `navigation` has committed a page (or has restored ones): not
+// only the initial blank entry a new tab starts with.
+bool HasPages(content::NavigationController& navigation) {
+  const content::NavigationEntry* entry = navigation.GetLastCommittedEntry();
+  return entry && !entry->IsInitialEntry();
+}
+
+// Writes `contents`' Koan data to the session again: the session learns of
+// the new tab in the replace's notifications, after the data was set.
+void RewriteSessionDataSoon(content::WebContents* contents) {
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<content::WebContents> contents) {
+            if (!contents) {
+              return;
+            }
+            for (auto& [key, data] : GetTabSessionData(contents.get())) {
+              SetTabSessionData(contents.get(), key, data);
+            }
+          },
+          contents->GetWeakPtr()));
 }
 
 // The profile of `window`, for Switch to Tab: its active Space's container,
@@ -114,20 +141,15 @@ scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
   containers::NewTabFacts facts{.has_opener = params.opener != nullptr,
                                 .container_url = IsContainerUrl(url)};
   // The Space the tab opens in: the one asked for, else a page's tab goes
-  // next to its page, any other in the active Space (PlaceUnindexedTab()).
+  // next to its page (an Essential's to the active Space), any other in the
+  // active Space (PlaceUnindexedTab()).
   std::optional<tab_groups::TabGroupId> space = spaces->GetActiveSpace();
   if (source) {
     facts.from_page = true;
-    if (const std::optional<containers::ContainerId> container =
-            containers::ContainerFromPartitionConfig(
-                source->GetSecurityPrincipal().GetStoragePartitionConfig())) {
-      facts.source_container = containers::Serialize(*container);
-    }
     facts.from_agent =
         containers::IsAgentTab(params.source_contents) ||
         containers::IsAgentPartition(
             source->GetSecurityPrincipal().GetStoragePartitionConfig());
-    facts.source_space_container = ContainerOfTabSpace(params.source_contents);
     tabs::TabInterface* source_tab =
         params.source_contents
             ? tabs::TabInterface::MaybeGetFromContents(params.source_contents)
@@ -135,11 +157,11 @@ scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
     if (source_tab &&
         source_tab->GetBrowserWindowInterface() == params.browser) {
       space = source_tab->GetGroup();
+      // An Essential's page's tab goes to the active Space.
+      if (!space) {
+        space = spaces->GetActiveSpace();
+      }
     }
-  } else {
-    facts.from_extension =
-        params.initiator_origin &&
-        params.initiator_origin->scheme() == extensions::kExtensionScheme;
   }
   if (params.group) {
     space = params.group;
@@ -171,6 +193,143 @@ scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
   }
   return containers::CreateSiteInstance(
       profile, *id, url.SchemeIsHTTPOrHTTPS() ? url : GURL());
+}
+
+bool MustReopenInSpaceProfile(tabs::TabInterface* tab,
+                              const std::string& space_container) {
+  content::WebContents* contents = tab ? tab->GetContents() : nullptr;
+  // (Its page comes from another window, which has the tab in its Space's
+  // profile; a reopen would lose what the placeholder is.)
+  if (!contents || IsWindowSyncPlaceholder(contents)) {
+    return false;
+  }
+  const std::optional<containers::ContainerId> container =
+      containers::ContainerOf(contents);
+  // (Most tabs: in their Space's profile.)
+  if ((container ? containers::Serialize(*container) : std::string()) ==
+      space_container) {
+    return false;
+  }
+  content::NavigationController& navigation = contents->GetController();
+  containers::SpaceTabFacts facts{
+      .agent =
+          containers::IsAgentContents(contents) ||
+          (container && container->kind == containers::ContainerKind::kAgent),
+      .container_url = IsContainerUrl(contents->GetVisibleURL()),
+      .opener_waiting = contents->HasOpener() && !HasPages(navigation) &&
+                        !navigation.GetPendingEntry(),
+      .space_container = space_container};
+  if (container) {
+    facts.tab_container = containers::Serialize(*container);
+    facts.deleted_profile =
+        container->kind == containers::ContainerKind::kUser &&
+        SpaceContainerIfListed(
+            Profile::FromBrowserContext(contents->GetBrowserContext()),
+            facts.tab_container)
+            .empty();
+  }
+  return containers::MustReopenInSpaceProfile(facts);
+}
+
+bool ReopenInSpaceProfile(tabs::TabInterface* tab,
+                          const std::string& space_container) {
+  if (!MustReopenInSpaceProfile(tab, space_container) ||
+      !tab->GetBrowserWindowInterface()) {
+    return false;
+  }
+  TabStripModel* model = tab->GetBrowserWindowInterface()->GetTabStripModel();
+  content::WebContents* old_contents = tab->GetContents();
+  if (model->closing_all() ||
+      model->GetIndexOfTab(tab) == TabStripModel::kNoTab) {
+    return false;
+  }
+  Profile* profile =
+      Profile::FromBrowserContext(old_contents->GetBrowserContext());
+  content::NavigationController& old_navigation = old_contents->GetController();
+  // A new document on its way: where the reopened tab goes.
+  content::NavigationEntry* pending = old_navigation.GetPendingEntry();
+  const bool goes_to_pending = pending &&
+                               old_navigation.GetPendingEntryIndex() == -1 &&
+                               !pending->GetHasPostData();
+  const GURL url =
+      goes_to_pending ? pending->GetURL() : old_contents->GetVisibleURL();
+
+  const std::optional<containers::ContainerId> container =
+      containers::SpaceContainerFromString(space_container);
+  content::WebContents::CreateParams params(
+      profile, container ? containers::CreateSiteInstance(
+                               profile, *container,
+                               url.SchemeIsHTTPOrHTTPS() ? url : GURL())
+                         : nullptr);
+  // As a discard makes its tab's (TabLifecycleUnit::FinishDiscard()).
+  params.initially_hidden =
+      old_contents->GetVisibility() == content::Visibility::HIDDEN;
+  params.desired_renderer_state =
+      content::WebContents::CreateParams::kNoRendererProcess;
+  params.last_active_time = old_contents->GetLastActiveTime();
+  params.last_active_time_ticks = old_contents->GetLastActiveTimeTicks();
+  std::unique_ptr<content::WebContents> contents =
+      content::WebContents::Create(params);
+
+  // Its pages, as a session restore brings them back: serialized, so that no
+  // entry keeps a SiteInstance (and so the partition) of the old profile.
+  if (HasPages(old_navigation)) {
+    std::vector<sessions::SerializedNavigationEntry> navigations;
+    for (int i = 0; i < old_navigation.GetEntryCount(); ++i) {
+      navigations.push_back(
+          sessions::ContentSerializedNavigationBuilder::FromNavigationEntry(
+              i, old_navigation.GetEntryAtIndex(i)));
+    }
+    std::vector<std::unique_ptr<content::NavigationEntry>> entries =
+        sessions::ContentSerializedNavigationBuilder::ToNavigationEntries(
+            navigations, profile);
+    contents->GetController().Restore(
+        old_navigation.GetLastCommittedEntryIndex(),
+        content::RestoreType::kRestored, &entries);
+  }
+  if ((goes_to_pending || !HasPages(old_navigation)) && url.is_valid() &&
+      !url.is_empty()) {
+    content::NavigationController::LoadURLParams load(url);
+    if (goes_to_pending) {
+      load.referrer = pending->GetReferrer();
+      load.transition_type = pending->GetTransitionType();
+    } else {
+      load.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+    }
+    contents->GetController().LoadURLWithParams(load);
+  }
+  // Koan's data (the Space's, the empty tab's mark, pinned, window sync's
+  // item); the container's record is the new one's (OnTabInserted()).
+  for (const auto& [key, data] : GetTabSessionData(old_contents)) {
+    if (key != containers::kContainerSessionKey) {
+      SetTabSessionData(contents.get(), key, data);
+    }
+  }
+
+  content::WebContents* raw_contents = contents.get();
+  std::unique_ptr<content::WebContents> replaced =
+      model->DiscardWebContents(old_contents, std::move(contents));
+  containers::OnTabInserted(raw_contents);
+  RewriteSessionDataSoon(raw_contents);
+  // Shown: it loads now (a hidden one does when it is shown).
+  if (raw_contents->GetVisibility() != content::Visibility::HIDDEN ||
+      model->GetActiveTab() == tab) {
+    raw_contents->GetController().LoadIfNecessary();
+  }
+  model->NotifyTabChanged(tab, TabChangeType::kAll);
+  // The other pane of the split shown: upstream puts a split's pages in its
+  // panes again only when the active tab changes
+  // (BrowserView::OnActiveTabChanged(), which a replaced active tab gets).
+  if (tabs::TabInterface* active = model->GetActiveTab();
+      active && active != tab && tab->IsSplit() &&
+      active->GetSplit() == tab->GetSplit()) {
+    model->ActivateTabAt(model->GetIndexOfTab(tab));
+    model->ActivateTabAt(model->GetIndexOfTab(active));
+  }
+  // After whatever the replace's notifications posted for it.
+  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
+      FROM_HERE, std::move(replaced));
+  return true;
 }
 
 }  // namespace koan

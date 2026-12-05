@@ -745,6 +745,11 @@ void KoanFolderController::ConvertToSpace(int id) {
   KeepSpace(folder->space, tab_list, /*closing=*/false);
   folder = GetMutableFolder(id);
   const std::u16string name = folder->name;
+  // The new Space has the profile of the folder's (as Zen's new Space takes
+  // the selected tab's container): its tabs stay in theirs (#744).
+  const std::string container =
+      folder->space ? workspaces->GetSpaceContainer(*folder->space)
+                    : std::string();
   // The folder's tabs become the new Space's loose tabs; its subfolders
   // stay folders, at the top level of the new Space.
   const std::vector<int> subfolders = GetSubfolders(id);
@@ -755,8 +760,8 @@ void KoanFolderController::ConvertToSpace(int id) {
   }
   const tab_groups::TabGroupId space = [&] {
     base::AutoReset<bool> busy(&normalizing_, true);
-    return workspaces->CreateSpaceFromTabs(SortedIndices(model, tab_list),
-                                           {.name = name});
+    return workspaces->CreateSpaceFromTabs(
+        SortedIndices(model, tab_list), {.name = name, .container = container});
   }();
   for (int child : subfolders) {
     SetSpace(child, space);

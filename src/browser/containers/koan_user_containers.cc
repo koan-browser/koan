@@ -227,27 +227,22 @@ std::optional<std::string> NewTabContainer(const NewTabFacts& facts) {
   if (facts.has_opener || !facts.container_url) {
     return std::nullopt;
   }
-  // 3: a page's tab keeps the page's partition, unless a route sends it from
-  // a tab in its own Space's container to another Space (Zen's
-  // shouldUseRouteContainer()). An agent's tabs stay the agent's.
-  if (facts.from_page) {
-    if (!facts.from_agent && facts.route_container &&
-        facts.source_container == facts.source_space_container) {
-      return facts.route_container;
-    }
+  // 3: an agent's page's tab stays the agent's (its partition).
+  if (facts.from_page && facts.from_agent) {
     return std::nullopt;
   }
-  // 5: a routed tab takes its Space's container (before Zen's add-on rule,
-  // as Zen's routing runs first).
+  // 4: a routed tab takes the container of the Space it goes to.
   if (facts.route_container) {
     return facts.route_container;
   }
-  // 4: an extension's tab with no page behind it stays in the default.
-  if (facts.from_extension) {
-    return std::nullopt;
-  }
-  // 6: every other tab no page opened takes the container of its Space.
+  // 5: every other tab, a page's, an extension's and those no page opened,
+  // takes the container of its Space.
   return facts.space_container;
+}
+
+bool MustReopenInSpaceProfile(const SpaceTabFacts& facts) {
+  return !facts.agent && facts.container_url && !facts.opener_waiting &&
+         !facts.deleted_profile && facts.tab_container != facts.space_container;
 }
 
 bool ShowsContainerLine(const std::optional<ContainerId>& tab_container,
