@@ -416,8 +416,9 @@ private key or a `.p12`, or paste one into a log, an issue or a pull request.
 
 A develop nightly (`macos.yml`, `linux.yml`) is something an installed
 nightly can update itself to, on the nightly channel that the app's
-**Releases / Nightly** switch picks (#764; the app side). This section is
-the CI side (#763).
+**Releases / Nightly** switch picks (Settings > Look and Feel > Updates >
+Update channel, #764; docs/USAGE.md, "Updates"). This section is the CI
+side (#763).
 
 **What a signed nightly is.**
 
@@ -446,9 +447,12 @@ the CI side (#763).
 - **The Mac app** is signed with a certificate of its own, "Koan Nightly
   Signing" (self-signed like the release one; its SHA-1 is
   `scripts/ci/codesign_identity_nightly.txt`), so the keychain keeps
-  trusting Koan from one nightly to the next. The installer is to pin it
-  the way it pins the release certificate (`codesign -R '=certificate leaf
-  = H"<SHA-1>"'`), and only for nightly-channel updates (#764).
+  trusting Koan from one nightly to the next. The installer pins it the
+  way it pins the release certificate (`codesign -R '=certificate leaf
+  = H"<SHA-1>"'`), and only for a nightly (#764): the build reads the
+  SHA-1 from that file (`src/browser/updates/public_key_header.py`), and
+  the helper picks the certificate by the version it swaps in. Without the
+  file (and the nightly update key) a build has no nightly channel.
 - **The update manifest:** `koan-update.json` next to the file, in the
   rolling pre-release: `releases/download/nightly/koan-update.json`
   (`mac-arm64`) and `releases/download/nightly-linux/koan-update.json`
@@ -483,16 +487,17 @@ the CI side (#763).
   nightly's `.flatpak` is made from that commit, with the nightly repository
   as its origin.
 
-- **Until the app's switch lands (#764)**, a nightly's version only
-  matters to the release channel, which every build follows today: a
-  nightly is offered the release it comes before (`VERSION`) once that is
-  out, and the Mac installs it, as the release's own certificate passes the
-  installer's check. That release has everything the nightly had (bump
-  `VERSION` right after tagging).
+- **In the app (#764)** a nightly build follows the Nightly channel by
+  default, and a release build the Releases channel; either can switch.
+  On Releases a nightly is offered the first release newer than it (the
+  one it comes before, `VERSION`, once that is out; bump `VERSION` right
+  after tagging), never an older one. Builds before #764 follow the
+  release channel only.
 
 **Moving between channels on Linux.** From inside the sandbox the portal
 only updates the installed ref from its own origin, so a move is one
-command, which the app is to show (#764). Flatpak keeps each remote's key to
+command, which the app shows (#764: under Settings' Update channel, on
+the About page, and in "Update Available!"). Flatpak keeps each remote's key to
 itself, and refuses a commit older than the installed one:
 
 ```sh
@@ -510,8 +515,8 @@ keeps the installed app's origin remote, points it at the bundle's
 repository and adds the bundle's key to the one it had, so that remote ends
 up trusting both keys. The files are for a first install, and
 `flatpak install --reinstall` of a release's file over a nightly is only
-the fallback the release channel had before (#764 replaces it with the
-commands above). A `.flatpakref` can't move an installed Koan either
+the fallback the release channel had before (#764 shows the commands above
+for a move instead). A `.flatpakref` can't move an installed Koan either
 (`--reinstall` stops at "already installed").
 
 **How it is published.** In each nightly workflow, after the build:
