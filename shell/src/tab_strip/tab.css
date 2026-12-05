@@ -107,15 +107,41 @@ cr-icon {
 }
 
 /* A tab in a group sits under its header, marked by the group's colour. */
-:host([group-color="grey"]) { --tab-group-color: var(--koan-group-grey); }
-:host([group-color="blue"]) { --tab-group-color: var(--koan-group-blue); }
-:host([group-color="red"]) { --tab-group-color: var(--koan-group-red); }
-:host([group-color="pink"]) { --tab-group-color: var(--koan-group-pink); }
-:host([group-color="green"]) { --tab-group-color: var(--koan-group-green); }
-:host([group-color="yellow"]) { --tab-group-color: var(--koan-group-yellow); }
-:host([group-color="purple"]) { --tab-group-color: var(--koan-group-purple); }
-:host([group-color="cyan"]) { --tab-group-color: var(--koan-group-cyan); }
-:host([group-color="orange"]) { --tab-group-color: var(--koan-group-orange); }
+:host([group-color='grey']) {
+  --tab-group-color: var(--koan-group-grey);
+}
+
+:host([group-color='blue']) {
+  --tab-group-color: var(--koan-group-blue);
+}
+
+:host([group-color='red']) {
+  --tab-group-color: var(--koan-group-red);
+}
+
+:host([group-color='pink']) {
+  --tab-group-color: var(--koan-group-pink);
+}
+
+:host([group-color='green']) {
+  --tab-group-color: var(--koan-group-green);
+}
+
+:host([group-color='yellow']) {
+  --tab-group-color: var(--koan-group-yellow);
+}
+
+:host([group-color='purple']) {
+  --tab-group-color: var(--koan-group-purple);
+}
+
+:host([group-color='cyan']) {
+  --tab-group-color: var(--koan-group-cyan);
+}
+
+:host([group-color='orange']) {
+  --tab-group-color: var(--koan-group-orange);
+}
 
 :host([in-group]) .tab {
   margin-inline-start: 12px;

@@ -18,6 +18,9 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
 
 import {ColorChangeUpdater} from '//resources/cr_components/color_change_listener/colors_css_updater.js';
 import {assert, assertNotReachedCase} from '//resources/js/assert.js';
+// TODO(koan): shell events and commands move to Mojo with the core API
+// (shell/AGENTS.md); today they ride WebUIMessageHandler.
+// eslint-disable-next-line no-restricted-imports
 import {addWebUiListener} from '//resources/js/cr.js';
 import {loadTimeData} from '//resources/js/load_time_data.js';
 import type {Tab as TabData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
@@ -386,9 +389,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
       if (shell) {
         this.runShellCommand_(id);
       } else {
+        // eslint-disable-next-line no-restricted-properties
         chrome.send('koanRunCommand', [id]);
       }
     });
+    // eslint-disable-next-line no-restricted-properties
     chrome.send('koanShellReady');
   }
 
@@ -460,18 +465,18 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.peek_ = false;
   }
 
-  protected onHotZoneEnter_() {
+  protected onHotZoneMouseenter_() {
     clearTimeout(this.peekTimer_);
     this.peek_ = true;
   }
 
-  protected onSidebarEnter_() {
+  protected onSidebarMouseenter_() {
     clearTimeout(this.peekTimer_);
   }
 
   // A short delay, so the sidebar doesn't snap away when the pointer brushes
   // past its edge.
-  protected onSidebarLeave_() {
+  protected onSidebarMouseleave_() {
     // Stay out while the URL bar is being typed in.
     if (!this.compact_ || this.$.address.matches(':focus-within')) {
       return;

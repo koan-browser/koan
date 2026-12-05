@@ -1,0 +1,14 @@
+diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
+index 0ec9775ff5ef527bd330ebadd0bb57a8e6daef0e..64def4be54cd3bd8270cb0fc28a61ab13a028f33 100644
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -907,7 +907,8 @@
+     "META": {"sizes": {"includes": [10]}},
+     "includes": [5230],
+   },
+-  "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/webui_browser/resources.grd": {
++  # Koan: its shell (//koan/shell) replaces webui_browser, same ids.
++  "<(SHARED_INTERMEDIATE_DIR)/koan/shell/resources.grd": {
+     "META": {"sizes": {"includes": [80]}},
+     "includes": [5250],
+   },

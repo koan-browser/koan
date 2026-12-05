@@ -29,7 +29,7 @@ import type {TabStripItem} from './items.js';
 import type {TabElement} from './tab.js';
 import {TabDragDelegate} from './tab_drag_delegate.js';
 import {TabTree} from './tab_tree.js';
-import type {Row} from './tab_tree.js';
+import type {Row, TabRow} from './tab_tree.js';
 import type {TabDragHost} from './tab_drag_host.js';
 import {getCss} from './tab_strip.css.js';
 import {getHtml} from './tab_strip.html.js';
@@ -46,11 +46,11 @@ export function urlString(url: unknown): string {
 }
 
 function mergeMasked(
-    old: Tab, change: Tab, mask: {[field: string]: boolean}): Tab {
+    old: Tab, change: Tab, mask: object): Tab {
   const merged = {...old} as unknown as {[field: string]: unknown};
   const source = change as unknown as {[field: string]: unknown};
-  for (const field of Object.keys(mask)) {
-    if (mask[field]) {
+  for (const [field, set] of Object.entries(mask)) {
+    if (set) {
       merged[field] = source[field];
     }
   }
@@ -196,6 +196,19 @@ export class TabStripElement extends CrLitElement implements
 
   // Last, Invert, Play: rows that moved slide from where they were, on the
   // compositor (transform only).
+  override willUpdate(changedProperties: PropertyValues<this>) {
+    super.willUpdate(changedProperties);
+
+    if (changedProperties.has('activeTab_' as keyof TabStripElement)) {
+      this.syncTabActiveStates_();
+    }
+  }
+
+  protected override firstUpdated(changedProperties: PropertyValues<this>) {
+    super.firstUpdated(changedProperties);
+    this.registerDropTarget_();
+  }
+
   override updated(changedProperties: PropertyValues<this>) {
     super.updated(changedProperties);
     if (!changedProperties.has('items_' as keyof TabStripElement) ||
@@ -225,19 +238,6 @@ export class TabStripElement extends CrLitElement implements
           {duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)'});
     }
     this.firstTops_.clear();
-  }
-
-  override willUpdate(changedProperties: PropertyValues<this>) {
-    super.willUpdate(changedProperties);
-
-    if (changedProperties.has('activeTab_' as keyof TabStripElement)) {
-      this.syncTabActiveStates_();
-    }
-  }
-
-  protected override firstUpdated(changedProperties: PropertyValues<this>) {
-    super.firstUpdated(changedProperties);
-    this.registerDropTarget_();
   }
 
   private async registerDropTarget_() {
@@ -391,7 +391,7 @@ export class TabStripElement extends CrLitElement implements
 
   // Only the fields the change's mask marks are new; the rest keep what the
   // tab had.
-  private updateTab(change: Tab, mask?: {[field: string]: boolean}) {
+  private updateTab(change: Tab, mask?: object) {
     const old = this.tree_?.tab(change.id);
     const updated = !!old;
     const tab: Tab = old && mask ? mergeMasked(old, change, mask) : change;
@@ -451,6 +451,16 @@ export class TabStripElement extends CrLitElement implements
       }
     }
     this.setItems_(rows);
+  }
+
+  // Pinned tabs sit in the grid above the list; everything else in the list.
+  protected pinnedRows_(): TabRow[] {
+    return this.items_.filter(
+        (r): r is TabRow => r.type === 'tab' && r.pinned);
+  }
+
+  protected listRows_(): Row[] {
+    return this.items_.filter(r => !(r.type === 'tab' && r.pinned));
   }
 
   protected isLeaving_(id: string): boolean {

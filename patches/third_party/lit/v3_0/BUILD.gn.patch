@@ -1,0 +1,12 @@
+diff --git a/third_party/lit/v3_0/BUILD.gn b/third_party/lit/v3_0/BUILD.gn
+index b44022ebd3214d3206ae38130031c548897ad49a..f24804b222ccbc5ed5ec8e70d7fe362672b6956f 100644
+--- a/third_party/lit/v3_0/BUILD.gn
++++ b/third_party/lit/v3_0/BUILD.gn
+@@ -137,6 +137,7 @@ ts_library("build_ts") {
+     "//chrome/browser/resources/whats_new:build_ts",
+     "//chrome/browser/ttc/resources:build_ts",
+     "//chrome/test/data/pdf:build_ts",
++    "//koan/shell:build_ts",
+     "//chrome/test/data/webui/actor_overlay:build_ts",
+     "//chrome/test/data/webui/app_home:build_ts",
+     "//chrome/test/data/webui/app_settings:build_ts",

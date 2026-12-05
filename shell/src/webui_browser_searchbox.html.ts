@@ -65,8 +65,8 @@ export function getHtml(this: WebuiBrowserSearchboxElement) {
           @click="${this.onCommandClick_}">
         <cr-icon class="command-icon" icon="${scored.command.icon}"></cr-icon>
         <span class="command-label">${
-          [...scored.command.label].map((ch, i) => scored.matched.includes(i) ?
-              html`<b>${ch}</b>` : ch)}</span>
+          [...scored.command.label].map((ch, i) => html`${
+              scored.matched.includes(i) ? html`<b>${ch}</b>` : html`${ch}`}`)}</span>
         <span class="command-shortcut">${this.commandShortcut_(scored)}</span>
       </div>
     `)}

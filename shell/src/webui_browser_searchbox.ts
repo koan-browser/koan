@@ -15,10 +15,14 @@ import {WebUiListenerMixinLit} from '//resources/cr_elements/web_ui_listener_mix
 import {loadTimeData} from '//resources/js/load_time_data.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
+import '//resources/cr_elements/cr_icon/cr_icon.js';
+
 import type {AutocompleteResult, InputKeywordModel, PageCallbackRouter, PageHandlerInterface} from '//resources/mojo/components/omnibox/browser/searchbox.mojom-webui.js';
 import {SelectionLineState} from '//resources/mojo/components/omnibox/browser/searchbox.mojom-webui.js';
 import {mojoTimeTicks} from '//resources/cr_components/searchbox/utils.js';
 
+// TODO(koan): commands move to Mojo with the core API (shell/AGENTS.md).
+// eslint-disable-next-line no-restricted-imports
 import {sendWithPromise} from '//resources/js/cr.js';
 
 import type {ScoredCommand} from './omnibox_commands.js';
@@ -399,7 +403,7 @@ export class WebuiBrowserSearchboxElement extends
   }
 
   private refreshCommandStates_() {
-    sendWithPromise('koanCommandStates')
+    sendWithPromise<Record<string, boolean>>('koanCommandStates')
         .then((states: Record<string, boolean>) => {
           this.commandStates_ = states;
         })

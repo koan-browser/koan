@@ -7,7 +7,8 @@
 // into the rows the sidebar draws. The core owns the truth; this only follows
 // it (shell/AGENTS.md, "The shell is a view").
 
-import type {Container, Position, Tab, TabGroupVisualData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
+import type {Container, Tab, TabGroupVisualData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
+import type {Position} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
 
 type Kind = 'tab'|'group'|'pinned'|'unpinned'|'split'|'collection';
 

@@ -9,9 +9,9 @@ import type {WebuiBrowserAppElement} from './app.js';
 export function getHtml(this: WebuiBrowserAppElement) {
   return html`<!--_html_template_start_-->
 <div id="rootContainer">
-  <div id="hotZone" @mouseenter="${this.onHotZoneEnter_}"></div>
-  <div id="sidebar" @mouseenter="${this.onSidebarEnter_}"
-      @mouseleave="${this.onSidebarLeave_}">
+  <div id="hotZone" @mouseenter="${this.onHotZoneMouseenter_}"></div>
+  <div id="sidebar" @mouseenter="${this.onSidebarMouseenter_}"
+      @mouseleave="${this.onSidebarMouseleave_}">
     <div id="sidebarHeader" style="padding-left:${this.tabStripInset_}px">
       <cr-icon-button id="compactButton" iron-icon="webui-browser:sidebar"
           title="Toggle sidebar" @click="${this.onToggleCompactClick_}">

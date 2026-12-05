@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
+index 51c10fac386b8d54e8074f3e7221bf3824b7f619..adc8090ce35f0ad8ea181f8307ba34333f7f1dac 100644
+--- a/chrome/browser/resources/BUILD.gn
++++ b/chrome/browser/resources/BUILD.gn
+@@ -108,7 +108,7 @@ group("resources") {
+       "tab_search:resources",
+       "web_app_internals:resources",
+       "webnn_internals:resources",
+-      "webui_browser:resources",
++      "//koan/shell:resources",  # Koan: replaces webui_browser.
+       "webui_gallery:resources",
+       "webui_toolbar:resources",
+       "webui_toolbar_shared:resources",

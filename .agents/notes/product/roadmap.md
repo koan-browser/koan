@@ -29,8 +29,8 @@ feature gets designed again from what it is for, and the current build is only e
      switches to open tabs, theme colours ([finding](../findings/shell-colours-2026-12-05.md)), commands (">", Tab,
      mixed in) and Tab to search with a keyword chip done; next: latency at large history
      ([#740](https://github.com/koan-browser/koan/issues/740), [measured](../findings/omnibox-latency-2026-12-05.md)), learning which commands get used
-   - [ ] Shell resources compiled into the binary (today the new shell runs only from `--koan-shell-source`; the
-     binary still ships upstream Webium's)
+   - [x] Shell compiled into the binary (`//koan/shell`, `shell/src/BUILD.gn`, in place of upstream Webium's
+     frontend); `--koan-shell-source` stays for development
    - [ ] Zen/Arc pinned tabs
    - [ ] Agents: start from OpenCode Browse ([research](../research/opencode-browse.md))
    - [ ] Mac build of the clean base
