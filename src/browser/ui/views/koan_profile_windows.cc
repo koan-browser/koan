@@ -18,6 +18,7 @@
 #include "base/no_destructor.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
@@ -208,29 +209,43 @@ void PlaceTab(tabs::TabInterface* tab, const std::string& dir, bool show) {
 
 // PlaceTab(), after the window has set up its Spaces: a window that has just
 // opened makes them in its first update, which is posted as its first tab
-// is added. `hops` tasks later.
+// is added, and a synced one takes the other windows' Spaces once it joins
+// window sync, a little later. `hops` tasks later, then again a few times
+// while the tab is not in a Space of its profile.
 void PlaceTabSoon(content::WebContents* contents,
                   const std::string& dir,
                   bool show,
-                  int hops) {
-  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+                  int hops,
+                  int checks = 5) {
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE,
       base::BindOnce(
           [](base::WeakPtr<content::WebContents> contents,
-             const std::string& dir, bool show, int hops) {
+             const std::string& dir, bool show, int hops, int checks) {
             if (!contents) {
               return;
             }
             if (hops > 1) {
-              PlaceTabSoon(contents.get(), dir, show, hops - 1);
+              PlaceTabSoon(contents.get(), dir, show, hops - 1, checks);
               return;
             }
-            if (tabs::TabInterface* tab =
-                    tabs::TabInterface::MaybeGetFromContents(contents.get())) {
-              PlaceTab(tab, dir, show);
+            tabs::TabInterface* tab =
+                tabs::TabInterface::MaybeGetFromContents(contents.get());
+            if (!tab) {
+              return;
+            }
+            PlaceTab(tab, dir, show);
+            KoanWorkspaceController* spaces =
+                SpacesOf(tab->GetBrowserWindowInterface());
+            const std::optional<KoanWorkspaceController::SpaceInfo> space =
+                spaces && tab->GetGroup() ? spaces->GetSpace(*tab->GetGroup())
+                                          : std::nullopt;
+            if (spaces && (!space || space->profile != dir) && checks > 1) {
+              PlaceTabSoon(contents.get(), dir, show, 1, checks - 1);
             }
           },
-          contents->GetWeakPtr(), dir, show, hops));
+          contents->GetWeakPtr(), dir, show, hops, checks),
+      checks < 5 ? base::Milliseconds(200) : base::TimeDelta());
 }
 
 BrowserWindowInterface* LastHostWindow(Profile* host) {

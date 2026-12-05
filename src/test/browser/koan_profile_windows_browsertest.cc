@@ -369,8 +369,15 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   EXPECT_EQ(extensions::ExtensionTabUtil::GetWindowId(made),
             window->GetDict().FindInt("id"));
   EXPECT_EQ(1, TabsOf(made, work));
+  // (The window may take the first one's Spaces, Work's too, once it joins
+  // window sync.)
   EXPECT_TRUE(base::test::RunUntil([&] {
-    return InSpaceOf(made->GetTabStripModel()->GetActiveWebContents(), dir);
+    for (tabs::TabInterface* tab : *made->GetTabStripModel()) {
+      if (tab->GetContents()->GetBrowserContext() == work) {
+        return InSpaceOf(tab->GetContents(), dir);
+      }
+    }
+    return false;
   }));
 }
 
