@@ -1,0 +1,6 @@
+# Koan real profiles (#749), with three test extensions loaded into every
+# profile, a new one too (#753); and the DevTools protocol's
+# Extensions.triggerAction, for the popup without the real pointer.
+--enable-features=KoanRealProfiles
+--load-extension={root}/scripts/e2e/extensions/profile_default,{root}/scripts/e2e/extensions/profile_work,{root}/scripts/e2e/extensions/profile_both
+--enable-unsafe-extension-debugging
