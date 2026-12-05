@@ -18,7 +18,6 @@
 #include "base/memory/weak_ptr.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/tab_list/tab_removed_reason.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_change_type.h"
@@ -630,12 +629,10 @@ tabs::TabInterface* ReplaceAcrossProfiles(
     SetTabSessionData(old_contents, key, std::string());
   }
   // Deleted, not closed: no beforeunload (the question said so, as a discard
-  // has none), no Recently Closed entry. Freed after whatever the removal's
-  // notifications posted for it.
-  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
-      FROM_HERE, model->DetachWebContentsAtForInsertion(
-                     model->GetIndexOfWebContents(old_contents),
-                     TabRemovedReason::kDeleted));
+  // has none), no Recently Closed entry. (kDeleted: the removal's
+  // notifications delete the tab and its contents.)
+  model->DetachAndDeleteWebContentsAt(
+      model->GetIndexOfWebContents(old_contents));
   tabs::TabInterface* new_tab =
       tabs::TabInterface::GetFromContents(raw_contents);
   if (tabs::TabInterface* pane = other_pane.Get();

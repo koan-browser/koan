@@ -711,7 +711,7 @@ Date: 2026-12-05. Tracker #742; audit rows in `profiles-arc-audit.md` ("#756").
   contents has the tab's browser context (`tab_model.cc:444`), and a `TabModel`'s features are bound
   to its profile when it is made. Moving a WebContents between `TabModel`s of different profiles is
   what `TabDragController` does between windows; Koan's windows are all the host's, so the only way
-  is a new tab: `InsertWebContentsAt()` + `DetachWebContentsAtForInsertion(kDeleted)`.
+  is a new tab: `InsertWebContentsAt()` + `DetachAndDeleteWebContentsAt()` (a kDeleted removal deletes the tab in its own notifications, so `DetachWebContentsAtForInsertion(kDeleted)` returns nothing to take: the first CI run crashed there).
   `RemoveSplit()`/`RestoreSplit(id, indices, visuals)` keep a split's id and look around the swap.
 - **Zen** keeps a moved tab's container and never asks (it never reopens).
 
