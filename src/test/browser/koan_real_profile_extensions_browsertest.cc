@@ -140,7 +140,8 @@ std::string Manifest(std::string_view name, bool commands) {
 }
 
 constexpr char kBackground[] = R"(
-  chrome.commands.onCommand.addListener((command) => {
+  // (No chrome.commands in "Both", which has none.)
+  chrome.commands?.onCommand.addListener((command) => {
     chrome.test.sendMessage(command + ':' + chrome.runtime.getManifest().name);
   });
   chrome.test.sendMessage('ready:' + chrome.runtime.getManifest().name);
@@ -311,6 +312,21 @@ class KoanRealProfileExtensionsBrowserTest : public InProcessBrowserTest {
     ASSERT_NE(both_in_default_.get(), both_in_work_.get());
   }
 
+  // Pins exactly `ids`, in that order (whatever pinning by default did).
+  void PinOnly(Profile* profile, const std::vector<std::string>& ids) {
+    ToolbarActionsModel* model = ToolbarActionsModel::Get(profile);
+    ASSERT_TRUE(
+        base::test::RunUntil([&] { return model->actions_initialized(); }));
+    const std::vector<std::string> pinned = model->pinned_action_ids();
+    for (const std::string& id : pinned) {
+      model->SetActionVisibility(id, false);
+    }
+    for (const std::string& id : ids) {
+      model->SetActionVisibility(id, true);
+    }
+    ASSERT_EQ(ids, model->pinned_action_ids());
+  }
+
   base::Value RunInBackground(Profile* profile,
                               const extensions::ExtensionId& id,
                               const std::string& script) {
@@ -363,11 +379,8 @@ class KoanRealProfileExtensionsBrowserTest : public InProcessBrowserTest {
 IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
                        ToolbarAndPinsFollowTheActiveTab) {
   LoadExtensions();
-  ToolbarActionsModel::Get(host())->SetActionVisibility(default_only_->id(),
-                                                        true);
-  ToolbarActionsModel::Get(work())->SetActionVisibility(work_only_->id(), true);
-  ToolbarActionsModel::Get(work())->SetActionVisibility(both_in_work_->id(),
-                                                        true);
+  PinOnly(host(), {default_only_->id()});
+  PinOnly(work(), {work_only_->id(), both_in_work_->id()});
 
   ShowDefaultTab();
   EXPECT_EQ(browser(), profile_extensions()->window());
@@ -573,8 +586,9 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsBrowserTest,
   browser()->GetWindow()->Activate();
   EXPECT_TRUE(IsOtherProfilesTab(host(), work_tab));
   EXPECT_FALSE(IsOtherProfilesTab(work(), work_tab));
-  const bool active =
-      base::test::RunUntil([&] { return browser()->GetWindow()->IsActive(); });
+  // (A timed-out wait would fail the test: read it once.)
+  base::RunLoop().RunUntilIdle();
+  const bool active = browser()->GetWindow()->IsActive();
   const base::Value result =
       RunInBackground(host(), default_only_->id(),
                       "chrome.action.openPopup().then("

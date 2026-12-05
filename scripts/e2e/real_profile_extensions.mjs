@@ -196,11 +196,24 @@ const setEnabled = (page, id, on) => evalIn(page,
     `chrome.management.setEnabled('${id}', ${on}).then(() => true, () => false)`);
 const enabledHere = (page, id) => evalIn(page,
     `chrome.management.get('${id}').then(e => e.enabled, () => null)`);
+// The details page's "Pin to toolbar" switch, and the Keyboard shortcuts
+// page's field (developerPrivate, as the page's own UI calls it).
+const pin = (page, id) => evalIn(page, `chrome.developerPrivate.updateExtensionConfiguration(
+    {extensionId: '${id}', pinnedToToolbar: true}).then(() => true, () => false)`);
+const setShortcut = (page, id, keys) => evalIn(page, `chrome.developerPrivate
+    .updateExtensionCommand({extensionId: '${id}', commandName: 'ping', keybinding: '${keys}'})
+    .then(() => true, (e) => String(e))`);
+const PING_KEYS = IS_MAC ? 'Command+Shift+Y' : 'Alt+Shift+Y';
 if (workExtensions) {
   check('...where all three are on at first', await enabledHere(workExtensions, DEFAULT_ONLY) &&
         await enabledHere(workExtensions, WORK_ONLY) && await enabledHere(workExtensions, BOTH));
   check('"Default only" off in Work', await setEnabled(workExtensions, DEFAULT_ONLY, false) &&
         (await enabledHere(workExtensions, DEFAULT_ONLY)) === false);
+  // ("Default only" loaded first, so it got the shortcut in Work too.)
+  check(`Work: ${PING_KEYS} for "Work only"`,
+        (await setShortcut(workExtensions, WORK_ONLY, PING_KEYS)) === true);
+  check('Work: "Work only" and "In both" pinned', await pin(workExtensions, WORK_ONLY) &&
+        await pin(workExtensions, BOTH));
 }
 await look(LOOK_MS * 2);
 
@@ -214,6 +227,8 @@ if (defaultExtensions) {
         (await enabledHere(defaultExtensions, DEFAULT_ONLY)) === true);
   check('"Work only" off in Default', await setEnabled(defaultExtensions, WORK_ONLY, false) &&
         (await enabledHere(defaultExtensions, WORK_ONLY)) === false);
+  check('Default: "Default only" and "In both" pinned',
+        await pin(defaultExtensions, DEFAULT_ONLY) && await pin(defaultExtensions, BOTH));
 }
 await look(LOOK_MS * 2);
 // A page again in front, for the pill.
@@ -260,8 +275,13 @@ async function popupWord(space) {
     rd(`move:${x - 20},${y}`, 'wait:0.4', `move:${x},${y}`, 'wait:0.4', `click:${x},${y}`,
        'wait:1.5');
   } else {
+    // (The front tab's "tab" target, not its page's.)
     const front = await frontPage();
-    await browserCall('Extensions.triggerAction', { id: BOTH, targetId: front.id });
+    const tabs = (await browserCall('Target.getTargets', { filter: [{ type: 'tab' }] }))
+        .result?.targetInfos ?? [];
+    const tab = tabs.find(t => t.url === front.url) ?? front;
+    const r = await browserCall('Extensions.triggerAction', { id: BOTH, targetId: tab.targetId ?? tab.id });
+    if (r.error) console.log(`  (Extensions.triggerAction: ${JSON.stringify(r.error)})`);
   }
   const popup = await waitFor(async () => (await targets()).find(
       t => !before.has(t.id) && t.url === `chrome-extension://${BOTH}/popup.html`), 6000);
@@ -289,7 +309,9 @@ const workWord = await popupWord('Office');
 check('The two profiles\' words differ', defaultWord && workWord && defaultWord !== workWord,
       `${defaultWord} / ${workWord}`);
 
-// --- The shortcut both one-profile extensions have.
+// --- The shortcut both one-profile extensions have: it marks the action
+// of the extension that ran (its tooltip).
+const ran = label => `Koan e2e ${label}: shortcut ran`;
 async function shortcutRuns(space, label, other) {
   if (process.env.RD) {
     rd('key:Alt_L+Shift_L+y', 'wait:1.5');
@@ -297,19 +319,31 @@ async function shortcutRuns(space, label, other) {
     // (Command+Shift+Y on the Mac, the manifests' "mac" key.)
     await key(await frontPage(), 'y', (IS_MAC ? META : ALT) | SHIFT, 1500);
   }
-  const ran = await waitFor(async () => (await targets()).find(t => t.title === `${label} ran`),
-                            6000);
-  check(`${space}: Alt+Shift+Y runs ${label}'s command`, !!ran);
-  check(`...not ${other}'s`, !(await targets()).some(t => t.title === `${other} ran`));
+  await revealPill();
+  const titles = await waitFor(async () => {
+    const t = await pillTitles();
+    return t.includes(ran(label)) && t;
+  }, 6000) || await pillTitles();
+  check(`${space}: ${PING_KEYS} runs ${label}'s command`, titles.includes(ran(label)),
+        JSON.stringify(titles));
   await look(LOOK_MS * 2);
-  if (ran) await browserCall('Target.closeTarget', { targetId: ran.id });
+  const page = (await targets()).find(t => t.title === `${label} ran`);
+  if (page) await browserCall('Target.closeTarget', { targetId: page.id });
   await sleep(800);
 }
-step('Office: Alt+Shift+Y runs Work\'s extension\'s command');
+step(`Office: ${PING_KEYS} runs Work's extension's command`);
 await shortcutRuns('Office', 'Work only', 'Default only');
-step('Default: the same keys run Default\'s');
+step('Default: Default\'s didn\'t run; the same keys run it now');
 await switchTo(defaultName);
+await revealPill();
+check('Default: "Default only" had not run', !(await pillTitles()).includes(ran('Default only')),
+      JSON.stringify(await pillTitles()));
 await shortcutRuns('Default', 'Default only', 'Work only');
+step('Office: Work\'s ran once, Default\'s press didn\'t reach it');
+await switchTo('Office');
+await revealPill();
+check('Office: "Work only" is marked, from its own press only',
+      (await pillTitles()).includes(ran('Work only')), JSON.stringify(await pillTitles()));
 
 const windowIds = new Set();
 for (const p of await pages()) {
