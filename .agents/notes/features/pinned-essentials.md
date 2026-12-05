@@ -5,6 +5,7 @@
 > Related: [sidebar-tabs](sidebar-tabs.md), [spaces](spaces.md), [space-profiles](../upstream/space-containers.md), [folders](folders.md), [glance](glance.md), [split-view](split-view.md), [window-sync](window-sync.md), [session-restore](session-restore.md), [url-bar](url-bar.md), [upstream audit §5](../upstream/split-glance-library-media.md), [Zen behaviour](../research/zen/behaviour/essentials-and-pinned.md), [phase 2 research](../research/phase2-workspaces-essentials.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
 > The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+> New shell: [pinned-tabs](pinned-tabs.md).
 
 Zen's two kinds of pinned tab. **Essentials**: tiles at the top of the sidebar, shared by the Spaces of a profile.
 **Pinned tabs**: rows in one Space's pinned section, above the separator. Both remember a pinned URL and survive

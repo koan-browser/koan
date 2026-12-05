@@ -22,7 +22,7 @@ feature gets designed again from what it is for, and the current build is only e
      ([finding](../findings/shell-dev-loop-2026-12-05.md))
    - [x] Shell survives a reload or crash ([finding](../findings/shell-reload-crash-2026-12-05.md))
    - [x] Zen/Arc layout, compact mode, frameless window on Linux, URL bar with Ctrl+L
-   - [x] Vertical tab drag, tab close animation, Chrome tab groups (collapse), pinned tiles
+   - [x] Vertical tab drag, tab close animation, Chrome tab groups (collapse), pinned tiles (now rows, [pinned-tabs](../features/pinned-tabs.md))
    - [x] ~~Spaces as profiles~~: spiked, then dropped ([decision](../decisions/2026-12-05-no-spaces.md))
    - [ ] A best-in-class omnibox ([research](../research/omnibox.md),
      [decision](../decisions/2026-12-05-omnibox-floating-instant.md)): floating bar, Ctrl+T without a tab, Enter
@@ -31,7 +31,7 @@ feature gets designed again from what it is for, and the current build is only e
      ([#740](https://github.com/koan-browser/koan/issues/740), [measured](../findings/omnibox-latency-2026-12-05.md)), learning which commands get used
    - [x] Shell compiled into the binary (`//koan/shell`, `shell/src/BUILD.gn`, in place of upstream Webium's
      frontend); `--koan-shell-source` stays for development
-   - [ ] Zen/Arc pinned tabs
+   - [x] Zen/Arc pinned tabs ([note](../features/pinned-tabs.md), [proposed model](../decisions/2026-12-06-pinned-tabs-model.md), owner to confirm)
    - [ ] Agents: start from OpenCode Browse ([research](../research/opencode-browse.md))
    - [ ] Mac build of the clean base
 4. **Every feature, from scratch**, on the new base and shell (list below).
@@ -53,7 +53,7 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 - [ ] Spaces ([current](../features/spaces.md))
 - [ ] Profiles and containers per Space, extensions/history/bookmarks per Space ([audits](../upstream/space-containers.md))
 - [ ] Remote Spaces: SSH tunnel and proxy per Space ([audit](../upstream/remote-spaces.md))
-- [ ] Pinned tabs and Essentials ([current](../features/pinned-essentials.md))
+- [ ] Pinned tabs and Essentials ([current](../features/pinned-essentials.md); new shell: [pinned-tabs](../features/pinned-tabs.md))
 - [ ] Folders ([current](../features/folders.md))
 - [ ] Glance ([current](../features/glance.md))
 - [ ] Split view ([current](../features/split-view.md))

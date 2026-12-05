@@ -93,3 +93,4 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-05 | [No Spaces: the sidebar is tab groups, vertical tabs and pinned tabs; the omnibox comes first](2026-12-05-no-spaces.md) | accepted |
 | 2026-12-05 | [The omnibox floats from the keyboard, opens instantly, and owns tab switching](2026-12-05-omnibox-floating-instant.md) | accepted (built in part) |
 | 2026-12-05 | [Koan always reopens the user's tabs, on restart and after a crash](2026-12-05-always-restore-tabs.md) | accepted |
+| 2026-12-06 | [Pinned tabs are Chrome's pinned tabs plus a pinned URL, shown as rows; closing one sends it home](2026-12-06-pinned-tabs-model.md) | proposed |

@@ -23,6 +23,9 @@ strip mode kept vertical ([compact-mode](compact-mode.md)), it says "New tab bel
 
 The footer's bookmark button swaps the tab list for the bookmarks panel ([bookmarks](bookmarks.md)).
 
+Pinned tabs are rows above a line at the top of the list; dragging a tab across the line pins or unpins it, and
+middle click closes a tab ([pinned-tabs](pinned-tabs.md)).
+
 ## Product
 
 - Always vertical, always expanded (163-500 px, default 230, Zen's). No horizontal tabs, no icon rail, no "Expand
