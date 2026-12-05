@@ -10,6 +10,7 @@
 
 #include "koan/browser/ui/webui/koan_settings_rows.h"
 
+#include "base/command_line.h"
 #include "base/feature_list.h"
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
@@ -66,10 +67,14 @@ OptionNote UpdateChannelNote(std::string_view value) {
 #else
   const bool flatpak = false;
 #endif
+  // The updater's own source for the nightly channel: its key, or a test
+  // hook build's --koan-update-public-key (koan_update_source.h).
+  const bool nightly_available =
+      updates::GetUpdateSource(*base::CommandLine::ForCurrentProcess(),
+                               updates::UpdateChannel::kNightly)
+          .public_key.has_value();
   updates::ChannelNote note = updates::GetChannelNote(
-      *channel, updates::BuildChannel(),
-      updates::IsChannelBuiltIn(updates::UpdateChannel::kNightly), IsMacOS(),
-      flatpak);
+      *channel, updates::BuildChannel(), nightly_available, IsMacOS(), flatpak);
   return {std::move(note.text), std::move(note.command)};
 }
 

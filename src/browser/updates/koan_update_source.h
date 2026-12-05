@@ -109,10 +109,6 @@ std::string NightlyCodeRequirement();
 // Linux the Flatpak remote Koan was installed from (koan-nightly or koan).
 UpdateChannel BuildChannel();
 
-// Whether this build has what it takes to follow `channel` (the nightly one:
-// BuiltInNightlyPublicKey()).
-bool IsChannelBuiltIn(UpdateChannel channel);
-
 // `channel`'s manifest URL (for this platform) and key, the code
 // requirements, unless test hooks are built in and `command_line` overrides
 // them. A switch with a bad value is ignored (logged), so the real source

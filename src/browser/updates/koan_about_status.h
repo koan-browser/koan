@@ -63,8 +63,8 @@ struct AboutState {
   // build was made for (BuildChannel()).
   UpdateChannel channel = UpdateChannel::kRelease;
   UpdateChannel build_channel = UpdateChannel::kRelease;
-  // This build has the channel's key (IsChannelBuiltIn(): the nightly one
-  // may not be committed yet).
+  // The updater has a key for the channel (UpdateSource::public_key: the
+  // nightly one may not be committed yet).
   bool channel_built_in = true;
   // The Linux Flatpak follows a channel other than the remote it was
   // installed from: the portal can't move it, the user runs

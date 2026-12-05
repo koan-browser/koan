@@ -71,9 +71,6 @@ TEST(KoanUpdateSourceTest, TrustsOnlyTheNightliesOnTheNightlyChannel) {
   // The nightly key, once committed; never the release one.
   EXPECT_EQ(source.public_key, BuiltInNightlyPublicKey());
   EXPECT_NE(source.public_key, BuiltInPublicKey());
-  EXPECT_EQ(IsChannelBuiltIn(UpdateChannel::kNightly),
-            source.public_key.has_value());
-  EXPECT_TRUE(IsChannelBuiltIn(UpdateChannel::kRelease));
   EXPECT_FALSE(source.overridden);
 }
 

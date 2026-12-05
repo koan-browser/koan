@@ -69,11 +69,6 @@ UpdateChannel BuildChannel() {
 #endif
 }
 
-bool IsChannelBuiltIn(UpdateChannel channel) {
-  return channel == UpdateChannel::kRelease ||
-         BuiltInNightlyPublicKey().has_value();
-}
-
 std::string CodeRequirementFor(const UpdateSource& source,
                                std::string_view version) {
   return ChannelOfVersion(version) == UpdateChannel::kNightly
