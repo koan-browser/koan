@@ -64,6 +64,7 @@
 }
 
 #faviconContainer {
+  position: relative;
   display: flex;
   flex: none;
 }
@@ -159,31 +160,86 @@ cr-icon {
   opacity: 0.7;
 }
 
-/* A pinned tab is an icon tile in the grid. */
-:host([pinned]) .tab {
-  height: 44px;
-  padding: 0;
-  justify-content: center;
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
-  border-radius: var(--koan-radius-card);
+/* Pinned tabs are rows like the rest, above the divider. Unloaded, a pinned
+ * tab fades back; the selected one never does. */
+#favicon,
+#title {
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out);
 }
 
-:host([pinned]) #title,
-:host([pinned]) .close {
+:host([unloaded]) #favicon,
+:host([unloaded]) #title,
+:host([unloaded]) #slash {
+  opacity: 0.5;
+}
+
+:host(:not([closable])) .close {
+  visibility: hidden;
+}
+
+/* Away from its pinned page: a slash before the title (the pinned page is
+ * "above" this one), and the favicon turns into the way back on hover. */
+#slash {
+  display: none;
+  flex: none;
+  margin-inline: -4px -2px;
+  opacity: 0.45;
+}
+
+:host([away]) #slash {
+  display: inline;
+}
+
+.reset {
+  position: absolute;
+  inset: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-spring),
+      background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.reset[hidden] {
   display: none;
 }
 
-:host([pinned]) #faviconContainer {
-  transition: transform var(--koan-dur-base) var(--koan-ease-spring);
+.reset cr-icon {
+  --iron-icon-width: 14px;
+  --iron-icon-height: 14px;
 }
 
-:host([pinned]) .tab:hover #faviconContainer {
-  transform: scale(1.12);
+#faviconContainer:hover .reset,
+.reset:focus-visible {
+  opacity: 1;
+  transform: none;
 }
 
-:host([pinned][active]) .tab {
-  background-color: var(--color-toolbar);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 3px rgb(0 0 0 / 12%);
+.reset:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.reset:active {
+  transform: scale(0.9);
+}
+
+.reset:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+}
+
+:host([away]) #faviconContainer:hover #favicon,
+:host([away]) #faviconContainer:focus-within #favicon {
+  opacity: 0;
+  transform: scale(0.6);
 }
 
 /* Lifted while dragged. */

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui_browser/BUILD.gn b/chrome/browser/ui/webui_browser/BUILD.gn
-index f8228e14d2d63f5c748d5322e5c9b1694789cd26..94d8aefcda98c2aeab90437b8125d5700b659e56 100644
+index f8228e14d2d63f5c748d5322e5c9b1694789cd26..52dc3a2e986f4d08abdcb0b613d1473026e92843 100644
 --- a/chrome/browser/ui/webui_browser/BUILD.gn
 +++ b/chrome/browser/ui/webui_browser/BUILD.gn
 @@ -93,7 +93,8 @@ source_set("impl") {
@@ -12,13 +12,14 @@ index f8228e14d2d63f5c748d5322e5c9b1694789cd26..94d8aefcda98c2aeab90437b8125d570
      "//chrome/browser/resources/webui_toolbar_shared:resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui:accelerator_table",
-@@ -146,6 +147,12 @@ source_set("impl") {
+@@ -146,6 +147,13 @@ source_set("impl") {
      "//components/surface_embed/browser",
      "//components/surface_embed/common",
      "//content/public/browser",
 +    "//koan/browser:find_bar",
 +    "//koan/browser:frameless_frame_view",
 +    "//koan/browser:menus",
++    "//koan/browser:pinned_tabs",
 +    "//koan/browser:searchbox_handler",
 +    "//koan/browser:shell_events",
 +    "//koan/browser:shell_source",

@@ -12,25 +12,32 @@
 #include "base/containers/flat_map.h"
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/bookmarks/bookmark_utils_desktop.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
 #include "components/bookmarks/browser/bookmark_utils.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
+#include "koan/browser/koan_pinned_tabs.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_observer.h"
+#include "url/gurl.h"
 
 namespace koan {
 
@@ -78,6 +85,10 @@ constexpr auto kCommands = base::MakeFixedFlatMap<std::string_view, int>({
     {"zoom-reset", IDC_ZOOM_NORMAL},
 });
 
+// Not a browser command: back to the active pinned tab's pinned URL
+// (koan_pinned_tabs.h).
+constexpr char kResetPinnedTab[] = "reset-pinned-tab";
+
 // Where the bookmarks panel opens a bookmark, by the names the shell uses
 // (shell/src/bookmarks/bookmarks_panel.ts).
 constexpr auto kDispositions =
@@ -100,12 +111,14 @@ base::flat_map<content::WebContents*, ShellEventsHandler*>& Handlers() {
 class ShellEventsHandler
     : public content::WebUIMessageHandler,
       public views::WidgetObserver,
+      public TabStripModelObserver,
       public tabs::VerticalTabStripStateController::Delegate {
  public:
   ShellEventsHandler(BrowserWindowInterface* browser, BrowserCommands commands)
       : browser_(browser), commands_(std::move(commands)) {}
   ~ShellEventsHandler() override {
     StopDrivingSidebar();
+    StopWatchingTabs();
     Forget();
   }
 
@@ -130,6 +143,14 @@ class ShellEventsHandler
         "koanOpenBookmark",
         base::BindRepeating(&ShellEventsHandler::HandleOpenBookmark,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanClosePinnedTab",
+        base::BindRepeating(&ShellEventsHandler::HandleClosePinnedTab,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanResetPinnedTab",
+        base::BindRepeating(&ShellEventsHandler::HandleResetPinnedTab,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptAllowed() override {
@@ -140,7 +161,28 @@ class ShellEventsHandler
   void OnJavascriptDisallowed() override {
     widget_observation_.Reset();
     StopDrivingSidebar();
+    StopWatchingTabs();
     Forget();
+  }
+
+  // TabStripModelObserver: what the shell shows of pinned tabs (their pinned
+  // URL, unloaded or not) can change with any of these; one message per
+  // batch of changes, only when something did.
+  void OnTabStripModelChanged(
+      TabStripModel* tab_strip_model,
+      const TabStripModelChange& change,
+      const TabStripSelectionChange& selection) override {
+    SchedulePinnedTabs();
+  }
+  void OnTabChangedAt(tabs::TabInterface* tab,
+                      TabChangeType change_type) override {
+    if (tab->IsPinned()) {
+      SchedulePinnedTabs();
+    }
+  }
+  void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override {
+    koan::OnTabPinnedStateChanged(tab);
+    SchedulePinnedTabs();
   }
 
   // views::WidgetObserver: the window's state, for the caption buttons
@@ -190,6 +232,7 @@ class ShellEventsHandler
   void HandleReady(const base::ListValue&) {
     AllowJavascript();
     DriveSidebar();
+    WatchTabs();
     views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
         web_ui()->GetWebContents()->GetNativeView());
     if (!widget) {
@@ -200,6 +243,112 @@ class ShellEventsHandler
       widget_observation_.Observe(widget);
     }
     SendWindowState(widget, /*force=*/true);
+  }
+
+  // Pinned tabs ---------------------------------------------------------------
+
+  void WatchTabs() {
+    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
+    if (model && !watching_tabs_) {
+      model->AddObserver(this);
+      watching_tabs_ = true;
+    }
+    pinned_tabs_ = base::Value();  // The shell is new: send in full.
+    SendPinnedTabs();
+  }
+
+  void StopWatchingTabs() {
+    if (watching_tabs_ && browser_ && browser_->GetTabStripModel()) {
+      browser_->GetTabStripModel()->RemoveObserver(this);
+    }
+    watching_tabs_ = false;
+  }
+
+  void SchedulePinnedTabs() {
+    if (pinned_tabs_scheduled_ || !IsJavascriptAllowed()) {
+      return;
+    }
+    pinned_tabs_scheduled_ = true;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ShellEventsHandler::SendPinnedTabs,
+                                  weak_factory_.GetWeakPtr()));
+  }
+
+  // "koan-pinned-tabs" [{id, pinnedUrl, unloaded}] for the window's pinned
+  // tabs, in order. `id` is the tab's handle, the first half of its tab strip
+  // API node id.
+  void SendPinnedTabs() {
+    pinned_tabs_scheduled_ = false;
+    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
+    if (!IsJavascriptAllowed() || !model) {
+      return;
+    }
+    base::ListValue tabs;
+    for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
+      tabs::TabInterface* tab = model->GetTabAtIndex(i);
+      koan::EnsurePinnedTab(tab);
+      tabs.Append(
+          base::DictValue()
+              .Set("id", base::NumberToString(tab->GetHandle().raw_value()))
+              .Set("pinnedUrl", koan::GetPinnedUrl(tab).spec())
+              .Set("unloaded", koan::IsTabUnloaded(tab)));
+    }
+    base::Value value(std::move(tabs));
+    if (value == pinned_tabs_) {
+      return;
+    }
+    pinned_tabs_ = value.Clone();
+    FireWebUIListener("koan-pinned-tabs", value);
+  }
+
+  // The window's tab with handle `id` (a string), or null.
+  tabs::TabInterface* FindTab(const base::Value& id) {
+    int32_t handle = 0;
+    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
+    if (!model || !id.is_string() ||
+        !base::StringToInt(id.GetString(), &handle)) {
+      return nullptr;
+    }
+    for (int i = 0; i < model->count(); ++i) {
+      tabs::TabInterface* tab = model->GetTabAtIndex(i);
+      if (tab->GetHandle().raw_value() == handle) {
+        return tab;
+      }
+    }
+    return nullptr;
+  }
+
+  // The active tab, when it is pinned and shows another page than its pinned
+  // one (the URL bar's "Back to pinned page").
+  tabs::TabInterface* ActivePinnedTabAwayFromHome() {
+    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
+    tabs::TabInterface* tab = model ? model->GetActiveTab() : nullptr;
+    if (!tab || !tab->IsPinned()) {
+      return nullptr;
+    }
+    const GURL pinned_url = koan::GetPinnedUrl(tab);
+    const GURL& url = tab->GetContents()->GetLastCommittedURL();
+    return pinned_url.is_valid() &&
+                   pinned_url.GetWithoutRef() != url.GetWithoutRef()
+               ? tab
+               : nullptr;
+  }
+
+  // [id]: a pinned tab's close button or middle click.
+  void HandleClosePinnedTab(const base::ListValue& args) {
+    tabs::TabInterface* tab = args.empty() ? nullptr : FindTab(args[0]);
+    if (tab && tab->IsPinned()) {
+      koan::ClosePinnedTab(browser_, tab);
+      SchedulePinnedTabs();
+    }
+  }
+
+  // [id]: back to the pinned URL.
+  void HandleResetPinnedTab(const base::ListValue& args) {
+    tabs::TabInterface* tab = args.empty() ? nullptr : FindTab(args[0]);
+    if (tab && tab->IsPinned()) {
+      koan::ResetPinnedTab(tab);
+    }
   }
 
   // Drives the window's sidebar state and sends it now and on every change.
@@ -283,12 +432,19 @@ class ShellEventsHandler
     for (const auto& [name, id] : kCommands) {
       states.Set(name, commands_.is_enabled.Run(id));
     }
+    states.Set(kResetPinnedTab, !!ActivePinnedTabAwayFromHome());
     ResolveJavascriptCallback(args[0], states);
   }
 
   // [name]. Unknown names and disabled commands do nothing.
   void HandleRunCommand(const base::ListValue& args) {
     if (args.empty() || !args[0].is_string()) {
+      return;
+    }
+    if (args[0].GetString() == kResetPinnedTab) {
+      if (tabs::TabInterface* tab = ActivePinnedTabAwayFromHome()) {
+        koan::ResetPinnedTab(tab);
+      }
       return;
     }
     auto it = kCommands.find(args[0].GetString());
@@ -346,6 +502,11 @@ class ShellEventsHandler
       widget_observation_{this};
   // The shell's contents, while it listens. Not owned.
   raw_ptr<content::WebContents> contents_ = nullptr;
+  bool watching_tabs_ = false;
+  bool pinned_tabs_scheduled_ = false;
+  // What the shell was last sent of pinned tabs.
+  base::Value pinned_tabs_;
+  base::WeakPtrFactory<ShellEventsHandler> weak_factory_{this};
 };
 
 }  // namespace

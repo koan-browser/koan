@@ -32,18 +32,74 @@
 }
 
 #newTabButton,
-#pinnedGrid,
+#pinnedDivider,
 webui-browser-tab,
 webui-browser-tab-group {
   -webkit-app-region: no-drag;
 }
 
-/* Pinned tabs: a grid of icon tiles above the list (like Zen's Essentials). */
-#pinnedGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
-  gap: 6px;
-  margin-bottom: 8px;
+/* The line under the pinned tabs. With none pinned it shows only while a tab
+ * is dragged, as the place to drop it to pin it. */
+#pinnedDivider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 9px;
+  padding: 0 10px;
+  animation: koan-divider-in var(--koan-dur-base) var(--koan-ease-out) both;
+}
+
+#pinnedDivider[empty] {
+  display: none;
+}
+
+:host([drag-in-progress]) #pinnedDivider[empty] {
+  display: flex;
+  height: var(--koan-row-height);
+  margin-bottom: 4px;
+}
+
+@keyframes koan-divider-in {
+  from {
+    opacity: 0;
+  }
+}
+
+#pinnedDivider .line {
+  flex: 1;
+  height: 1px;
+  background-color: currentColor;
+  opacity: 0.12;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+:host([drag-in-progress]) #pinnedDivider .line {
+  opacity: 0.3;
+}
+
+#pinnedDivider .hint {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  opacity: 0.6;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: currentColor;
+}
+
+:host([drag-in-progress]) #pinnedDivider[empty] .line {
+  display: none;
+}
+
+:host([drag-in-progress]) #pinnedDivider[empty] .hint {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  padding: 0 10px;
+  margin: 0 -10px;
+  border: 1px dashed color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: var(--koan-radius-row);
 }
 
 /* "+ New Tab" as a row of its own at the end of the list. */

@@ -370,6 +370,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.refreshLayout();
   }
 
+  protected onTabUnloaded_(event: CustomEvent<string>) {
+    this.$.contentRegion.reattachTab(event.detail);
+  }
+
   protected onTabClosed_(event: CustomEvent<TabClosed>) {
     this.$.contentRegion.removeTab(event.detail);
     this.refreshLayout();

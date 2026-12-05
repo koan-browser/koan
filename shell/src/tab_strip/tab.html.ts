@@ -11,9 +11,17 @@ export function getHtml(this: TabElement) {
 <div class="tab">
   <div id="faviconContainer">
     <div id="favicon"></div>
+    <button class="reset" title="Back to pinned page"
+        aria-label="Back to pinned page" ?hidden="${!this.away}"
+        @click="${this.onResetClick_}">
+      <cr-icon icon="cr:arrow-back"></cr-icon>
+    </button>
   </div>
+  <span id="slash" aria-hidden="true">/</span>
   <span id="title">${this.tabData.title}</span>
-  <cr-icon-button class="close" iron-icon="cr:close" title="Close tab"
+  <cr-icon-button class="close"
+      iron-icon="${this.pinned ? 'webui-browser:chrome-minimize' : 'cr:close'}"
+      title="${this.pinned ? 'Unload tab (stays pinned)' : 'Close tab'}"
       @click="${this.onCloseClick}">
   </cr-icon-button>
   <div id="bottomCorners" ?hidden="${!this.tabData.isActive}">

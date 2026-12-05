@@ -14,6 +14,8 @@ export interface TabDragHost {
   getBoundingClientRect(): DOMRect;
   activateTabForDrag(id: string): void;
   getTabElementForDrag(id: string): TabElement|null;
+  // Any row's element (a tab, a group header, the pinned divider).
+  getRowElementForDrag(id: string): HTMLElement|null;
   setItemsForDrag(items: TabStripItem[]): void;
   setDragInProgressForDrag(value: boolean): void;
   setTabStripNoDrag(noDrag: boolean): void;

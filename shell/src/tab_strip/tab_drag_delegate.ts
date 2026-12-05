@@ -69,7 +69,11 @@ export class TabDragDelegate {
       return;
     }
     const path = e.composedPath();
-    if (path.some(el => el instanceof Element && el.classList.contains('close'))) {
+    // The row's own buttons (close, back to the pinned page) don't drag.
+    if (path.some(
+            el => el instanceof Element &&
+                (el.classList.contains('close') ||
+                 el.classList.contains('reset')))) {
       return;
     }
     const tabElement = this.findTabElement_(e);
@@ -130,26 +134,51 @@ export class TabDragDelegate {
     const top = session.originTop + this.moveTo_(localPoint.y);
     const middle = top + session.rowHeight / 2;
 
-    // Swap with the neighbour whose middle the dragged row's middle crossed.
-    // Only within the same section: pinned with pinned, a group's tabs with
-    // that group (crossing a group header is for later).
-    const items = this.host_.itemsForDrag as Row[];
-    const index = items.findIndex(item => item.id === session.draggedTabId);
+    // Swap with the neighbour whose middle the dragged row's middle crossed,
+    // as many times as it crossed. Only within the same section: pinned with
+    // pinned, a group's tabs with that group (crossing a group header is for
+    // later). An ungrouped tab also crosses the pinned divider, which pins or
+    // unpins it.
+    // The rows' rects are where they were before this move, so once it has
+    // gone one way it only goes on that way.
+    let items = this.host_.itemsForDrag as Row[];
+    let steps = [-1, 1];
+    for (let swaps = 0; swaps < items.length; ++swaps) {
+      const next = this.swapOnce_(items, session.draggedTabId, middle, steps);
+      if (!next) {
+        break;
+      }
+      [items, steps] = [next.items, [next.step]];
+    }
+    if (items !== this.host_.itemsForDrag) {
+      this.host_.setItemsForDrag(items as TabStripItem[]);
+    }
+  }
+
+  // `items` with the dragged row moved one place toward `middle` (one of
+  // `steps`), or null when it stays.
+  private swapOnce_(
+      items: Row[], draggedId: string, middle: number,
+      steps: number[]): {items: Row[], step: number}|null {
+    const index = items.findIndex(item => item.id === draggedId);
     const dragged = items[index];
     if (!dragged || dragged.type !== 'tab') {
-      return;
+      return null;
     }
-    const sameSection = (row: Row|undefined) => !!row && row.type === 'tab' &&
-        row.pinned === dragged.pinned && row.groupId === dragged.groupId;
-    for (const step of [-1, 1]) {
+    const canSwap = (row: Row|undefined) => !!row &&
+        ((row.type === 'tab' && row.pinned === dragged.pinned &&
+          row.groupId === dragged.groupId) ||
+         (row.type === 'divider' && !dragged.groupId));
+    for (const step of steps) {
       const neighbour = items[index + step];
-      if (!sameSection(neighbour)) {
+      if (!canSwap(neighbour)) {
         continue;
       }
-      const element = this.host_.getTabElementForDrag(neighbour!.id);
+      const element = this.host_.getRowElementForDrag(neighbour!.id);
       if (!element) {
         continue;
       }
+      // Where the neighbour sits once laid out, without its own slide.
       const rect = element.getBoundingClientRect();
       const neighbourMiddle = rect.top + rect.height / 2;
       // Level counts as crossed: at the strip's ends the row is clamped
@@ -157,11 +186,14 @@ export class TabDragDelegate {
       if ((step < 0 && middle <= neighbourMiddle + 1) ||
           (step > 0 && middle >= neighbourMiddle - 1)) {
         const next = [...items];
-        [next[index], next[index + step]] = [next[index + step]!, next[index]!];
-        this.host_.setItemsForDrag(next as TabStripItem[]);
-        return;
+        next[index] = neighbour!;
+        next[index + step] = neighbour!.type === 'divider' ?
+            {...dragged, pinned: step < 0} :
+            dragged;
+        return {items: next, step};
       }
     }
+    return null;
   }
 
   onMojoDragLeave() {

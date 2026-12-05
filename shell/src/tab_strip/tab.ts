@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import '//resources/cr_elements/cr_icon/cr_icon.js';
 import '//resources/cr_elements/cr_icon_button/cr_icon_button.js';
 
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
@@ -44,6 +45,17 @@ export class TabElement extends CrLitElement {
         reflect: true,
         attribute: 'inactive-frame',
       },
+      // A pinned tab (pinned tabs: koan_pinned_tabs.h). Its close button
+      // unloads it instead, and away from its pinned page it offers the way
+      // back.
+      pinned: {
+        type: Boolean,
+        reflect: true,
+      },
+      away: {
+        type: Boolean,
+        reflect: true,
+      },
     };
   }
 
@@ -63,6 +75,8 @@ export class TabElement extends CrLitElement {
   protected accessor dragInProgress = false;
   protected accessor active = false;
   protected accessor inactiveFrame = false;
+  protected accessor pinned = false;
+  protected accessor away = false;
 
   private readonly tabStripUiController_: TabStripUIControllerRemote;
 
@@ -76,6 +90,18 @@ export class TabElement extends CrLitElement {
     super.connectedCallback();
 
     this.addEventListener('contextmenu', this.onContextMenu_.bind(this));
+    // Middle click closes, as in Chrome's tab strip (no autoscroll).
+    this.addEventListener('mousedown', (e: MouseEvent) => {
+      if (e.button === 1) {
+        e.preventDefault();
+      }
+    });
+    this.addEventListener('auxclick', (e: MouseEvent) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        this.onCloseClick();
+      }
+    });
   }
 
   private onContextMenu_(e: MouseEvent) {
@@ -118,6 +144,11 @@ export class TabElement extends CrLitElement {
 
   protected onCloseClick() {
     this.fire('tab-close-click', {id: this.tabData.id});
+  }
+
+  protected onResetClick_(e: Event) {
+    e.stopPropagation();
+    this.fire('tab-reset-click', {id: this.tabData.id});
   }
 }
 

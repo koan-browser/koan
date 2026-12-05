@@ -38,6 +38,8 @@ export const COMMANDS: OmniboxCommand[] = [
   {id: 'duplicate-tab', label: 'Duplicate tab', icon: 'koan:copy'},
   {id: 'close-other-tabs', label: 'Close other tabs', icon: 'cr:close'},
   {id: 'pin-tab', label: 'Pin or unpin tab', icon: 'koan:pin'},
+  {id: 'reset-pinned-tab', label: 'Back to pinned page',
+   keywords: ['reset pinned tab', 'home'], icon: 'cr:arrow-back'},
   {id: 'group-tab', label: 'Add tab to new group', icon: 'cr:group-filled'},
   {id: 'move-tab-to-new-window', label: 'Move tab to new window',
    keywords: ['detach'], icon: 'koan:tab'},

@@ -9,6 +9,11 @@ import '//resources/cr_elements/cr_icon_button/cr_icon_button.js';
 import '//resources/cr_elements/icons.html.js';
 
 import {assert, assertNotReachedCase} from '//resources/js/assert.js';
+// Koan's own core events and commands (koan_shell_events.h).
+// eslint-disable-next-line no-restricted-imports
+import {addWebUiListener, removeWebUiListener} from '//resources/js/cr.js';
+// eslint-disable-next-line no-restricted-imports
+import type {WebUiListener} from '//resources/js/cr.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 import type {Point} from '//resources/mojo/ui/gfx/geometry/mojom/geometry.mojom-webui.js';
@@ -28,7 +33,7 @@ import type {TabAdded, TabClosed, TabUpdated} from './events.js';
 import type {TabStripItem} from './items.js';
 import type {TabElement} from './tab.js';
 import {TabDragDelegate} from './tab_drag_delegate.js';
-import {TabTree} from './tab_tree.js';
+import {DIVIDER_ID, TabTree} from './tab_tree.js';
 import type {Row, TabRow} from './tab_tree.js';
 import type {TabDragHost} from './tab_drag_host.js';
 import {getCss} from './tab_strip.css.js';
@@ -43,6 +48,26 @@ export interface TabStripElement {
 // url.mojom.Url arrives as a string in some bindings and as {url} in others.
 export function urlString(url: unknown): string {
   return typeof url === 'string' ? url : (url as {url?: string})?.url ?? '';
+}
+
+// What the core says of a pinned tab beyond the tab strip API
+// ("koan-pinned-tabs", src/browser/koan_shell_events.cc).
+interface PinnedTabInfo {
+  id: string;
+  pinnedUrl: string;
+  unloaded: boolean;
+}
+
+// A tab strip API node id is "<handle>:<type>"; Koan's core names tabs by
+// their handle.
+function tabHandle(id: string): string {
+  return id.split(':')[0]!;
+}
+
+// Same page, ignoring the fragment (a web app's in-page state), as the core
+// compares them (koan_pinned_tabs.cc).
+function samePage(a: string, b: string): boolean {
+  return a.split('#')[0] === b.split('#')[0];
 }
 
 function mergeMasked(
@@ -91,6 +116,10 @@ export class TabStripElement extends CrLitElement implements
         reflect: true,
         attribute: 'inactive-frame',
       },
+      pinnedInfo_: {
+        type: Object,
+        state: true,
+      },
     };
   }
 
@@ -99,6 +128,13 @@ export class TabStripElement extends CrLitElement implements
   protected accessor activeTab_: string = '';
   protected accessor dragInProgress_ = false;
   protected accessor inactiveFrame = false;
+  // From the core: each pinned tab's pinned URL and whether it is unloaded,
+  // by tab handle.
+  protected accessor pinnedInfo_ = new Map<string, PinnedTabInfo>();
+  // Pinned tabs closed here and not yet confirmed unloaded by the core: they
+  // dim at once.
+  private closing_ = new Set<string>();
+  private pinnedListener_: WebUiListener|null = null;
 
   private readonly tabStripService_: TabStripServiceRemote;
   private readonly tabDragService_: TabDragServiceRemote;
@@ -127,6 +163,9 @@ export class TabStripElement extends CrLitElement implements
 
     this.tabStripObservation_ = new TabStripObservation(this);
     this.loadTabStripModel_(this.tabStripObservation_);
+    this.pinnedListener_ = addWebUiListener(
+        'koan-pinned-tabs',
+        (tabs: PinnedTabInfo[]) => this.onPinnedTabs_(tabs));
   }
 
   private async loadTabStripModel_(observation: TabStripObservation) {
@@ -153,6 +192,10 @@ export class TabStripElement extends CrLitElement implements
   override disconnectedCallback() {
     super.disconnectedCallback();
     this.tabStripObservation_ = undefined;
+    if (this.pinnedListener_) {
+      removeWebUiListener(this.pinnedListener_);
+      this.pinnedListener_ = null;
+    }
     if (this.resizeObserver_) {
       this.resizeObserver_.disconnect();
       this.resizeObserver_ = null;
@@ -351,8 +394,69 @@ export class TabStripElement extends CrLitElement implements
     });
   }
 
+  // A pinned tab isn't closed: the core sends it back to its pinned URL and
+  // unloads it (koan_pinned_tabs.h). It dims at once; the core confirms.
   protected onTabCloseClick(e: CustomEvent<{id: string}>) {
-    this.tabStripService_.closeNodes([e.detail.id]);
+    const id = e.detail.id;
+    if (!this.isPinned_(id)) {
+      this.tabStripService_.closeNodes([id]);
+      return;
+    }
+    // eslint-disable-next-line no-restricted-properties
+    chrome.send('koanClosePinnedTab', [tabHandle(id)]);
+    this.closing_.add(id);
+    this.requestUpdate();
+  }
+
+  // The "back to pinned page" button of a pinned tab away from it: the tab
+  // goes back and is selected.
+  protected onTabResetClick_(e: CustomEvent<{id: string}>) {
+    // eslint-disable-next-line no-restricted-properties
+    chrome.send('koanResetPinnedTab', [tabHandle(e.detail.id)]);
+    this.activateTab(e.detail.id);
+  }
+
+  private onPinnedTabs_(tabs: PinnedTabInfo[]) {
+    const old = this.pinnedInfo_;
+    this.pinnedInfo_ = new Map(tabs.map(tab => [tab.id, tab]));
+    this.closing_.clear();
+    for (const tab of tabs) {
+      if (tab.unloaded && !old.get(tab.id)?.unloaded) {
+        const row = this.items_.find(r => tabHandle(r.id) === tab.id);
+        if (row) {
+          this.fire('tab-unloaded', row.id);
+        }
+      }
+    }
+  }
+
+  private isPinned_(id: string): boolean {
+    return this.items_.some(r => r.id === id && r.type === 'tab' && r.pinned);
+  }
+
+  // A pinned tab that holds no page now (and isn't the one shown).
+  protected isUnloaded_(row: TabRow): boolean {
+    if (!row.pinned || row.tabData.isActive) {
+      return false;
+    }
+    return this.closing_.has(row.id) ||
+        !!this.pinnedInfo_.get(tabHandle(row.id))?.unloaded;
+  }
+
+  // A pinned tab showing another page than its pinned one.
+  protected isAway_(row: TabRow): boolean {
+    const pinnedUrl =
+        row.pinned ? this.pinnedInfo_.get(tabHandle(row.id))?.pinnedUrl : '';
+    return !!pinnedUrl && !samePage(urlString(row.tabData.url), pinnedUrl);
+  }
+
+  // Closing an unloaded pinned tab already on its page would do nothing.
+  protected isClosable_(row: TabRow): boolean {
+    return !(this.isUnloaded_(row) && !this.isAway_(row));
+  }
+
+  protected hasPinned_(): boolean {
+    return this.items_.some(r => r.type === 'tab' && r.pinned);
   }
 
   protected activateTab(tabId: NodeId) {
@@ -422,7 +526,11 @@ export class TabStripElement extends CrLitElement implements
     if (!this.tree_) {
       return;
     }
-    const rows = this.tree_.rows();
+    const rows: Row[] = this.tree_.rows();
+    const firstUnpinned = rows.findIndex(r => !(r.type === 'tab' && r.pinned));
+    rows.splice(
+        firstUnpinned === -1 ? rows.length : firstUnpinned, 0,
+        {type: 'divider', id: DIVIDER_ID});
     const ids = new Set(rows.map(r => r.id));
     const duration = this.motionDuration_();
     if (duration > 0 && !this.dragInProgress_) {
@@ -451,16 +559,6 @@ export class TabStripElement extends CrLitElement implements
       }
     }
     this.setItems_(rows);
-  }
-
-  // Pinned tabs sit in the grid above the list; everything else in the list.
-  protected pinnedRows_(): TabRow[] {
-    return this.items_.filter(
-        (r): r is TabRow => r.type === 'tab' && r.pinned);
-  }
-
-  protected listRows_(): Row[] {
-    return this.items_.filter(r => !(r.type === 'tab' && r.pinned));
   }
 
   protected isLeaving_(id: string): boolean {
@@ -528,18 +626,37 @@ export class TabStripElement extends CrLitElement implements
     return this.items_ as TabStripItem[];
   }
 
-  // The drop: the tab goes right after the tab row above it, as an index in
-  // the whole tab strip (an empty path), counted over every tab, including
-  // those hidden in collapsed groups.
+  // The drop. Above the divider, the tab is pinned, at its place among the
+  // pinned tabs (the pinned collection's path). Below, it goes right after
+  // the unpinned tab row above it, as an index among the unpinned tabs (an
+  // empty path), counting those hidden in collapsed groups. Chrome pins or
+  // unpins a tab moved across (TabStripModelAdapterImpl::MoveTab).
   commitDrag(nodeId: NodeId, _finalIndex: number) {
     if (!this.tree_) {
       return;
     }
-    const rows = this.items_.filter(r => r.type === 'tab' && !this.isLeaving_(r.id));
-    const at = rows.findIndex(r => r.id === nodeId);
-    const anchor = at > 0 ? rows[at - 1]!.id : null;
-    const order =
-        this.tree_.tabs().map(tab => tab.id).filter(id => id !== nodeId);
+    const rows = this.items_.filter(
+        (r): r is TabRow => r.type === 'tab' && !this.isLeaving_(r.id));
+    const dragged = rows.find(r => r.id === nodeId);
+    if (!dragged) {
+      return;
+    }
+    if (dragged.pinned) {
+      const path = this.tree_.pinnedPath();
+      if (!path) {
+        return;
+      }
+      const index = rows.filter(r => r.pinned).indexOf(dragged);
+      this.tabStripService_.moveNode(nodeId, {path: {components: path}, index});
+      return;
+    }
+    const unpinned = rows.filter(r => !r.pinned);
+    const at = unpinned.indexOf(dragged);
+    const anchor = at > 0 ? unpinned[at - 1]!.id : null;
+    const pinnedIds = new Set(rows.filter(r => r.pinned).map(r => r.id));
+    const order = this.tree_.tabs()
+                      .map(tab => tab.id)
+                      .filter(id => id !== nodeId && !pinnedIds.has(id));
     const index = anchor ? order.indexOf(anchor) + 1 : 0;
     this.tabStripService_.moveNode(nodeId, {path: {components: []}, index});
   }
@@ -547,6 +664,11 @@ export class TabStripElement extends CrLitElement implements
 
   getTabElementForDrag(id: string) {
     return this.getTabElement_(id);
+  }
+
+  getRowElementForDrag(id: string) {
+    return this.shadowRoot.querySelector<HTMLElement>(
+        `[data-row="${CSS.escape(id)}"]`);
   }
 
   setItemsForDrag(items: TabStripItem[]) {

@@ -1,0 +1,24 @@
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 99a8ccd83b4f7da993daafa2d8776d6dc91e122a..ed19bf8e3f634cf2fc5f6b0cc9f28af093ea9b62 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -209,6 +209,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "content/public/common/url_utils.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "koan/browser/koan_pinned_tabs.h"
+ #include "pdf/buildflags.h"
+ #include "printing/buildflags/buildflags.h"
+ #include "rlz/buildflags/buildflags.h"
+@@ -1465,6 +1466,11 @@ void CloseTab(BrowserWindowInterface* browser) {
+     return;
+   }
+ 
++  // Koan: a pinned tab goes back to its pinned URL and unloads instead.
++  if (koan::HandleCloseTabCommand(browser)) {
++    return;
++  }
++
+   // If the selection model consists of only the indices of a single split tab,
+   // decide if just the active tab in the split is closed instead of all tabs in
+   // the split.

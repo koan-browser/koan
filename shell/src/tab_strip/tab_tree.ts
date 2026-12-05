@@ -37,7 +37,17 @@ export interface GroupRow {
   tabCount: number;
 }
 
-export type Row = TabRow|GroupRow;
+// The line between pinned tabs and the rest. A tab dragged across it is
+// pinned or unpinned; with no pinned tabs it shows only during a drag, as the
+// place to drop a tab to pin it.
+export interface DividerRow {
+  type: 'divider';
+  id: string;
+}
+
+export const DIVIDER_ID = 'pinned-divider';
+
+export type Row = TabRow|GroupRow|DividerRow;
 
 function nodeFromContainer(container: Container): Node {
   const data = container.data;
@@ -128,6 +138,25 @@ export class TabTree {
 
   group(id: string): TabGroupVisualData|undefined {
     return this.nodes_.get(id)?.group;
+  }
+
+  // The path (window, tab strip, collection) to the pinned tabs' collection,
+  // as the tab strip API's positions take it; null before the snapshot has
+  // one.
+  pinnedPath(): string[]|null {
+    const pinned = [...this.nodes_.values()].find(n => n.kind === 'pinned');
+    if (!pinned) {
+      return null;
+    }
+    const path = [pinned.id];
+    for (let parent = this.parents_.get(pinned.id); parent;
+         parent = this.parents_.get(parent.id)) {
+      path.unshift(parent.id);
+    }
+    if (path[0] !== this.root_.id) {
+      path.unshift(this.root_.id);
+    }
+    return path;
   }
 
   tabs(): Tab[] {

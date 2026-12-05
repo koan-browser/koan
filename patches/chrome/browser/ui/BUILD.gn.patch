@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 8efc130eb69255aa36fa0ba4aa317ab60b539d81..9ed121d41b36a5f33c7d40dcc26f6cb30ede892b 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -968,6 +968,7 @@ if (!is_android) {
+       "//content/public/browser",
+       "//content/public/common",
+       "//extensions/buildflags",
++      "//koan/browser:pinned_tabs_hooks",
+       "//pdf:features",
+       "//printing/buildflags",
+       "//ui/actions",
