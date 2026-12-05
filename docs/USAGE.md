@@ -2543,6 +2543,7 @@ with Work's logins, when it asks for it by name, and only while Your logins is
 on and Strict is off. Its tabs get renderer processes of their own, so with
 Your extensions off none of Work's extensions run in them (no content
 scripts, no webRequest, no messaging), while your own Work tabs keep them.
+Changing Your extensions applies to the agent's tabs opened after the change.
 
 **Strict** (Settings > Agent Control) goes further: each task gets a hidden
 profile of its own, with none of your settings, extensions or permissions, in

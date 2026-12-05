@@ -27,7 +27,7 @@ struct FakeInstance {
 
 TEST(AgentProcessesTest, OnlyMarkedBrowsingInstancesAreAgents) {
   EXPECT_FALSE(IsAgentBrowsingInstance(101));
-  MarkAgentBrowsingInstance(101);
+  MarkAgentBrowsingInstance(101, 1);
   EXPECT_TRUE(IsAgentBrowsingInstance(101));
   EXPECT_FALSE(IsAgentBrowsingInstance(102));
 }
@@ -35,7 +35,7 @@ TEST(AgentProcessesTest, OnlyMarkedBrowsingInstancesAreAgents) {
 // The mark follows a tab into a new BrowsingInstance (a cross-site
 // navigation, a noopener window), and never into the user's.
 TEST(AgentProcessesTest, NewBrowsingInstancesInherit) {
-  MarkAgentBrowsingInstance(201);
+  MarkAgentBrowsingInstance(201, 1);
   InheritAgentBrowsingInstance(201, 202);
   EXPECT_TRUE(IsAgentBrowsingInstance(202));
   InheritAgentBrowsingInstance(203, 204);
@@ -53,7 +53,7 @@ TEST(AgentProcessesTest, NewBrowsingInstancesInherit) {
 // A process made for an agent tab is its; any other (the spare, the user's)
 // isn't.
 TEST(AgentProcessesTest, ProcessesMadeForAgentsAreAgents) {
-  MarkAgentBrowsingInstance(301);
+  MarkAgentBrowsingInstance(301, 1);
   NoteNewProcess(3001, 301);
   NoteNewProcess(3002, 302);
   EXPECT_TRUE(IsAgentProcessId(3001));
@@ -65,8 +65,8 @@ TEST(AgentProcessesTest, ProcessesMadeForAgentsAreAgents) {
 // agent's BrowsingInstance may only use an agent's process, and the user's
 // only the user's. Agents' tabs may share theirs (process reuse).
 TEST(AgentProcessesTest, AgentsAndUsersNeverShareAProcess) {
-  MarkAgentBrowsingInstance(401);
-  MarkAgentBrowsingInstance(402);
+  MarkAgentBrowsingInstance(401, 1);
+  MarkAgentBrowsingInstance(402, 1);
   NoteNewProcess(4001, 401);
   NoteNewProcess(4002, 403);
   EXPECT_TRUE(MayHostBrowsingInstance(4001, 401));
@@ -77,6 +77,27 @@ TEST(AgentProcessesTest, AgentsAndUsersNeverShareAProcess) {
   // A process made before any agent (the spare) is the user's.
   EXPECT_FALSE(MayHostBrowsingInstance(4999, 401));
   EXPECT_TRUE(MayHostBrowsingInstance(4999, 404));
+}
+
+// Agent tabs made under another choice (with or without the profile's
+// extensions) never share a process either, and a new BrowsingInstance keeps
+// its tab's group.
+TEST(AgentProcessesTest, GroupsNeverShareAProcess) {
+  MarkAgentBrowsingInstance(501, 1);
+  MarkAgentBrowsingInstance(502, 2);
+  MarkAgentBrowsingInstance(503, 0);
+  EXPECT_FALSE(IsAgentBrowsingInstance(503));
+  EXPECT_EQ(2, AgentGroupOfBrowsingInstance(502));
+  NoteNewProcess(5001, 501);
+  NoteNewProcess(5002, 502);
+  EXPECT_EQ(1, AgentGroupOfProcess(5001));
+  EXPECT_EQ(2, AgentGroupOfProcess(5002));
+  EXPECT_FALSE(MayHostBrowsingInstance(5001, 502));
+  EXPECT_FALSE(MayHostBrowsingInstance(5002, 501));
+  InheritAgentBrowsingInstance(502, 504);
+  EXPECT_EQ(2, AgentGroupOfBrowsingInstance(504));
+  EXPECT_TRUE(MayHostBrowsingInstance(5002, 504));
+  EXPECT_FALSE(MayHostBrowsingInstance(5001, 504));
 }
 
 }  // namespace

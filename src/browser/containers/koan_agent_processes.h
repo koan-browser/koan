@@ -18,11 +18,15 @@
 // BlocksAgentProcess()) needs a process that only the agent's pages use, so
 // such a tab's BrowsingInstances are marked here and content keeps them
 // apart:
-// - a marked BrowsingInstance gets only processes made for a marked one, and
-//   any other only processes made for an unmarked one
+// - a marked BrowsingInstance gets only processes made for one marked with
+//   the same group, and any other only processes made for an unmarked one
 //   (RenderProcessHostImpl::IsSuitableHost(), which every reuse goes
 //   through), and never the spare (made, and given the profile's
-//   extensions, before anyone uses it);
+//   extensions, before anyone uses it). The group is what was decided for
+//   the tab when it was made (with or without the profile's extensions,
+//   koan_container_partition.h), so a tab made after the user changes
+//   "What agents can use" never gets a process started under the old
+//   choice;
 // - a process made for a marked BrowsingInstance is marked when it is made,
 //   before it starts (RendererStartupHelper decides then);
 // - the mark follows the tab: into a new BrowsingInstance a frame of it
@@ -37,22 +41,27 @@
 namespace koan::containers {
 
 // Marks the BrowsingInstance `browsing_instance` (BrowsingInstanceId) as an
-// agent tab's that gets processes of its own. Before any of its
-// SiteInstances has a process: call it before the WebContents is made.
-void MarkAgentBrowsingInstance(int32_t browsing_instance);
+// agent tab's that gets processes of its own, in `group` (> 0; 0 does
+// nothing). Before any of its SiteInstances has a process: call it before
+// the WebContents is made.
+void MarkAgentBrowsingInstance(int32_t browsing_instance, int group);
 bool IsAgentBrowsingInstance(int32_t browsing_instance);
+// The group of a marked BrowsingInstance or process; 0 for an unmarked one.
+int AgentGroupOfBrowsingInstance(int32_t browsing_instance);
+int AgentGroupOfProcess(int process);
 
 // A new BrowsingInstance `to` made for a frame or window of `from`: marked
-// if `from` is.
+// with `from`'s group if `from` is marked.
 void InheritAgentBrowsingInstance(int32_t from, int32_t to);
 
 // A new renderer process `process` (RenderProcessHost::GetDeprecatedID()),
-// made for a SiteInstance of `browsing_instance`: marked if it is.
+// made for a SiteInstance of `browsing_instance`: marked with its group if it
+// is marked.
 void NoteNewProcess(int process, int32_t browsing_instance);
 bool IsAgentProcessId(int process);
 
 // Whether the process `process` may host a SiteInstance of
-// `browsing_instance`: both marked, or neither.
+// `browsing_instance`: both in the same group, or neither marked.
 bool MayHostBrowsingInstance(int process, int32_t browsing_instance);
 
 // The forms the hooks in //content/browser call with content's own types

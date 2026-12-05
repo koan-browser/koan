@@ -401,6 +401,38 @@ IN_PROC_BROWSER_TEST_F(KoanAgentProfileBrowserTest,
   EXPECT_TRUE(base::test::RunUntil([&] { return Has("messages", "user-on"); }));
 }
 
+// Your extensions changed during a task: the agent's tabs made after it get
+// the new choice, in processes of their own, never a same-site process its
+// earlier tab started under the old one (found in the PR's hands-on test).
+IN_PROC_BROWSER_TEST_F(KoanAgentProfileBrowserTest,
+                       ChangingYourExtensionsAppliesToTheAgentsNewTabs) {
+  LoadWorkExtension();
+  SetHostSwitch(AgentCapability::kExtensions, false);
+  const std::optional<containers::AgentContainer> task = StartWorkTask();
+  ASSERT_TRUE(task);
+  content::WebContents* off = AgentTab(*task, Url("a.test", "first-off"));
+  ASSERT_TRUE(off);
+  EXPECT_FALSE(Injected(off->GetPrimaryMainFrame()));
+
+  SetHostSwitch(AgentCapability::kExtensions, true);
+  content::WebContents* on = AgentTab(*task, Url("a.test", "then-on"));
+  ASSERT_TRUE(on);
+  EXPECT_NE(ProcessOf(off), ProcessOf(on));
+  EXPECT_TRUE(Injected(on->GetPrimaryMainFrame()));
+  EXPECT_TRUE(base::test::RunUntil([&] { return Has("messages", "then-on"); }));
+  // The earlier tab keeps what it started with, also on its next page.
+  ASSERT_TRUE(content::NavigateToURL(off, Url("a.test", "off-again")));
+  EXPECT_FALSE(Injected(off->GetPrimaryMainFrame()));
+
+  SetHostSwitch(AgentCapability::kExtensions, false);
+  content::WebContents* off2 = AgentTab(*task, Url("a.test", "off-later"));
+  ASSERT_TRUE(off2);
+  EXPECT_NE(ProcessOf(on), ProcessOf(off2));
+  EXPECT_FALSE(Injected(off2->GetPrimaryMainFrame()));
+  EXPECT_FALSE(Has("seen", "off-later"));
+  EXPECT_FALSE(Has("messages", "off-later"));
+}
+
 // No renderer process is ever shared between the agent's Work tabs and the
 // user's, even with one process allowed (which makes content reuse every
 // suitable one): same site, a cross-site frame, a cross-site navigation, a

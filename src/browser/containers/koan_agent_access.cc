@@ -114,6 +114,12 @@ bool BlocksAgentFrame(content::RenderFrameHost* frame,
 
 bool BlocksAgentProcess(content::RenderProcessHost* process,
                         AgentCapability capability) {
+  // An agent tab's own process: as decided when its tab was made
+  // (CreateAgentProcessSiteInstance()), which the process was started with.
+  if (capability == AgentCapability::kExtensions &&
+      IsAgentTabProcess(process)) {
+    return IsAgentTabProcessWithoutExtensions(process);
+  }
   return (IsAgentProcess(process) || IsAgentTabProcess(process)) &&
          !AgentMay(process->GetBrowserContext(), capability);
 }

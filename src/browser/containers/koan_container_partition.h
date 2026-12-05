@@ -126,12 +126,20 @@ bool IsAgentTab(const content::WebContents* contents);
 // whose renderer processes no tab of the user's shares.
 //
 // A new SiteInstance of `context`, in a new BrowsingInstance marked as such a
-// tab's: what such a tab is made with.
+// tab's: what such a tab is made with. Whether its processes get the
+// profile's extensions is decided now, from "What agents can use" > Your
+// extensions (koan_agent_access.h), and holds for the tab's processes, also
+// those its pages' navigations and noopener windows get later; a tab made
+// after the user changes the switch gets other processes.
 scoped_refptr<content::SiteInstance> CreateAgentProcessSiteInstance(
     content::BrowserContext* context);
 // Whether `contents` is such a tab, and `process` one of such a tab's.
 bool HasAgentProcesses(const content::WebContents* contents);
 bool IsAgentTabProcess(content::RenderProcessHost* process);
+// Whether `process`, one of such a tab's, was made to run without the
+// profile's extensions (CreateAgentProcessSiteInstance()). False for any
+// other.
+bool IsAgentTabProcessWithoutExtensions(content::RenderProcessHost* process);
 // CreateTargetContents() (koan::SiteInstanceForNewTab()), for a tab a page
 // opens with no opener (Cmd-click, middle-click, the context menu): if
 // `source` (the page's SiteInstance) is such a tab's, a new SiteInstance for

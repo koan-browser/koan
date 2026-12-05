@@ -62,9 +62,11 @@ bool BlocksAgentFrame(content::RenderFrameHost* frame,
                       AgentCapability capability);
 // - a renderer process: IsAgentProcess() (an agent container's) or
 //   IsAgentTabProcess() (an agent tab's own, in a real profile) and the
-//   switch is off. An agent tab in the user's own partition shares the
-//   user's processes, so what is decided per process (extensions' content
-//   scripts) can't be blocked there.
+//   switch is off; for Your extensions in an agent tab's own process, the
+//   switch as it was when its tab was made (the process was started with
+//   it: IsAgentTabProcessWithoutExtensions()). An agent tab in the user's
+//   own partition shares the user's processes, so what is decided per
+//   process (extensions' content scripts) can't be blocked there.
 bool BlocksAgentProcess(content::RenderProcessHost* process,
                         AgentCapability capability);
 

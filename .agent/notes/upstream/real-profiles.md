@@ -355,9 +355,18 @@ Left as in Default's agent tabs, or by design: a service worker or shared
 worker of the page runs in a `BrowsingInstance` of its own, unmarked (it is
 P's, shared with the user's tabs of the same origin, as P's storage is), so
 its fetches reach P's webRequest listeners; the user's extensions with the
-tabs permission still list agent tabs (#754 owns the tabs API's view); Your
-extensions switched off during a task applies to processes made after that
-(as B3 in containers). Leases of the user's own P tabs follow the lease
+tabs permission still list agent tabs (#754 owns the tabs API's view).
+
+**Your extensions changed during a task** applies to the agent's tabs made
+after the change. The mark has a group, decided when the tab is made (with
+or without the profile's extensions, `CreateAgentProcessSiteInstance()`),
+which its later BrowsingInstances inherit and its processes take, and
+processes are shared only within a group. So a new tab never reuses a
+same-site process an earlier agent tab started under the other choice (the
+PR's hands-on test caught that: content's same-site process reuse gave the
+"on" tab the "off" tab's renderer, and the reverse would have run the user's
+extensions after they turned them off). A tab already open keeps what its
+processes started with, as an agent container's do (B3). Leases of the user's own P tabs follow the lease
 rules: per-tab blocks apply, the process stays the user's.
 
 Guards: `KoanAgentProfileBrowserTest.*`, `KoanAgentProfileFlagOffBrowserTest.NothingChanges`,

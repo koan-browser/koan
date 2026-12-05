@@ -21,6 +21,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
+#include "koan/browser/containers/koan_agent_access.h"
 #include "koan/browser/containers/koan_agent_processes.h"
 #include "url/gurl.h"
 
@@ -39,6 +40,10 @@ constexpr std::string_view kUserSessionPrefix = "user:";
 const int kAgentLeasedKey = 0;
 // The mark SetAgentTab() puts on an agent's own tab in the user's partition.
 const int kAgentTabKey = 0;
+// The groups of agent tabs with processes of their own
+// (koan_agent_processes.h): with or without the profile's extensions.
+constexpr int kAgentGroupWithExtensions = 1;
+constexpr int kAgentGroupWithoutExtensions = 2;
 // SetUserContainerCheck()'s. Set once, on the UI thread, before tabs restore.
 UserContainerCheck g_user_container_check = nullptr;
 
@@ -195,7 +200,10 @@ scoped_refptr<content::SiteInstance> CreateAgentProcessSiteInstance(
   scoped_refptr<content::SiteInstance> site_instance =
       content::SiteInstance::Create(context);
   MarkAgentBrowsingInstance(
-      site_instance->GetBrowsingInstanceId().GetUnsafeValue());
+      site_instance->GetBrowsingInstanceId().GetUnsafeValue(),
+      AgentMay(context, AgentCapability::kExtensions)
+          ? kAgentGroupWithExtensions
+          : kAgentGroupWithoutExtensions);
   return site_instance;
 }
 
@@ -208,6 +216,11 @@ bool HasAgentProcesses(const content::WebContents* contents) {
 
 bool IsAgentTabProcess(content::RenderProcessHost* process) {
   return process && IsAgentProcessId(process->GetDeprecatedID());
+}
+
+bool IsAgentTabProcessWithoutExtensions(content::RenderProcessHost* process) {
+  return process && AgentGroupOfProcess(process->GetDeprecatedID()) ==
+                        kAgentGroupWithoutExtensions;
 }
 
 scoped_refptr<content::SiteInstance> SiteInstanceForAgentProcessTab(
