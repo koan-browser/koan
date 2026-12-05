@@ -74,6 +74,7 @@
 #include "components/tab_groups/tab_group_visual_data.h"
 #include "components/tabs/public/split_tab_data.h"
 #include "components/tabs/public/tab_group.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
@@ -3731,6 +3732,22 @@ std::optional<tab_groups::TabGroupId> CreateBackgroundSpace(
 
 bool KeepsOtherSpacesRunning(const tabs::TabInterface* tab) {
   return tab && SpacesOf(tab->GetBrowserWindowInterface()) != nullptr;
+}
+
+bool CopiesTabBackgroundColor(content::WebContents* old_contents,
+                              content::WebContents* new_contents) {
+  if (!new_contents->GetController().IsInitialNavigation()) {
+    return false;
+  }
+  const tabs::TabInterface* old_tab =
+      tabs::TabInterface::MaybeGetFromContents(old_contents);
+  const tabs::TabInterface* new_tab =
+      tabs::TabInterface::MaybeGetFromContents(new_contents);
+  if (!old_tab || !new_tab || !SpacesOf(new_tab->GetBrowserWindowInterface())) {
+    return true;
+  }
+  // A Space is a tab group; Essentials are in none.
+  return old_tab->GetGroup() == new_tab->GetGroup();
 }
 
 }  // namespace koan

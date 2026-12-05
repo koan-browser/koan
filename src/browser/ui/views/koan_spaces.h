@@ -11,6 +11,10 @@
 class BrowserWindowInterface;
 class TabStripModel;
 
+namespace content {
+class WebContents;
+}
+
 namespace tab_groups {
 class TabGroupId;
 }
@@ -194,6 +198,17 @@ bool ApplySpaceColor(TabStripModel* tab_strip);
 // background-tab policy decides, docs/PERFORMANCE.md; Zen freezes nothing
 // per Space).
 bool KeepsOtherSpacesRunning(const tabs::TabInterface* tab);
+
+// Browser::OnActiveTabChanged() (Aura only; the Mac doesn't copy): whether
+// the tab shown, `new_contents`, takes the background colour of the tab shown
+// before it, `old_contents`, until it paints (#765). Only a tab that has
+// committed no page yet (a new tab), and in a window with Spaces only from a
+// tab of its own Space. A tab with a page of its own keeps its colour: the
+// renderer reports the colour only when it changes, so a copied one would
+// stay, and go on to the next new tab (another Space's colour, after a Space
+// switch).
+bool CopiesTabBackgroundColor(content::WebContents* old_contents,
+                              content::WebContents* new_contents);
 
 // macOS's OpenStartupTabsInBrowserWithProfile() (app_controller_mac.mm), for
 // links from other apps (application:openURLs:, Handoff, and those held back
