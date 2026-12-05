@@ -1,5 +1,4 @@
 diff --git a/chrome/browser/ui/browser.cc b/chrome/browser/ui/browser.cc
-index 4e9be10d04e981ab98120a4ede977df090ec59c8..f016bd4c6a343dae08c6e9bb9b14ff5d803c6f12 100644
 --- a/chrome/browser/ui/browser.cc
 +++ b/chrome/browser/ui/browser.cc
 @@ -163,6 +163,7 @@
@@ -10,7 +9,7 @@ index 4e9be10d04e981ab98120a4ede977df090ec59c8..f016bd4c6a343dae08c6e9bb9b14ff5d
  #include "net/base/filename_util.h"
  #include "third_party/blink/public/mojom/frame/blocked_navigation_types.mojom.h"
  #include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
-@@ -613,6 +614,12 @@ void Browser::OnTabStripModelChanged(TabStripModel* tab_strip_model,
+@@ -613,6 +614,12 @@
  }
  
  void Browser::TabStripEmpty() {
@@ -23,3 +22,16 @@ index 4e9be10d04e981ab98120a4ede977df090ec59c8..f016bd4c6a343dae08c6e9bb9b14ff5d
    // A touch tab drag session may still be delivering OS touch events to this
    // window's native widget. Destroying it mid-gesture would strand the drag, so
    // let TabDragController take ownership of closing this browser once the drag
+@@ -792,7 +799,11 @@
+         selection.old_contents->GetPrimaryMainFrame()->GetView();
+     RenderWidgetHostView* new_view =
+         selection.new_contents->GetPrimaryMainFrame()->GetView();
+-    if (old_view && new_view) {
++    // Koan: not into a tab with a page of its own, nor from another Space's
++    // tab (#765; koan/browser/ui/views/koan_spaces.h).
++    if (old_view && new_view &&
++        koan::CopiesTabBackgroundColor(selection.old_contents,
++                                       selection.new_contents)) {
+       new_view->CopyBackgroundColorIfPresentFrom(*old_view);
+     }
+   }

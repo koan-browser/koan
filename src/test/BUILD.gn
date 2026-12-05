@@ -180,6 +180,7 @@ source_set("browsertests_impl") {
     "browser/koan_glance_settings_browsertest.cc",
     "browser/koan_import_browsertest.cc",
     "browser/koan_manifest_v2_browsertest.cc",
+    "browser/koan_new_tab_background_browsertest.cc",
     "browser/koan_playing_page_adoption_browsertest.cc",
     "browser/koan_quick_window_browsertest.cc",
     "browser/koan_session_data_browsertest.cc",
