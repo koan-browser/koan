@@ -20,7 +20,9 @@ export interface OmniboxCommand {
   label: string;
   keywords?: string[];
   icon: string;
-  // Shortcut shown on the row: [macOS, Linux].
+  // Shortcut shown on the row: [macOS, Linux]. A copy of the core's keys
+  // (Chromium's accelerator table with Koan's over it,
+  // src/browser/koan_accelerators.cc); keep the two in step.
   shortcut?: [string, string];
 }
 
@@ -37,7 +39,8 @@ export const COMMANDS: OmniboxCommand[] = [
    shortcut: ['⇧⌘T', 'Ctrl+Shift+T']},
   {id: 'duplicate-tab', label: 'Duplicate tab', icon: 'koan:copy'},
   {id: 'close-other-tabs', label: 'Close other tabs', icon: 'cr:close'},
-  {id: 'pin-tab', label: 'Pin or unpin tab', icon: 'koan:pin'},
+  {id: 'pin-tab', label: 'Pin or unpin tab', icon: 'koan:pin',
+   shortcut: ['⇧⌘D', 'Ctrl+Shift+D']},
   {id: 'reset-pinned-tab', label: 'Back to pinned page',
    keywords: ['reset pinned tab', 'home'], icon: 'cr:arrow-back'},
   {id: 'group-tab', label: 'Add tab to new group', icon: 'cr:group-filled'},
@@ -56,7 +59,7 @@ export const COMMANDS: OmniboxCommand[] = [
   {id: 'hard-reload', label: 'Hard reload', keywords: ['refresh', 'cache'],
    icon: 'koan:refresh', shortcut: ['⇧⌘R', 'Ctrl+Shift+R']},
   {id: 'copy-url', label: 'Copy URL', keywords: ['copy link', 'share'],
-   icon: 'koan:copy'},
+   icon: 'koan:copy', shortcut: ['⇧⌘C', 'Ctrl+Shift+C']},
   {id: 'bookmark-tab', label: 'Bookmark this tab', keywords: ['star'],
    icon: 'cr:star-filled', shortcut: ['⌘D', 'Ctrl+D']},
   {id: 'find', label: 'Find in page', icon: 'cr:search',
@@ -64,7 +67,7 @@ export const COMMANDS: OmniboxCommand[] = [
   {id: 'print', label: 'Print', icon: 'cr:print-filled',
    shortcut: ['⌘P', 'Ctrl+P']},
   {id: 'save-page', label: 'Save page as', icon: 'cr:download',
-   shortcut: ['⌘S', 'Ctrl+S']},
+   shortcut: ['⌥⇧⌘S', 'Ctrl+Alt+Shift+S']},
   {id: 'qr-code', label: 'Create QR code', keywords: ['share'],
    icon: 'koan:qr-code'},
   {id: 'zoom-in', label: 'Zoom in', keywords: ['bigger'],
@@ -77,14 +80,14 @@ export const COMMANDS: OmniboxCommand[] = [
    shortcut: ['⌃⌘F', 'F11']},
   {id: 'toggle-sidebar', label: 'Toggle sidebar',
    keywords: ['compact mode', 'hide sidebar'], icon: 'webui-browser:sidebar',
-   shortcut: ['⇧⌘L', 'Ctrl+Shift+L']},
+   shortcut: ['⌘S', 'Ctrl+S']},
   {id: 'history', label: 'History', icon: 'cr:history',
    shortcut: ['⌘Y', 'Ctrl+H']},
   {id: 'downloads', label: 'Downloads', icon: 'cr:download',
    shortcut: ['⇧⌘J', 'Ctrl+J']},
   // Run by the shell itself: the sidebar's bookmarks panel.
   {id: 'bookmarks-panel', label: 'Bookmarks', keywords: ['favorites', 'saved'],
-   icon: 'cr:star-filled'},
+   icon: 'cr:star-filled', shortcut: ['⇧⌘B', 'Ctrl+Shift+B']},
   {id: 'bookmark-manager', label: 'Bookmark manager',
    keywords: ['organize bookmarks'], icon: 'cr:star-filled',
    shortcut: ['⌥⌘B', 'Ctrl+Shift+O']},

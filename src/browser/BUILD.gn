@@ -113,13 +113,16 @@ source_set("shell_events") {
   deps = [
     ":pinned_tabs",
     "//chrome/app:command_ids",
+    "//chrome/app:generated_resources",
     "//chrome/browser/bookmarks",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/search_engines",
     "//chrome/browser/ui/bookmarks",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/tabs",
     "//chrome/browser/ui/tabs:tab_strip",
     "//components/bookmarks/browser",
+    "//components/search_engines",
     "//components/tabs:public",
     "//ui/base",
     "//ui/views",
@@ -128,6 +131,23 @@ source_set("shell_events") {
   if (use_aura) {
     deps += [ "//ui/aura" ]
   }
+}
+
+# Koan's keys (Zen's defaults) over Chromium's accelerator table, and the keys
+# the shell answers. Called from WebUIBrowserWindow's LoadAccelerators() and
+# AcceleratorPressed().
+source_set("accelerators") {
+  sources = [
+    "koan_accelerators.cc",
+    "koan_accelerators.h",
+  ]
+  public_deps = [ "//chrome/browser/ui:accelerator_table" ]
+  deps = [
+    ":shell_events",
+    "//chrome/app:command_ids",
+    "//ui/events:event_constants",
+    "//ui/events:events_base",
+  ]
 }
 
 source_set("searchbox_handler") {

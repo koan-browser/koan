@@ -142,6 +142,14 @@ export class TabElement extends CrLitElement {
     return matrix.m41;
   }
 
+  // A blank tab reads "New Tab", not its address: Koan has no new tab page,
+  // so chrome://newtab is about:blank and has no title of its own.
+  protected title_(): string {
+    const {title, url} = this.tabData;
+    const blank = url.startsWith('chrome://newtab') || url === 'about:blank';
+    return blank && (!title || url.startsWith(title)) ? 'New Tab' : title;
+  }
+
   protected onCloseClick() {
     this.fire('tab-close-click', {id: this.tabData.id});
   }

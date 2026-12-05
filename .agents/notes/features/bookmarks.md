@@ -40,8 +40,10 @@ large trees stays in Chrome's own manager (`chrome://bookmarks`, "Bookmark manag
 
 ## Flow
 
-- Open: the footer's bookmark button (shows pressed while open), or "Bookmarks" in the URL bar's commands
-  (`>bookmarks`). No core key yet (see Open questions). Opening focuses the search field.
+- Open: the footer's bookmark button (shows pressed while open), "Bookmarks" in the URL bar's commands
+  (`>bookmarks`), or Ctrl+Shift+B / Cmd+Shift+B from the page or the shell (the same key closes it). Opening
+  focuses the search field. In compact mode the key brings the sidebar out with the panel; it stays while the panel
+  has focus and goes back when the panel closes, unless the pointer is on it.
 - Keys in the panel: type to search; Down from the field enters the list; Up/Down/Home/End move; Right/Left open,
   close or go to the parent; Enter opens; F2 renames; Delete deletes; Alt+Up/Down moves; Shift+F10 or the menu key
   opens the row menu (also right click or the row's ⋮); Esc clears the search, then closes the panel.
@@ -85,14 +87,18 @@ large trees stays in Chrome's own manager (`chrome://bookmarks`, "Bookmark manag
 
 ## Decisions
 
+- 2026-12-06 (owner): Ctrl+Shift+B / Cmd+Shift+B opens the panel
+  ([decision](../decisions/2026-12-06-owner-answers-leftovers-order.md)). Core: `IDC_SHOW_BOOKMARK_SIDE_PANEL` on
+  the key in `koan_accelerators.cc`, answered by the shell (`koan::RunShellAccelerator` → "koan-toggle-bookmarks");
+  Chrome's bookmarks-bar key goes, as Koan has no bar. Agent decision, owner to review: Zen's own fit would be
+  Firefox's Ctrl+B (bookmarks sidebar, kept by Zen), not taken: Ctrl+B is bold in every web editor, and Zen's
+  sidebar is not where Zen users go for bookmarks.
 - 2026-12-06 (agent, for the owner to confirm): a sidebar view, not Chrome's side panel; bar and Other merged into
   one list; Chrome's open-key conventions; the core bookmarks first and the shell edits after (one path for Ctrl+D
   and the star); no bookmarks bar.
 
 ## Open questions
 
-- A core key to open the panel. Ctrl+Shift+B toggles Chrome's bookmarks-bar pref, which Koan never shows; taking
-  it for the panel needs a C++ hook (the pref is per profile, so it can't simply mirror it). Owner to decide.
 - macOS: unbuilt and unseen (⌘ handling in the panel reads `metaKey`).
 - Large profiles: 10k+ bookmarks not measured (load, search per keystroke).
 - A mock of the store for the shell's dev loop in an ordinary tab (shell/AGENTS.md "Keep the loop fast").

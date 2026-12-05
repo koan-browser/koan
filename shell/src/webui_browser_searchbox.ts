@@ -133,6 +133,7 @@ export class WebuiBrowserSearchboxElement extends
         reflect: true,
         attribute: 'commands-active',
       },
+      searchEngineName_: {type: String},
     };
   }
 
@@ -157,6 +158,12 @@ export class WebuiBrowserSearchboxElement extends
   protected accessor commandIndex_: number = -1;
   protected accessor commandsMode_: boolean = false;
   protected accessor commandsActive_: boolean = false;
+  // The default search engine's name, for the empty bar's text; the core
+  // sends it again whenever it changes ("koan-search-engine").
+  protected accessor searchEngineName_: string =
+      loadTimeData.valueExists('koanSearchEngine') ?
+      loadTimeData.getString('koanSearchEngine') :
+      '';
   // The core's last word on which commands are enabled, asked for each time
   // the bar is focused; rows never wait for it.
   private commandStates_: Record<string, boolean> = {};
@@ -207,6 +214,9 @@ export class WebuiBrowserSearchboxElement extends
     this.autocompleteResultChangedListenerId_ =
         this.callbackRouter_.autocompleteResultChanged.addListener(
             this.onAutocompleteResultChanged.bind(this));
+    this.addWebUiListener(
+        'koan-search-engine',
+        (engine: {name: string}) => this.searchEngineName_ = engine.name);
     // A pointer press (click or tap) outside of the unbounded window requests
     // an interactive dismissal too. Clear the flag set for it once the press
     // reaches the page, so that it can't cause a later Escape keyup to be
@@ -652,7 +662,11 @@ export class WebuiBrowserSearchboxElement extends
     if (this.placeholderText) {
       return this.placeholderText;
     }
-    return this.i18n('searchBoxHint');
+    // Koan: names the default engine, as the Views omnibox does (upstream's
+    // says Google whatever the engine); nothing without one.
+    return this.searchEngineName_ ?
+        this.i18n('koanSearchBoxHint', this.searchEngineName_) :
+        '';
   }
 
   protected onSearchboxInputTextUpdated_(

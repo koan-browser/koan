@@ -11,9 +11,11 @@ no new tab page: chrome://newtab is `about:blank`. Both are profile pref default
 `src/browser/koan_privacy_defaults.cc` (`default_search_provider_data.template_url_data` from Chromium's own Brave
 entry, `newtab_page_location` = `about:blank`, the NewTabPageLocation policy's pref); GN `choice_screen_in_chrome =
 false` keeps Chromium's EEA choice screen away. Incognito keeps Chromium's local Incognito page. Measured in the
-[finding](../findings/base-network-traffic-2026-12-06.md). Shell gaps: the URL bar's placeholder still reads "Search
-Google or type a URL" (`SearchboxHandler`'s static `IDS_GOOGLE_SEARCH_BOX_EMPTY_HINT_MD`), and a blank tab's row reads
-"chrome://newtab".
+[finding](../findings/base-network-traffic-2026-12-06.md). The empty URL bar reads "Search Brave or type a URL":
+the Views omnibox's string (`IDS_OMNIBOX_PLACEHOLDER_TEXT`, load-time `koanSearchBoxHint`) with the default engine's
+short name, which the core sends at load (`koanSearchEngine`) and on every change ("koan-search-engine",
+`TemplateURLServiceObserver` in `koan_shell_events.cc`); no engine, no text, as upstream. Upstream's searchbox string
+named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-tabs](sidebar-tabs.md)).
 
 Zen's URL bar on top of Chromium's real omnibox: the address is edited over the sidebar's URL pill or in a floating
 card centred on the window; ⌘T opens the bar instead of a tab; the empty bar lists open tabs and top sites with no

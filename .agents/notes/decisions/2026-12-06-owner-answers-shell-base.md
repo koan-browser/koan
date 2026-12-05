@@ -30,3 +30,6 @@ Done 2026-12-06 (measured in the [finding](../findings/base-network-traffic-2026
 [docs/REBASE.md](../../../docs/REBASE.md)): both ungoogled patches picked unchanged; Brave and `about:blank` as
 profile pref defaults; the cut components by feature overrides where one exists, otherwise by a filter on the
 component updater (`src/browser/koan_component_filter.cc`).
+
+Shortcuts done 2026-12-06 (Linux; macOS unbuilt): Zen's keys over Chromium's table in `src/browser/koan_accelerators.cc`,
+final table and the agent's calls on cases the answer left open in [shortcuts](../features/shortcuts.md).

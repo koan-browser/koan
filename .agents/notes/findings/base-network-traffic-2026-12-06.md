@@ -75,7 +75,8 @@ Same method, same build otherwise. Hosts:
 - **Gone:** `accounts.google.com/ListAccounts` (disable-gaia), `www.google.com` entirely (the doodle went with the
   new tab page; suggestions and prefetch went with Google), the cut components' checks and downloads.
 - **chrome://newtab** (start, a new window, `Target.createTarget`): the tab's document is `about:blank` (0 requests);
-  the tab keeps `chrome://newtab` as its virtual URL, so the shell's tab row reads "chrome://newtab".
+  the tab keeps `chrome://newtab` as its virtual URL, so the shell's tab row read "chrome://newtab" (since
+  2026-12-06 it reads "New Tab", [sidebar-tabs](../features/sidebar-tabs.md)).
 - **Search prefetch** is gone too: Brave's prepopulated entry doesn't ask for it. The owner had kept it for Google.
 - **Components left** (chrome://components after 480 s, all "Updated"): Captcha Providers, Certificate Error
   Assistant, CRLSet, Crowd Deny, File Type Policies, Hyphenation, MEI Preload, Origin Trials, PKI Metadata, Safety

@@ -4,6 +4,8 @@
 
 #include "koan/browser/koan_shell_events.h"
 
+#include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -21,14 +23,19 @@
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/bookmarks/bookmark_utils_desktop.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+#include "chrome/grit/generated_resources.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
 #include "components/bookmarks/browser/bookmark_utils.h"
+#include "components/search_engines/template_url.h"
+#include "components/search_engines/template_url_service.h"
+#include "components/search_engines/template_url_service_observer.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
@@ -101,6 +108,16 @@ constexpr auto kDispositions =
 
 class ShellEventsHandler;
 
+// The default search engine's short name ("Brave"), or empty without one.
+std::u16string SearchEngineName(Profile* profile) {
+  const TemplateURLService* service =
+      TemplateURLServiceFactory::GetForProfile(profile);
+  const TemplateURL* engine =
+      service ? service->GetDefaultSearchProvider() : nullptr;
+  return engine ? engine->AdjustedShortNameForLocaleDirection()
+                : std::u16string();
+}
+
 base::flat_map<content::WebContents*, ShellEventsHandler*>& Handlers() {
   static base::NoDestructor<
       base::flat_map<content::WebContents*, ShellEventsHandler*>>
@@ -112,11 +129,13 @@ class ShellEventsHandler
     : public content::WebUIMessageHandler,
       public views::WidgetObserver,
       public TabStripModelObserver,
+      public TemplateURLServiceObserver,
       public tabs::VerticalTabStripStateController::Delegate {
  public:
   ShellEventsHandler(BrowserWindowInterface* browser, BrowserCommands commands)
       : browser_(browser), commands_(std::move(commands)) {}
   ~ShellEventsHandler() override {
+    engine_observation_.Reset();
     StopDrivingSidebar();
     StopWatchingTabs();
     Forget();
@@ -160,6 +179,7 @@ class ShellEventsHandler
 
   void OnJavascriptDisallowed() override {
     widget_observation_.Reset();
+    engine_observation_.Reset();
     StopDrivingSidebar();
     StopWatchingTabs();
     Forget();
@@ -183,6 +203,13 @@ class ShellEventsHandler
   void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override {
     koan::OnTabPinnedStateChanged(tab);
     SchedulePinnedTabs();
+  }
+
+  // TemplateURLServiceObserver: the default search engine's name, for the
+  // URL bar's empty text ("koan-search-engine" {name}). Sent when it changes.
+  void OnTemplateURLServiceChanged() override { SendSearchEngine(); }
+  void OnTemplateURLServiceShuttingDown() override {
+    engine_observation_.Reset();
   }
 
   // views::WidgetObserver: the window's state, for the caption buttons
@@ -233,6 +260,7 @@ class ShellEventsHandler
     AllowJavascript();
     DriveSidebar();
     WatchTabs();
+    WatchSearchEngine();
     views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
         web_ui()->GetWebContents()->GetNativeView());
     if (!widget) {
@@ -349,6 +377,34 @@ class ShellEventsHandler
     if (tab && tab->IsPinned()) {
       koan::ResetPinnedTab(tab);
     }
+  }
+
+  // Search engine -------------------------------------------------------------
+
+  void WatchSearchEngine() {
+    TemplateURLService* service =
+        browser_
+            ? TemplateURLServiceFactory::GetForProfile(browser_->GetProfile())
+            : nullptr;
+    if (service && !engine_observation_.IsObservingSource(service)) {
+      engine_observation_.Reset();
+      engine_observation_.Observe(service);
+    }
+    search_engine_.reset();  // The shell is new: send it.
+    SendSearchEngine();
+  }
+
+  void SendSearchEngine() {
+    if (!IsJavascriptAllowed() || !browser_) {
+      return;
+    }
+    std::u16string name = SearchEngineName(browser_->GetProfile());
+    if (name == search_engine_) {
+      return;
+    }
+    search_engine_ = name;
+    FireWebUIListener("koan-search-engine",
+                      base::Value(base::DictValue().Set("name", name)));
   }
 
   // Drives the window's sidebar state and sends it now and on every change.
@@ -500,6 +556,10 @@ class ShellEventsHandler
   bool maximized_ = false;
   base::ScopedObservation<views::Widget, views::WidgetObserver>
       widget_observation_{this};
+  base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
+      engine_observation_{this};
+  // What the shell was last sent of the search engine's name.
+  std::optional<std::u16string> search_engine_;
   // The shell's contents, while it listens. Not owned.
   raw_ptr<content::WebContents> contents_ = nullptr;
   bool watching_tabs_ = false;
@@ -517,6 +577,12 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
     BrowserCommands commands) {
   auto* sidebar = tabs::VerticalTabStripStateController::From(browser);
   source->AddBoolean("koanSidebarCollapsed", sidebar && sidebar->IsCollapsed());
+  // The URL bar's empty text, "Search $1 or type a URL", as the Views omnibox
+  // says it (upstream's searchbox says "Google" whatever the engine is); the
+  // shell fills in the default engine's name ("koan-search-engine").
+  source->AddLocalizedString("koanSearchBoxHint", IDS_OMNIBOX_PLACEHOLDER_TEXT);
+  source->AddString("koanSearchEngine",
+                    SearchEngineName(browser->GetProfile()));
   return std::make_unique<ShellEventsHandler>(browser, std::move(commands));
 }
 
@@ -526,6 +592,15 @@ bool OpenUrlBarForNewTab(content::WebContents* shell_contents) {
     return false;
   }
   it->second->Fire("koan-new-tab");
+  return true;
+}
+
+bool ToggleBookmarksPanel(content::WebContents* shell_contents) {
+  auto it = Handlers().find(shell_contents);
+  if (it == Handlers().end()) {
+    return false;
+  }
+  it->second->Fire("koan-toggle-bookmarks");
   return true;
 }
 

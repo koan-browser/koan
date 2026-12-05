@@ -1,7 +1,7 @@
 # Shortcuts
 
 > Status: built (Linux gaps: #496, #497, #502) · Platforms: macOS, Linux · Updated: 2026-12-06
-> Code: `src/browser/koan_shortcut_table.*`, `src/browser/ui/views/koan_shortcuts.*`, `src/browser/ui/views/koan_keyboard_state*`, `src/browser/koan_welcome_shortcuts.*`
+> Code: new shell: `src/browser/koan_accelerators.*`; old build: `src/browser/koan_shortcut_table.*`, `src/browser/ui/views/koan_shortcuts.*`, `src/browser/ui/views/koan_keyboard_state*`, `src/browser/koan_welcome_shortcuts.*`
 > Related: [command-palette](command-palette.md), [settings](settings.md), [welcome](welcome.md), [url-bar](url-bar.md), [window-chrome](window-chrome.md), [Zen keyboard research](../research/zen/behaviour/keyboard-shortcuts.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
 > The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
@@ -13,26 +13,76 @@ options. Koan has it so a Zen user's hands work unchanged in a Chromium browser.
 
 ## New shell (rethink/v1, 2026-12-06)
 
-The Lit shell uses Chromium's own key table (`accelerator_table.cc`, registered by `WebUIBrowserWindow`); Koan's Zen
-table is not ported. Checked on Linux with CDP key events that carry a native key code (only those reach browser
-accelerators; without one DevTools marks them `skip_if_unhandled`):
+**Zen's default keys where Koan has the feature** (owner,
+[2026-12-06](../decisions/2026-12-06-owner-answers-shell-base.md)), on top of Chromium's own table
+(`accelerator_table.cc`, which Webium's `WebUIBrowserWindow` registers). Source: zen-browser/desktop `dev` at
+`2a7b86c` (2026-12-06): `src/browser/base/content/zen-keysets.inc.xhtml` (Zen's keyset),
+`browser-sets-inc-xhtml.patch` (Firefox keys Zen moves or unbinds) and
+`src/devtools/startup/locales/en-US/key-shortcuts-ftl.patch` (inspector C → L); read, not copied (MPL-2.0). Zen's
+"accel" is Ctrl on Linux, Cmd on macOS.
 
-| Key | Result |
-| --- | --- |
-| Ctrl+T | Koan: opens the floating URL bar (`webui_browser_window.cc` hook) |
-| Ctrl+H, Ctrl+J | Open History / Downloads in a tab, shown in the shell |
-| Ctrl+Shift+T, Ctrl+W | Reopen and close tabs |
-| Ctrl+Tab, Ctrl+1, Ctrl+9 | Next tab (wraps), first tab, last tab |
-| Ctrl+Shift+N | Incognito window; the shell renders (no Incognito marking in the sidebar yet) |
-| Ctrl+Shift+L | Compact mode ([compact-mode](compact-mode.md)), per window |
-| F11 | Browser fullscreen, shell keeps its layout (`fullscreen-mode="browser"`) |
-| Ctrl+F | Find bar; was over the sidebar's tabs, now top right of the page (`koan_find_bar.cc`) |
-| Ctrl+= / Ctrl+- | Zoom works; no zoom indicator (Webium anchors the zoom bubble to a page action it lacks) |
-| Ctrl+P | Print preview opens; its top sits at the window's top edge, not the page's |
+| Key (Linux; macOS) | Koan | Zen's binding | Chrome had | Cost |
+| --- | --- | --- | --- | --- |
+| Ctrl+S; Cmd+S | Compact mode ([compact-mode](compact-mode.md)), per window | `zen-compact-mode-toggle` | Save Page | no site can use Ctrl+S (see below) |
+| Ctrl+Alt+Shift+S; Cmd+Opt+Shift+S | Save Page | Firefox's `key_savePage`, moved by Zen | - | |
+| Ctrl+Shift+C; Cmd+Shift+C | Copy the page's URL (`IDC_COPY_URL`) | `zen-copy-url` | Inspect element (Linux) | no "Copied" toast yet: Webium has no toast surface |
+| Ctrl+Shift+L; Cmd+Opt+L | Inspect element (`IDC_DEV_TOOLS_INSPECT`) | Firefox's inspector key, moved C → L by Zen | compact mode (Koan, until today) | macOS: Chrome's ⌥⌘L is Downloads in the menu bar; unbuilt |
+| Ctrl+Shift+D; Cmd+Shift+D | Pin or unpin the active tab | `zen-toggle-pin-tab` | Bookmark all tabs | |
+| Ctrl+Shift+B; Cmd+Shift+B | Bookmarks panel, open or close ([bookmarks](bookmarks.md)) | none (owner's pick; Zen keeps Firefox's bookmarks toolbar key here) | Show bookmarks bar | |
+| Ctrl+T | Opens the floating URL bar (`webui_browser_window.cc` hook) | Firefox's, `replace-newtab` | new tab | |
 
-Keys handled by the core reach it even when the shell has focus, as long as the shell renderer answers: a key in the
-shell goes to the shell first and only unhandled keys reach the accelerator table. A hung shell holds keys until the
-input ack times out (Chromium's hang path).
+Every other key is Chromium's, unchanged: Ctrl+N/W/Shift+W/Shift+T/Shift+N, Ctrl+L/K, Ctrl+Tab, Ctrl+1-9,
+Ctrl+H/J, Ctrl+D, Ctrl+F/G, Ctrl+P, Ctrl+R, zoom, F11, F12, Ctrl+Shift+I/J, Ctrl+U, Esc (closes Find, else stops
+loading). Earlier
+checks on this base: Ctrl+H/J open History/Downloads in a tab, Ctrl+Shift+N renders an Incognito window (no marker
+yet), Ctrl+F's bar sits at the page's top right, zoom works without an indicator, print preview opens at the
+window's top edge.
+
+Zen keys with no Koan feature behind them, so not bound: Spaces (Alt+1-0, Ctrl+Alt+←/→), Close unpinned tabs
+(Ctrl+Shift+K), split view (Ctrl+Alt+G/V/H/U, Ctrl+Shift+*: the shell can't show a split yet), Glance (Ctrl+O, so
+Chrome's Open File stays), Library (Alt+Shift+L), the compact sidebar pin (Ctrl+Alt+S), Little window (Alt+L), Copy
+URL as Markdown (Ctrl+Alt+Shift+C).
+
+**Tech.** `src/browser/koan_accelerators.{h,cc}`: `koan::Accelerators()` takes upstream's list, drops every entry on a
+key Koan takes and every upstream key of a command Koan moves, and adds Koan's; `LoadAccelerators()` iterates it
+(patch). `koan::RunShellAccelerator()` answers the keys the shell shows (Ctrl+T → "koan-new-tab", Ctrl+Shift+B →
+"koan-toggle-bookmarks") before `chrome::ExecuteCommand`. Menus read keys from the window's table, so the app menu
+shows Save Page on its new key. The URL bar's command rows show keys from a copy in `shell/src/omnibox_commands.ts`;
+keep the two in step.
+
+**Webium runs every table key before the page.** `WebUIBrowserWindow::PreHandleKeyboardEvent()` processes any key in
+the table at once (its TODO), where Chrome's `BrowserView` does that only for reserved keys (Ctrl+W, Ctrl+T, ...)
+and lets the page take the rest (Ctrl+S in Figma or VS Code web, Ctrl+F in Docs). Measured: a page's keydown
+listener saw none of Ctrl+S, Ctrl+Shift+C/D/B/L; it saw keys outside the table. Good for "a busy shell can't swallow
+them", but it means no site can claim Ctrl+S, which makes Zen's Ctrl+S cost more here than in Zen (Firefox lets a
+page take non-reserved keys). Fix (open question): page-first for non-reserved keys in the tab's contents, as
+`BrowserView`, keeping core-first for the shell.
+
+Verified 2026-12-06 (Linux, Wayland, CDP key events with native key codes, sent to the page target and to the shell
+target with focus on a shell button): Ctrl+S toggles compact mode, Ctrl+Shift+L opens DevTools and no longer
+toggles compact, Ctrl+Shift+D pins and unpins, Ctrl+Shift+B opens and closes the panel (in compact mode the sidebar
+comes out with it and goes back on Esc), Ctrl+Shift+C copies the URL (pasted back into the page's input; no
+DevTools), Ctrl+Shift+N opens an Incognito window, Ctrl+T floats the URL bar, Ctrl+Shift+I still opens DevTools.
+Not verified: Ctrl+Alt+Shift+S (would open a native file dialog on the desktop), anything on macOS (unbuilt: the
+macOS menu bar has its own keys, e.g. Save Page As ⌘S and Downloads ⌥⌘L, and may win over the table), held-key
+repeat (upstream's `IsCommandRepeatable` should drop it).
+
+Agent decisions, owner to review (2026-12-06):
+
+- **Zen's own keys, not Firefox's.** Where Zen just inherits a Firefox key (Ctrl+Shift+Y downloads, Ctrl+Shift+P
+  private window, Ctrl+B bookmarks sidebar, Ctrl+Shift+H library), Koan keeps Chrome's key: the owner's "Zen's
+  shortcuts" read as the keys Zen chose, which Zen users learned for Zen's features; the rest is Firefox's, and
+  Chrome users know Chrome's. Exception: the inspector key, which Zen itself moved from C to L to make room for Copy
+  URL.
+- **Ctrl+Shift+N stays Incognito.** Zen's Ctrl+Shift+N is a "new unsynced window", a window outside Zen's window
+  sync, which Koan doesn't have (every Koan window is already separate; Ctrl+N). Giving the key a plain new window
+  would make Chrome users who press it for privacy browse in a normal window without noticing (Incognito has no
+  marker yet).
+- **Esc still stops loading.** Zen unbinds it (Glance and its URL bar use Esc); Koan has neither conflict, and
+  keeping it costs no patch.
+- **Bookmarks panel on Ctrl+Shift+B, not Zen's Ctrl+B** (see [bookmarks](bookmarks.md)).
+- **docs/USAGE.md not changed**: it documents the released old build's keys (0.0.4 alpha), which are still what
+  users of that build get. This note is the table for the new base until it ships.
 
 ## Product
 

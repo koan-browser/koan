@@ -29,6 +29,7 @@ struct BrowserCommands {
 
 // Messages between the core and the shell. Core to shell: WebUI listener
 // events, once the shell says "koanShellReady" ("koan-new-tab",
+// "koan-toggle-bookmarks", "koan-search-engine" {name},
 // "koan-window-state" {maximized}, "koan-sidebar" {collapsed},
 // "koan-pinned-tabs" [{id, pinnedUrl, unloaded}]). Shell to core: the URL
 // bar's commands, "koanCommandStates" (which of them are enabled now) and
@@ -39,8 +40,8 @@ struct BrowserCommands {
 //
 // Compact mode (the sidebar hidden) is upstream's vertical tab strip collapse
 // state (VerticalTabStripStateController): per window, saved with the session,
-// new windows take the last one's, and Chromium's toggle command and key
-// (Ctrl+Shift+L, Cmd+Shift+L on macOS) drive it. The handler is that
+// new windows take the last one's, and Chromium's toggle command drives it,
+// on Zen's key Ctrl+S / Cmd+S (koan_accelerators.h). The handler is that
 // controller's delegate while the shell listens, and keeps upstream's tab
 // strip mode vertical, which that command needs. Its state when the shell
 // loads is in `source`'s load-time data ("koanSidebarCollapsed"), so the
@@ -55,6 +56,12 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
 // tab ("koan-new-tab"); the tab is created only when something is picked.
 // False when no shell listens there (Chromium then opens a tab as usual).
 bool OpenUrlBarForNewTab(content::WebContents* shell_contents);
+
+// Ctrl+Shift+B: asks the shell in `shell_contents` to open its bookmarks
+// panel, or close it when open ("koan-toggle-bookmarks"). False when no
+// shell listens there.
+// Note: .agents/notes/features/bookmarks.md
+bool ToggleBookmarksPanel(content::WebContents* shell_contents);
 
 // Ctrl+D and the URL bar's star, after the core has bookmarked the page:
 // asks the shell in `shell_contents` to show its bookmark editor for `url`

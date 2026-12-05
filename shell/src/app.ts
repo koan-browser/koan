@@ -52,6 +52,7 @@ export interface WebuiBrowserAppElement {
     locationIconButton: HTMLElement,
     contentRegion: ContentRegionElement,
     sidePanel: SidePanelElement,
+    sidebar: HTMLElement,
     tabstrip: TabStripElement,
   };
 }
@@ -219,12 +220,27 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
   }
 
+  // Ctrl+Shift+B (from the core): opens the panel, or closes it. In compact
+  // mode the sidebar comes out with it and stays while the panel has focus.
+  private onBookmarksKey_() {
+    const show = !this.bookmarksShown_;
+    if (this.compact_) {
+      clearTimeout(this.peekTimer_);
+      this.peek_ = show;
+    }
+    this.showBookmarks_(show);
+  }
+
   private get bookmarksPanel_(): BookmarksPanelElement|null {
     return this.shadowRoot.querySelector('koan-bookmarks-panel');
   }
 
   protected onBookmarksPanelClose_() {
     this.showBookmarks_(false);
+    // Brought out by the key: back away unless the pointer is on it.
+    if (this.compact_ && !this.$.sidebar.matches(':hover')) {
+      this.peek_ = false;
+    }
   }
 
   private updateStar_() {
@@ -468,6 +484,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
         'koan-sidebar',
         (state: {collapsed: boolean}) => this.setCompact_(state.collapsed));
     addWebUiListener(
+        'koan-toggle-bookmarks', () => this.onBookmarksKey_());
+    addWebUiListener(
         'koan-bookmark-editor',
         (event: {url: string, alreadyBookmarked: boolean}) =>
             this.showBookmarkEditor_(event.url, event.alreadyBookmarked));
@@ -584,8 +602,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // A short delay, so the sidebar doesn't snap away when the pointer brushes
   // past its edge.
   protected onSidebarMouseleave_() {
-    // Stay out while the URL bar is being typed in.
-    if (!this.compact_ || this.$.address.matches(':focus-within')) {
+    // Stay out while the URL bar or the bookmarks panel is being used.
+    if (!this.compact_ || this.$.address.matches(':focus-within') ||
+        this.bookmarksPanel_?.matches(':focus-within')) {
       return;
     }
     clearTimeout(this.peekTimer_);

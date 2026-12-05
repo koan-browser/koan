@@ -1,17 +1,18 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_window.cc b/chrome/browser/ui/webui_browser/webui_browser_window.cc
-index f62a8f30e551dc4fb94c5cfa252053c1c7467137..dfe6c509394fbe5c0b73e4e5e9531e24ce3406f0 100644
+index f62a8f30e551dc4fb94c5cfa252053c1c7467137..481d0de43ec62e74f2989306531ee27dafbf1d27 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_window.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_window.cc
-@@ -10,6 +10,8 @@
+@@ -10,6 +10,9 @@
  #include "chrome/browser/app_mode/app_mode_utils.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "content/public/browser/navigation_controller.h"
++#include "koan/browser/koan_accelerators.h"
 +#include "koan/browser/koan_frameless_frame_view.h"
 +#include "koan/browser/koan_shell_events.h"
  #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
  #if BUILDFLAG(IS_MAC)
  #include "chrome/browser/global_keyboard_shortcuts_mac.h"
-@@ -125,6 +127,8 @@ class WebUIBrowserWindow::WidgetDelegate : public views::WidgetDelegate {
+@@ -125,6 +128,8 @@ class WebUIBrowserWindow::WidgetDelegate : public views::WidgetDelegate {
        gfx::Rect* bounds,
        ui::mojom::WindowShowState* show_state) const override;
    views::ClientView* CreateClientView(views::Widget* widget) override;
@@ -20,7 +21,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..dfe6c509394fbe5c0b73e4e5e9531e24
    std::u16string GetWindowTitle() const override;
    bool ShouldDescendIntoChildForEventHandling(
        gfx::NativeView child,
-@@ -162,7 +166,9 @@ WebUIBrowserWindow::WebUIBrowserWindow(BrowserWindowInterface* browser)
+@@ -162,7 +167,9 @@ WebUIBrowserWindow::WebUIBrowserWindow(BrowserWindowInterface* browser)
                                             &params.show_state);
    params.delegate = widget_delegate_.get();
    params.native_widget = CreateNativeWidget();
@@ -31,22 +32,33 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..dfe6c509394fbe5c0b73e4e5e9531e24
    params.remove_standard_frame = true;
  #endif
    widget_->Init(std::move(params));
-@@ -734,6 +740,14 @@ bool WebUIBrowserWindow::AcceleratorPressed(
+@@ -691,7 +698,8 @@ void WebUIBrowserWindow::LoadAccelerators() {
+       browser_->GetProfile()->IsOffTheRecord() &&
+       browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
+ #endif
+-  for (const auto& entry : GetAcceleratorList()) {
++  // Koan: Zen's keys over Chromium's (koan_accelerators.h).
++  for (const auto& entry : koan::Accelerators(GetAcceleratorList())) {
+     // In app mode, only allow accelerators of allowlisted commands to pass
+     // through.
+     if (is_app_mode &&
+@@ -734,6 +742,15 @@ bool WebUIBrowserWindow::AcceleratorPressed(
      return false;
    }
  
-+  // Koan: Ctrl+T opens the URL bar for a new tab (Arc, Zen); the tab is
-+  // created when something is picked.
-+  if (command_id == IDC_NEW_TAB &&
-+      koan::OpenUrlBarForNewTab(web_view_->GetWebContents())) {
-+    SetFocusToLocationBar(/*is_user_initiated=*/true);
++  // Koan: keys the shell answers (Ctrl+T opens the URL bar for a new tab,
++  // Ctrl+Shift+B the bookmarks panel).
++  if (koan::RunShellAccelerator(web_view_->GetWebContents(), command_id)) {
++    if (command_id == IDC_NEW_TAB) {
++      SetFocusToLocationBar(/*is_user_initiated=*/true);
++    }
 +    return true;
 +  }
 +
    return chrome::ExecuteCommand(browser_.get(), command_id,
                                  accelerator.time_stamp());
  }
-@@ -961,6 +975,11 @@ void WebUIBrowserWindow::ShowIntentPickerBubble(
+@@ -961,6 +978,11 @@ void WebUIBrowserWindow::ShowIntentPickerBubble(
  
  void WebUIBrowserWindow::ShowBookmarkBubble(const GURL& url,
                                              bool already_bookmarked) {
@@ -58,7 +70,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..dfe6c509394fbe5c0b73e4e5e9531e24
    NOTIMPLEMENTED_LOG_ONCE();
  }
  
-@@ -1312,6 +1331,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
+@@ -1312,6 +1334,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
                                      TransferOwnershipOfContentsView());
  }
  

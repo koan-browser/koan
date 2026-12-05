@@ -18,7 +18,7 @@ export function getHtml(this: TabElement) {
     </button>
   </div>
   <span id="slash" aria-hidden="true">/</span>
-  <span id="title">${this.tabData.title}</span>
+  <span id="title">${this.title_()}</span>
   <cr-icon-button class="close"
       iron-icon="${this.pinned ? 'webui-browser:chrome-minimize' : 'cr:close'}"
       title="${this.pinned ? 'Unload tab (stays pinned)' : 'Close tab'}"

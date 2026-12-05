@@ -21,6 +21,11 @@ strip mode kept vertical ([compact-mode](compact-mode.md)), it says "New tab bel
 `koan::AdjustAppMenu()` the same switch in the app menu's More tools. Left as upstream: "Add tab to reading list"
 (not checked whether the shell can show the reading list anywhere; if not, it should go too).
 
+A blank tab's row reads "New Tab", not "chrome://newtab": Koan has no new tab page, so chrome://newtab is
+`about:blank` with no title and `WebContents::GetTitle()` falls back to the address. The shell's tab row
+(`tab_strip/tab.ts` `title_()`) shows "New Tab" for chrome://newtab or about:blank while the title is empty or the
+address itself; a blank page that sets a title keeps it.
+
 The footer's bookmark button swaps the tab list for the bookmarks panel ([bookmarks](bookmarks.md)).
 
 Pinned tabs are rows above a line at the top of the list; dragging a tab across the line pins or unpins it, and
