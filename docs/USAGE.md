@@ -1965,8 +1965,10 @@ follows the newest nightly build instead.
   release on Releases. The note under the menu says what the choice means
   for the Koan you run.
   - Switching checks the new channel at once. A download from the other
-    channel stops; an update already staged (Mac) or installed (Flatpak)
-    still goes in when you restart, since it is newer than what you run.
+    channel stops. A release already staged (Mac) still goes in when you
+    restart, since it is newer than what you run; a nightly staged on the
+    Mac is removed when you switch to Releases. In the Flatpak, an update
+    the portal has already installed starts at the next launch.
   - **Back to Releases never goes back to an older version.** A nightly is
     usually newer than the latest release, and a profile can't go back to
     an older Chromium. Koan says "you'll get the next release newer than
