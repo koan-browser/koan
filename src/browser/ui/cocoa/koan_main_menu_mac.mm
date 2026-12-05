@@ -811,7 +811,10 @@ void ExtendDockMenu(NSMenu* dock_menu) {
 }
 
 bool HidesProfilesMenu() {
-  return features::IsSidebarEnabled();
+  // With real profiles (#751) Koan's profiles are Spaces', not windows':
+  // neither the menu nor the Dock menu (which takes its profile items from
+  // the menu's controller, never made then) lists them.
+  return features::IsSidebarEnabled() || features::IsRealProfilesEnabled();
 }
 
 void RefreshMainMenuKeys() {

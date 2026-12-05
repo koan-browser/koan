@@ -845,7 +845,19 @@ belongs to a Space, and new tabs open in the active one.
   Spaces. Switching Space switches them all; what you typed stays. (Keep
   history apart for each profile and the Library's Which profile? filter
   are for the older profiles and do nothing here: each real profile has
-  its own history.) Not yet: restoring the tabs into their profiles after a restart
+  its own history.) A profile has no windows of its own (#751): whatever would open
+  one (a page's notification, a download opened in Koan, a chrome:// page
+  or a tab an extension of the profile opens, `--profile-directory`) opens
+  a tab of the profile in a Koan window instead, in a Space that uses the
+  profile (the one shown if it does, else the first, else a new Space named
+  after the profile). New Window there and an extension's `windows.create`
+  open a Koan window with such a Space; Open Link in New Window on its tab
+  opens a New Blank Window with the page in the profile. Its app windows and
+  popups stay its own, and Open in App and Open in Koan move its tab between
+  them. Chromium's profile menu (Ctrl+Shift+M), the app menu's Profile
+  submenu, chrome://profile-picker and chrome://settings/manageProfile are
+  gone: the last two open Settings > Tab Management. On the Mac there is no
+  Profiles menu, and the Dock menu lists no profiles. Not yet: restoring the tabs into their profiles after a restart
   (#752), the toolbar's extensions (#753), moving a tab to a Space of
   another profile (#756), and moving today's profiles over (#757).
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >

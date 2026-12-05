@@ -15,18 +15,53 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "koan/browser/koan_shortcut_table.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/vector_icons/vector_icons.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_shortcuts.h"
 #include "ui/accessibility/ax_action_data.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/base/models/menu_model.h"
 #include "ui/events/event.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/menu/menu_runner.h"
 #include "ui/views/view_class_properties.h"
 
 namespace koan {
+
+namespace {
+
+// Chromium's app menu, without its Profile submenu when Koan's profiles are
+// real ones (#751): Koan's profiles are Spaces', made in Settings; Chromium's
+// own (Add, Manage profiles, Guest, Close profile, the avatar) are locked
+// (koan_command_policy.cc's kProfiles rows).
+class KoanAppMenuModel : public AppMenuModel {
+ public:
+  using AppMenuModel::AppMenuModel;
+
+ protected:
+  // AppMenuModel:
+  void Build() override {
+    AppMenuModel::Build();
+    if (!real_profiles::IsEnabled()) {
+      return;
+    }
+    const std::optional<size_t> index =
+        GetIndexOfCommandId(AppMenuModel::kProfileMenuPlaceholder);
+    if (!index) {
+      return;
+    }
+    SetVisibleAt(*index, false);
+    // And the spacing under it, so no empty gap is left.
+    if (*index + 1 < GetItemCount() &&
+        GetTypeAt(*index + 1) == ui::MenuModel::TYPE_SEPARATOR) {
+      SetVisibleAt(*index + 1, false);
+    }
+  }
+};
+
+}  // namespace
 
 KoanAppMenuButton::KoanAppMenuButton(BrowserView* browser_view)
     : AppMenuButton(base::BindRepeating(&KoanAppMenuButton::ButtonPressed,
@@ -64,7 +99,7 @@ void KoanAppMenuButton::ShowMenuWithFlags(int run_types) {
     return;
   }
   ToolbarView* toolbar = browser_view_->toolbar();
-  RunMenu(std::make_unique<AppMenuModel>(
+  RunMenu(std::make_unique<KoanAppMenuModel>(
               this, browser,
               toolbar ? toolbar->app_menu_icon_controller() : nullptr),
           browser, run_types);

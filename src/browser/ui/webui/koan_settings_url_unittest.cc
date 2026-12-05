@@ -51,5 +51,24 @@ TEST(KoanSettingsUrlTest, SettingsPagesAreChromeSettings) {
   EXPECT_FALSE(IsSettingsURL(GURL("https://settings/")));
 }
 
+// #751: Chromium's profile pages open Koan's Profiles settings.
+TEST(KoanSettingsUrlTest, ChromiumProfilePagesOpenKoansProfiles) {
+  for (const char* url : {"chrome://profile-picker", "chrome://profile-picker/",
+                          "chrome://profile-picker/new-profile",
+                          "chrome://profile-picker/?reason=1#x",
+                          "chrome://settings/manageProfile",
+                          "chrome://settings/manageProfile/"}) {
+    EXPECT_EQ(ProfilesURLForChromiumProfileURL(GURL(url)),
+              GURL("chrome://settings/koan/tabs"))
+        << url;
+  }
+  for (const char* url :
+       {"chrome://settings", "chrome://settings/people",
+        "chrome://settings/koan/tabs", "chrome://settings/manageProfileX",
+        "https://profile-picker/", "chrome://profile-customization/"}) {
+    EXPECT_EQ(ProfilesURLForChromiumProfileURL(GURL(url)), std::nullopt) << url;
+  }
+}
+
 }  // namespace
 }  // namespace koan::settings

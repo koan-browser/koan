@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/extensions/browser_window_util.cc b/chrome/browser/extensions/browser_window_util.cc
+--- a/chrome/browser/extensions/browser_window_util.cc
++++ b/chrome/browser/extensions/browser_window_util.cc
+@@ -9,6 +9,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "koan/browser/ui/views/koan_profile_windows.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "chrome/browser/ui/browser_window.h"
+@@ -95,6 +96,11 @@
+         return true;  // Continue iterating.
+       });
+ 
++  // Koan: a Koan profile's tabs open in a Koan window
++  // (koan/browser/ui/views/koan_profile_windows.h).
++  if (!last_active_browser) {
++    last_active_browser = koan::FindHostWindowForProfile(&profile);
++  }
+   return last_active_browser;
+ }
+ 

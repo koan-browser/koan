@@ -55,7 +55,7 @@ is behind `features::kKoanRealProfiles` (off by default, chrome://flags
 | `ProfileManager::GetProfile` (sync) at startup | **reuse** | as `AutoloadProfiles()`; the issue needs the profiles loaded before windows restore |
 | `ScopedProfileKeepAlive` origin | **reuse** `kHeadlessCommand` | no Koan origin without patching the enum; it is upstream's origin for a profile that belongs to no window |
 | `DeleteProfileHelper::MaybeScheduleProfileForDeletion` | **reuse** | Koan closes the profile's tabs in host windows first |
-| Chromium's profile UI (avatar menu, picker, `last_active_profiles`) | **later, #751** | omitted entries already keep them out of the lists; the full lock is #751 |
+| Chromium's profile UI (avatar menu, picker, `last_active_profiles`) | **lock, #751** | "Windows (#751)" below |
 | A Space's tabs opening in its profile | **#750**, below | |
 
 ## Step 2: a Space's tabs are its profile's (#750)
@@ -142,9 +142,38 @@ panels, the app menu's history, Library > History and the tab auto-closer
 (each reads the host; the audit's other #755 rows), and notifications naming
 their Space. They are filed as a follow-up of #755.
 
+## Windows (#751)
+
+A Koan profile P has no windows of its own: every Koan window is Default's
+(the host's), and P's tabs live in it, in the Spaces that use P. Hooks and
+helper: `src/browser/ui/views/koan_profile_windows.h`; REBASE rows "Real
+profiles: ... (#751)". With the flag off none of it runs.
+
+| Upstream path | Verdict | What Koan does |
+|---|---|---|
+| `Navigate()` with no window for P (service worker `clients.openWindow`, CDP `Target.createTarget`, notifications, downloads opened in the browser), `GetOrCreateBrowser(P)`, `kNewWindow` for P | **redirect** (`NavigateImpl` hook) | a tab of P in the last active Koan window (a new one for `kNewWindow`, or with none open), in a Space of P: the active Space if it uses P, else the first one that does, else a new Space named after P. The page is made in P (`CreateTargetContents()` would make it in the window's profile; #750 can share `koan::OpenTabInProfileSpace()`). Navigation capturing is off for it (no app of the host's takes it) |
+| `ScopedTabbedBrowserDisplayer(P)` (`ShowSingletonTab()`, `chrome::ShowSettings()` and the other chrome:// pages, downloads, notification settings), `browser_window_util::GetLastActiveNormalBrowserWithProfile(P)` (`tabs.create`, `runtime.openOptionsPage`, an extension page's `window.open`, the task manager) | **redirect** | the last active Koan window; the tabs its caller opens there in the same task are P's, in a Space of P. A singleton tab is looked for among P's tabs only |
+| `Browser::Create(TYPE_NORMAL, P)` (`chrome::NewEmptyWindow(P)`, `windows.create` from P's extension, `OpenInChrome()` from P's app window, the Mac's Dock New Window after P's app window was last) | **redirect** (the safety net) | a new Koan window (Default's, no session restore), whose new tabs in the same task are P's; they get a Space of P once the window has made its Spaces and joined window sync; a new tab page there becomes the Space's empty tab, the host's (#750), and the window shows a Space of P made from it |
+| P's popup, app, DevTools and PiP windows | **reuse** | stay P's own windows |
+| Open in App on a P tab (`ReparentWebContentsIntoBrowserImpl()`'s `CHECK_EQ`, the audit's crash row 7) | **override** | the move is allowed into P's app window, and from it back into a Koan window (Open in Koan, a link out of the app's scope), where the tab goes to a Space of P |
+| `--profile-directory=P` (launch, a running Koan, the Mac) | **redirect** | the startup profile is the host; the launch's URLs (opened, or appended by a session restore) are P's tabs, in a Space of P. An app's launch (`--app-id`, `--app`) keeps P |
+| `kProfileLastUsed`, `kProfilesLastActive` | **lock** | P is never the last used profile nor a last active one (read and written), so no start opens a window of P |
+| Ctrl+Shift+M (avatar menu), the app menu's Profile submenu (Add, Manage profiles, Guest, Close profile), `IDC_CLOSE_PROFILE` (would close every Koan window) | **lock** (command policy rows, no patch) | do nothing, hidden |
+| chrome://profile-picker, chrome://settings/manageProfile | **redirect** (BrowserURLHandler) | Koan's Profiles settings, chrome://settings/koan/tabs |
+| The launch picker | **reuse** #749's count | omitted profiles don't count, so no picker with any number of Koan profiles |
+| The Mac's Profiles menu and the Dock menu's profiles | **lock** | `HidesProfilesMenu()` is true with the flag: no `ProfileMenuController`, so neither lists a profile |
+
+Not here: P's extensions seeing Koan windows' tabs, and `tabs.create` with no
+window of P (#754: upstream's "No current window" stays), session restore of P
+(#752). `FindNormalBrowser(P)` in navigation capturing (a link out of a P app's
+scope) finds no Koan window, so it opens a new one through `Browser::Create()`.
+A link's new window (`kNewWindow`) is Zen's New Blank Window while other windows
+are synced (`WillOpenWindowForNavigation()`, as upstream's path): it has no
+Spaces, so P's tab there has none. chrome://settings opened for P is the
+host's, in P's Space, as #750 keeps it until #759.
+
 ## Not in this step
 
-Chromium profile UI lock (#751), session per
-profile (#752), extensions UI (#753), migration of containers (#757), per-profile
+Session per profile (#752), extensions UI (#753), migration of containers (#757), per-profile
 settings (#759). `ForceEphemeralProfiles` doesn't apply to Koan's profiles
 (`UpdateIsEphemeralInStorage()` skips omitted entries).

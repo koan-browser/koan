@@ -1,15 +1,34 @@
 diff --git a/chrome/browser/ui/browser.cc b/chrome/browser/ui/browser.cc
 --- a/chrome/browser/ui/browser.cc
 +++ b/chrome/browser/ui/browser.cc
-@@ -163,6 +163,7 @@
+@@ -163,6 +163,8 @@
  #include "content/public/common/profiling.h"
  #include "content/public/common/url_constants.h"
  #include "content/public/common/webplugininfo.h"
++#include "koan/browser/ui/views/koan_profile_windows.h"
 +#include "koan/browser/ui/views/koan_spaces.h"
  #include "net/base/filename_util.h"
  #include "third_party/blink/public/mojom/frame/blocked_navigation_types.mojom.h"
  #include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
-@@ -613,6 +614,12 @@
+@@ -229,6 +231,9 @@
+ 
+ // static
+ Browser* Browser::Create(BrowserWindowCreateParams params) {
++  // Koan: a Koan profile has no normal windows: the window is the host's, for
++  // the profile's tabs (koan/browser/ui/views/koan_profile_windows.h).
++  Profile* const koan_hosted = koan::UseHostProfileForWindow(params);
+   // If this is failing, a caller is trying to create a browser when creation is
+   // not possible, e.g. using the wrong profile or during shutdown. The caller
+   // should handle this; see e.g. crbug.com/40154317 and crbug.com/40798999.
+@@ -241,6 +246,7 @@
+   Browser* const browser_ptr = browser.get();
+   BrowserManagerServiceFactory::GetForProfile(profile_ptr)
+       ->AddBrowser(std::move(browser));
++  koan::WillHostProfileTabs(browser_ptr, koan_hosted);
+   return browser_ptr;
+ }
+ 
+@@ -613,6 +619,12 @@
  }
  
  void Browser::TabStripEmpty() {
@@ -22,7 +41,7 @@ diff --git a/chrome/browser/ui/browser.cc b/chrome/browser/ui/browser.cc
    // A touch tab drag session may still be delivering OS touch events to this
    // window's native widget. Destroying it mid-gesture would strand the drag, so
    // let TabDragController take ownership of closing this browser once the drag
-@@ -792,7 +799,11 @@
+@@ -792,7 +804,11 @@
          selection.old_contents->GetPrimaryMainFrame()->GetView();
      RenderWidgetHostView* new_view =
          selection.new_contents->GetPrimaryMainFrame()->GetView();

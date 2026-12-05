@@ -154,6 +154,7 @@ source_set("settings_url_handler") {
   public_deps = [ ":settings_url" ]
   deps = [
     "//content/public/browser",
+    "//koan/browser:features",
     "//url",
   ]
 }

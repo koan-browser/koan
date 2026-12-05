@@ -96,6 +96,14 @@ bool RemoveProfile(base::ListValue& list, std::string_view dir);
 bool IsListedProfilePath(const PrefService& local_state,
                          const base::FilePath& path);
 
+// Whether the profile at `path` (a full path, or a folder name) has no
+// windows of its own (#751): features::kKoanRealProfiles is on and it is
+// listed in `local_state`. Its tabs live in the host's windows, so it is
+// never the last used profile nor one of the last active ones
+// (chrome/browser/profiles/profile_manager.cc).
+bool IsHostedProfilePath(const PrefService& local_state,
+                         const base::FilePath& path);
+
 // A Space's profile.
 
 // The keys of a stored Space (prefs::kWorkspaceList's entries, window sync):
