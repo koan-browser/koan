@@ -5,6 +5,9 @@
 #include "koan/browser/koan_feature_overrides.h"
 
 #include "chrome/common/chrome_features.h"
+#include "components/network_time/network_time_tracker.h"
+#include "components/omnibox/browser/aim_eligibility_service_features.h"
+#include "components/search/ntp_features.h"
 #include "components/surface_embed/common/features.h"
 #include "components/variations/feature_overrides.h"
 #include "extensions/common/extension_features.h"
@@ -18,6 +21,22 @@ void RegisterFeatureOverrides(variations::FeatureOverrides& overrides) {
   overrides.EnableFeature(features::kWebium);
   overrides.EnableFeature(surface_embed::features::kSurfaceEmbed);
   overrides.EnableFeature(extensions_features::kExtensionsMenuAccessControl);
+
+  // No requests to Google the user didn't cause. Measured on a fresh profile:
+  // .agents/notes/findings/base-network-traffic-2026-12-06.md
+  //
+  // Clock check against clients2.google.com/time every few minutes (only
+  // sharpens the "your clock is wrong" interstitial).
+  overrides.DisableFeature(network_time::kNetworkTimeServiceQuerying);
+  // Google's AI Mode in the omnibox. Its eligibility check
+  // (www.google.com/async/folae) runs at start and again whenever Google
+  // cookies change; turning off only the startup request still left the
+  // second. The shell shows no AI Mode entry.
+  overrides.DisableFeature(omnibox::kAimEnabled);
+  // The new tab page's Google bar: a remote Google script that logs to
+  // play.google.com. (kNtpLogo only hides the logo; the doodle is fetched
+  // anyway.)
+  overrides.DisableFeature(ntp_features::kNtpOneGoogleBar);
 }
 
 }  // namespace koan

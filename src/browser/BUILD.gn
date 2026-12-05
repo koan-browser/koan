@@ -4,8 +4,8 @@
 
 import("//build/config/ui.gni")
 
-# Koan's feature defaults (Webium on). Called from
-# ChromeBrowserFieldTrials::RegisterFeatureOverrides.
+# Koan's feature defaults (Webium on, background Google requests off). Called
+# from ChromeBrowserFieldTrials::RegisterFeatureOverrides.
 source_set("feature_overrides") {
   sources = [
     "koan_feature_overrides.cc",
@@ -13,6 +13,9 @@ source_set("feature_overrides") {
   ]
   deps = [
     "//chrome/common:chrome_features",
+    "//components/network_time",
+    "//components/omnibox/browser:aim_eligibility_service_features",
+    "//components/search",
     "//components/surface_embed/common",
     "//components/variations",
     "//extensions/common:extension_features",
@@ -151,5 +154,22 @@ source_set("find_bar") {
   public_deps = [
     "//base",
     "//ui/gfx/geometry",
+  ]
+}
+
+# Privacy defaults for a profile: Safe Browsing off, no saving of passwords
+# or autofill data unless the user turns it on. Called from chrome's
+# RegisterProfilePrefs().
+source_set("privacy_defaults") {
+  sources = [
+    "koan_privacy_defaults.cc",
+    "koan_privacy_defaults.h",
+  ]
+  deps = [
+    "//base",
+    "//components/autofill/core/common",
+    "//components/password_manager/core/common",
+    "//components/prefs",
+    "//components/safe_browsing/core/common:safe_browsing_prefs",
   ]
 }
