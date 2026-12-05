@@ -114,15 +114,10 @@ struct NewTabFacts {
   // A web page, about:blank or the new tab page: a page a container can
   // hold. Not chrome://settings and the like, extension pages, DevTools.
   bool container_url = true;
-  // A page (a link, its context menu, Glance) opened it: the source frame's
-  // partition (Serialize()d, empty for the default one), and the container of
-  // the source tab's Space. Whether the source is an agent's tab.
+  // A page (a link, its context menu, Glance) opened it, and whether that
+  // page is an agent's tab.
   bool from_page = false;
-  std::string source_container;
-  std::string source_space_container;
   bool from_agent = false;
-  // chrome.tabs.create() (an extension's initiator, no page).
-  bool from_extension = false;
   // A Space route sends the tab to another Space: that Space's container.
   std::optional<std::string> route_container;
   // The Space the tab opens in: its container (empty for none).
@@ -131,16 +126,45 @@ struct NewTabFacts {
 
 // The container a new tab opens in: a Serialize()d user container, empty
 // for the default partition, or nullopt to leave it to upstream and the
-// container core (an opener's BrowsingInstance, or a source page's
-// partition, koan::containers::SiteInstanceForNewTab()). The rules are Zen's
-// (getContextIdIfNeeded(), shouldUseRouteContainer()), numbered as in
-// .agent/notes/upstream/space-containers.md.
+// container core (an opener's BrowsingInstance, or an agent's page's
+// partition, koan::containers::SiteInstanceForNewTab()). Numbered as in
+// .agent/notes/upstream/space-containers.md: a tab in a Space is in that
+// Space's profile (Arc's model, #744), so every tab but an opener's, a page
+// no container holds and an agent's takes the container of the Space it
+// opens in, or of the Space a route sends it to.
 std::optional<std::string> NewTabContainer(const NewTabFacts& facts);
+
+// A tab in a Space, for the rule that it is in its Space's profile (#744).
+struct SpaceTabFacts {
+  // An agent's own tab, or a user's tab an agent holds: agent control keeps
+  // them where they are (#180).
+  bool agent = false;
+  // Its page is one a container can hold (as NewTabFacts::container_url):
+  // not chrome://settings and the like, an extension's page or DevTools,
+  // which stay where upstream put them (rule 2).
+  bool container_url = true;
+  // window.open()'s tab before it asked for its first page: its opener may
+  // still navigate it or write into it, which a reopened tab would lose.
+  bool opener_waiting = false;
+  // In a profile that was deleted: the tab is closing (#477).
+  bool deleted_profile = false;
+  // The tab's partition and its Space's container, Serialize()d (empty: the
+  // default).
+  std::string tab_container;
+  std::string space_container;
+};
+
+// Whether the tab has to be reopened in its Space's profile: it is in
+// another partition, and nothing above keeps it where it is.
+bool MustReopenInSpaceProfile(const SpaceTabFacts& facts);
 
 // Zen's container indicator with zen.workspaces.hide-default-container-
 // indicator on: whether a tab in `tab_container` shows its container's colour
 // line in a Space whose container is `space_container`. Only a user container
-// other than the Space's does.
+// other than the Space's does. Since a tab in a Space is in the Space's
+// profile (#744), that is an Essential of another profile, or a Space's tab
+// that MustReopenInSpaceProfile() leaves where it is (a chrome:// page, a
+// deleted profile's tab closing) or hasn't reopened yet (after a drop).
 bool ShowsContainerLine(const std::optional<ContainerId>& tab_container,
                         const std::optional<ContainerId>& space_container);
 

@@ -230,7 +230,7 @@ TEST(NewTabContainerTest, Rules) {
   const std::string work = "user:swork";
   const std::string home = "user:shome";
 
-  // 6: a tab no page opened takes its Space's container, or the default.
+  // 5: a tab no page opened takes its Space's container, or the default.
   EXPECT_EQ(work, NewTabContainer({.space_container = work}));
   EXPECT_EQ("", NewTabContainer({}));
 
@@ -239,44 +239,65 @@ TEST(NewTabContainerTest, Rules) {
             NewTabContainer({.has_opener = true, .space_container = work}));
   EXPECT_EQ(std::nullopt,
             NewTabContainer({.container_url = false, .space_container = work}));
-
-  // 3: a page's tab keeps its page's partition, also the default one in a
-  // Space with a container.
-  EXPECT_EQ(std::nullopt,
-            NewTabContainer({.from_page = true, .space_container = work}));
-  EXPECT_EQ(std::nullopt, NewTabContainer({.from_page = true,
-                                           .source_container = home,
-                                           .source_space_container = work,
+  EXPECT_EQ(std::nullopt, NewTabContainer({.has_opener = true,
+                                           .route_container = home,
                                            .space_container = work}));
-  // ... unless a route sends it on from a tab in its Space's container.
-  EXPECT_EQ(home, NewTabContainer({.from_page = true,
-                                   .source_container = work,
-                                   .source_space_container = work,
-                                   .route_container = home,
-                                   .space_container = work}));
-  EXPECT_EQ("", NewTabContainer({.from_page = true,
-                                 .source_container = work,
-                                 .source_space_container = work,
-                                 .route_container = "",
-                                 .space_container = work}));
+
+  // 5: a page's tab takes its Space's container too (#744), whatever the
+  // page's partition: a page of another profile can't open one into a Space.
+  EXPECT_EQ(work,
+            NewTabContainer({.from_page = true, .space_container = work}));
+  EXPECT_EQ("", NewTabContainer({.from_page = true}));
+
+  // 3: an agent's page's tab stays in the agent's partition.
   EXPECT_EQ(std::nullopt, NewTabContainer({.from_page = true,
-                                           .source_container = "",
-                                           .source_space_container = work,
-                                           .route_container = home}));
+                                           .from_agent = true,
+                                           .space_container = work}));
   EXPECT_EQ(std::nullopt, NewTabContainer({.from_page = true,
                                            .from_agent = true,
                                            .route_container = home}));
 
-  // 5: a routed tab takes the routed Space's container, an extension's too.
+  // 4: a routed tab, a page's or not, takes the routed Space's container.
   EXPECT_EQ(home, NewTabContainer(
                       {.route_container = home, .space_container = work}));
-  EXPECT_EQ(home, NewTabContainer({.from_extension = true,
+  EXPECT_EQ(home, NewTabContainer({.from_page = true,
                                    .route_container = home,
                                    .space_container = work}));
+  EXPECT_EQ("", NewTabContainer({.from_page = true,
+                                 .route_container = "",
+                                 .space_container = work}));
+}
 
-  // 4: an extension's tab otherwise stays in the default.
-  EXPECT_EQ(std::nullopt,
-            NewTabContainer({.from_extension = true, .space_container = work}));
+// #744: a tab in a Space is in the Space's profile; what keeps one where it
+// is.
+TEST(SpaceTabProfileTest, OnlyAUserTabInAnotherPartitionReopens) {
+  const std::string work = "user:swork";
+  const std::string home = "user:shome";
+
+  EXPECT_FALSE(MustReopenInSpaceProfile({}));
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      {.tab_container = work, .space_container = work}));
+  // Another profile, or the default, in either direction.
+  EXPECT_TRUE(MustReopenInSpaceProfile(
+      {.tab_container = home, .space_container = work}));
+  EXPECT_TRUE(MustReopenInSpaceProfile({.space_container = work}));
+  EXPECT_TRUE(MustReopenInSpaceProfile({.tab_container = work}));
+
+  // An agent's tab, or one an agent holds.
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      {.agent = true, .tab_container = "agent:tsomething"}));
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      {.agent = true, .tab_container = home, .space_container = work}));
+  // chrome://settings and the like stay where upstream put them.
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      {.container_url = false, .space_container = work}));
+  // window.open()'s tab, until it asks for its first page.
+  EXPECT_FALSE(MustReopenInSpaceProfile({.opener_waiting = true,
+                                         .tab_container = home,
+                                         .space_container = work}));
+  // A deleted profile's tab is closing.
+  EXPECT_FALSE(MustReopenInSpaceProfile(
+      {.deleted_profile = true, .tab_container = home}));
 }
 
 TEST(ContainerLineTest, OnlyAnotherUserContainerShows) {

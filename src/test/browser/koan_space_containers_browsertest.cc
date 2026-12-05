@@ -4,8 +4,9 @@
 
 // Zen's containers per Space (#318, .agent/notes/upstream/space-containers.md):
 // a Space's profile is stored with it, its new tabs and its empty tab open in
-// its container, a page's tabs keep the page's partition, moved tabs keep
-// theirs, logins stay apart, and all of it comes back after a restart.
+// its container, and so do a page's tabs and the tabs moved into it (Arc's
+// rule, #744: koan_space_profile_tabs_browsertest.cc has every path), logins
+// stay apart, and all of it comes back after a restart.
 
 #include <optional>
 #include <string>
@@ -24,6 +25,7 @@
 #include "chrome/test/base/ui_test_utils.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition.h"
@@ -167,10 +169,10 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceContainersBrowserTest,
   EXPECT_EQ("", spaces->GetSpaceContainer(spaces->GetSpaces()[0].id));
 }
 
-// A page's tabs keep the page's partition (Firefox's opener inheritance), and
-// a tab moved to another Space keeps its own (Zen).
+// A tab in a Space is in the Space's profile (#744): a tab moved in reopens
+// in it, and a page's tabs open in it too, whatever the page's partition.
 IN_PROC_BROWSER_TEST_F(KoanSpaceContainersBrowserTest,
-                       PagesAndMovedTabsKeepTheirPartition) {
+                       PagesAndMovedTabsTakeTheSpacesProfile) {
   KoanWorkspaceController* spaces = GetSpaces(browser());
   ASSERT_TRUE(spaces);
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
@@ -178,41 +180,42 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceContainersBrowserTest,
   const tab_groups::TabGroupId first = spaces->GetSpaces()[0].id;
   content::WebContents* plain = OpenNewTab(GURL(kPage));
   ASSERT_TRUE(plain);
+  tabs::TabInterface* plain_tab = tabs::TabInterface::GetFromContents(plain);
   spaces->CreateSpace(u"Work", u"", {}, work);
   ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
   const tab_groups::TabGroupId work_space = *spaces->GetActiveSpace();
 
-  // Moved into Work, the plain tab keeps the default partition, and Work its
-  // profile.
-  spaces->MoveTabsToSpace({tabs::TabInterface::GetFromContents(plain)},
-                          work_space);
-  EXPECT_EQ(work_space, tabs::TabInterface::GetFromContents(plain)->GetGroup());
-  EXPECT_EQ(std::nullopt, containers::ContainerOf(plain));
+  // Moved into Work, the plain tab reopens in Work's profile.
+  spaces->MoveTabsToSpace({plain_tab}, work_space);
+  EXPECT_EQ(work_space, plain_tab->GetGroup());
+  EXPECT_EQ(containers::SpaceContainerFromString(work),
+            containers::ContainerOf(plain_tab->GetContents()));
   EXPECT_EQ(work, spaces->GetSpaceContainer(work_space));
 
-  // Its links stay in the default partition; a Work tab's stay in Work's.
-  content::WebContents* plain_link = OpenNewTab(GURL(kOtherPage), plain);
+  // Its links open in Work's profile too, as a Work tab's do.
+  content::WebContents* plain_link =
+      OpenNewTab(GURL(kOtherPage), plain_tab->GetContents());
   ASSERT_TRUE(plain_link);
-  EXPECT_EQ(std::nullopt, containers::ContainerOf(plain_link));
+  EXPECT_EQ(containers::SpaceContainerFromString(work),
+            containers::ContainerOf(plain_link));
   content::WebContents* in_work = OpenNewTab(GURL(kPage));
   content::WebContents* work_link = OpenNewTab(GURL(kOtherPage), in_work);
   ASSERT_TRUE(work_link);
   EXPECT_EQ(containers::SpaceContainerFromString(work),
             containers::ContainerOf(work_link));
 
-  // A Work tab moved to the first Space keeps Work's container, and the
-  // first Space stays without one.
-  spaces->MoveTabsToSpace({tabs::TabInterface::GetFromContents(in_work)},
-                          first);
-  EXPECT_EQ(containers::SpaceContainerFromString(work),
-            containers::ContainerOf(in_work));
+  // A Work tab moved to the first Space reopens in the default partition,
+  // and the first Space stays without a profile.
+  tabs::TabInterface* work_tab = tabs::TabInterface::GetFromContents(in_work);
+  spaces->MoveTabsToSpace({work_tab}, first);
+  EXPECT_EQ(std::nullopt, containers::ContainerOf(work_tab->GetContents()));
   EXPECT_EQ("", spaces->GetSpaceContainer(first));
 }
 
-// Set Profile changes where the Space's new tabs open; its tabs keep theirs,
-// and its empty tab follows.
+// Set Profile changes the Space's profile, and its tabs, the empty one too,
+// reopen in it (#744).
 IN_PROC_BROWSER_TEST_F(KoanSpaceContainersBrowserTest,
-                       SetProfileMovesOnlyTheEmptyTab) {
+                       SetProfileReopensTheSpacesTabs) {
   KoanWorkspaceController* spaces = GetSpaces(browser());
   ASSERT_TRUE(spaces);
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
@@ -221,13 +224,15 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceContainersBrowserTest,
   ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
   const tab_groups::TabGroupId space = *spaces->GetActiveSpace();
   ASSERT_TRUE(base::test::RunUntil([&] { return EmptyTabIsIn(space, ""); }));
-  content::WebContents* before = OpenNewTab(GURL(kPage));
+  tabs::TabInterface* before =
+      tabs::TabInterface::GetFromContents(OpenNewTab(GURL(kPage)));
   ASSERT_TRUE(before);
 
   spaces->SetSpaceContainer(space, work);
   EXPECT_EQ(work, spaces->GetSpaceContainer(space));
   EXPECT_TRUE(base::test::RunUntil([&] { return EmptyTabIsIn(space, work); }));
-  EXPECT_EQ(std::nullopt, containers::ContainerOf(before));
+  EXPECT_EQ(containers::SpaceContainerFromString(work),
+            containers::ContainerOf(before->GetContents()));
   EXPECT_EQ(containers::SpaceContainerFromString(work),
             containers::ContainerOf(OpenNewTab(GURL(kOtherPage))));
 
@@ -235,6 +240,7 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceContainersBrowserTest,
   spaces->SetSpaceContainer(space, std::string());
   EXPECT_EQ("", spaces->GetSpaceContainer(space));
   EXPECT_TRUE(base::test::RunUntil([&] { return EmptyTabIsIn(space, ""); }));
+  EXPECT_EQ(std::nullopt, containers::ContainerOf(before->GetContents()));
   // A container that isn't one of the user's saved ones is no container.
   spaces->SetSpaceContainer(space, "agent:tsomething");
   EXPECT_EQ("", spaces->GetSpaceContainer(space));

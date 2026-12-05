@@ -583,11 +583,16 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest, OffInAProfileOnlyThere) {
   // Bank's request was before Work's, and never reached the listener.
   EXPECT_FALSE(Saw("?bank"));
 
-  // A Bank tab moved to the plain Space keeps Bank's profile, and its list.
-  spaces->MoveTabsToSpace({tabs::TabInterface::GetFromContents(in_bank)},
-                          plain_space);
-  EXPECT_EQ("error", TabsGet(in_bank));
-  EXPECT_EQ("loaded", FetchBlockedUrl(in_bank));
+  // A Bank tab moved to the plain Space reopens in that Space's profile
+  // (#744), where the extension works.
+  tabs::TabInterface* bank_tab = tabs::TabInterface::GetFromContents(in_bank);
+  spaces->MoveTabsToSpace({bank_tab}, plain_space);
+  content::WebContents* moved = bank_tab->GetContents();
+  ASSERT_NE(in_bank, moved);
+  EXPECT_EQ(std::nullopt, containers::ContainerOf(moved));
+  ASSERT_TRUE(content::WaitForLoadStop(moved));
+  EXPECT_EQ("ok", TabsGet(moved));
+  EXPECT_EQ("blocked", FetchBlockedUrl(moved));
 }
 
 // The review's cases (PR #515): page loads and iframes, the tab list, tab and

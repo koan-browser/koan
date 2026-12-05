@@ -17,6 +17,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/tabs/public/tab_interface.h"
 #include "koan/browser/ui/views/koan_spaces.h"
+#include "koan/browser/ui/views/koan_tab_menu.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "ui/base/models/list_selection_model.h"
 #include "ui/menus/simple_menu_model.h"
@@ -44,11 +45,21 @@ class KoanMoveToSpaceMenuModel : public ui::SimpleMenuModel,
     } else {
       tabs_.push_back(tab_strip->GetTabAtIndex(index)->GetHandle());
     }
-    int command = 0;
+    // Clear of the tab menu's own ids: views runs a menu command by looking
+    // its id up in the whole menu, parent first, so with ids from 0 the
+    // first Space ran upstream's "New tab below" (CommandNewTabToRight) on
+    // Linux (#744; as Set Profile's ids did in the Space menu, #543). The
+    // Spaces' range, after "Add Route for Domain" (koan_tab_menu.cc).
+    int command = FirstTabMenuCommand(TabMenuFeatureId::kSpaces) + 1;
+    const int last = FirstTabMenuCommand(TabMenuFeatureId::kSpaces) +
+                     kTabMenuCommandsPerFeature - 1;
     for (const KoanWorkspaceController::SpaceInfo& space :
          spaces_->GetSpaces()) {
       if (space.active) {
         continue;
+      }
+      if (command > last) {
+        break;
       }
       AddItem(command, space.icon.empty()
                            ? space.name

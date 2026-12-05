@@ -642,8 +642,8 @@ belongs to a Space, and new tabs open in the active one.
   A link that matches a Space route still goes to its Space. The page opens
   in the profile of the Space it would have gone to (the default route for
   external links, else the Space you used last), so your logins there
-  apply; moved to a Space with another profile it keeps its own and shows
-  the colour line. Links the page opens in a new tab open in the main
+  apply; moved to a Space with another profile it reloads in that Space's
+  profile (see Profiles below). Links the page opens in a new tab open in the main
   window: a background tab (⌘-click, middle-click) leaves the quick window
   in front, a foreground one brings the main window forward. **New Quick
   Window** (⌘⌥N on a Mac, Ctrl+Alt+Shift+N on Linux,
@@ -662,15 +662,22 @@ belongs to a Space, and new tabs open in the active one.
   Space with a profile keeps its own cookies and site data: you can be
   signed into a site in one Space and signed out, or signed in as someone
   else, in another, and a site's saved settings (its localStorage) are kept
-  per profile. Spaces with the same profile share them. New tabs in the
-  Space open in its profile: ⌘T, the address bar, bookmarks, history,
-  links from other apps and New Split. Links you open from a page stay in
-  that page's profile, and a routed link takes its Space's. Bookmarks,
-  passwords, autofill, site permissions, extensions and downloads stay
-  shared. History is kept apart (below). A tab you move to another Space keeps its profile, and then shows
-  a thin line in its profile's colour at its edge. Changing a Space's
-  profile changes where its new tabs open; its open tabs keep theirs.
-  Deleting a Space keeps its profile and its data, so another Space can
+  per profile. Spaces with the same profile share them. A tab in a Space
+  is always in that Space's profile, as in Arc: ⌘T, the address bar,
+  bookmarks, history, links from other apps, New Split, links you open
+  from a page and extensions' tabs open in it, and a routed link opens in
+  its Space's. A tab you move into a Space with another profile (Move To,
+  dragging it onto the Space, a split, a folder moved there) reloads in
+  that Space's profile, in the same place, with its back and forward
+  history; a `window.open()` tab a route sends there reloads with its
+  page, and loses its link to the page that opened it. A blank page
+  (about:blank) becomes a new tab page there. Changing a Space's
+  profile (Set Profile) reloads its tabs in the new one; if one of them
+  holds something a reload loses (text typed into a form, media playing,
+  a camera or screen capture), Koan asks first. Settings pages (chrome://) stay where
+  they opened. Bookmarks, passwords, autofill, site permissions,
+  extensions and downloads stay shared. History is kept apart (below).
+  Deleting a Space closes its tabs and keeps its profile and its data, so another Space can
   use it. Each profile has its own Essentials (see Pinned tabs and
   Essentials); an Essential whose profile no Space has any more shows in
   the Spaces without a profile. Incognito windows have no profiles.

@@ -12,6 +12,7 @@ import("//tools/grit/repack.gni")
 # target of their own. See "Which test to write" in CONTRIBUTING.md.
 test("koan_unittests") {
   sources = [
+    "//koan/browser/containers/koan_user_containers_unittest.cc",
     "//koan/browser/importer/koan_chromium_profile_reader_unittest.cc",
     "//koan/browser/importer/koan_chromium_settings_reader_unittest.cc",
     "//koan/browser/importer/koan_chromium_site_data_unittest.cc",
@@ -77,6 +78,7 @@ test("koan_unittests") {
     "//koan/browser:space_title",
     "//koan/browser:switch_to_tab",
     "//koan/browser:tab_auto_close",
+    "//koan/browser/containers:user_containers",
     "//koan/browser/importer:extensions_reader",
     "//koan/browser/importer:open_tabs",
     "//koan/browser/importer:profile_replace",
@@ -194,6 +196,7 @@ source_set("browsertests_impl") {
     "browser/koan_space_extensions_browsertest.cc",
     "browser/koan_space_history_browsertest.cc",
     "browser/koan_space_notifications_browsertest.cc",
+    "browser/koan_space_profile_tabs_browsertest.cc",
     "browser/koan_space_profiles_browsertest.cc",
     "browser/koan_spaces_browsertest.cc",
     "browser/koan_split_view_browsertest.cc",
@@ -240,6 +243,7 @@ source_set("browsertests_impl") {
     "//chrome/browser/ui:browser_commands",
     "//chrome/browser/ui:browser_init_state",
     "//chrome/browser/ui:browser_tabstrip",
+    "//chrome/browser/ui:simple_message_box_internal",
     "//chrome/browser/ui:view_ids",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/exclusive_access",
@@ -282,6 +286,7 @@ source_set("browsertests_impl") {
     "//components/password_manager/core/browser:password_form",
     "//components/password_manager/core/browser/password_store:password_store_interface",
     "//components/password_manager/core/browser/password_store:test_support",
+    "//components/performance_manager",
     "//components/permissions",
     "//components/permissions:test_support",
     "//components/prefs",

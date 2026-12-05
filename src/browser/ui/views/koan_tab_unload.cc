@@ -60,6 +60,44 @@ bool IsTabInUse(content::WebContents* contents) {
   });
 }
 
+bool HoldsPageState(content::WebContents* contents) {
+  using performance_manager::PerformanceManager;
+  using performance_manager::policies::CannotDiscardReason;
+  using performance_manager::policies::DiscardEligibilityPolicy;
+  if (IsTabUnloaded(contents) || !PerformanceManager::IsAvailable()) {
+    return false;
+  }
+  base::WeakPtr<performance_manager::PageNode> page =
+      PerformanceManager::GetPrimaryPageNodeForWebContents(contents);
+  auto* policy =
+      DiscardEligibilityPolicy::GetFromGraph(PerformanceManager::GetGraph());
+  if (!page || !policy) {
+    return false;
+  }
+  std::vector<CannotDiscardReason> reasons;
+  policy->CanDiscard(page.get(),
+                     DiscardEligibilityPolicy::DiscardReason::URGENT,
+                     /*ignore_recent_visibility=*/true, &reasons);
+  return std::ranges::any_of(reasons, [](CannotDiscardReason reason) {
+    switch (reason) {
+      case CannotDiscardReason::kFormInteractions:
+      case CannotDiscardReason::kUserEdits:
+      case CannotDiscardReason::kAudible:
+      case CannotDiscardReason::kPictureInPicture:
+      case CannotDiscardReason::kCapturingVideo:
+      case CannotDiscardReason::kCapturingAudio:
+      case CannotDiscardReason::kBeingMirrored:
+      case CannotDiscardReason::kCapturingWindow:
+      case CannotDiscardReason::kCapturingDisplay:
+      case CannotDiscardReason::kConnectedToBluetooth:
+      case CannotDiscardReason::kConnectedToUSB:
+        return true;
+      default:
+        return false;
+    }
+  });
+}
+
 void UnloadTab(content::WebContents* contents) {
   if (auto* unit =
           resource_coordinator::TabLifecycleUnitExternal::FromWebContents(

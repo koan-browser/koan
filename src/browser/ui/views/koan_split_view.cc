@@ -135,7 +135,10 @@ bool SplitByDrag(BrowserView* browser_view,
     if (KoanBrowserViewController* controller =
             KoanBrowserViewController::From(browser_view);
         controller && controller->workspaces()) {
-      controller->workspaces()->MoveTabsToSpace({dragged}, *other->GetGroup());
+      // (A drop: a tab of another profile reopens in the Space's soon.)
+      controller->workspaces()->MoveTabsToSpace(
+          {dragged}, *other->GetGroup(),
+          KoanWorkspaceController::ReopenTabs::kSoon);
     }
   }
   // `other` is the pivot: `dragged` comes next to it.

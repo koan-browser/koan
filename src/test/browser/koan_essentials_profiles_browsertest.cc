@@ -200,13 +200,15 @@ IN_PROC_BROWSER_TEST_F(KoanEssentialsProfilesBrowserTest,
   pinned->DropInEssentials({extra}, nullptr);
   EXPECT_FALSE(extra->IsPinned());
 
-  // A Work tab moved into the first Space keeps its profile: not in this
-  // grid, even with room.
+  // A Work tab moved into the first Space reopens in its profile (#744):
+  // this grid's, which is full.
   spaces->MoveTabsToSpace({work_tab}, first);
   ASSERT_EQ(first, work_tab->GetGroup());
+  EXPECT_EQ(std::nullopt, containers::ContainerOf(work_tab->GetContents()));
   EXPECT_FALSE(pinned->CanAddToEssentials(work_tab));
 
-  // Work's grid is empty: its tab fits there.
+  // Back in Work, in Work's profile again: Work's grid is empty, and its tab
+  // fits there.
   spaces->MoveTabsToSpace({work_tab}, work_space);
   spaces->SwitchTo(work_space);
   ASSERT_TRUE(WaitForGrid(containers::SpaceContainerFromString(work)));
