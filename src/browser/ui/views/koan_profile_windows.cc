@@ -581,7 +581,7 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
           tabs::TabInterface::MaybeGetFromContents(contents);
       PlaceTabSoon(contents->GetWeakPtr(),
                    tab ? tab->GetHandle() : tabs::TabHandle(), dir, foreground,
-                   /*hops=*/1);
+                   /*hops=*/1, /*checks=*/5, window->GetWeakPtr());
     }
   }
   return handle;
@@ -667,7 +667,7 @@ bool PrepareReparentAcrossProfiles(BrowserWindowInterface* source,
   // Else (and for a window that has just opened) after the window's next
   // update, which the move posts.
   PlaceTabSoon(contents->GetWeakPtr(), tabs::TabHandle(), dir, /*show=*/true,
-               /*hops=*/2);
+               /*hops=*/2, /*checks=*/5, target->GetWeakPtr());
   return true;
 }
 
