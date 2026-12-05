@@ -201,6 +201,13 @@ bool IsTabFreezingAvailable() {
       performance_manager::features::kInfiniteTabsFreezing);
 }
 
+// Keep history apart for each profile (#474) is for the profiles that are
+// containers: with real profiles (kKoanRealProfiles, #784) each has its own
+// history, so the row goes.
+bool IsSeparateHistoryAvailable() {
+  return features::IsWorkspacesEnabled() && !features::IsRealProfilesEnabled();
+}
+
 // The look (prefs::kLookStyle) a row applies to (Row::look).
 constexpr char kShadcnLook[] = "shadcn";
 constexpr char kZenLook[] = "zen";
@@ -710,7 +717,7 @@ constexpr Row kRows[] = {
      .control = Control::kCheckbox,
      .pref = prefs::kSpacesSeparateHistory,
      .label = "Keep history apart for each profile",
-     .is_available = features::IsWorkspacesEnabled,
+     .is_available = IsSeparateHistoryAvailable,
      .note = "The URL bar suggests only the active Space's profile's pages "
              "and tabs, and the Library's History shows that profile first. "
              "Bookmarks, passwords and autofill stay shared."},

@@ -53,6 +53,7 @@ source_set("profiles") {
     "//chrome/browser/profiles:profile_manager",
     "//chrome/browser/profiles:profile_util",
     "//chrome/browser/profiles/keep_alive",
+    "//chrome/common:constants",
     "//components/prefs",
     "//content/public/browser",
     "//koan/browser:features",

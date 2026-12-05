@@ -12,6 +12,7 @@
 
 #include "base/containers/lru_cache.h"
 #include "base/functional/bind.h"
+#include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -41,6 +42,7 @@
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
@@ -182,17 +184,20 @@ struct ProfileSpace {
   std::optional<tab_groups::TabGroupId> space;
 };
 
-// A Space of `profile` whose profile is `container`, for a site (`origin`) of
-// that profile: the Space of a tab of the site in that profile, else a
-// window's active Space if it has the profile, else the first Space that has
-// it; windows in the order they were last active. No window if none has it.
-ProfileSpace FindProfileSpace(Profile* profile,
-                              const containers::ContainerId& container,
-                              const url::Origin& origin) {
+// A Space of a profile, for a site (`origin`) of it: the Space of a tab of
+// the site in that profile (`is_tab`), else a window's active Space if it has
+// the profile (`is_space`), else the first Space that has it; windows
+// (`is_window`, with Spaces) in the order they were last active. No window
+// if none has it.
+ProfileSpace FindProfileSpace(
+    base::FunctionRef<bool(BrowserWindowInterface*)> is_window,
+    base::FunctionRef<bool(content::WebContents*)> is_tab,
+    base::FunctionRef<bool(const KoanWorkspaceController::SpaceInfo&)> is_space,
+    const url::Origin& origin) {
   std::vector<BrowserWindowInterface*> windows;
   ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
       [&](BrowserWindowInterface* window) {
-        if (window->GetProfile() == profile &&
+        if (is_window(window) &&
             window->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
             KoanWorkspaceController::FromTabStrip(window->GetTabStripModel())) {
           windows.push_back(window);
@@ -204,33 +209,88 @@ ProfileSpace FindProfileSpace(Profile* profile,
     for (int i = 0; i < strip->count(); ++i) {
       tabs::TabInterface* tab = strip->GetTabAtIndex(i);
       content::WebContents* contents = tab->GetContents();
-      if (tab->GetGroup() && containers::ContainerOf(contents) == container &&
+      if (tab->GetGroup() && is_tab(contents) &&
           url::Origin::Create(contents->GetLastCommittedURL())
               .IsSameOriginWith(origin)) {
         return {window, tab->GetGroup()};
       }
     }
   }
-  const std::string serialized = containers::Serialize(container);
   for (BrowserWindowInterface* window : windows) {
     KoanWorkspaceController* spaces =
         KoanWorkspaceController::FromTabStrip(window->GetTabStripModel());
     if (const std::optional<tab_groups::TabGroupId> active =
-            spaces->GetActiveSpace();
-        active && spaces->GetSpaceContainer(*active) == serialized) {
-      return {window, active};
+            spaces->GetActiveSpace()) {
+      if (const std::optional<KoanWorkspaceController::SpaceInfo> space =
+              spaces->GetSpace(*active);
+          space && is_space(*space)) {
+        return {window, active};
+      }
     }
   }
   for (BrowserWindowInterface* window : windows) {
     for (const KoanWorkspaceController::SpaceInfo& space :
          KoanWorkspaceController::FromTabStrip(window->GetTabStripModel())
              ->GetSpaces()) {
-      if (space.container == serialized) {
+      if (is_space(space)) {
         return {window, space.id};
       }
     }
   }
   return {};
+}
+
+// FindProfileSpace() for a Space's profile that is a user container of
+// `profile`, in `profile`'s windows.
+ProfileSpace FindContainerSpace(Profile* profile,
+                                const containers::ContainerId& container,
+                                const url::Origin& origin) {
+  const std::string serialized = containers::Serialize(container);
+  return FindProfileSpace(
+      [&](BrowserWindowInterface* window) {
+        return window->GetProfile() == profile;
+      },
+      [&](content::WebContents* contents) {
+        return containers::ContainerOf(contents) == container;
+      },
+      [&](const KoanWorkspaceController::SpaceInfo& space) {
+        return space.container == serialized;
+      },
+      origin);
+}
+
+// Whether `profile` is one of Koan's real profiles (#749): its notifications
+// name the Space of its own (#784).
+bool IsRealProfile(Profile* profile) {
+  return real_profiles::IsEnabled() && profile && !profile->IsOffTheRecord() &&
+         !real_profiles::DirOf(profile).empty();
+}
+
+// FindProfileSpace() for a real profile, whose tabs are in the host's
+// windows.
+ProfileSpace FindRealProfileSpace(Profile* profile, const url::Origin& origin) {
+  const std::string dir = real_profiles::DirOf(profile);
+  return FindProfileSpace(
+      [](BrowserWindowInterface* window) { return true; },
+      [&](content::WebContents* contents) {
+        return Profile::FromBrowserContext(contents->GetBrowserContext()) ==
+               profile;
+      },
+      [&](const KoanWorkspaceController::SpaceInfo& space) {
+        return space.profile == dir;
+      },
+      origin);
+}
+
+// The name of `found`'s Space, or empty with none.
+std::u16string SpaceNameOf(const ProfileSpace& found) {
+  if (!found.window) {
+    return std::u16string();
+  }
+  const std::optional<KoanWorkspaceController::SpaceInfo> space =
+      KoanWorkspaceController::FromTabStrip(found.window->GetTabStripModel())
+          ->GetSpace(*found.space);
+  return space ? space->name : std::u16string();
 }
 
 }  // namespace
@@ -260,7 +320,11 @@ void OnShowingPageNotification(Profile* profile,
                     .container = containers::ContainerOf(contents),
                 });
 
-  if (!IsInSpaceProfile(contents)) {
+  // A real profile's page (#784), or a page in a Space's container.
+  Profile* page_profile =
+      Profile::FromBrowserContext(contents->GetBrowserContext());
+  const bool real_profile = IsRealProfile(page_profile);
+  if (!real_profile && !IsInSpaceProfile(contents)) {
     return;
   }
   // The tab's Space, or for a tab in none (an Essential, a window without
@@ -273,8 +337,11 @@ void OnShowingPageNotification(Profile* profile,
     }
   }
   if (name.empty()) {
-    name = SpaceProfileName(
-        profile, containers::Serialize(*containers::ContainerOf(contents)));
+    name = real_profile
+               ? RealSpaceProfileName(real_profiles::DirOf(page_profile))
+               : SpaceProfileName(
+                     profile,
+                     containers::Serialize(*containers::ContainerOf(contents)));
   }
   SetSpaceContext(notification, name);
 }
@@ -282,22 +349,23 @@ void OnShowingPageNotification(Profile* profile,
 void OnShowingServiceWorkerNotification(
     Profile* profile,
     message_center::Notification& notification) {
+  const url::Origin origin = url::Origin::Create(notification.origin_url());
+  // A real profile's (#784): a Space of it, else its name.
+  if (IsRealProfile(profile)) {
+    std::u16string name = SpaceNameOf(FindRealProfileSpace(profile, origin));
+    if (name.empty()) {
+      name = RealSpaceProfileName(real_profiles::DirOf(profile));
+    }
+    SetSpaceContext(notification, name);
+    return;
+  }
   const std::optional<containers::ContainerId> container =
       ContainerOfNotification(profile, notification.id());
   if (!container) {
     return;
   }
-  std::u16string name;
-  const ProfileSpace found = FindProfileSpace(
-      profile, *container, url::Origin::Create(notification.origin_url()));
-  if (found.window) {
-    if (const std::optional<KoanWorkspaceController::SpaceInfo> space =
-            KoanWorkspaceController::FromTabStrip(
-                found.window->GetTabStripModel())
-                ->GetSpace(*found.space)) {
-      name = space->name;
-    }
-  }
+  std::u16string name =
+      SpaceNameOf(FindContainerSpace(profile, *container, origin));
   if (name.empty()) {
     name = SpaceProfileName(profile, containers::Serialize(*container));
   }
@@ -333,15 +401,20 @@ void PlaceServiceWorkerWindow(content::SiteInstance* worker,
   if (!worker || !profile || profile->IsOffTheRecord()) {
     return;
   }
+  const url::Origin origin =
+      params.initiator_origin.value_or(url::Origin::Create(params.url));
+  // A real profile's worker has no window of its own: Navigate() opens its
+  // tab in a Space of the profile (NavigateInHostWindow(), #751).
+  if (IsRealProfile(profile)) {
+    return;
+  }
   const std::optional<containers::ContainerId> container =
       containers::ContainerFromPartitionConfig(
           worker->GetSecurityPrincipal().GetStoragePartitionConfig());
   if (!container || container->kind != containers::ContainerKind::kUser) {
     return;
   }
-  const ProfileSpace found = FindProfileSpace(
-      profile, *container,
-      params.initiator_origin.value_or(url::Origin::Create(params.url)));
+  const ProfileSpace found = FindContainerSpace(profile, *container, origin);
   if (found.window) {
     // Its Space's profile (koan::SiteInstanceForNewTab(): a tab no page
     // opened takes its Space's), and a foreground tab shows its Space.
@@ -366,8 +439,9 @@ void OnPageNotificationClicked(Profile* profile,
     }
     return;
   }
+  // (A real profile's tab was in a host window, #784.)
   if (BrowserWindowInterface* window = source->second.window.get();
-      window && window->GetProfile() == profile) {
+      window && (window->GetProfile() == profile || IsRealProfile(profile))) {
     ShowSpace(window, source->second.space);
   }
 }

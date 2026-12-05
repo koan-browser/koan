@@ -68,6 +68,8 @@
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_tab_auto_close.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
+#include "koan/browser/ui/views/koan_active_profile.h"
+#include "koan/browser/ui/views/koan_active_profile_controller.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_library.h"
 #include "koan/browser/ui/views/koan_library_sections.h"
@@ -164,29 +166,33 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
                                  LibrarySection::kHistory,
                                  u"Search History…",
                                  u"Filter History…"),
-        profile_(library->browser_view()->GetProfile()) {
-    history_ = HistoryServiceFactory::GetForProfile(
-        profile_, ServiceAccessType::EXPLICIT_ACCESS);
-    if (history_) {
-      history_observation_.Observe(history_);
-    }
-    tab_restore_ = TabRestoreServiceFactory::GetForProfile(profile_);
+        window_profile_(library->browser_view()->GetProfile()) {
+    // Recently closed is the window's list, every profile's closed tabs
+    // (with their profile in their data, #752).
+    tab_restore_ = TabRestoreServiceFactory::GetForProfile(window_profile_);
     if (tab_restore_) {
       restore_observation_.Observe(tab_restore_);
     }
-    // The tabs Koan closed automatically are closed tabs too.
-    auto_closed_.Init(profile_->GetPrefs());
-    auto_closed_.Add(
-        prefs::kAutoClosedTabs,
-        base::BindRepeating(&KoanLibraryHistorySection::OnDataChanged,
-                            base::Unretained(this), /*closed_tabs=*/true));
+    // With real profiles, the history of the profile the window shows
+    // (#784): each has its own.
+    Profile* shown = window_profile_;
+    if (KoanBrowserViewController* controller =
+            KoanBrowserViewController::From(library->browser_view())) {
+      if (KoanActiveProfileController* active = controller->active_profile()) {
+        shown = active->profile();
+        profile_changed_ = active->AddProfileChangedCallback(
+            base::BindRepeating(&KoanLibraryHistorySection::ShowProfile,
+                                base::Unretained(this)));
+      }
+    }
+    ShowProfile(shown);
     SetFilterActive("sort", "date", true);
-    SetFilterActive(
-        "source",
-        profile_->GetPrefs()->GetBoolean(prefs::kLibraryHistoryClosedTabs)
-            ? "closed"
-            : "history",
-        true);
+    SetFilterActive("source",
+                    window_profile_->GetPrefs()->GetBoolean(
+                        prefs::kLibraryHistoryClosedTabs)
+                        ? "closed"
+                        : "history",
+                    true);
     InitFilters();
   }
   ~KoanLibraryHistorySection() override = default;
@@ -273,8 +279,8 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
         !IsFilterActive("profile", kAllProfiles)) {
       SetFilterActive("profile", kAllProfiles, true);
     }
-    profile_->GetPrefs()->SetBoolean(prefs::kLibraryHistoryClosedTabs,
-                                     ShowingClosed());
+    window_profile_->GetPrefs()->SetBoolean(prefs::kLibraryHistoryClosedTabs,
+                                            ShowingClosed());
     ResetAndFetch();
   }
 
@@ -297,6 +303,31 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
       history::HistoryService* history_service) override {
     history_observation_.Reset();
     history_ = nullptr;
+  }
+
+  // The profile whose history and closed tabs the section lists: the
+  // window's, or with real profiles the one it shows (#784).
+  void ShowProfile(Profile* profile) {
+    if (!profile || profile == profile_) {
+      return;
+    }
+    profile_ = profile;
+    history_observation_.Reset();
+    history_ = HistoryServiceFactory::GetForProfile(
+        profile_, ServiceAccessType::EXPLICIT_ACCESS);
+    if (history_) {
+      history_observation_.Observe(history_);
+    }
+    // The tabs Koan closed automatically are closed tabs too, kept with
+    // their profile.
+    auto_closed_.RemoveAll();
+    auto_closed_.Init(profile_->GetPrefs());
+    auto_closed_.Add(
+        prefs::kAutoClosedTabs,
+        base::BindRepeating(&KoanLibraryHistorySection::OnDataChanged,
+                            base::Unretained(this), /*closed_tabs=*/true));
+    // What is listed is the profile's before.
+    OnDataChanged(ShowingClosed());
   }
 
   // sessions::TabRestoreServiceObserver:
@@ -342,12 +373,13 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
   // none (no profile filter, every profile's history) otherwise, and with
   // real profiles, whose history is each its own (#755).
   std::vector<containers::UserContainer> Profiles() const {
-    if (!profile_->GetPrefs()->GetBoolean(prefs::kSpacesSeparateHistory) ||
+    if (!window_profile_->GetPrefs()->GetBoolean(
+            prefs::kSpacesSeparateHistory) ||
         real_profiles::IsEnabled()) {
       return {};
     }
     return containers::ParseUserContainers(
-        profile_->GetPrefs()->GetList(prefs::kUserContainers));
+        window_profile_->GetPrefs()->GetList(prefs::kUserContainers));
   }
 
   // The profile the list shows, or every profile.
@@ -564,9 +596,14 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
     const base::Time cutoff = Cutoff();
     const std::u16string needle = base::i18n::ToLower(query());
     const ProfileChoice shown = ShownProfile();
-    // A closed tab's profile is the container its session data names.
+    // A closed tab's profile is the container its session data names; with
+    // real profiles, the profile it restores into (#752).
+    const bool with_real_profiles = real_profiles::IsEnabled();
     const auto in_shown_profile =
         [&](const std::map<std::string, std::string>& data) {
+          if (with_real_profiles) {
+            return IsClosedTabOfProfile(data, profile_);
+          }
           if (!shown) {
             return true;
           }
@@ -781,9 +818,13 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
     base::OnceClosure open_tab;
     if (!entry.auto_closed_id.empty()) {
       open_tab = base::BindOnce(
-          [](BrowserWindowInterface* browser, const std::string& id,
-             bool background) { ReopenAutoClosedTab(browser, id, background); },
-          browser, entry.auto_closed_id, background);
+          [](BrowserWindowInterface* browser, base::WeakPtr<Profile> profile,
+             const std::string& id, bool background) {
+            if (profile) {
+              ReopenAutoClosedTab(browser, profile.get(), id, background);
+            }
+          },
+          browser, profile_->GetWeakPtr(), entry.auto_closed_id, background);
     } else if (entry.closed_id) {
       open_tab = base::BindOnce(
           [](sessions::TabRestoreService* service,
@@ -1043,7 +1084,11 @@ class KoanLibraryHistorySection : public KoanLibrarySearchSection,
         content::BrowsingDataRemover::ORIGIN_TYPE_UNPROTECTED_WEB);
   }
 
-  const raw_ptr<Profile> profile_;
+  // The window's: Koan's settings, the window's recently closed tabs.
+  const raw_ptr<Profile> window_profile_;
+  // Whose history and auto-closed tabs are listed (ShowProfile()).
+  raw_ptr<Profile> profile_;
+  base::CallbackListSubscription profile_changed_;
   raw_ptr<history::HistoryService> history_ = nullptr;
   raw_ptr<sessions::TabRestoreService> tab_restore_ = nullptr;
   base::ScopedObservation<history::HistoryService,

@@ -165,6 +165,7 @@ source_set("browsertests_impl") {
   defines = [ "HAS_OUT_OF_PROC_TEST_RUNNER" ]
   sources = [
     "browser/koan_active_profile_browsertest.cc",
+    "browser/koan_active_profile_data_browsertest.cc",
     "browser/koan_agent_autofill_browsertest.cc",
     "browser/koan_agent_capture_browsertest.cc",
     "browser/koan_agent_pause_watch_browsertest.cc",
@@ -246,6 +247,7 @@ source_set("browsertests_impl") {
     "//chrome/browser/profiles/keep_alive",
     "//chrome/browser/push_messaging",
     "//chrome/browser/push_messaging:service_impl_public",
+    "//chrome/browser/reading_list",
     "//chrome/browser/renderer_context_menu:test_support",
     "//chrome/browser/resource_coordinator",
     "//chrome/browser/search_engines",
@@ -314,6 +316,7 @@ source_set("browsertests_impl") {
     "//components/prefs",
     "//components/push_messaging",
     "//components/query_parser",
+    "//components/reading_list/core",
     "//components/search_engines",
     "//components/sessions",
     "//components/signin/public/base",

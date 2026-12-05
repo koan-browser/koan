@@ -52,6 +52,10 @@ Profile* GetLoadedProfile(std::string_view dir);
 // The Koan profile `profile` (or its off-the-record profile) is, by folder;
 // empty for Default and any profile Koan doesn't list.
 std::string DirOf(const Profile* profile);
+// The host, Default, whose windows hold every Koan profile's tabs, if it is
+// loaded. Its Spaces are the ones window sync lists (each with its profile),
+// and Koan's settings are its prefs until #759.
+Profile* GetHostProfile();
 
 // New Profile: makes a profile through ProfileManager, named `name`, omitted
 // from Chromium's lists, and lists it with the first free colour. Returns its

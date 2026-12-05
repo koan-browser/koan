@@ -107,6 +107,24 @@ there is nothing to compare with there.
      Chromium's editor (`BookmarkEditorView`) and its folder rename dialog
      would each need their own layout patch.
 
+## With real profiles (#784)
+
+With `kKoanRealProfiles` on, every Koan profile has its own `BookmarkModel`:
+the bar, its menus, the app menu's Bookmarks and the bookmarks side panel
+list the active Space's profile's bookmarks, and Cmd+D bookmarks into the
+tab's profile (`real-profiles.md`, step 5). So a profile already keeps its
+bookmarks apart from the other profiles' Spaces, and bookmarks per Space is
+what is left: a choice among the Spaces **of the bookmark's profile**.
+`SpacesFor(profile)` lists the host's window-sync Spaces whose profile is
+that profile; the Spaces row and Spaces… show only those, and the setting
+and window sync are read from the host (Koan's settings, #759).
+`FilterFor()` reads the real window behind a profile window
+(`KoanProfileWindow::Unwrap()`), so the rule is unchanged; the URL bar's
+filter compares with the active Space's profile's model; deleting a Space
+strips its id from its own profile's bookmarks. A bookmark of Work given a
+Default Space's id (from before the flag) never shows in that Space anyway:
+it is in Work's model.
+
 ## Upstream surfaces (Chromium 158), and what Koan does with each
 
 | Surface | Code | Decision |

@@ -55,7 +55,9 @@
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switches.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/vector_icons/vector_icons.h"
+#include "koan/browser/ui/views/koan_active_profile.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_folder_controller.h"
 #include "koan/browser/ui/views/koan_library_view.h"
@@ -314,9 +316,15 @@ KoanTabAutoCloser::KoanTabAutoCloser(BrowserView* browser_view)
   prefs_.Add(prefs::kAutoCloseTabsAfterHours,
              base::BindRepeating(&KoanTabAutoCloser::OnSettingChanged,
                                  base::Unretained(this)));
-  if (history::HistoryService* history = HistoryServiceFactory::GetForProfile(
-          profile(), ServiceAccessType::EXPLICIT_ACCESS)) {
-    history_observation_.Observe(history);
+  ObserveHistoryOf(profile());
+  // With real profiles, the closed tabs of each are kept with it (#784).
+  if (real_profiles::IsEnabled()) {
+    for (const real_profiles::KoanProfile& listed :
+         real_profiles::GetProfiles()) {
+      if (Profile* loaded = real_profiles::GetLoadedProfile(listed.dir)) {
+        ObserveHistoryOf(loaded);
+      }
+    }
   }
   // A deleted Space profile's visits that a crash may have left (#477).
   ResumeForgettingSpaceProfiles(profile());
@@ -338,7 +346,7 @@ void KoanTabAutoCloser::OnBrowserViewDestroying() {
   first_check_.Stop();
   timer_.Stop();
   prefs_.RemoveAll();
-  history_observation_.Reset();
+  history_observations_.RemoveAllObservations();
   if (browser_view_) {
     browser_view_->browser()->GetTabStripModel()->RemoveObserver(this);
   }
@@ -347,6 +355,36 @@ void KoanTabAutoCloser::OnBrowserViewDestroying() {
 
 Profile* KoanTabAutoCloser::profile() const {
   return browser_view_->GetProfile();
+}
+
+void KoanTabAutoCloser::ObserveHistoryOf(Profile* profile) {
+  history::HistoryService* history = HistoryServiceFactory::GetForProfile(
+      profile, ServiceAccessType::EXPLICIT_ACCESS);
+  if (history && !history_observations_.IsObservingSource(history)) {
+    history_observations_.AddObservation(history);
+  }
+}
+
+Profile* KoanTabAutoCloser::ProfileOfHistory(
+    const history::HistoryService* history_service) {
+  const auto is_its = [&](Profile* profile) {
+    return profile &&
+           HistoryServiceFactory::GetForProfile(
+               profile, ServiceAccessType::EXPLICIT_ACCESS) == history_service;
+  };
+  if (is_its(profile())) {
+    return profile();
+  }
+  if (real_profiles::IsEnabled()) {
+    for (const real_profiles::KoanProfile& listed :
+         real_profiles::GetProfiles()) {
+      if (Profile* loaded = real_profiles::GetLoadedProfile(listed.dir);
+          is_its(loaded)) {
+        return loaded;
+      }
+    }
+  }
+  return nullptr;
 }
 
 void KoanTabAutoCloser::OnSettingChanged() {
@@ -418,15 +456,20 @@ void KoanTabAutoCloser::OnHistoryDeletions(
   if (!browser_view_ || deletion_info.is_from_expiration()) {
     return;
   }
+  // The window's profile's, or a real profile's (its closed tabs).
+  Profile* owner = ProfileOfHistory(history_service);
+  if (!owner) {
+    return;
+  }
   // One profile's history, from the Library: DeleteProfileHistory() has
   // forgotten that profile's closed tabs, and this notice doesn't say which
   // profile it was.
   if (const ProfileHistoryDeletions* library =
-          ProfileHistoryDeletions::Get(profile());
+          ProfileHistoryDeletions::Get(owner);
       library && library->Covers(deletion_info)) {
     return;
   }
-  PrefService* prefs = profile()->GetPrefs();
+  PrefService* prefs = owner->GetPrefs();
   const base::ListValue& list = prefs->GetList(prefs::kAutoClosedTabs);
   if (list.empty()) {
     return;
@@ -454,7 +497,9 @@ void KoanTabAutoCloser::OnHistoryDeletions(
 
 void KoanTabAutoCloser::HistoryServiceBeingDeleted(
     history::HistoryService* history_service) {
-  history_observation_.Reset();
+  if (history_observations_.IsObservingSource(history_service)) {
+    history_observations_.RemoveObservation(history_service);
+  }
 }
 
 std::vector<tabs::TabInterface*> KoanTabAutoCloser::VisibleTabs() const {
@@ -656,7 +701,12 @@ void KoanTabAutoCloser::Close(tabs::TabInterface* tab) {
   record.data.erase(auto_close::kLastSeenSessionKey);
   record.data.erase(auto_close::kOpenedUnseenSessionKey);
   if (record.url.is_valid()) {
-    PrefService* prefs = profile()->GetPrefs();
+    // With real profiles, kept with the tab's own profile (#784): its
+    // Library lists it, its history's deletions forget it, and it goes with
+    // the profile.
+    Profile* owner = TabDataProfile(browser_view_->browser(), contents);
+    ObserveHistoryOf(owner);
+    PrefService* prefs = owner->GetPrefs();
     prefs->SetList(
         prefs::kAutoClosedTabs,
         auto_close::AddClosedTab(prefs->GetList(prefs::kAutoClosedTabs), record,
@@ -715,9 +765,9 @@ std::vector<auto_close::ClosedTab> GetAutoClosedTabs(Profile* profile) {
 }
 
 bool ReopenAutoClosedTab(BrowserWindowInterface* browser,
+                         Profile* profile,
                          const std::string& id,
                          bool background) {
-  Profile* profile = browser->GetProfile();
   std::vector<auto_close::ClosedTab> tabs = GetAutoClosedTabs(profile);
   auto it = std::ranges::find(tabs, id, &auto_close::ClosedTab::id);
   if (it == tabs.end()) {

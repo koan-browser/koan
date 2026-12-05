@@ -1,16 +1,28 @@
 diff --git a/chrome/browser/ui/views/toolbar/app_menu.cc b/chrome/browser/ui/views/toolbar/app_menu.cc
-index 3f5a2e9c3411e95b446e283ae67163b1b917560e..8e8ffef733479d2bf8896612228bdf96201b2d77 100644
 --- a/chrome/browser/ui/views/toolbar/app_menu.cc
 +++ b/chrome/browser/ui/views/toolbar/app_menu.cc
-@@ -74,6 +74,7 @@
+@@ -74,6 +74,8 @@
  #include "content/public/browser/host_zoom_map.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/common/feature_switch.h"
++#include "koan/browser/ui/views/koan_active_profile.h"
 +#include "koan/browser/ui/views/koan_sidebar_header.h"
  #include "third_party/skia/include/core/SkCanvas.h"
  #include "third_party/skia/include/core/SkPaint.h"
  #include "ui/accessibility/ax_node_data.h"
-@@ -1120,9 +1121,13 @@ void AppMenu::RunMenu(views::MenuButtonController* host,
+@@ -1105,9 +1107,9 @@
+ 
+ AppMenu::~AppMenu() {
+   if (bookmark_menu_delegate_.get()) {
++    // Koan: the profile's the menu was made for (CreateBookmarkMenu()).
+     BookmarkMergedSurfaceService* service =
+-        BookmarkMergedSurfaceServiceFactory::GetForProfile(
+-            browser_->GetProfile());
++        bookmark_menu_delegate_->GetBookmarkMergedSurfaceService();
+     if (service) {
+       service->RemoveObserver(this);
+     }
+@@ -1120,9 +1122,13 @@
    UMA_HISTOGRAM_ENUMERATION("WrenchMenu.MenuAction", MENU_ACTION_MENU_OPENED,
                              LIMIT_MENU_ACTION);
  
@@ -25,3 +37,39 @@ index 3f5a2e9c3411e95b446e283ae67163b1b917560e..8e8ffef733479d2bf8896612228bdf96
                            /*native_view_for_gestures=*/gfx::NativeView(),
                            /*corners=*/std::nullopt,
                            "Chrome.AppMenu.MenuHostInitToNextFramePresented");
+@@ -1475,9 +1481,9 @@
+   on_menu_closed_callback_.Run();
+ 
+   if (bookmark_menu_delegate_.get()) {
++    // Koan: the profile's the menu was made for (CreateBookmarkMenu()).
+     BookmarkMergedSurfaceService* service =
+-        BookmarkMergedSurfaceServiceFactory::GetForProfile(
+-            browser_->GetProfile());
++        bookmark_menu_delegate_->GetBookmarkMergedSurfaceService();
+     if (service) {
+       service->RemoveObserver(this);
+     }
+@@ -1786,9 +1792,13 @@
+     return;  // Already created the menu.
+   }
+ 
++  // Koan: the bookmarks of the profile the window shows
++  // (koan_active_profile.h).
++  BrowserWindowInterface* const koan_window =
++      koan::ActiveProfileWindowOf(browser_);
+   BookmarkMergedSurfaceService* service =
+       BookmarkMergedSurfaceServiceFactory::GetForProfile(
+-          browser_->GetProfile());
++          koan_window->GetProfile());
+   if (!service->loaded()) {
+     return;
+   }
+@@ -1799,7 +1809,7 @@
+   views::Widget* parent = views::Widget::GetWidgetForNativeWindow(
+       browser_->GetWindow()->GetNativeWindow());
+   bookmark_menu_delegate_ = std::make_unique<AppMenuBookmarkDelegate>(
+-      browser_, parent, this, BookmarkLaunchLocation::kAppMenu);
++      koan_window, parent, this, BookmarkLaunchLocation::kAppMenu);
+   bookmark_menu_delegate_->BuildFullMenu(bookmark_menu_);
+ }
+ 

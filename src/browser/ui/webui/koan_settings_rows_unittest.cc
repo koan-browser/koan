@@ -6,7 +6,10 @@
 
 #include <string_view>
 
+#include "base/test/scoped_feature_list.h"
 #include "build/build_config.h"
+#include "koan/browser/koan_features.h"
+#include "koan/browser/koan_prefs.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace koan::settings {
@@ -69,6 +72,27 @@ TEST(KoanSettingsRowsTest, ButtonsHaveACommandAndNoPref) {
     }
   }
   EXPECT_EQ(FindButtonRow(0), nullptr);
+}
+
+// Keep history apart for each profile is for the profiles that are
+// containers: with real profiles (#784) each has its own history, and the
+// row goes.
+TEST(KoanSettingsRowsTest, KeepHistoryApartOnlyWithoutRealProfiles) {
+  const Row* row = FindRow(prefs::kSpacesSeparateHistory);
+  ASSERT_NE(row, nullptr);
+  ASSERT_NE(row->is_available, nullptr);
+  {
+    base::test::ScopedFeatureList features;
+    features.InitWithFeatures({features::kKoanWorkspaces},
+                              {features::kKoanRealProfiles});
+    EXPECT_TRUE(row->is_available());
+  }
+  {
+    base::test::ScopedFeatureList features;
+    features.InitWithFeatures(
+        {features::kKoanWorkspaces, features::kKoanRealProfiles}, {});
+    EXPECT_FALSE(row->is_available());
+  }
 }
 
 }  // namespace

@@ -170,6 +170,13 @@ Checked, not a crash:
 
 ### #755 URL bar, downloads, side panel and other window UI that reads tab data
 
+Done in #755 (URL bar, downloads, extension side panel) and #784 (bookmarks: Cmd+D, the star's
+bubble, the bar and menus, Koan's per-Space bookmarks; Reading List; the history and bookmarks side
+panels; the app menu's History; Library > History; the tab auto-closer; notifications), see
+`real-profiles.md` steps 3 and 5. Still open from these rows: tab search's recently closed and
+favicons, QR code and screenshot saves, the pinned tabs' favicons, the Mac menu bar's Bookmarks and
+History menus.
+
 | file:line | code | verdict | note |
 |---|---|---|---|
 | `views/location_bar/location_bar_view.cc:345`, `omnibox/chrome_omnibox_client.cc:248-408, 694-930, 1000-1086` | `ChromeOmniboxClient(…, browser_->GetProfile())`; classifier, `TemplateURLService`, history, bookmarks, favicons, predictor, prefetch, provider client all H | ACTIVE | suggestions, search engine and zero-suggest come from H in a P tab; the IPH link opens in H. Switch on active-tab change |

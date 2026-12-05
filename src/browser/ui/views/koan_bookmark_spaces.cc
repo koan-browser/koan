@@ -30,8 +30,12 @@
 #include "components/prefs/pref_service.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/omnibox/koan_omnibox_hooks.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
+#include "koan/browser/ui/views/koan_active_profile_controller.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces_hooks.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
+#include "koan/browser/ui/views/koan_profile_window.h"
+#include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_window_sync.h"
 #include "koan/browser/ui/views/koan_window_sync_client.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
@@ -62,7 +66,6 @@ namespace {
 using bookmarks::BookmarkModel;
 using bookmarks::BookmarkNode;
 using window_sync::SpaceRecord;
-using window_sync::WindowSyncModel;
 
 DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kKoanBookmarkSpacesField);
 
@@ -70,19 +73,39 @@ DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kKoanBookmarkSpacesField);
 // selector).
 constexpr char16_t kSpacesLabel[] = u"Spaces";
 
-// The profile's Spaces, where bookmarks can have some: the setting and window
-// sync are on, the profile isn't a private one and has Spaces. Else null.
-const WindowSyncModel* SpacesModel(Profile* profile) {
+// The Spaces a bookmark of `profile` can be in: the setting and window sync
+// are on, the profile isn't a private one and has Spaces. With real profiles
+// (#784), the host's Spaces that use `profile`: its bookmarks are in its own
+// BookmarkModel, which only those Spaces show. Empty otherwise.
+std::vector<SpaceRecord> SpacesFor(Profile* profile) {
   if (!profile || profile->IsOffTheRecord()) {
-    return nullptr;
+    return {};
   }
-  PrefService* prefs = profile->GetPrefs();
+  const bool with_real_profiles = real_profiles::IsEnabled();
+  // The window sync and the setting are the host's (Koan's settings, #759).
+  Profile* host =
+      with_real_profiles ? real_profiles::GetHostProfile() : profile;
+  if (!host) {
+    return {};
+  }
+  PrefService* prefs = host->GetPrefs();
   if (!prefs->GetBoolean(prefs::kBookmarksPerSpace) ||
       !prefs->GetBoolean(prefs::kWindowSyncEnabled)) {
-    return nullptr;
+    return {};
   }
-  const KoanWindowSync* sync = KoanWindowSync::ForProfile(profile);
-  return sync && !sync->model().spaces().empty() ? &sync->model() : nullptr;
+  const KoanWindowSync* sync = KoanWindowSync::ForProfile(host);
+  if (!sync) {
+    return {};
+  }
+  std::vector<SpaceRecord> spaces;
+  const std::string dir = real_profiles::DirOf(profile);
+  for (const SpaceRecord& space : sync->model().spaces()) {
+    if (!with_real_profiles ||
+        real_profiles::SpaceProfileIfListed(space.profile) == dir) {
+      spaces.push_back(space);
+    }
+  }
+  return spaces;
 }
 
 // How a Space is named in a list: its icon, then its name, as the sidebar.
@@ -244,9 +267,11 @@ void KoanBookmarkSpaces::OnAddedToWidget() {
   if (!controller || !KoanWindowSync::ShouldSync(browser_view_)) {
     return;
   }
-  if (BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(
-          profile->GetOriginalProfile())) {
-    model_observation_.Observe(model);
+  ObserveBookmarksOf(profile);
+  // With real profiles, the bar shows the active Space's profile's (#784).
+  if (KoanActiveProfileController* active = controller->active_profile()) {
+    profile_changed_ = active->AddProfileChangedCallback(base::BindRepeating(
+        &KoanBookmarkSpaces::ObserveBookmarksOf, base::Unretained(this)));
   }
   if (KoanWorkspaceController* spaces = controller->workspaces()) {
     active_space_subscription_ =
@@ -266,6 +291,7 @@ void KoanBookmarkSpaces::OnAddedToWidget() {
 
 void KoanBookmarkSpaces::OnBrowserViewDestroying() {
   model_observation_.Reset();
+  profile_changed_ = base::CallbackListSubscription();
   active_space_subscription_ = base::CallbackListSubscription();
   synced_spaces_subscription_ = base::CallbackListSubscription();
   pref_change_registrar_.RemoveAll();
@@ -274,6 +300,9 @@ void KoanBookmarkSpaces::OnBrowserViewDestroying() {
 // static
 std::optional<bookmark_spaces::Filter> KoanBookmarkSpaces::FilterFor(
     BrowserWindowInterface* browser) {
+  // The window itself, not as a Space's profile sees it (the bookmarks bar
+  // and menus of a profile it shows, #784): its setting, its Spaces.
+  browser = KoanProfileWindow::Unwrap(browser);
   Profile* profile = browser ? browser->GetProfile() : nullptr;
   if (!profile || profile->IsOffTheRecord() ||
       !profile->GetPrefs()->GetBoolean(prefs::kBookmarksPerSpace)) {
@@ -353,8 +382,17 @@ void KoanBookmarkSpaces::OnSpaceDeleted(BrowserView* browser_view,
   const std::string id = client && client->is_synced()
                              ? client->GetSpaceSyncId(space)
                              : std::string();
-  BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(
-      browser_view->GetProfile()->GetOriginalProfile());
+  // With real profiles, its bookmarks are its profile's (#784).
+  Profile* profile = browser_view->GetProfile()->GetOriginalProfile();
+  if (KoanWorkspaceController* spaces =
+          controller ? controller->workspaces() : nullptr;
+      spaces && real_profiles::IsEnabled()) {
+    if (Profile* space_profile =
+            real_profiles::GetLoadedProfile(spaces->GetSpaceProfile(space))) {
+      profile = space_profile;
+    }
+  }
+  BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(profile);
   if (id.empty() || !model || !model->loaded()) {
     return;
   }
@@ -374,6 +412,15 @@ void KoanBookmarkSpaces::OnSpaceDeleted(BrowserView* browser_view,
     SetSpaces(model, node,
               bookmark_spaces::Parse(bookmark_spaces::Without(value, id)));
   }
+}
+
+void KoanBookmarkSpaces::ObserveBookmarksOf(Profile* profile) {
+  model_observation_.Reset();
+  if (BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(
+          profile->GetOriginalProfile())) {
+    model_observation_.Observe(model);
+  }
+  Refresh();
 }
 
 void KoanBookmarkSpaces::BookmarkMetaInfoChanged(const BookmarkNode* node) {
@@ -434,20 +481,19 @@ bool CollapseBookmarkBarButton(BrowserWindowInterface* browser,
 void AddBookmarkSpacesField(ui::DialogModel::Builder& builder,
                             Profile* profile,
                             const BookmarkNode* node) {
-  const WindowSyncModel* model = SpacesModel(profile);
-  if (!model || !node || node->is_permanent_node()) {
+  const std::vector<SpaceRecord> spaces = SpacesFor(profile);
+  if (spaces.empty() || !node || node->is_permanent_node()) {
     return;
   }
   std::set<std::string> current;
   for (const std::string& id : KoanBookmarkSpaces::GetSpaces(node)) {
     current.insert(id);
   }
-  builder.AddCombobox(
-      kKoanBookmarkSpacesField, kSpacesLabel,
-      std::make_unique<SpacesComboboxModel>(
-          model->spaces(), InSpaceOrder(model->spaces(), current)),
-      ui::DialogModelCombobox::Params().SetAccessibleName(
-          u"The Spaces this bookmark shows in"));
+  builder.AddCombobox(kKoanBookmarkSpacesField, kSpacesLabel,
+                      std::make_unique<SpacesComboboxModel>(
+                          spaces, InSpaceOrder(spaces, current)),
+                      ui::DialogModelCombobox::Params().SetAccessibleName(
+                          u"The Spaces this bookmark shows in"));
 }
 
 void ApplyBookmarkSpacesField(ui::DialogModel& dialog,
@@ -471,7 +517,7 @@ void AddBookmarkSpacesItem(
     Profile* profile,
     const std::vector<raw_ptr<const BookmarkNode, VectorExperimental>>&
         selection) {
-  if (selection.empty() || !SpacesModel(profile) ||
+  if (selection.empty() || SpacesFor(profile).empty() ||
       !profile->GetPrefs()->GetBoolean(
           bookmarks::prefs::kEditBookmarksEnabled)) {
     return;
@@ -492,8 +538,8 @@ void ShowBookmarkSpacesDialog(
     Profile* profile,
     const std::vector<raw_ptr<const BookmarkNode, VectorExperimental>>&
         selection) {
-  const WindowSyncModel* model = SpacesModel(profile);
-  if (!model || !parent || selection.empty()) {
+  const std::vector<SpaceRecord> spaces = SpacesFor(profile);
+  if (spaces.empty() || !parent || selection.empty()) {
     return;
   }
   // A Space is ticked if every selected bookmark is in it.
@@ -501,8 +547,8 @@ void ShowBookmarkSpacesDialog(
   std::optional<std::set<std::string>> common;
   for (const BookmarkNode* node : selection) {
     node_ids.push_back(node->id());
-    const std::vector<std::string> spaces = KoanBookmarkSpaces::GetSpaces(node);
-    std::set<std::string> ids(spaces.begin(), spaces.end());
+    const std::vector<std::string> in = KoanBookmarkSpaces::GetSpaces(node);
+    std::set<std::string> ids(in.begin(), in.end());
     if (!common) {
       common = std::move(ids);
     } else {
@@ -511,8 +557,8 @@ void ShowBookmarkSpacesDialog(
     }
   }
   const std::vector<std::string> before =
-      InSpaceOrder(model->spaces(), common.value_or(std::set<std::string>()));
-  auto checklist = std::make_unique<SpacesChecklist>(model->spaces(), before);
+      InSpaceOrder(spaces, common.value_or(std::set<std::string>()));
+  auto checklist = std::make_unique<SpacesChecklist>(spaces, before);
   base::WeakPtr<SpacesChecklist> checklist_ptr = checklist->GetWeakPtr();
   const bool one_folder = selection.size() == 1 && selection[0]->is_folder();
   std::unique_ptr<ui::DialogModel> dialog =
@@ -555,8 +601,9 @@ bool HidesBookmarkSuggestion(const BookmarkModel* model,
                              const bookmarks::TitledUrlNode* node) {
   BrowserWindowInterface* browser =
       GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
+  // The URL bar's bookmarks are its Space's profile's (#755).
   if (!browser || !node ||
-      BookmarkModelFactory::GetForBrowserContext(browser->GetProfile()) !=
+      BookmarkModelFactory::GetForBrowserContext(ActiveProfileOf(browser)) !=
           model) {
     return false;
   }

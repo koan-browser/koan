@@ -138,10 +138,57 @@ does nothing.
 | `ExtensionViewHostFactory::CreateSidePanelHost` | **override** (new patch, 1 line) | it made the page in the window's profile (also for a tab's entry); now the tab's, or the window's active profile |
 | The URL pill's "blank page" check (`IsBlankPage()`) | Koan code | the tab's own profile (its search engine's new tab page) |
 
-Left for later: the bookmark star and Cmd+D, Reading List, the history side
-panels, the app menu's history, Library > History and the tab auto-closer
-(each reads the host; the audit's other #755 rows), and notifications naming
-their Space. They are filed as a follow-up of #755.
+The bookmark star and Cmd+D, Reading List, the history side panels, the app
+menu's history, Library > History, the tab auto-closer and notifications
+naming their Space are step 5 (#784).
+
+## Step 5: a profile's bookmarks, reading list and history (#784)
+
+Two rules, as step 3's. An action on a tab (Cmd+D, Bookmark This Page, the
+bookmark bubble and the editor it opens, Move to Reading List, marking a
+page read) uses the **tab's own profile** (`TabDataProfile()`): the star
+(`BookmarkTabHelper`) already reads the tab's, so the two agree. A list the
+window shows (the bookmarks bar and the menus it opens, the app menu's
+Bookmarks and History, the Reading List, bookmarks and history side panels
+(by date, and Journeys),
+Library > History) is the **active Space's profile's** (`ActiveProfileOf()`,
+the URL bar's). They differ only on the Space's hidden empty tab (the
+host's, step 2) and on a tab of another profile in a Space (#756). The tab
+auto-closer and notifications use the tab's own (or the notification's)
+profile.
+
+Design. Upstream's bookmark UI (`BookmarkBarView`, `BookmarkMenuDelegate`,
+`BookmarkContextMenu`, drops) takes its profile from the window it is
+given, and hands that window on to every menu it opens. So Koan gives it
+the window as the profile sees it (`ActiveProfileWindowOf()`: a
+`KoanProfileWindow`, #753's, kept per profile by
+`KoanActiveProfileController` until the profile is destroyed), and swaps the
+bar's on a Space switch (`BookmarkBarView::SetBrowserForKoan()`). Opening a
+bookmark goes through `Navigate()`, which unwraps the window, so the tab
+lands in the Space (#750). The side panels' pages are WebUI made in a
+profile when the entry's view is made: their coordinators make them in
+`ActiveProfileOf()`, and the controller clears the cached views after a
+switch and shows an open one again (`ReloadProfileSidePanels()`, posted).
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| `chrome::BookmarkCurrentTab`, `CanBookmarkCurrentTab` (`browser_commands.cc`) | **override** (grown patch) | the window's `BookmarkModel`; the tab's profile's now |
+| `BookmarkBubbleView` (`ShowBubble`, the delegate's Remove, Edit..., `ApplyEdits`) | **override** (grown patch) | the profile is taken from the tab when the bubble opens, so a Space switch before it closes can't write another profile's node |
+| `BookmarkEditor::Show` | **reuse** | the bubble passes its profile |
+| `GetReadingListModel` and `MoveTabsToReadLater` (`browser_commands.cc`) | **override** (grown patch) | each tab's profile's list |
+| `BookmarkBarView` (`browser_`, `bookmark_service_`, `managed_`) | **override** (new method `SetBrowserForKoan()`) | no way to give the bar another profile; `Init()`'s service part again over the new window. The saved tab group bar keeps the real window |
+| `BookmarkMenuDelegate`, `BookmarkContextMenu(Controller)` | **reuse** over the profile window | made by the bar and the app menu with the window they have |
+| `AppMenu::CreateBookmarkMenu()` | **override** (grown patch) | the delegate over `ActiveProfileWindowOf()`; the observation removed through the delegate's own service |
+| `BookmarkSubMenuModel`, `ReadingListSubMenuModel` | **reuse** | the window's (Show bookmarks bar is the window's setting); their commands are the ones above |
+| `RecentTabsSubMenuModel::BuildLocalEntries()` | **override** (new patch, 5 lines) | one recently closed list for every profile (the window's, #752 keeps the tab's profile in its data): a closed tab of another profile is left out. Windows, Spaces and splits stay. Cmd+Shift+T stays global (undo the last close) |
+| Reading List, bookmarks (⌘B), history (`kByDateHistoryInSidePanel`, off by default) and history clusters (Journeys: the app menu's History > Show history in side panel) side panels | **override** (4 new 1-line patches + `side_panel/BUILD.gn`) | each coordinator makes its WebUI in the window's profile; their page handlers already find the window through `webui::GetBrowserWindowInterface()` |
+| Tabs from other devices, comments side panels | **not done** | off in Koan (no sync, no collaboration) |
+| Koan's Library > History | Koan code | follows `AddProfileChangedCallback()`: the profile's history, its auto-closed tabs and Clear history / Forget; the recently closed tabs are the window's, filtered by profile (`IsClosedTabOfProfile()`); Which profile? is gone (`Profiles()` is empty) |
+| Koan's tab auto-closer | Koan code | a closed tab goes in its own profile's `koan.auto_closed_tabs`; each window watches every real profile's history for deletions (`ObserveHistoryOf()`), and a profile's deletion forgets only its closed tabs. The setting and its notice stay the host's (#759) |
+| Koan's page notifications | Koan code | a real profile's page or service worker names the Space of a tab of its site, else the active Space if it uses the profile, else the first that does, else the profile's name; a click on a closed tab's notification shows its Space in the host window. A worker's `openWindow()` is #751's |
+| Bookmarks per Space (#480) | Koan code | still per Space inside a profile's own `BookmarkModel`: the Spaces row and Spaces… list only the Spaces of the bookmark's profile (`SpacesFor()`), the setting and window sync are the host's, and deleting a Space strips its id from its profile's bookmarks. A bookmark in the Work model never shows in a Default Space, whatever its Spaces |
+| Settings' Keep history apart for each profile | **hidden** with the flag | each real profile has its own history |
+| The Mac's menu bar Bookmarks and History menus (`BookmarkMenuBridge`, `HistoryMenuBridge`) | **not done** (Mac only, follow-up) | per profile, following the last active window's profile: the host's |
 
 ## Windows (#751)
 

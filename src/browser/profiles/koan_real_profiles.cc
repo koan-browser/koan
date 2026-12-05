@@ -32,6 +32,7 @@
 #include "chrome/browser/profiles/profile_avatar_icon_util.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/profiles/profile_metrics.h"
+#include "chrome/common/chrome_constants.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "content/public/browser/browsing_data_remover.h"
@@ -234,6 +235,13 @@ std::string DirOf(const Profile* profile) {
   const std::string dir =
       profile->GetOriginalProfile()->GetBaseName().AsUTF8Unsafe();
   return FindProfile(dir) ? dir : std::string();
+}
+
+Profile* GetHostProfile() {
+  ProfileManager* manager = g_browser_process->profile_manager();
+  return manager ? manager->GetProfileByPath(
+                       manager->user_data_dir().Append(chrome::kInitialProfile))
+                 : nullptr;
 }
 
 std::optional<std::string> CreateProfile(std::u16string_view name) {

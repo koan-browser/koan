@@ -80,6 +80,10 @@ class KoanBookmarkSpaces : public bookmarks::BaseBookmarkModelObserver {
   void BookmarkMetaInfoChanged(const bookmarks::BookmarkNode* node) override;
   void BookmarkModelBeingDeleted() override;
 
+  // Watches the bookmarks of `profile` (the one the bar shows) for their
+  // Spaces changing.
+  void ObserveBookmarksOf(Profile* profile);
+
   // The bookmarks bar lays out again (its buttons collapse or come back).
   void Refresh();
 
@@ -88,6 +92,7 @@ class KoanBookmarkSpaces : public bookmarks::BaseBookmarkModelObserver {
                           bookmarks::BookmarkModelObserver>
       model_observation_{this};
   base::CallbackListSubscription active_space_subscription_;
+  base::CallbackListSubscription profile_changed_;
   base::CallbackListSubscription synced_spaces_subscription_;
   PrefChangeRegistrar pref_change_registrar_;
 };

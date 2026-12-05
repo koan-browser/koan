@@ -187,8 +187,9 @@ IN_PROC_BROWSER_TEST_F(KoanTabAutoCloseBrowserTest,
   }
 
   // The Library's Reopen: back in its Space, and off the list.
-  ASSERT_TRUE(
-      ReopenAutoClosedTab(browser(), closed[0].id, /*background=*/false));
+  ASSERT_TRUE(ReopenAutoClosedTab(browser(), browser()->GetProfile(),
+                                  closed[0].id,
+                                  /*background=*/false));
   EXPECT_EQ(Page("Old"), CurrentTabUrl(model()->GetActiveWebContents()));
   EXPECT_EQ(space, model()->GetActiveTab()->GetGroup());
   EXPECT_TRUE(Closed().empty());
@@ -385,8 +386,9 @@ IN_PROC_BROWSER_TEST_F(KoanTabAutoCloseBrowserTest,
   EXPECT_EQ(Page("Work"), closed[0].url);
 
   // It reopens in its Space, in the Work profile.
-  ASSERT_TRUE(
-      ReopenAutoClosedTab(browser(), closed[0].id, /*background=*/false));
+  ASSERT_TRUE(ReopenAutoClosedTab(browser(), browser()->GetProfile(),
+                                  closed[0].id,
+                                  /*background=*/false));
   content::WebContents* reopened = model()->GetActiveWebContents();
   EXPECT_EQ(Page("Work"), CurrentTabUrl(reopened));
   EXPECT_EQ(work_space, model()->GetActiveTab()->GetGroup());

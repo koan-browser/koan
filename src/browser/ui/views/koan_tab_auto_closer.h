@@ -13,7 +13,7 @@
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
-#include "base/scoped_observation.h"
+#include "base/scoped_multi_source_observation.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
@@ -78,7 +78,8 @@ class KoanTabAutoCloser : public TabStripModelObserver,
       const TabStripSelectionChange& selection) override;
 
   // history::HistoryServiceObserver: deleting history forgets the closed
-  // tabs it covers, as it does Chromium's recently closed ones.
+  // tabs it covers, as it does Chromium's recently closed ones. With real
+  // profiles, each profile's history its own closed tabs (#784).
   void OnHistoryDeletions(history::HistoryService* history_service,
                           const history::DeletionInfo& deletion_info) override;
   void HistoryServiceBeingDeleted(
@@ -108,27 +109,36 @@ class KoanTabAutoCloser : public TabStripModelObserver,
   // if it wasn't shown yet.
   bool MayClose(size_t count, base::Time now);
   Profile* profile() const;
+  // Watches `profile`'s history for deletions, if it isn't already.
+  void ObserveHistoryOf(Profile* profile);
+  // The profile whose history `history_service` is: the window's, or one
+  // of Koan's real profiles. Null if none (any more).
+  Profile* ProfileOfHistory(const history::HistoryService* history_service);
 
   raw_ptr<BrowserView> browser_view_;
   PrefChangeRegistrar prefs_;
   std::optional<base::TimeDelta> limit_;
   base::OneShotTimer first_check_;
   base::RepeatingTimer timer_;
-  base::ScopedObservation<history::HistoryService,
-                          history::HistoryServiceObserver>
-      history_observation_{this};
+  // The window's profile's history, and with real profiles each profile's
+  // whose tabs it closed or that was loaded when it opened.
+  base::ScopedMultiSourceObservation<history::HistoryService,
+                                     history::HistoryServiceObserver>
+      history_observations_{this};
   base::WeakPtrFactory<KoanTabAutoCloser> weak_factory_{this};
 };
 
 // The Library's closed tabs (koan_library_history.cc): the tabs `profile`
-// closed automatically, newest first.
+// closed automatically, newest first. With real profiles, a tab is kept with
+// its own profile (#784); without, with its window's.
 std::vector<auto_close::ClosedTab> GetAutoClosedTabs(Profile* profile);
 
-// Reopens the closed tab `id` in `browser`, in its Space if the window has
-// it (else the active one), with its Koan session data (its container,
-// #318), in front unless `background`, and drops it from the list. False if
-// there is no such tab.
+// Reopens the closed tab `id` of `profile`'s list in `browser`, in its Space
+// if the window has it (else the active one), with its Koan session data
+// (its container, #318), in front unless `background`, and drops it from the
+// list. False if there is no such tab.
 bool ReopenAutoClosedTab(BrowserWindowInterface* browser,
+                         Profile* profile,
                          const std::string& id,
                          bool background);
 
