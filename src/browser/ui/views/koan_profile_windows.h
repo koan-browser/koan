@@ -67,7 +67,9 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
 // host and returns the Koan profile, or returns null (nothing changed).
 Profile* UseHostProfileForWindow(BrowserWindowCreateParams& params);
 // Browser::Create(), last: the new tabs this task opens in `window` (with
-// UseHostProfileForWindow()'s result; nothing if null) are `profile`'s.
+// UseHostProfileForWindow()'s result; nothing if null) are `profile`'s
+// (and in the next task, for a caller that makes the window with the
+// callback form of CreateBrowserWindow()).
 void WillHostProfileTabs(BrowserWindowInterface* window, Profile* profile);
 
 // ScopedTabbedBrowserDisplayer (scoped_tabbed_browser_displayer.cc.patch)

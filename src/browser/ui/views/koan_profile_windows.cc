@@ -85,10 +85,10 @@ std::vector<HostedWindow>& HostedWindows() {
 }
 
 Profile* HostedProfileOf(BrowserWindowInterface* window) {
+  ProfileManager* manager = g_browser_process->profile_manager();
   for (const HostedWindow& hosted : HostedWindows()) {
-    if (hosted.window.get() == window) {
-      Profile* profile = g_browser_process->profile_manager()->GetProfileByPath(
-          hosted.profile);
+    if (manager && hosted.window.get() == window) {
+      Profile* profile = manager->GetProfileByPath(hosted.profile);
       return IsHosted(profile) ? profile : nullptr;
     }
   }
@@ -165,13 +165,25 @@ void PlaceTab(tabs::TabInterface* tab, const std::string& dir, bool show) {
     }
     return;
   }
+  const std::u16string name = ProfileName(dir);
   if (current && spaces->IsLaunchSpace(*current) &&
       model->group_model()->GetTabGroup(*current)->ListTabs().length() == 1) {
     spaces->SetSpaceProfile(*current, dir);
+    if (!name.empty()) {
+      spaces->RenameSpace(*current, name);
+    }
     return;
   }
-  spaces->CreateSpaceFromTabs({index},
-                              {.name = ProfileName(dir), .profile = dir});
+  if (show) {
+    spaces->CreateSpaceFromTabs({index}, {.name = name, .profile = dir});
+    return;
+  }
+  // A background tab: its Space is made without showing it.
+  if (current) {
+    model->RemoveFromGroup({index});
+  }
+  spaces->CreateBackgroundSpace(model->GetIndexOfTab(tab),
+                                {.name = name, .profile = dir});
 }
 
 // PlaceTab(), after the window has set up its Spaces: a window that has just
@@ -509,9 +521,14 @@ void WillHostProfileTabs(BrowserWindowInterface* window, Profile* profile) {
   }
   std::vector<HostedWindow>& windows = HostedWindows();
   if (windows.empty()) {
-    // Only for this task: later tabs of the window are its own.
+    // Only for this task, and the next: later tabs of the window are its
+    // own. (A caller that makes its window with the callback form of
+    // CreateBrowserWindow() opens its tabs in a task posted after this one.)
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce([] { HostedWindows().clear(); }));
+        FROM_HERE, base::BindOnce([] {
+          base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+              FROM_HERE, base::BindOnce([] { HostedWindows().clear(); }));
+        }));
   }
   std::erase_if(windows, [window](const HostedWindow& hosted) {
     return !hosted.window || hosted.window.get() == window;

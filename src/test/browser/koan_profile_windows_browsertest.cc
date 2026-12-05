@@ -209,6 +209,31 @@ IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
   EXPECT_EQ(0u, NormalWindows(work));
 }
 
+// A background tab of the profile gets its Space without being shown.
+IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
+                       BackgroundTabGetsItsSpaceUnshown) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  std::string dir;
+  Profile* work = Create(u"Work", &dir);
+  ASSERT_TRUE(work);
+  content::WebContents* shown =
+      browser()->GetTabStripModel()->GetActiveWebContents();
+
+  NavigateParams params(work, GURL("chrome://version/"),
+                        ui::PAGE_TRANSITION_LINK);
+  params.disposition = WindowOpenDisposition::kNewBackgroundTab;
+  Navigate(&params);
+  content::WebContents* contents = params.navigated_or_inserted_contents;
+  ASSERT_TRUE(contents);
+  EXPECT_EQ(work, contents->GetBrowserContext());
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  ASSERT_TRUE(SpaceOf(contents));
+  EXPECT_EQ(dir, SpaceOf(contents)->profile);
+  EXPECT_FALSE(SpaceOf(contents)->active);
+  EXPECT_EQ(shown, browser()->GetTabStripModel()->GetActiveWebContents());
+  EXPECT_EQ(0u, NormalWindows(work));
+}
+
 // kNewWindow with no window: a Koan window of its own, with a Space of the
 // profile.
 IN_PROC_BROWSER_TEST_F(KoanProfileWindowsBrowserTest,
