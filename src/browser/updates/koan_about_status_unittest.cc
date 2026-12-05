@@ -290,6 +290,9 @@ TEST(KoanAboutStatusTest, FlatpakFromTheOtherRemoteShowsTheMove) {
           .substr(0, 40)))
       << base::UTF16ToUTF8(status.message);
   EXPECT_FALSE(Contains(status.message, u".flatpak "));
+  // In monospace: the page keeps <kbd> (parse_html_subset.ts).
+  EXPECT_TRUE(Contains(status.message, u"<kbd>flatpak remote-add"))
+      << base::UTF16ToUTF8(status.message);
   // Before anything is found (or with no check at all).
   to_nightly.latest_version.clear();
   status = GetAboutStatus(to_nightly);

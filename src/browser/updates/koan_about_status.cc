@@ -151,7 +151,10 @@ std::u16string NoDowngradeMessage(std::string_view latest_release) {
 
 // The Linux Flatpak was installed from the other channel's remote.
 AboutStatus FlatpakMoveNotice(const AboutState& state) {
-  const std::u16string command = Html(FlatpakChannelMoveCommand(state.channel));
+  // Monospace, so "--user" doesn't read as a dash (the page's sanitizer
+  // keeps <kbd>).
+  const std::u16string command = base::StrCat(
+      {u"<kbd>", Html(FlatpakChannelMoveCommand(state.channel)), u"</kbd>"});
   const bool newer =
       !state.latest_version.empty() &&
       IsNewerVersion(state.latest_version, state.running_version);
