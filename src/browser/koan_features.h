@@ -73,6 +73,13 @@ BASE_DECLARE_FEATURE(kKoanManifestV2Extensions);
 // nowhere new and leaves the copies profiles have alone.
 BASE_DECLARE_FEATURE(kKoanBuiltInUBlockOrigin);
 
+// Real Chromium profiles for Koan's profiles (#749, tracker #742): each Koan
+// profile is a profile of its own ("User Data/Profile N", hidden from
+// Chromium's profile UI), every one loads at startup, and a Space stores the
+// profile it uses (koan/browser/profiles/koan_real_profiles.h). Off by
+// default until #742 is done; off, Koan's profiles are containers (#318).
+BASE_DECLARE_FEATURE(kKoanRealProfiles);
+
 bool IsSidebarEnabled();
 bool IsCompactModeEnabled();
 bool IsSidebarSingleReflowEnabled();
@@ -91,6 +98,7 @@ bool IsFoldersEnabled();
 bool IsNewTabEnabled();
 bool AreManifestV2ExtensionsAllowed();
 bool IsBuiltInUBlockOriginEnabled();
+bool IsRealProfilesEnabled();
 
 // Whether a click with these modifiers opens Glance: Glance is on and the
 // renderer's trigger modifier (koan/common/koan_glance_trigger.h, Alt by

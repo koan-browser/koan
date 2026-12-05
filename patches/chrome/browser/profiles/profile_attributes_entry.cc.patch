@@ -1,0 +1,24 @@
+diff --git a/chrome/browser/profiles/profile_attributes_entry.cc b/chrome/browser/profiles/profile_attributes_entry.cc
+index eb94d4a8ce89638336a1488369317de0b5146574..474a61c7dc4852d7aca149fcfc330c500d7bb054 100644
+--- a/chrome/browser/profiles/profile_attributes_entry.cc
++++ b/chrome/browser/profiles/profile_attributes_entry.cc
+@@ -32,6 +32,7 @@
+ #include "components/signin/public/identity_manager/tribool.h"
+ #include "components/sync/base/features.h"
+ #include "google_apis/gaia/gaia_id.h"
++#include "koan/browser/profiles/koan_profile_list.h"
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/color_utils.h"
+@@ -1084,7 +1085,10 @@ void ProfileAttributesEntry::MigrateObsoleteProfileAttributes() {
+ 
+ void ProfileAttributesEntry::SetIsOmittedInternal(bool is_omitted) {
+   if (is_omitted) {
+-    DCHECK(IsEphemeral()) << "Only ephemeral profiles can be omitted.";
++    // Koan: and Koan's own profiles (koan/browser/profiles/koan_profile_list.h).
++    DCHECK(IsEphemeral() ||
++           koan::real_profiles::IsListedProfilePath(*prefs_, GetPath()))
++        << "Only ephemeral profiles can be omitted.";
+   }
+ 
+   is_omitted_ = is_omitted;

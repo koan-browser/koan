@@ -519,6 +519,12 @@ inline constexpr char kUserContainers[] = "koan.containers.user";
 inline constexpr char kDeletedContainersHistory[] =
     "koan.containers.deleted_history";
 
+// Koan's real profiles (#749, kKoanRealProfiles,
+// koan/browser/profiles/koan_profile_list.h): [{dir, name, color}], in the
+// order they were made; `dir` is the profile's folder in "User Data"
+// ("Profile N"). Local-state pref: the profiles are the whole install's.
+inline constexpr char kRealProfiles[] = "koan.profiles.real";
+
 // Koan installed the built-in uBlock Origin in this profile, or found it there
 // (#643, koan/browser/ublock/koan_ublock_installer.h). Once true, Koan never
 // installs it again: the user may have removed it. Not synced.

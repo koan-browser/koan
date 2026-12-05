@@ -83,6 +83,10 @@
        FEATURE_VALUE_TYPE(koan::features::kKoanSpaceExtensions)},            \
       {"koan-new-tab", "Koan new tab page",                                  \
        "Zen's blank new tab page instead of Chromium's.", kOsDesktop,        \
-       FEATURE_VALUE_TYPE(koan::features::kKoanNewTab)},
+       FEATURE_VALUE_TYPE(koan::features::kKoanNewTab)},                     \
+      {"koan-real-profiles", "Koan real profiles",                           \
+       "Each Koan profile is a Chromium profile of its own (Settings > "     \
+       "Tab Management > Profiles). Work in progress (#742).",               \
+       kOsDesktop, FEATURE_VALUE_TYPE(koan::features::kKoanRealProfiles)},
 
 #endif  // KOAN_BROWSER_KOAN_FLAG_ENTRIES_H_
