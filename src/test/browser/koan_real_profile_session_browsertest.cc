@@ -447,8 +447,9 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
 }
 
 // Window sync: a pinned Work tab's placeholder in a second window is in
-// Work; showing it there moves the live Work page in, still in Work. After
-// a restart, both windows' copies are back in Work.
+// Work, and after a restart both windows' copies are back in Work. (The page
+// moving between windows is KoanRealProfileTabsBrowserTest's
+// WindowSyncMovesAWorkPage.)
 IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
                        PRE_WindowSyncKeepsAWorkTabInWork) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
@@ -480,14 +481,8 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
   EXPECT_EQ(work, ProfileOf(placeholder));
   EXPECT_EQ(dir, GetTabSessionData(placeholder, kTabProfileSessionKey));
 
-  // Shown in the other window: the page moves there, alive, in Work.
-  GetSpaces(other)->SwitchTo(SpaceNamed(other, u"Office")->id);
-  other_tabs->ActivateTabAt(other_tabs->GetIndexOfWebContents(placeholder));
-  ASSERT_TRUE(base::test::RunUntil([&] {
-    return other_tabs->GetIndexOfWebContents(page) != TabStripModel::kNoTab;
-  }));
-  EXPECT_EQ(work, ProfileOf(page));
-  EXPECT_EQ(VersionUrl(), page->GetLastCommittedURL());
+  // The page records its profile as well.
+  EXPECT_EQ(dir, GetTabSessionData(page, kTabProfileSessionKey));
   base::RunLoop().RunUntilIdle();
   FlushSession(browser());
 }
