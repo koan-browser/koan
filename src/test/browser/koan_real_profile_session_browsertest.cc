@@ -405,8 +405,11 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
   TabRestoreServiceLoadWaiter waiter(service);
   waiter.Wait();
   ASSERT_FALSE(service->entries().empty());
+  const size_t entries = service->entries().size();
   const int count = tabs()->count();
   chrome::RestoreTab(browser());
+  // The entry was taken (the tab was restored, not skipped).
+  EXPECT_EQ(entries - 1, service->entries().size());
   // Restored blank in the window's profile, then closed.
   EXPECT_TRUE(base::test::RunUntil([&] {
     return tabs()->count() == count && !TabAt(browser(), CreditsUrl());
