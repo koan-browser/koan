@@ -83,6 +83,7 @@ until #759 (Koan's settings sections read the host's prefs).
 | `GetIndexOfExistingTabMatchingURL` (Switch to Tab, singletons) | **reuse** #743's hook | `IsOutsideSpaceProfile()` also leaves out a tab of another profile than a tab for its page would open in here |
 | Window sync's placeholder (`koan_window_sync_items.cc`) | Koan code | made in the live page's profile, so the swap passes `TabModel::DiscardContents()`'s check (the audit's crash row 2; restoring one with no live page into its profile is #752) |
 | Glance, the quick window, the Space's empty tab | Koan code | `ProfileForSpaceTab()`; Glance in its tab's profile |
+| #744's reopen in place (`ReopenInSpaceProfile()`, its catch-all `MatchTabsToSpaceProfiles()`) | Koan code | it swaps in contents of the tab's own profile, so `MustReopenInSpaceProfile()` is false for a tab of another real profile than its Space's (`ProfileForSpaceTab()`): no swap across profiles (`TabModel::DiscardContents()`'s check), and no host container partition made inside a real profile. Containers still reopen within the host. Moving across profiles is #756's |
 
 Left for the other issues, with their seams: the session (P tabs restore into
 the host after a restart, #752), the toolbar's extensions on a P tab (#753),
