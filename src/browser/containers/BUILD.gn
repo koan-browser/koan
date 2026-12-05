@@ -220,7 +220,8 @@ source_set("impl") {
   ]
 }
 
-# Build and run:
+# Build and run (koan_user_containers_unittest.cc, the user containers' and
+# new tabs' rules, is in koan_unittests, which CI runs):
 #   autoninja -C out/Koan koan/browser/containers:koan_containers_unittests
 #   out/Koan/koan_containers_unittests
 test("koan_containers_unittests") {
@@ -234,7 +235,6 @@ test("koan_containers_unittests") {
     "koan_container_restore_unittest.cc",
     "koan_history_profiles_unittest.cc",
     "koan_partition_domain_unittest.cc",
-    "koan_user_containers_unittest.cc",
   ]
   deps = [
     ":grants",
