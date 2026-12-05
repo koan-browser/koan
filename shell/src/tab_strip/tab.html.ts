@@ -13,7 +13,7 @@ export function getHtml(this: TabElement) {
     <div id="favicon"></div>
   </div>
   <span id="title">${this.tabData.title}</span>
-  <cr-icon-button class="close" iron-icon="cr:close"
+  <cr-icon-button class="close" iron-icon="cr:close" title="Close tab"
       @click="${this.onCloseClick}">
   </cr-icon-button>
   <div id="bottomCorners" ?hidden="${!this.tabData.isActive}">

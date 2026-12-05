@@ -16,11 +16,12 @@ export function getHtml(this: WebuiBrowserAppElement) {
       <cr-icon-button id="compactButton" iron-icon="webui-browser:sidebar"
           title="Toggle sidebar" @click="${this.onToggleCompactClick_}">
       </cr-icon-button>
-      <cr-icon-button id="backButton" iron-icon="cr:arrow-back"
+      <cr-icon-button id="backButton" iron-icon="cr:arrow-back" title="Back"
           ?disabled="${this.backButtonDisabled_}" @click="${this.onBackClick_}"
           @contextmenu="${this.onBackContextmenu_}">
       </cr-icon-button>
       <cr-icon-button id="forwardButton" iron-icon="cr:arrow-forward"
+          title="Forward"
           ?disabled="${this.forwardButtonDisabled_}"
           @click="${this.onForwardClick_}"
           @contextmenu="${this.onForwardContextmenu_}">
@@ -32,16 +33,19 @@ export function getHtml(this: WebuiBrowserAppElement) {
       <div class="spacer"></div>
 <if expr="not is_macosx">
       <div class="captionButtonsDiv">
-        <cr-button type="button" class="caption-button"
-            @click="${this.onMinimizeClick_}">
+        <cr-button type="button" class="caption-button" title="Minimize"
+            aria-label="Minimize" @click="${this.onMinimizeClick_}">
           <cr-icon icon="webui-browser:chrome-minimize"></cr-icon>
         </cr-button>
         <cr-button type="button" class="caption-button"
+            title="${this.maximized_ ? 'Restore' : 'Maximize'}"
+            aria-label="${this.maximized_ ? 'Restore' : 'Maximize'}"
             @click="${this.onMaximizeClick_}">
-          <cr-icon icon="webui-browser:chrome-maximize"></cr-icon>
+          <cr-icon icon="webui-browser:${
+      this.maximized_ ? 'chrome-restore' : 'chrome-maximize'}"></cr-icon>
         </cr-button>
-        <cr-button type="button" class="caption-button"
-            @click="${this.onCloseClick_}">
+        <cr-button type="button" class="caption-button" title="Close"
+            aria-label="Close" @click="${this.onCloseClick_}">
           <cr-icon icon="webui-browser:close"></cr-icon>
         </cr-button>
       </div>
@@ -51,7 +55,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
     <div id="addressBox" @focusout="${this.onAddressFocusout_}"
         @keydown="${this.onAddressKeydown_}">
       <webui-browser-searchbox id="address"></webui-browser-searchbox>
-      <cr-button id="locationIconButton" type="button"
+      <cr-button id="locationIconButton" type="button" title="Site information"
+          aria-label="Site information"
           ?hidden="${!this.showLocationIconButton_}"
           @click="${this.onLocationIconClick_}">
         <cr-icon id="locationIcon" icon="webui-browser:${this.locationIcon_}">
@@ -71,10 +76,11 @@ export function getHtml(this: WebuiBrowserAppElement) {
       </webui-browser-extensions-bar>
       <div class="spacer"></div>
       <cr-icon-button id="bookmarksButton"
-          iron-icon="webui-browser:bookmark-filled"
+          iron-icon="webui-browser:bookmark-filled" title="Bookmarks"
           @click="${this.onBookmarksClick_}">
       </cr-icon-button>
       <cr-icon-button id="avatarButton" iron-icon="cr:person-filled"
+          title="Profile"
           @click="${this.onAvatarClick_}">
       </cr-icon-button>
       <cr-icon-button id="appMenuButton" iron-icon="cr:more-vert"

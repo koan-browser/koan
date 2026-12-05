@@ -67,6 +67,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
       fullscreenMode_:
           {type: String, reflect: true, attribute: 'fullscreen-mode'},
       showingSidePanel_: {state: true, type: Boolean},
+      // From the core ("koan-window-state"): the maximize button restores.
+      maximized_: {state: true, type: Boolean},
       reloadOrStopIcon_: {state: true, type: String},
       showLocationIconButton_: {type: Boolean, reflect: true},
       locationIcon_: {state: true, type: String},
@@ -90,6 +92,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor fullscreenMode_: string = '';
   protected accessor reloadOrStopIcon_: string = 'icon-refresh';
   protected accessor showingSidePanel_: boolean = false;
+  protected accessor maximized_: boolean = false;
   protected accessor showLocationIconButton_: boolean = false;
   protected accessor locationIcon_: string = 'no-encryption';
   protected accessor tabStripInset_: number =
@@ -191,7 +194,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   protected onMaximizeClick_(_: Event) {
-    browserProxyFactory.getInstance().handler.maximize();
+    const handler = browserProxyFactory.getInstance().handler;
+    if (this.maximized_) {
+      handler.restore();
+    } else {
+      handler.maximize();
+    }
   }
 
   protected onRestoreClick_(_: Event) {
@@ -356,6 +364,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // floating; the pick opens a new tab, Esc opens nothing.
   private listenForNewTab_() {
     addWebUiListener('koan-new-tab', () => this.openUrlBarForNewTab_());
+    addWebUiListener(
+        'koan-window-state',
+        (state: {maximized: boolean}) => this.maximized_ = state.maximized);
     this.addEventListener(
         'koan-new-tab-request', () => this.openUrlBarForNewTab_());
     // The URL bar asks to switch to an open tab.

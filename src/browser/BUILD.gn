@@ -61,7 +61,10 @@ source_set("shell_events") {
     "//base",
     "//content/public/browser",
   ]
-  deps = [ "//chrome/app:command_ids" ]
+  deps = [
+    "//chrome/app:command_ids",
+    "//ui/views",
+  ]
   if (use_aura) {
     deps += [ "//ui/aura" ]
   }

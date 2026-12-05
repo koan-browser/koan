@@ -12,10 +12,13 @@
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
+#include "base/scoped_observation.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
+#include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_observer.h"
 
 namespace koan {
 
@@ -71,7 +74,8 @@ base::flat_map<content::WebContents*, ShellEventsHandler*>& Handlers() {
   return *handlers;
 }
 
-class ShellEventsHandler : public content::WebUIMessageHandler {
+class ShellEventsHandler : public content::WebUIMessageHandler,
+                           public views::WidgetObserver {
  public:
   explicit ShellEventsHandler(BrowserCommands commands)
       : commands_(std::move(commands)) {}
@@ -97,12 +101,53 @@ class ShellEventsHandler : public content::WebUIMessageHandler {
     Handlers()[contents_] = this;
   }
 
-  void OnJavascriptDisallowed() override { Forget(); }
+  void OnJavascriptDisallowed() override {
+    widget_observation_.Reset();
+    Forget();
+  }
+
+  // views::WidgetObserver: the window's state, for the caption buttons
+  // ("koan-window-state", {maximized}). Sent when it changes.
+  void OnWidgetShowStateChanged(views::Widget* widget) override {
+    SendWindowState(widget, /*force=*/false);
+  }
+  void OnWidgetBoundsChanged(views::Widget* widget,
+                             const gfx::Rect& new_bounds) override {
+    SendWindowState(widget, /*force=*/false);
+  }
+  void OnWidgetDestroying(views::Widget* widget) override {
+    widget_observation_.Reset();
+  }
 
   void Fire(const char* event) { FireWebUIListener(event, base::Value()); }
 
  private:
-  void HandleReady(const base::ListValue&) { AllowJavascript(); }
+  void HandleReady(const base::ListValue&) {
+    AllowJavascript();
+    views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
+        web_ui()->GetWebContents()->GetNativeView());
+    if (!widget) {
+      return;
+    }
+    if (!widget_observation_.IsObservingSource(widget)) {
+      widget_observation_.Reset();
+      widget_observation_.Observe(widget);
+    }
+    SendWindowState(widget, /*force=*/true);
+  }
+
+  void SendWindowState(views::Widget* widget, bool force) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    const bool maximized = widget->IsMaximized();
+    if (!force && maximized == maximized_) {
+      return;
+    }
+    maximized_ = maximized;
+    FireWebUIListener("koan-window-state", base::Value(base::DictValue().Set(
+                                               "maximized", maximized)));
+  }
 
   // [callbackId] -> {name: enabled} for every command in kCommands.
   void HandleCommandStates(const base::ListValue& args) {
@@ -139,6 +184,9 @@ class ShellEventsHandler : public content::WebUIMessageHandler {
   }
 
   const BrowserCommands commands_;
+  bool maximized_ = false;
+  base::ScopedObservation<views::Widget, views::WidgetObserver>
+      widget_observation_{this};
   // The shell's contents, while it listens. Not owned.
   raw_ptr<content::WebContents> contents_ = nullptr;
 };

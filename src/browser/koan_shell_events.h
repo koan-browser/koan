@@ -24,7 +24,8 @@ struct BrowserCommands {
 };
 
 // Messages between the core and the shell. Core to shell: WebUI listener
-// events, once the shell says "koanShellReady". Shell to core: the URL bar's
+// events, once the shell says "koanShellReady" ("koan-new-tab",
+// "koan-window-state" {maximized}). Shell to core: the URL bar's
 // commands, "koanCommandStates" (which of them are enabled now) and
 // "koanRunCommand" (run one by name). Only the commands named in
 // koan_shell_events.cc can be run this way.
