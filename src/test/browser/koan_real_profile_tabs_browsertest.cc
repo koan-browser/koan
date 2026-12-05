@@ -493,16 +493,29 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileTabsBrowserTest,
   ASSERT_TRUE(pinned.navigated_or_inserted_contents);
   EXPECT_EQ(work(), ProfileOf(pinned.navigated_or_inserted_contents));
 
-  // New Split from a Work tab.
+  // New Split from a Work tab: its empty pane, then what the URL bar opens
+  // there takes the pane's place, in Work.
   content::WebContents* left = OpenNewTab(Page("/title2.html"));
   ASSERT_TRUE(left);
+  tabs::TabInterface* left_tab = tabs::TabInterface::GetFromContents(left);
   chrome::NewSplitTab(browser(), split_tabs::SplitTabLayout::kSideBySide,
                       split_tabs::SplitTabCreatedSource::kKeyboardShortcut);
-  content::WebContents* right = tabs()->GetActiveWebContents();
-  ASSERT_NE(left, right);
-  EXPECT_TRUE(tabs::TabInterface::GetFromContents(right)->IsSplit());
-  EXPECT_EQ(work(), ProfileOf(right));
-  EXPECT_EQ(office_, SpaceOf(right));
+  tabs::TabInterface* pane = tabs()->GetActiveTab();
+  ASSERT_NE(left_tab, pane);
+  ASSERT_TRUE(pane->IsSplit());
+  EXPECT_TRUE(IsEmptyTab(pane));
+  const tabs::TabHandle pane_handle = pane->GetHandle();
+  ui_test_utils::SendToOmniboxAndSubmit(browser(), Page("/title3.html").spec());
+  tabs::TabInterface* opened = nullptr;
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    opened = tabs()->GetActiveTab();
+    return opened && opened != left_tab && opened->IsSplit() &&
+           opened->GetSplit() == left_tab->GetSplit() &&
+           opened->GetContents()->GetVisibleURL() == Page("/title3.html");
+  }));
+  EXPECT_EQ(work(), ProfileOf(opened->GetContents()));
+  EXPECT_EQ(office_, opened->GetGroup());
+  EXPECT_TRUE(base::test::RunUntil([&] { return !pane_handle.Get(); }));
 }
 
 // Space routing and links from other apps: the tab is made in the profile
@@ -812,6 +825,80 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileTabsBrowserTest,
   ASSERT_NE(TabStripModel::kNoTab, tabs()->GetIndexOfWebContents(page));
   EXPECT_EQ(work(), ProfileOf(page));
   EXPECT_EQ(Page(), page->GetLastCommittedURL());
+}
+
+// #744's reopen in place (ReopenInSpaceProfile()) swaps a tab's contents for
+// one of the same profile, so it never takes a tab across real profiles
+// (TabModel::DiscardContents() would CHECK): a Work tab moved to a Space of
+// the host, with or without a container, and a host container's tab moved to
+// Work, stay as they are, on the move and on the next Spaces update. Moving
+// a tab across profiles is #756's.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileTabsBrowserTest,
+                       ReopenInPlaceNeverCrossesProfiles) {
+  std::string box;
+  {
+    ScopedListPrefUpdate update(host()->GetPrefs(), prefs::kUserContainers);
+    std::optional<containers::UserContainer> container =
+        containers::AddUserContainer(update.Get(), u"Box");
+    ASSERT_TRUE(container);
+    box = containers::Serialize(container->id);
+  }
+  spaces_->CreateSpace(u"Boxed", u"", {}, box);
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 3));
+  const tab_groups::TabGroupId boxed = *spaces_->GetActiveSpace();
+  content::WebContents* in_box = OpenNewTab(Page("/title2.html"));
+  ASSERT_TRUE(in_box);
+  ASSERT_TRUE(content::WaitForLoadStop(in_box));
+  EXPECT_EQ(host(), ProfileOf(in_box));
+  EXPECT_EQ(containers::SpaceContainerFromString(box),
+            containers::ContainerOf(in_box));
+
+  spaces_->SwitchTo(office_);
+  content::WebContents* in_work = OpenNewTab(Page());
+  ASSERT_TRUE(in_work);
+  ASSERT_TRUE(content::WaitForLoadStop(in_work));
+  tabs::TabInterface* work_tab = tabs::TabInterface::GetFromContents(in_work);
+  tabs::TabInterface* box_tab = tabs::TabInterface::GetFromContents(in_box);
+  // In their own Spaces, nothing to reopen.
+  EXPECT_FALSE(MustReopenInSpaceProfile(work_tab, std::string()));
+  EXPECT_FALSE(MustReopenInSpaceProfile(box_tab, box));
+
+  // Work's tab to the Default Space, then to the boxed one.
+  for (const tab_groups::TabGroupId& to : {default_space_, boxed}) {
+    spaces_->MoveTabsToSpace({work_tab}, to);
+    ASSERT_EQ(to, work_tab->GetGroup());
+    EXPECT_FALSE(
+        MustReopenInSpaceProfile(work_tab, spaces_->GetSpaceContainer(to)));
+    EXPECT_FALSE(spaces_->ReopenTabInSpaceProfile(work_tab));
+    content::RunAllTasksUntilIdle();
+    EXPECT_EQ(in_work, work_tab->GetContents());
+    EXPECT_EQ(work(), ProfileOf(work_tab->GetContents()));
+  }
+
+  // The host container's tab to Work: not reopened in the host's default
+  // partition, nor swapped into Work.
+  spaces_->MoveTabsToSpace({box_tab}, office_);
+  ASSERT_EQ(office_, box_tab->GetGroup());
+  EXPECT_FALSE(MustReopenInSpaceProfile(box_tab, std::string()));
+  content::RunAllTasksUntilIdle();
+  EXPECT_EQ(in_box, box_tab->GetContents());
+  EXPECT_EQ(host(), ProfileOf(box_tab->GetContents()));
+  EXPECT_EQ(containers::SpaceContainerFromString(box),
+            containers::ContainerOf(box_tab->GetContents()));
+
+  // A host tab moved between host Spaces still reopens in place, as #744 has
+  // it: into the boxed Space's container.
+  spaces_->SwitchTo(default_space_);
+  content::WebContents* plain = OpenNewTab(Page("/title3.html"));
+  ASSERT_TRUE(plain);
+  ASSERT_TRUE(content::WaitForLoadStop(plain));
+  tabs::TabInterface* plain_tab = tabs::TabInterface::GetFromContents(plain);
+  spaces_->MoveTabsToSpace({plain_tab}, boxed);
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    return containers::ContainerOf(plain_tab->GetContents()) ==
+           containers::SpaceContainerFromString(box);
+  }));
+  EXPECT_EQ(host(), ProfileOf(plain_tab->GetContents()));
 }
 
 // Off: every tab is the window's, the URL bar still navigates in place, and

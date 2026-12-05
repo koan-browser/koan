@@ -2366,9 +2366,11 @@ void KoanWorkspaceController::MatchEmptyTabsToSpaceContainers() {
     tabs::TabInterface* empty =
         found == empty_tabs.end() ? nullptr : found->second;
     // (Also in the window's profile: a Space's empty tab is the host's with
-    // real profiles too, ProfileForNavigation(), #750.)
+    // real profiles too, ProfileForNavigation(), #750. Not New Split's empty
+    // pane, which a page soon takes the place of: the split stays whole.)
     if (!empty || (containers::ContainerOf(empty->GetContents()) == container &&
-                   empty->GetContents()->GetBrowserContext() == profile)) {
+                   (empty->IsSplit() ||
+                    empty->GetContents()->GetBrowserContext() == profile))) {
       continue;
     }
     // A new blank page in the Space's partition, where the old one is, then
