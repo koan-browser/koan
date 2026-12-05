@@ -18,6 +18,22 @@ feature gets designed again from what it is for, and the current build is only e
    rebuilding Chromium for UI work: a Lit WebUI shell on a thin C++ core, after Chromium's Webium. Decided, spike
    first ([decision](../decisions/2026-12-05-shell-lit-webui-webium.md),
    [research](../research/shell-architecture.md)).
+   - [x] Clean M159 base, Linux in a container, Webium on, `--koan-shell-source` working
+     ([finding](../findings/shell-dev-loop-2026-12-05.md))
+   - [ ] Shell survives a reload or crash (today a reload crashes the browser)
+   - [x] Zen/Arc layout, compact mode, frameless window on Linux, URL bar with Ctrl+L
+   - [x] Vertical tab drag, tab close animation, Chrome tab groups (collapse), pinned tiles
+   - [x] ~~Spaces as profiles~~: spiked, then dropped ([decision](../decisions/2026-12-05-no-spaces.md))
+   - [ ] A best-in-class omnibox ([research](../research/omnibox.md),
+     [decision](../decisions/2026-12-05-omnibox-floating-instant.md)): floating bar, Ctrl+T without a tab, Enter
+     switches to open tabs, theme colours ([finding](../findings/shell-colours-2026-12-05.md)), commands (">", Tab,
+     mixed in) and Tab to search done; next: a chip in the bar for the active keyword, latency at large history
+     ([#740](https://github.com/koan-browser/koan/issues/740)), learning which commands get used
+   - [ ] Shell resources compiled into the binary (today the new shell runs only from `--koan-shell-source`; the
+     binary still ships upstream Webium's)
+   - [ ] Zen/Arc pinned tabs
+   - [ ] Agents: start from OpenCode Browse ([research](../research/opencode-browse.md))
+   - [ ] Mac build of the clean base
 4. **Every feature, from scratch**, on the new base and shell (list below).
 
 ## Features to rethink

@@ -1,0 +1,413 @@
+/* Copyright 2025 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #import=//resources/cr_elements/cr_icons_lit.css.js
+ * #scheme=relative
+ * #include=cr-icons-lit
+ * #css_wrapper_metadata_end */
+
+:host {
+  display: block;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  /* The sidebar sits on the window frame's colour, like Zen and Arc. */
+  background-color: var(--color-frame-active);
+  color: var(--color-toolbar-text);
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  transition: background-color var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([inactive]) {
+  background-color: var(--color-frame-inactive);
+}
+
+#rootContainer {
+  position: relative;
+  display: flex;
+  height: 100%;
+}
+
+/* Sidebar ------------------------------------------------------------------ */
+
+#sidebar {
+  app-region: drag;
+  -webkit-app-region: drag;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  width: var(--koan-sidebar-width);
+  padding: 6px 4px var(--koan-gutter) var(--koan-gutter);
+  box-sizing: border-box;
+  min-height: 0;
+  transition: transform var(--koan-dur-slow) var(--koan-ease-out),
+      box-shadow var(--koan-dur-slow) var(--koan-ease-out);
+}
+
+#sidebarHeader,
+#sidebarFooter {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: 34px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+#sidebarHeader cr-icon-button,
+#sidebarFooter cr-icon-button,
+#sidebarFooter webui-browser-extensions-bar,
+.captionButtonsDiv cr-button {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+cr-icon-button {
+  --cr-icon-button-icon-size: 18px;
+  --cr-icon-button-margin-end: 0;
+  --cr-icon-button-margin-start: 0;
+  --cr-icon-button-size: 30px;
+  --cr-icon-button-fill-color: var(--color-toolbar-button-icon);
+  border-radius: var(--koan-radius-row);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+cr-icon-button:active {
+  transform: scale(0.92);
+}
+
+.captionButtonsDiv {
+  display: flex;
+  flex: none;
+}
+
+.caption-button {
+  box-shadow: none;
+  border-radius: var(--koan-radius-row);
+  --cr-button-background-color: transparent;
+  --cr-button-border-color: transparent;
+  --cr-button-hover-background-color: var(--color-tab-background-highlighted);
+  --iron-icon-width: 14px;
+  --iron-icon-height: 14px;
+  --iron-icon-stroke-color: var(--color-toolbar-button-icon);
+  --iron-icon-fill-color: transparent;
+  stroke-width: 3px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  shape-rendering: crispEdges;
+}
+
+:host([inactive]) .caption-button {
+  --iron-icon-stroke-color: var(--color-tab-foreground-active-frame-inactive);
+}
+
+/* URL pill */
+
+/* Keeps the pill's place in the sidebar while the bar floats, so the tabs
+ * don't move. */
+#addressSlot {
+  flex: none;
+  height: var(--koan-row-height);
+  margin-bottom: 4px;
+}
+
+#addressBox {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  /* The searchbox component is the New Tab Page's, whose colours are fixed
+   * light. In the browser's own bar it takes the omnibox's colours, which
+   * follow the theme: the mapping Chromium's WebUI omnibox popup uses
+   * (omnibox_popup/shared/omnibox_popup_shared_style.css). */
+  --color-searchbox-background: var(--color-omnibox-results-background);
+  --color-searchbox-foreground: var(--color-omnibox-text);
+  --color-searchbox-placeholder: var(--color-omnibox-text-dimmed);
+  --color-searchbox-results-background: var(--color-omnibox-results-background);
+  /* Fills that tint whatever is under them: the floating card is
+   * translucent, and an opaque fill there reads darker than a hover. */
+  --color-searchbox-results-background-hovered:
+      color-mix(in srgb, var(--color-omnibox-text) 6%, transparent);
+  --color-searchbox-results-background-selected:
+      color-mix(in srgb, var(--color-omnibox-text) 13%, transparent);
+  --color-searchbox-results-button-hover:
+      var(--color-omnibox-results-button-ink-drop-row-hovered);
+  --color-searchbox-results-button-selected-hover:
+      var(--color-omnibox-results-button-ink-drop-row-selected);
+  --color-searchbox-results-focus-indicator:
+      var(--color-omnibox-results-focus-indicator);
+  --color-searchbox-results-foreground: var(--color-omnibox-text);
+  --color-searchbox-results-foreground-selected:
+      var(--color-omnibox-results-text-selected);
+  --color-searchbox-results-foreground-dimmed:
+      var(--color-omnibox-results-text-dimmed);
+  --color-searchbox-results-dim-selected:
+      var(--color-omnibox-results-text-dimmed-selected);
+  --color-searchbox-results-icon: var(--color-omnibox-results-icon);
+  --color-searchbox-results-icon-selected:
+      var(--color-omnibox-results-icon-selected);
+  --color-searchbox-results-icon-focused-outline:
+      var(--color-omnibox-results-focus-indicator);
+  --color-searchbox-results-icon-container-background: unset;
+  --color-searchbox-results-starter-pack-icon:
+      var(--color-omnibox-results-starter-pack-icon);
+  --color-searchbox-results-typed-prefix: unset;
+  --color-searchbox-results-url: var(--color-omnibox-results-url);
+  --color-searchbox-results-url-selected:
+      var(--color-omnibox-results-url-selected);
+  --color-searchbox-results-action-chip:
+      var(--color-omnibox-results-button-border);
+  --color-searchbox-results-action-chip-icon:
+      var(--color-omnibox-results-button-icon);
+  --color-searchbox-results-action-chip-icon-selected:
+      var(--color-omnibox-results-button-icon-selected);
+  --color-searchbox-results-action-chip-focus-outline:
+      var(--color-omnibox-results-focus-indicator);
+  --color-searchbox-answer-icon-background:
+      var(--color-omnibox-answer-icon-g-m3-background);
+  --color-searchbox-answer-icon-foreground:
+      var(--color-omnibox-answer-icon-g-m3-foreground);
+  --color-searchbox-search-icon-background: var(--color-omnibox-results-icon);
+  --color-searchbox-selection-background:
+      var(--color-omnibox-selection-background);
+  --color-searchbox-selection-foreground:
+      var(--color-omnibox-selection-foreground);
+  --color-searchbox-dropdown-divider: var(--color-sys-divider);
+}
+
+webui-browser-searchbox {
+  --cr-searchbox-font-size: 13px;
+  --cr-searchbox-height: var(--koan-row-height);
+  --cr-searchbox-input-height: var(--koan-row-height);
+  --cr-searchbox-shadow: none;
+  --cr-searchbox-icon-left-position: 10px;
+  --cr-searchbox-icon-size-in-searchbox: 16px;
+  --cr-searchbox-icon-top-position: 0;
+  --cr-searchbox-match-padding: 4px 0;
+  --cr-searchbox-border-radius: var(--koan-radius-card);
+  /* A tint of the sidebar, not a white box. */
+  --color-searchbox-background: color-mix(in srgb, currentColor 8%, transparent);
+  --color-searchbox-background-hovered:
+      color-mix(in srgb, currentColor 12%, transparent);
+  display: block;
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--koan-radius-card);
+  transition: box-shadow var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+webui-browser-searchbox:focus-within {
+  box-shadow: 0 0 0 2px var(--color-sys-state-focus-ring, #1a73e8);
+}
+
+/* Open, the box and its suggestions are a solid card above everything. */
+webui-browser-searchbox[dropdown-is-visible] {
+  --cr-searchbox-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  --color-searchbox-background: var(--color-toolbar);
+  --color-searchbox-background-hovered: var(--color-toolbar);
+}
+
+/* Floating: from the keyboard, the bar is a card in the middle of the window,
+ * over the page (Zen's geometry: a fixed top anchor so it never jumps as
+ * results change, no scrim, a deep soft shadow). It appears at once; typing
+ * never waits for a transition. */
+#addressBox:popover-open {
+  position: fixed;
+  inset: auto;
+  top: max(48px, 28vh);
+  left: 50%;
+  translate: -50% 0;
+  width: min(66vw, 720px);
+  min-width: min(90vw, 480px);
+  margin: 0;
+  padding: 10px;
+  border: none;
+  border-radius: calc(var(--koan-radius-card) + 4px);
+  /* A column capped at the window: the results inside shrink to fit. */
+  flex-direction: column;
+  align-items: stretch;
+  box-sizing: border-box;
+  max-height: calc(100vh - max(48px, 28vh) - 16px);
+  color: var(--color-toolbar-text);
+  /* Opaque, no backdrop blur: under a translucent card the page changes how
+   * light the rows are, a blur costs GPU every frame the page moves, and
+   * Chromium clips the shadow of an element with a backdrop-filter. */
+  background-color: var(--color-toolbar);
+  box-shadow: 0 30px 120px -15px rgb(0 0 0 / 50%),
+      0 0 0 0.5px rgb(255 255 255 / 10%);
+  overflow: visible;
+}
+
+/* The input and its results fill the card, which grows with them. */
+#addressBox:popover-open webui-browser-searchbox {
+  --cr-searchbox-height: 52px;
+  --cr-searchbox-input-height: 52px;
+  --cr-searchbox-min-width: 100%;
+  --cr-searchbox-font-size: 16px;
+  --cr-searchbox-icon-size-in-searchbox: 20px;
+  --cr-searchbox-icon-left-position: 14px;
+  --cr-searchbox-border-radius: var(--koan-radius-card);
+  --color-searchbox-background: transparent;
+  --color-searchbox-background-hovered: transparent;
+  --color-searchbox-results-background: transparent;
+  --cr-searchbox-shadow: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  box-shadow: none;
+}
+
+/* About eight results show; more scroll (Chrome shows 8, Arc 5). */
+#addressBox:popover-open webui-browser-searchbox::part(searchbox-dropdown) {
+  max-height: min(56vh, 460px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, currentColor 25%, transparent)
+      transparent;
+}
+
+#addressBox:popover-open #locationIconButton {
+  display: none;
+}
+
+#locationIconButton {
+  position: absolute;
+  z-index: 101;
+  top: 4px;
+  left: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  /* Sits on the pill's tint; only hover marks it. */
+  background-color: transparent;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#locationIconButton:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+#locationIcon {
+  fill: var(--color-searchbox-foreground);
+  stroke: var(--color-searchbox-foreground);
+  stroke-width: 0;
+  stroke-linecap: round;
+  shape-rendering: geometricPrecision;
+}
+
+/* Tabs */
+
+.tabstripDiv {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+#bookmarkBar {
+  display: none;
+}
+
+/* Compact mode: the sidebar slides off the left edge and the page takes the
+ * window. The pointer at the left edge brings it back over the page. Only
+ * transform and shadow animate. */
+
+#hotZone {
+  display: none;
+}
+
+:host([compact]) #hotZone {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  display: block;
+  position: absolute;
+  inset: 0 auto 0 0;
+  /* Wider than the 6px resize border, which takes the pointer first in a
+   * window that isn't maximized. */
+  width: 16px;
+  z-index: 20;
+}
+
+:host([compact]) #sidebar {
+  position: absolute;
+  inset: var(--koan-gutter) auto var(--koan-gutter) 0;
+  z-index: 30;
+  padding-inline-end: var(--koan-gutter);
+  background-color: var(--color-frame-active);
+  border-radius: 0 var(--koan-radius-card) var(--koan-radius-card) 0;
+  transform: translateX(calc(-100% - 24px));
+}
+
+:host([compact][peek]) #sidebar {
+  transform: none;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 35%), 0 0 0 1px rgb(255 255 255 / 6%);
+}
+
+:host([compact]) #main {
+  padding-inline-start: var(--koan-gutter);
+}
+
+/* Page card ---------------------------------------------------------------- */
+
+#main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: var(--koan-gutter) var(--koan-gutter) var(--koan-gutter) 4px;
+  box-sizing: border-box;
+}
+
+content-region {
+  border-radius: var(--koan-radius-card);
+  background-color: var(--color-toolbar);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 2px 10px rgb(0 0 0 / 10%);
+}
+
+content-region[showing-side-panel] {
+  border-radius: var(--koan-radius-card) 0 0 var(--koan-radius-card);
+}
+
+side-panel {
+  border-radius: 0 var(--koan-radius-card) var(--koan-radius-card) 0;
+  overflow: hidden;
+}
+
+/* A page in fullscreen gets the whole window. */
+:host([fullscreen-mode='tab']) #sidebar {
+  display: none;
+}
+
+:host([fullscreen-mode='tab']) #main {
+  padding: 0;
+}
+
+:host([fullscreen-mode='tab']) #contentRegion {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}

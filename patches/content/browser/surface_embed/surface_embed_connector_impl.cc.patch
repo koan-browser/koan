@@ -1,0 +1,15 @@
+diff --git a/content/browser/surface_embed/surface_embed_connector_impl.cc b/content/browser/surface_embed/surface_embed_connector_impl.cc
+index 5810dbd431f3b8a423440ec308cb183cd640f570..af23b6e5cbfedff556bb96fc65ada65b24500c0b 100644
+--- a/content/browser/surface_embed/surface_embed_connector_impl.cc
++++ b/content/browser/surface_embed/surface_embed_connector_impl.cc
+@@ -660,6 +660,10 @@ SurfaceEmbedConnectorImpl::GetPinchGestureModeForTesting() const {
+   return pinch_gesture_mode_;
+ }
+ 
++void SurfaceEmbedConnectorImpl::ClearFocus() {
++  ClearFocusOnInnerWebContents();
++}
++
+ void SurfaceEmbedConnectorImpl::SetPinchGestureMode(PinchGestureMode mode) {
+   pinch_gesture_mode_ = mode;
+ }

@@ -83,3 +83,24 @@ The agent recommended 1. The maintainer deferred the product question.
 - 2026-12-05: Widevine is required. Safe Browsing off; password and autofill saving off by default. Dev shell switch in
   every build. Instructions tested by three trial agents (sidebar tab list, URL bar, patch picking); their findings
   were folded into `AGENTS.md`, `shell/AGENTS.md` and the base decision. Shipped as a draft PR, "rethink v1".
+- 2026-12-05, shell spike phase 1: the owner ran a stock Chromium snapshot (r1763319, Mac arm64) with
+  `--enable-features=Webium,SurfaceEmbed` on their Mac and reported it "feels normal" (tabs, frame, scrolling; the
+  Webium URL bar is a stub upstream). No measurements taken; judged by hand, enough to go ahead.
+  The owner found ⌘L then typing does nothing: Webium's URL bar isn't wired upstream (searchbox UI exists in
+  `chrome/browser/resources/webui_browser/webui_browser_searchbox.*`, but `webui_browser_ui.cc` has "TODO(crbug.com/
+  445510209): Uncomment after installing WebUIOmniboxHandler", and the native side is `webui_stub_location_bar`).
+  Koan builds the URL bar itself; a good first shell feature.
+- 2026-12-05: start clean on M159 (owner: yes); build locally (owner: "use local"), then in a Docker container on
+  Linux, Mac later. Colima profile `koan` (Rosetta, x86-64 container; Docker Hub unreachable from this network, so the
+  image comes from public.ecr.aws). [decision](../decisions/2026-12-05-clean-base-m159-linux-first.md)
+- 2026-12-05, building the clean base in the container: Zen/Arc layout, compact mode, frameless window, vertical tabs
+  with motion, Chrome tab groups and pinned tiles, floating URL bar with Ctrl+T and tab switching. Spaces were spiked
+  as profiles, then dropped by the owner ([decision](../decisions/2026-12-05-no-spaces.md)); the owner asked for a
+  "really really good and powerful" omnibox
+  ([decision](../decisions/2026-12-05-omnibox-floating-instant.md)).
+- 2026-12-05, owner: "colors, make sure they are right". Fixed the URL bar's NTP colours, the hardcoded group palette,
+  the translucent card ([finding](../findings/shell-colours-2026-12-05.md)). Then commands in the bar and Tab to
+  search.
+- 2026-12-05: the owner moved development to a native Linux workstation; the container's Chromium tree and build were
+  copied there ([linux-native-dev](../architecture/linux-native-dev.md)), and the work pushed to PR
+  [#741](https://github.com/koan-browser/koan/pull/741).

@@ -1,0 +1,14 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc b/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc
+index 4d17c35698f8c3921e52c4045106f4f181d55f54..b810cb10865e866196e76b837488c9a55138ace8 100644
+--- a/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc
++++ b/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc
+@@ -44,7 +44,8 @@ WebUIStubLocationBar::GetContentSettingBubbleModelDelegate() {
+ 
+ void WebUIStubLocationBar::FocusLocation(bool is_user_initiated,
+                                          bool clear_focus_if_failed) {
+-  NOTIMPLEMENTED();
++  // Koan: Ctrl+L (and Alt+D, F6) focus the shell's URL bar.
++  window_->SetFocusToLocationBar(is_user_initiated);
+ }
+ 
+ void WebUIStubLocationBar::FocusSearch() {

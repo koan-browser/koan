@@ -1,0 +1,97 @@
+// Builds the shell into out/ the way Chromium's build_webui() lays it out
+// (one .js module per .ts file, one .css.js per .css file), so a Koan
+// started with --koan-shell-source=<abs path to out> serves it instead of
+// its own copy. --watch rebuilds a file when it changes; restart Koan to see
+// it (reloading the shell in place crashes the browser today).
+import {execFileSync} from 'node:child_process';
+import {mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname, join, relative} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {transformSync} from 'esbuild';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const src = join(root, 'src');
+const out = join(root, 'out');
+const wrapper = join(root, 'tools', 'css_to_wrapper.py');
+
+function write(file, code) {
+  mkdirSync(dirname(file), {recursive: true});
+  writeFileSync(file, code);
+}
+
+// Chromium's grit preprocessing (preprocess_if_expr.py), for the conditions
+// the shell uses: <if expr="..."> ... </if> in templates and the same inside
+// // comments in TS. KOAN_SHELL_PLATFORM picks the platform (default linux).
+const platform = process.env.KOAN_SHELL_PLATFORM || 'linux';
+const defines = {is_macosx: platform === 'mac', is_linux: platform === 'linux',
+                 is_win: false, is_chromeos: false, is_android: false, is_ios: false};
+function evalIf(expr) {
+  const js = expr.replace(/\bnot\b/g, '!').replace(/\band\b/g, '&&').replace(/\bor\b/g, '||')
+      .replace(/[a-z_]+/g, name => {
+        if (!(name in defines)) throw new Error(`unknown <if> condition: ${name}`);
+        return String(defines[name]);
+      });
+  return Function(`return (${js});`)();
+}
+function preprocessIf(code) {
+  const open = /^[ \t]*(?:\/\/ ?)?<if expr="([^"]+)">[ \t]*\n/m;
+  let m;
+  while ((m = open.exec(code))) {
+    const start = m.index;
+    const close = /^[ \t]*(?:\/\/ ?)?<\/if>[ \t]*\n/m;
+    close.lastIndex = 0;
+    const rest = code.slice(start + m[0].length);
+    const c = close.exec(rest);
+    if (!c) throw new Error('<if> without </if>');
+    const inner = rest.slice(0, c.index);
+    code = code.slice(0, start) + (evalIf(m[1]) ? inner : '') + rest.slice(c.index + c[0].length);
+  }
+  return code;
+}
+
+// Same target as Chromium's tsconfig_base_lit.json (ES2024).
+function compileTs(code, sourcefile) {
+  return transformSync(code, {loader: 'ts', format: 'esm', target: 'es2024', sourcefile}).code;
+}
+
+function build(rel) {
+  const from = join(src, rel);
+  if (rel.endsWith('.d.ts')) return;
+  if (rel.endsWith('.ts')) {
+    write(join(out, rel.replace(/\.ts$/, '.js')), compileTs(preprocessIf(readFileSync(from, 'utf8')), rel));
+  } else if (rel.endsWith('.css')) {
+    const tmp = join(tmpdir(), 'koan-shell-css');
+    execFileSync('python3', [wrapper, '--in_folder', src, '--out_folder', tmp, '--in_files', rel]);
+    const ts = join(tmp, rel + '.ts');
+    write(join(out, rel + '.js'), compileTs(readFileSync(ts, 'utf8'), rel));
+  }
+  // Anything else (the HTML document) stays the binary's.
+}
+
+function walk(dir) {
+  return readdirSync(dir).flatMap(name => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? walk(path) : [relative(src, path)];
+  });
+}
+
+rmSync(out, {recursive: true, force: true});
+const files = walk(src);
+const started = performance.now();
+files.forEach(build);
+console.log(`built ${files.length} files into ${out} in ${Math.round(performance.now() - started)} ms`);
+
+if (process.argv.includes('--watch')) {
+  console.log('watching src/ ...');
+  watch(src, {recursive: true}, (_event, rel) => {
+    if (!rel) return;
+    try {
+      statSync(join(src, rel));
+      build(rel);
+      console.log(`rebuilt ${rel}`);
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.error(`${rel}: ${e.message}`);
+    }
+  });
+}

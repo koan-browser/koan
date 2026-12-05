@@ -1,0 +1,16 @@
+diff --git a/content/browser/webui/web_ui_impl.cc b/content/browser/webui/web_ui_impl.cc
+index 068b55208d30da0d788c12a65ef3b3273d65148f..a8d0f64d8c58ea7cc0f542d630323ffafcd40c95 100644
+--- a/content/browser/webui/web_ui_impl.cc
++++ b/content/browser/webui/web_ui_impl.cc
+@@ -138,6 +138,11 @@ bool ShouldIncludeDataSource(const WebUIDataSourceImpl& webui_data_source,
+                              const url::Origin& origin,
+                              const url::Origin& current_origin,
+                              bool enable_in_process_loading_v2) {
++  // Koan: a source with a request filter is served by the browser, where the
++  // filter runs (koan/browser/koan_shell_source.h).
++  if (webui_data_source.HasRequestFilter()) {
++    return false;
++  }
+   // We only support data sources that serve URLs of the form: chrome://*
+   if (origin.scheme() != kChromeUIScheme) {
+     return false;

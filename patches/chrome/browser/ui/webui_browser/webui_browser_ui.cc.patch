@@ -1,0 +1,59 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_browser_ui.cc b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
+index a334f467b158c77378e264e8a259a938651618cf..f45926ff752e96e31aceabe5d087b4436b621db6 100644
+--- a/chrome/browser/ui/webui_browser/webui_browser_ui.cc
++++ b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
+@@ -13,6 +13,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/bookmarks/bookmark_bar_controller.h"
+ #include "chrome/browser/ui/bookmarks/bookmarks_service_feature.h"
++#include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -49,6 +50,9 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui.h"
+ #include "content/public/browser/web_ui_data_source.h"
++#include "koan/browser/koan_searchbox_handler.h"
++#include "koan/browser/koan_shell_events.h"
++#include "koan/browser/koan_shell_source.h"
+ #include "services/network/public/mojom/content_security_policy.mojom.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/views/interaction/element_tracker_views.h"
+@@ -117,6 +121,26 @@ WebUIBrowserUI::WebUIBrowserUI(content::WebUI* web_ui)
+                               IDR_WEBUI_BROWSER_WEBUI_BROWSER_HTML);
+   source->AddResourcePaths(kTabStripApiResources);
+   source->AddResourcePaths(kWebuiToolbarSharedResources);
++  // Koan: messages between the core and the shell (Ctrl+T's URL bar, the
++  // URL bar's commands). The handler lives no longer than the Browser.
++  web_ui->AddMessageHandler(koan::CreateShellEventsHandler({
++      .is_enabled = base::BindRepeating(
++          [](BrowserWindowInterface* browser, int id) {
++            return browser && chrome::IsCommandEnabled(browser, id);
++          },
++          base::Unretained(browser_.get())),
++      .execute = base::BindRepeating(
++          [](BrowserWindowInterface* browser, int id) {
++            if (browser) {
++              chrome::ExecuteCommand(browser, id);
++            }
++          },
++          base::Unretained(browser_.get())),
++  }));
++  // Koan: --koan-shell-source serves the shell from a folder.
++  koan::MaybeServeShellFromFolder(
++      source, {kWebuiBrowserResources, kTabStripApiResources,
++               kWebuiToolbarSharedResources});
+ 
+   static constexpr webui::LocalizedString kStrings[] = {
+       // Localized strings (alphabetical order).
+@@ -203,7 +227,8 @@ void WebUIBrowserUI::CreatePageHandler(
+   content::WebContents* web_contents = web_ui()->GetWebContents();
+   // TODO(crbug.com/445510209): Pass `metrics_reporter_` after installing a
+   // WebUIOmniboxHandler.
+-  realbox_handler_ = std::make_unique<RealboxHandler>(
++  // Koan: the same handler with keyword mode (Tab to search).
++  realbox_handler_ = koan::CreateSearchboxHandler(
+       std::move(pending_page_handler), std::move(page),
+       Profile::FromWebUI(web_ui()), web_contents,
+       base::BindRepeating(&WebUIBrowserUI::GetOrCreateContextualSessionHandle,

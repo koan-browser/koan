@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/ui/omnibox/omnibox_controller.cc b/chrome/browser/ui/omnibox/omnibox_controller.cc
+index a02d73163d2d3765462cfc1d1d03ed45b977488a..b85c5d55383f39ae3378f52c0724a3a1851c0431 100644
+--- a/chrome/browser/ui/omnibox/omnibox_controller.cc
++++ b/chrome/browser/ui/omnibox/omnibox_controller.cc
+@@ -42,6 +42,8 @@ OmniboxController::OmniboxController(
+       popup_state_manager_(std::make_unique<OmniboxPopupStateManager>()) {
+   AutocompleteControllerConfig autocomplete_controller_config{
+       .provider_types = AutocompleteClassifier::DefaultOmniboxProviders()};
++  // Koan: open tabs match as "Switch to tab" without typing @tabs (Arc, Zen).
++  autocomplete_controller_config.unscoped_open_tab_suggestions = true;
+   if (omnibox::IsWebUIOmniboxPopupEnabled()) {
+     autocomplete_controller_config.show_iph_matches = false;
+   }

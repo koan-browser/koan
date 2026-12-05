@@ -103,6 +103,19 @@ animated or used per click or keystroke must respond within a frame and do no wo
 with; measure it rather than assume it. It has to hold up with thousands of tabs, small windows, fullscreen and the
 notch, many windows and Incognito, because real users have all of those.
 
+### Feel is the product
+
+People choose a browser like Arc or Zen for how it feels: things move with intent, nothing jumps, every hover, press
+and transition was thought about. That feel is what Koan is judged on first, so it gets the same care as correctness,
+not what is left of the time.
+
+So motion carries continuity: an element that changes place moves there instead of appearing there, and the
+direction of a motion says where things went (a swipe follows the fingers; a space slides the way you swiped). Motion
+is physical and interruptible, never a fixed fade that has to finish before the next input. Every state a control can
+be in (hover, press, focus, active, disabled, loading) is designed, in light and dark. A change is done when it has
+been looked at in motion on screen, not when the code compiles; screenshots of single frames hide the jank that
+matters.
+
 ### Fast to change
 
 A browser that takes hours to rebuild for a UI tweak stops getting better. The current shell is C++ Views behind

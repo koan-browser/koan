@@ -1,0 +1,12 @@
+diff --git a/content/browser/surface_embed/surface_embed_connector_impl.h b/content/browser/surface_embed/surface_embed_connector_impl.h
+index a4c123b4af6b7b434dbfc7c77be6d8bf063ce440..d3ebde5a52e01f6fcd810515dba9f49a17f7b8d1 100644
+--- a/content/browser/surface_embed/surface_embed_connector_impl.h
++++ b/content/browser/surface_embed/surface_embed_connector_impl.h
+@@ -88,6 +88,7 @@ class CONTENT_EXPORT SurfaceEmbedConnectorImpl
+   bool IsDisplayLockedForTesting() override;
+   PinchGestureMode GetPinchGestureModeForTesting() const override;
+   void SetPinchGestureMode(PinchGestureMode mode) override;
++  void ClearFocus() override;
+   void SetParentAccessibilityInfo(ui::AXNodeID ax_node_id,
+                                   const ui::AXTreeID& ax_tree_id) override;
+   ui::AXTreeID GetParentAXTreeID() const override;

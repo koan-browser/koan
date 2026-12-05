@@ -94,14 +94,8 @@ done
 OS="$(koan_os)"
 # --dry-run may plan for a Mac on Linux (CI): nothing runs.
 if [[ $MODE == dry && -n ${KOAN_FAKE_OS:-} ]]; then OS=$KOAN_FAKE_OS; fi
-# What autoninja builds. On Linux `chrome` means the browser and the agent's
-# `koan` and `koan-relay`, which the Flatpak ships beside it
-# (scripts/ci/linux_package.sh); on the Mac the chrome target has them
-# already (//koan/cli:koan_bundle_data).
+# What autoninja builds.
 TARGETS=("$TARGET")
-if [[ $OS == linux && $TARGET == chrome ]]; then
-  TARGETS+=(koan/cli:koan koan/cli:koan-relay)
-fi
 # (The macOS system bash 3.2 calls an empty array unbound under set -u.)
 TARGETS+=(${EXTRA_TARGETS[@]+"${EXTRA_TARGETS[@]}"})
 if [[ $MODE != dry ]]; then koan_require_env; fi
@@ -366,10 +360,6 @@ if [[ $OS == mac ]]; then
 fi
 
 echo "$JOBS compile jobs (set JOBS to change$([[ $FAST == 1 ]] || echo ', --fast for all cores'))"
-# uBlock Origin's release zip, which isn't in the repository: downloaded and
-# checked against its pinned SHA-256 (src/third_party/ublock/ublock.gni), or
-# just checked when already there. A mismatch stops here.
-python3 -I "$ROOT/src/third_party/ublock/fetch_ublock.py"
 write_args
 gn gen "$OUT"
 if [[ $MODE == gen ]]; then

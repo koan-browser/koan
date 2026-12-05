@@ -1,6 +1,6 @@
 # Architecture overview
 
-> Updated: 2026-12-05 · Related: [decisions](../decisions/README.md), [architecture review 2026-11-02](../findings/architecture-review-2026-11-02.md), [docs/REBASE.md](../../../docs/REBASE.md)
+> Updated: 2026-12-05 · Related: [decisions](../decisions/README.md), [native Linux dev machine](linux-native-dev.md), [architecture review 2026-11-02](../findings/architecture-review-2026-11-02.md), [docs/REBASE.md](../../../docs/REBASE.md)
 
 Koan is a Chromium fork. Koan code is a separate GN tree, upstream is touched only through hook patches, and all
 state lives in Chromium's own systems. The aim is that a new Chromium is a mechanical rebase.

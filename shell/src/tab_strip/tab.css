@@ -1,0 +1,192 @@
+/* Copyright 2025 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+:host {
+  --favicon-size: 16px;
+  display: block;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+}
+
+.tab {
+  color: var(--color-tab-foreground-inactive-frame-active);
+  background-color: transparent;
+  border-radius: var(--koan-radius-row);
+  height: var(--koan-row-height);
+  padding: 0 6px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  font-size: 13px;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      box-shadow var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+  /* A new tab slides in from the left. */
+  animation: koan-tab-in var(--koan-dur-slow) var(--koan-ease-out) both;
+}
+
+@keyframes koan-tab-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px) scale(0.98);
+  }
+}
+
+:host(:not([drag-in-progress]):not([active])) .tab:hover {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.tab:active {
+  transform: scale(0.985);
+}
+
+/* The active tab is a small card on the sidebar, like the page itself. */
+:host([active]) .tab {
+  color: var(--color-tab-foreground-active-frame-active);
+  background-color: var(--color-toolbar);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 3px rgb(0 0 0 / 12%);
+}
+
+:host([inactive-frame]) .tab {
+  color: var(--color-tab-foreground-inactive-frame-inactive);
+}
+
+:host([inactive-frame][active]) .tab {
+  color: var(--color-tab-foreground-active-frame-inactive);
+}
+
+#faviconContainer {
+  display: flex;
+  flex: none;
+}
+
+#favicon {
+  height: var(--favicon-size);
+  width: var(--favicon-size);
+  background-size: contain;
+  background-image: var(--favicon-url);
+}
+
+#title {
+  flex: 1 1 0%;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  /* Fade long titles out instead of an ellipsis. */
+  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+}
+
+/* The close button shows on hover and on the active tab. */
+.close {
+  border: none;
+  flex: none;
+  --cr-icon-button-icon-size: 14px;
+  --cr-icon-button-size: 24px;
+  --cr-icon-button-margin-end: 0px;
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.tab:hover .close,
+:host([active]) .close {
+  opacity: 1;
+}
+
+cr-icon {
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+}
+
+/* A tab in a group sits under its header, marked by the group's colour. */
+:host([group-color="grey"]) { --tab-group-color: var(--koan-group-grey); }
+:host([group-color="blue"]) { --tab-group-color: var(--koan-group-blue); }
+:host([group-color="red"]) { --tab-group-color: var(--koan-group-red); }
+:host([group-color="pink"]) { --tab-group-color: var(--koan-group-pink); }
+:host([group-color="green"]) { --tab-group-color: var(--koan-group-green); }
+:host([group-color="yellow"]) { --tab-group-color: var(--koan-group-yellow); }
+:host([group-color="purple"]) { --tab-group-color: var(--koan-group-purple); }
+:host([group-color="cyan"]) { --tab-group-color: var(--koan-group-cyan); }
+:host([group-color="orange"]) { --tab-group-color: var(--koan-group-orange); }
+
+:host([in-group]) .tab {
+  margin-inline-start: 12px;
+}
+
+:host([in-group]) .tab::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--tab-group-color);
+  opacity: 0.7;
+}
+
+/* A pinned tab is an icon tile in the grid. */
+:host([pinned]) .tab {
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: var(--koan-radius-card);
+}
+
+:host([pinned]) #title,
+:host([pinned]) .close {
+  display: none;
+}
+
+:host([pinned]) #faviconContainer {
+  transition: transform var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+:host([pinned]) .tab:hover #faviconContainer {
+  transform: scale(1.12);
+}
+
+:host([pinned][active]) .tab {
+  background-color: var(--color-toolbar);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 3px rgb(0 0 0 / 12%);
+}
+
+/* Lifted while dragged. */
+:host([dragging]) {
+  position: relative;
+  z-index: 1;
+}
+
+:host([dragging]) .tab {
+  transform: scale(1.02);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 28%), 0 0 0 1px rgb(255 255 255 / 6%);
+  background-color: var(--color-toolbar);
+  animation: none;
+}
+
+/* A closed tab fades out to the left while the rows below slide up. */
+:host([leaving]) .tab {
+  animation: koan-tab-out var(--koan-dur-base) var(--koan-ease-out) forwards;
+  pointer-events: none;
+}
+
+@keyframes koan-tab-out {
+  to {
+    opacity: 0;
+    transform: translateX(-16px) scale(0.97);
+  }
+}
+
+/* Horizontal tabs' curved bottom corners have no place in a list. */
+#bottomCorners {
+  display: none;
+}

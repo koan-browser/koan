@@ -90,6 +90,11 @@ So native elements come first (`<button>`, `<dialog>`, `popover`, `<input>`), th
 anchor positioning, view transitions), then JavaScript. Every control is reachable and usable by keyboard, with roles
 and focus order right, because Koan is keyboard-first.
 
+Colour is part of the platform too. The browser's theme, not the OS's, decides light or dark and every colour, and
+Chrome already resolves it into a `--color-*` variable per colour id (`chrome://theme/colors.css`). So shell colours
+are those variables or tints of them; a hardcoded value or a `prefers-color-scheme` switch is wrong the moment the
+browser's theme and the OS's disagree ([findings](../.agents/notes/findings/shell-colours-2026-12-05.md)).
+
 ### Safe by construction
 
 The shell is `chrome://` with privileged Mojo interfaces: an injection there is a browser compromise. Page titles,
@@ -135,3 +140,19 @@ Proposed starting points; the spike measures the real numbers and the owner sets
 - Lit's dev mode in development, for its warnings.
 - Repeatable benchmarks for start-up, idle CPU over a minute, and the tab-count fixtures, so a regression shows up
   as a number.
+
+## Working here
+
+The shell starts as a copy of Chromium 159's Webium frontend (`chrome/browser/resources/webui_browser`, BSD) in
+`src/`, laid out as Chromium's `build_webui()` serves it: each `.ts` becomes a `.js` module and each `.css` a
+`.css.js` module (`tools/css_to_wrapper.py`, vendored from Chromium). Imports of `//resources/...` and of generated
+`*.mojom-webui.js` files are served by the browser; the HTML document stays the binary's.
+
+- `pnpm dev` builds `src/` into `out/` and rebuilds a file when it changes.
+- Koan started with `--koan-shell-source=<absolute path to out/>` serves those files instead of its own
+  (`src/browser/koan_shell_source.cc`). Restart Koan to see a change (about 15-20 s in the Mac container): reloading
+  the shell document in place crashes the browser today, since upstream Webium assumes it never reloads.
+- Day to day, Koan builds and runs on a native Linux machine
+  ([linux-native-dev](../.agents/notes/architecture/linux-native-dev.md)). On a Mac it can build and run in a
+  container instead: `scripts/linux-dev/koan-dev.sh up | fetch | build | run`, viewed at http://localhost:3000
+  (Selkies). Only C++ or patch changes need a build.

@@ -1,0 +1,222 @@
+// Copyright 2026 The Koan Authors
+// Use of this source code is governed by the MIT license that can be found in
+// the LICENSE file.
+
+// A mirror of the browser's tab tree (window > pinned / unpinned > groups,
+// splits > tabs), kept up to date from the tab strip API's events, and turned
+// into the rows the sidebar draws. The core owns the truth; this only follows
+// it (shell/AGENTS.md, "The shell is a view").
+
+import type {Container, Position, Tab, TabGroupVisualData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
+
+type Kind = 'tab'|'group'|'pinned'|'unpinned'|'split'|'collection';
+
+interface Node {
+  id: string;
+  kind: Kind;
+  tab?: Tab;
+  group?: TabGroupVisualData;
+  children: Node[];
+}
+
+export interface TabRow {
+  type: 'tab';
+  id: string;
+  tabData: Tab;
+  pinned: boolean;
+  // Set when the tab is in a tab group.
+  groupId?: string;
+  groupColor?: number;
+}
+
+export interface GroupRow {
+  type: 'group';
+  id: string;
+  groupData: TabGroupVisualData;
+  tabCount: number;
+}
+
+export type Row = TabRow|GroupRow;
+
+function nodeFromContainer(container: Container): Node {
+  const data = container.data;
+  let node: Node;
+  if (data.tab) {
+    node = {id: data.tab.id, kind: 'tab', tab: data.tab, children: []};
+  } else if (data.tabGroup) {
+    node = {
+      id: data.tabGroup.id,
+      kind: 'group',
+      group: data.tabGroup.data,
+      children: [],
+    };
+  } else if (data.pinnedTabs) {
+    node = {id: data.pinnedTabs.id, kind: 'pinned', children: []};
+  } else if (data.unpinnedTabs) {
+    node = {id: data.unpinnedTabs.id, kind: 'unpinned', children: []};
+  } else if (data.splitTab) {
+    node = {id: data.splitTab.id, kind: 'split', children: []};
+  } else {
+    const id = data.tabStrip?.id ?? data.window?.id ?? '';
+    node = {id, kind: 'collection', children: []};
+  }
+  node.children = (container.children || []).map(nodeFromContainer);
+  return node;
+}
+
+export class TabTree {
+  private root_: Node;
+  private nodes_ = new Map<string, Node>();
+  private parents_ = new Map<string, Node>();
+
+  constructor(snapshot: Container) {
+    this.root_ = nodeFromContainer(snapshot);
+    this.index_(this.root_);
+  }
+
+  // Events --------------------------------------------------------------------
+
+  insertTab(tab: Tab, position: Position) {
+    this.insert_({id: tab.id, kind: 'tab', tab, children: []}, position);
+  }
+
+  insertCollection(container: Container, position: Position) {
+    this.insert_(nodeFromContainer(container), position);
+  }
+
+  remove(id: string) {
+    const node = this.nodes_.get(id);
+    const parent = this.parents_.get(id);
+    if (!node || !parent) {
+      return;
+    }
+    parent.children = parent.children.filter(child => child !== node);
+    this.unindex_(node);
+  }
+
+  move(id: string, to: Position) {
+    const node = this.nodes_.get(id);
+    const parent = this.parents_.get(id);
+    if (!node || !parent) {
+      return;
+    }
+    parent.children = parent.children.filter(child => child !== node);
+    this.parents_.delete(id);
+    this.place_(node, to);
+  }
+
+  updateTab(tab: Tab) {
+    const node = this.nodes_.get(tab.id);
+    if (node) {
+      node.tab = tab;
+    }
+  }
+
+  updateGroup(id: string, data: TabGroupVisualData) {
+    const node = this.nodes_.get(id);
+    if (node) {
+      node.group = data;
+    }
+  }
+
+  // Queries -------------------------------------------------------------------
+
+  tab(id: string): Tab|undefined {
+    return this.nodes_.get(id)?.tab;
+  }
+
+  group(id: string): TabGroupVisualData|undefined {
+    return this.nodes_.get(id)?.group;
+  }
+
+  tabs(): Tab[] {
+    const tabs: Tab[] = [];
+    const walk = (node: Node) => {
+      if (node.tab) {
+        tabs.push(node.tab);
+      }
+      node.children.forEach(walk);
+    };
+    walk(this.root_);
+    return tabs;
+  }
+
+  // What the sidebar draws, top to bottom. A collapsed group keeps its header
+  // and hides its tabs, except the active one (as Chrome does).
+  rows(): Row[] {
+    const rows: Row[] = [];
+    const walk = (node: Node, pinned: boolean, group?: Node) => {
+      switch (node.kind) {
+        case 'tab':
+          if (group?.group?.isCollapsed && !node.tab!.isActive) {
+            return;
+          }
+          rows.push({
+            type: 'tab',
+            id: node.id,
+            tabData: node.tab!,
+            pinned,
+            groupId: group?.id,
+            groupColor: group?.group?.color,
+          });
+          return;
+        case 'group':
+          rows.push({
+            type: 'group',
+            id: node.id,
+            groupData: node.group!,
+            tabCount: countTabs(node),
+          });
+          node.children.forEach(child => walk(child, pinned, node));
+          return;
+        default:
+          node.children.forEach(
+              child => walk(child, pinned || node.kind === 'pinned', group));
+      }
+    };
+    walk(this.root_, false);
+    return rows;
+  }
+
+  // Internals -----------------------------------------------------------------
+
+  private insert_(node: Node, position: Position) {
+    this.index_(node);
+    this.place_(node, position);
+  }
+
+  // The parent is the last component of the position's path; an empty path
+  // means the root.
+  private place_(node: Node, position: Position) {
+    const components = position.path.components;
+    const parent = components.length ?
+        this.nodes_.get(components[components.length - 1]!) :
+        this.root_;
+    if (!parent) {
+      return;
+    }
+    const index = Math.min(position.index, parent.children.length);
+    parent.children.splice(index, 0, node);
+    this.parents_.set(node.id, parent);
+  }
+
+  private index_(node: Node, parent?: Node) {
+    this.nodes_.set(node.id, node);
+    if (parent) {
+      this.parents_.set(node.id, parent);
+    }
+    node.children.forEach(child => this.index_(child, node));
+  }
+
+  private unindex_(node: Node) {
+    this.nodes_.delete(node.id);
+    this.parents_.delete(node.id);
+    node.children.forEach(child => this.unindex_(child));
+  }
+}
+
+function countTabs(node: Node): number {
+  return node.children.reduce(
+      (count, child) => count + (child.kind === 'tab' ? 1 : countTabs(child)),
+      0);
+}

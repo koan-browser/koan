@@ -1,0 +1,205 @@
+// Copyright 2026 The Koan Authors
+// Use of this source code is governed by the MIT license that can be found in
+// the LICENSE file.
+
+// Koan: browser commands in the URL bar (research/omnibox.md). Separate
+// command palettes died (Edge's, Chrome's Commander); commands inside the URL
+// bar lasted (Arc, Zen, Firefox, Vivaldi). They show only when relevant: in
+// commands mode (">" first, or Tab on an empty bar) every command is listed;
+// otherwise a query of 3+ characters that doesn't look like an address shows
+// up to three good matches under the results, never taking Enter from them.
+//
+// Browser commands run in the core by name (src/browser/koan_shell_events.cc
+// lists what it accepts); shell commands run here. Scoring is Zen's
+// (ZenUBActionsProvider): cheap enough for ~40 commands on every keystroke.
+
+// TODO(koan): localize the labels with the rest of the shell's strings.
+
+export interface OmniboxCommand {
+  id: string;
+  label: string;
+  keywords?: string[];
+  icon: string;
+  // Shortcut shown on the row: [macOS, Linux].
+  shortcut?: [string, string];
+  // Runs in the shell instead of the core.
+  shell?: boolean;
+}
+
+export const COMMANDS: OmniboxCommand[] = [
+  {id: 'new-window', label: 'New window', icon: 'cr:open-in-new',
+   shortcut: ['⌘N', 'Ctrl+N']},
+  {id: 'new-incognito-window', label: 'New incognito window',
+   keywords: ['private'], icon: 'cr:security',
+   shortcut: ['⇧⌘N', 'Ctrl+Shift+N']},
+  {id: 'close-tab', label: 'Close tab', icon: 'cr:close',
+   shortcut: ['⌘W', 'Ctrl+W']},
+  {id: 'reopen-closed-tab', label: 'Reopen closed tab',
+   keywords: ['restore tab', 'undo close'], icon: 'cr:history',
+   shortcut: ['⇧⌘T', 'Ctrl+Shift+T']},
+  {id: 'duplicate-tab', label: 'Duplicate tab', icon: 'koan:copy'},
+  {id: 'close-other-tabs', label: 'Close other tabs', icon: 'cr:close'},
+  {id: 'pin-tab', label: 'Pin or unpin tab', icon: 'koan:pin'},
+  {id: 'group-tab', label: 'Add tab to new group', icon: 'cr:group-filled'},
+  {id: 'move-tab-to-new-window', label: 'Move tab to new window',
+   keywords: ['detach'], icon: 'koan:tab'},
+  {id: 'split-view', label: 'Split view', keywords: ['side by side'],
+   icon: 'koan:split'},
+  {id: 'next-tab', label: 'Next tab', icon: 'cr:arrow-forward',
+   shortcut: ['⌃Tab', 'Ctrl+Tab']},
+  {id: 'previous-tab', label: 'Previous tab', icon: 'cr:arrow-back',
+   shortcut: ['⌃⇧Tab', 'Ctrl+Shift+Tab']},
+  {id: 'mute-site', label: 'Mute or unmute site',
+   keywords: ['sound', 'audio'], icon: 'koan:volume-off'},
+  {id: 'reload', label: 'Reload page', keywords: ['refresh'], icon: 'koan:refresh',
+   shortcut: ['⌘R', 'Ctrl+R']},
+  {id: 'hard-reload', label: 'Hard reload', keywords: ['refresh', 'cache'],
+   icon: 'koan:refresh', shortcut: ['⇧⌘R', 'Ctrl+Shift+R']},
+  {id: 'copy-url', label: 'Copy URL', keywords: ['copy link', 'share'],
+   icon: 'koan:copy'},
+  {id: 'bookmark-tab', label: 'Bookmark this tab', keywords: ['star'],
+   icon: 'cr:star-filled', shortcut: ['⌘D', 'Ctrl+D']},
+  {id: 'find', label: 'Find in page', icon: 'cr:search',
+   shortcut: ['⌘F', 'Ctrl+F']},
+  {id: 'print', label: 'Print', icon: 'cr:print-filled',
+   shortcut: ['⌘P', 'Ctrl+P']},
+  {id: 'save-page', label: 'Save page as', icon: 'cr:download',
+   shortcut: ['⌘S', 'Ctrl+S']},
+  {id: 'qr-code', label: 'Create QR code', keywords: ['share'],
+   icon: 'koan:qr-code'},
+  {id: 'zoom-in', label: 'Zoom in', keywords: ['bigger'],
+   icon: 'koan:zoom-in', shortcut: ['⌘+', 'Ctrl++']},
+  {id: 'zoom-out', label: 'Zoom out', keywords: ['smaller'],
+   icon: 'koan:zoom-out', shortcut: ['⌘−', 'Ctrl+−']},
+  {id: 'zoom-reset', label: 'Reset zoom', keywords: ['actual size'],
+   icon: 'cr:search', shortcut: ['⌘0', 'Ctrl+0']},
+  {id: 'fullscreen', label: 'Full screen', icon: 'cr:fullscreen',
+   shortcut: ['⌃⌘F', 'F11']},
+  {id: 'toggle-sidebar', label: 'Toggle sidebar',
+   keywords: ['compact mode', 'hide sidebar'], icon: 'webui-browser:sidebar',
+   shell: true},
+  {id: 'history', label: 'History', icon: 'cr:history',
+   shortcut: ['⌘Y', 'Ctrl+H']},
+  {id: 'downloads', label: 'Downloads', icon: 'cr:download',
+   shortcut: ['⇧⌘J', 'Ctrl+J']},
+  {id: 'bookmark-manager', label: 'Bookmarks', keywords: ['bookmark manager'],
+   icon: 'cr:star-filled', shortcut: ['⌥⌘B', 'Ctrl+Shift+O']},
+  {id: 'settings', label: 'Settings', keywords: ['preferences', 'options'],
+   icon: 'cr:settings-filled', shortcut: ['⌘,', '']},
+  {id: 'extensions', label: 'Extensions', keywords: ['add-ons'],
+   icon: 'cr:chrome-extension-filled'},
+  {id: 'clear-browsing-data', label: 'Clear browsing data',
+   keywords: ['delete history', 'cookies', 'cache'], icon: 'cr:delete',
+   shortcut: ['⇧⌘⌫', 'Ctrl+Shift+Del']},
+  {id: 'devtools', label: 'Developer tools',
+   keywords: ['inspect', 'console'], icon: 'cr:computer',
+   shortcut: ['⌥⌘I', 'Ctrl+Shift+I']},
+  {id: 'view-source', label: 'View page source', icon: 'cr:computer',
+   shortcut: ['⌥⌘U', 'Ctrl+U']},
+  {id: 'task-manager', label: 'Task manager', keywords: ['memory'],
+   icon: 'cr:computer', shortcut: ['', 'Shift+Esc']},
+  {id: 'quit', label: 'Quit Koan', keywords: ['exit'], icon: 'cr:close',
+   shortcut: ['⌘Q', 'Ctrl+Shift+Q']},
+];
+
+export interface ScoredCommand {
+  command: OmniboxCommand;
+  score: number;
+  // Indices into the label of the characters the query matched, for bold.
+  matched: number[];
+}
+
+// Zen's thresholds: a mixed-in command must match well; in commands mode
+// anything plausible shows.
+const MIXED_THRESHOLD = 92;
+const MODE_THRESHOLD = 30;
+const MIXED_LIMIT = 3;
+
+function isWordStart(text: string, i: number): boolean {
+  return i === 0 || /[\s\-_./]/.test(text[i - 1]!);
+}
+
+// Zen's scorer (ZenUBActionsProvider.sys.mjs): exact, then prefix, then a
+// fuzzy subsequence that rewards word starts and runs and costs gaps.
+function scoreText(query: string, text: string):
+    {score: number, matched: number[]} {
+  const t = text.toLowerCase();
+  if (t === query) {
+    return {score: 1e6, matched: [...Array(text.length).keys()]};
+  }
+  if (t.startsWith(query)) {
+    return {score: 1e5 + query.length, matched: [...Array(query.length).keys()]};
+  }
+  let score = 0;
+  let run = 0;
+  let last = -1;
+  const matched: number[] = [];
+  for (const ch of query) {
+    const i = t.indexOf(ch, last + 1);
+    if (i === -1) {
+      return {score: 0, matched: []};
+    }
+    score += 10;
+    if (isWordStart(t, i)) {
+      score += 15;
+    }
+    if (i === last + 1 && last !== -1) {
+      run++;
+      score += 20 * run;
+    } else {
+      run = 0;
+      if (last !== -1) {
+        score -= Math.min(i - last - 1, 10);
+      }
+    }
+    matched.push(i);
+    last = i;
+  }
+  return {score, matched};
+}
+
+function scoreCommand(query: string, command: OmniboxCommand): ScoredCommand {
+  const best = scoreText(query, command.label);
+  let score = best.score;
+  for (const keyword of command.keywords ?? []) {
+    // A keyword match ranks the command but highlights nothing in the label.
+    score = Math.max(score, scoreText(query, keyword).score);
+  }
+  return {command, score, matched: best.score === score ? best.matched : []};
+}
+
+// Looks like an address or a URL being typed: commands stay out of the way.
+function looksLikeAddress(text: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:/i.test(text) ||
+      (/^\S+\.\S+$/.test(text) && !text.endsWith('.')) ||
+      text.startsWith('localhost');
+}
+
+export function isCommandsMode(input: string): boolean {
+  return input.startsWith('>');
+}
+
+// The commands to show for `input`, best first. `enabled` holds the core's
+// last word on which commands are enabled (unknown ones show).
+export function matchCommands(
+    input: string, enabled: Record<string, boolean>): ScoredCommand[] {
+  const available =
+      COMMANDS.filter(command => command.shell || enabled[command.id] !== false);
+  if (isCommandsMode(input)) {
+    const query = input.slice(1).trim().toLowerCase();
+    if (!query) {
+      return available.map(command => ({command, score: 0, matched: []}));
+    }
+    return available.map(command => scoreCommand(query, command))
+        .filter(scored => scored.score > MODE_THRESHOLD)
+        .sort((a, b) => b.score - a.score);
+  }
+  const query = input.trim().toLowerCase();
+  if (query.length < 3 || looksLikeAddress(query)) {
+    return [];
+  }
+  return available.map(command => scoreCommand(query, command))
+      .filter(scored => scored.score > MIXED_THRESHOLD)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MIXED_LIMIT);
+}

@@ -1,0 +1,85 @@
+/* Copyright 2025 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+:host {
+  display: block;
+  width: 100%;
+}
+
+/* A vertical list of tab rows (Zen/Arc). The empty space below the rows
+ * stays a window-drag area; rows and buttons opt out. */
+#tabstrip {
+  -webkit-app-region: drag;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding-bottom: 24px;
+}
+
+:host([drag-in-progress]) #tabstrip {
+  overflow: visible;
+}
+
+#tabstrip.nodrag {
+  -webkit-app-region: no-drag;
+}
+
+#newTabButton,
+#pinnedGrid,
+webui-browser-tab,
+webui-browser-tab-group {
+  -webkit-app-region: no-drag;
+}
+
+/* Pinned tabs: a grid of icon tiles above the list (like Zen's Essentials). */
+#pinnedGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+/* "+ New Tab" as a row of its own at the end of the list. */
+#newTabButton {
+  order: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--koan-row-height);
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  opacity: 0.65;
+  cursor: default;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: currentColor;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#newTabButton:hover {
+  opacity: 1;
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+#newTabButton:active {
+  transform: scale(0.985);
+}
+
+#newTabButton:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+}

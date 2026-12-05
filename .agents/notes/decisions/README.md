@@ -88,3 +88,7 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-05 | [Koan stays on plain Chromium and picks patches from ungoogled-chromium and Helium](2026-12-05-chromium-base-picked-patches.md) | accepted |
 | 2026-12-05 | [Safe Browsing off; password and autofill saving off by default](2026-12-05-safe-browsing-passwords-off.md) | accepted |
 | 2026-12-05 | [The dev switch that loads the shell from outside the binary ships in every build](2026-12-05-shell-dev-switch-every-build.md) | accepted |
+| 2026-12-05 | [Start the new Koan clean on Chrome Stable M159, Linux first, built locally in a container](2026-12-05-clean-base-m159-linux-first.md) | accepted |
+| 2026-12-05 | [Spaces are native Chrome profiles; swipe between them; a Space can have its own window](2026-12-05-spaces-are-profiles.md) | superseded by [no Spaces](2026-12-05-no-spaces.md) |
+| 2026-12-05 | [No Spaces: the sidebar is tab groups, vertical tabs and pinned tabs; the omnibox comes first](2026-12-05-no-spaces.md) | accepted |
+| 2026-12-05 | [The omnibox floats from the keyboard, opens instantly, and owns tab switching](2026-12-05-omnibox-floating-instant.md) | accepted (built in part) |
