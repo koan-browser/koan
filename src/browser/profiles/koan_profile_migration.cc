@@ -232,9 +232,13 @@ MoveResult MoveFiles(const base::FilePath& user_data_dir,
 
 // Puts every container's folder back where it was, so the containers work
 // as before.
-void RollBack(const base::FilePath& user_data_dir,
+// Returns false if a folder couldn't go back: then the journal stays, and the
+// next start carries the migration on, so no data is left in a folder
+// nothing names.
+bool RollBack(const base::FilePath& user_data_dir,
               const base::FilePath& host_dir,
               const Journal& journal) {
+  bool back = true;
   for (const Entry& entry : journal.entries) {
     const base::FilePath profile_dir = user_data_dir.AppendASCII(entry.dir);
     const base::FilePath partition =
@@ -252,8 +256,10 @@ void RollBack(const base::FilePath& user_data_dir,
       LOG(ERROR) << "Koan profile migration: couldn't put \""
                  << entry.container.name << "\"'s data back from "
                  << profile_dir;
+      back = false;
     }
   }
+  return back;
 }
 
 // Chromium's attributes entry, Koan's list (name, colour) and the
@@ -377,6 +383,16 @@ class ReadVisitsTask : public history::HistoryDBTask {
   std::vector<Visit> visits_;
 };
 
+// What AddVisitsTask found.
+enum class CopyResult {
+  // The host has none: nothing to move.
+  kNothing,
+  // Added now: in the profile's database, written within seconds.
+  kCopiedNow,
+  // There already, from an earlier run: on disk.
+  kCopiedBefore,
+};
+
 // Adds them to the profile's history, tagged as they were: a profile has
 // visits with the tag only from here, so a copy is never made twice (the
 // backend writes a task's visits in one transaction).
@@ -384,7 +400,7 @@ class AddVisitsTask : public history::HistoryDBTask {
  public:
   AddVisitsTask(std::string app_id,
                 std::vector<Visit> visits,
-                base::OnceClosure done)
+                base::OnceCallback<void(CopyResult)> done)
       : app_id_(std::move(app_id)),
         visits_(std::move(visits)),
         done_(std::move(done)) {}
@@ -396,8 +412,14 @@ class AddVisitsTask : public history::HistoryDBTask {
     db->GetAllVisitsInRange(base::Time(), base::Time::Max(), app_id_,
                             /*max_results=*/1, &copied);
     if (!copied.empty()) {
+      result_ = CopyResult::kCopiedBefore;
       return true;
     }
+    if (visits_.empty()) {
+      result_ = CopyResult::kNothing;
+      return true;
+    }
+    result_ = CopyResult::kCopiedNow;
     for (const Visit& visit : visits_) {
       history::HistoryAddPageArgs args;
       args.url = visit.url;
@@ -413,12 +435,14 @@ class AddVisitsTask : public history::HistoryDBTask {
     }
     return true;
   }
-  void DoneRunOnMainThread() override { std::move(done_).Run(); }
+  void DoneRunOnMainThread() override { std::move(done_).Run(result_); }
 
  private:
   const std::string app_id_;
   const std::vector<Visit> visits_;
-  base::OnceClosure done_;
+  base::OnceCallback<void(CopyResult)> done_;
+  // Set on the database's sequence, read after it on the main one.
+  CopyResult result_ = CopyResult::kNothing;
 };
 
 // --- Koan's uBlock Origin off in a profile ---
@@ -508,7 +532,7 @@ class Finisher {
       if (!profile) {
         LOG(ERROR) << "Koan profile migration: " << entry.dir
                    << " didn't load; tried again at the next start";
-        failed_ = true;
+        again_ = true;
         continue;
       }
       profiles_.push_back(profile->GetWeakPtr());
@@ -576,6 +600,8 @@ class Finisher {
                       profile, ServiceAccessType::EXPLICIT_ACCESS)
                 : nullptr;
     if (!to) {
+      again_ = true;
+      StepDone();
       return;
     }
     to->ScheduleDBTask(FROM_HERE,
@@ -588,14 +614,19 @@ class Finisher {
                        &tracker_);
   }
 
-  // The visits are in the profile's history, which writes them before the
-  // host's deletes its own (the host's deletion is queued after this, and
-  // each history writes a change a few seconds after it): the host's go
-  // through the deletion of a removed profile's history (#477,
-  // koan::ResumeForgettingSpaceProfiles()), at the first window of a run,
-  // after its session is restored, and again at each start until none is
-  // left.
-  void OnVisitsCopied(size_t index) {
+  // The host's visits go only once the profile's copy is on disk: a history
+  // database writes a change some seconds after it, so a copy made in this
+  // run is left until the next start, which finds it there (or, if this
+  // run was killed first, copies again). Then they go through the deletion
+  // of a removed profile's history (#477,
+  // koan::ResumeForgettingSpaceProfiles()), from a window once the session is
+  // restored, and again at each start until none is left.
+  void OnVisitsCopied(size_t index, CopyResult result) {
+    if (result == CopyResult::kCopiedNow) {
+      again_ = true;
+      StepDone();
+      return;
+    }
     if (Profile* host = host_.get()) {
       ScopedListPrefUpdate update(host->GetPrefs(),
                                   prefs::kDeletedContainersHistory);
@@ -626,6 +657,8 @@ class Finisher {
   void OnHostExtensionsRead(size_t index, importer::ImportedExtensions host) {
     Profile* profile = profiles_[index].get();
     if (!profile) {
+      again_ = true;
+      StepDone();
       return;
     }
     importer::ImportedExtensions extensions;
@@ -658,7 +691,7 @@ class Finisher {
     if (--pending_ > 0) {
       return;
     }
-    if (failed_) {
+    if (again_) {
       Finish();
       return;
     }
@@ -702,7 +735,8 @@ class Finisher {
   const base::FilePath user_data_dir_;
   std::vector<Entry> entries_;
   std::vector<base::WeakPtr<Profile>> profiles_;
-  bool failed_ = false;
+  // Not all done: step 2 runs again at the next start.
+  bool again_ = false;
   int pending_ = 0;
   std::vector<std::unique_ptr<UBlockOff>> ublock_off_;
   std::vector<base::OnceClosure> waiters_;
@@ -772,8 +806,9 @@ void MigrateContainersBeforeProfilesLoad() {
       case MoveResult::kStopped:
         return;
       case MoveResult::kFailed:
-        RollBack(user_data_dir, host_dir, *journal);
-        migration::DeleteJournal(user_data_dir);
+        if (RollBack(user_data_dir, host_dir, *journal)) {
+          migration::DeleteJournal(user_data_dir);
+        }
         RecordFailedAttempt();
         LocalState()->CommitPendingWrite();
         return;

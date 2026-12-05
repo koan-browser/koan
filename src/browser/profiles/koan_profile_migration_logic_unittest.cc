@@ -178,6 +178,12 @@ TEST(KoanProfileMigrationTest, MapsATabsSessionData) {
             data);
   // Again: nothing left to map.
   EXPECT_FALSE(MapTabData(data, migrated));
+  // A profile the tab already names wins.
+  std::map<std::string, std::string> named = {{kTabContainerKey, "user:swork"},
+                                              {kTabProfileKey, "Profile 7"}};
+  EXPECT_TRUE(MapTabData(named, migrated));
+  EXPECT_EQ((std::map<std::string, std::string>{{kTabProfileKey, "Profile 7"}}),
+            named);
   // A tab of a kept container in a migrated container's Space keeps its own.
   std::map<std::string, std::string> kept = {
       {kTabContainerKey, "user:skept"}, {kTabSpaceContainerKey, "user:swork"}};

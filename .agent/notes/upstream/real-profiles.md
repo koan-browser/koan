@@ -465,7 +465,9 @@ step can run again (a moved folder is left as it is; a copy only if the
 profile has none). A **failure** (a move or copy that fails) rolls every
 container back: the copied files and extension storage are deleted from
 each `Profile N`, which is renamed back to its partition; the journal goes
-and `failed_attempts` grows (3 at most). Containers keep working.
+and `failed_attempts` grows (3 at most). Containers keep working. If a
+folder can't go back, the journal stays and the next start carries the
+migration on instead, so no data is left in a folder nothing names.
 
 **Step 2, `PostProfileInit()`, every profile loaded, before the windows
 restore**, at each start until done:
@@ -476,10 +478,13 @@ restore**, at each start until done:
 - In the background: the host's visits tagged with the container's app_id
   (#474) are added to the profile's history with `HistoryBackend::AddPage()`
   (time, transition, title, hidden; tagged as before, which also marks them
-  as copied: a profile with a visit of the tag is never copied into again);
-  then the container joins the host's `koan.containers.deleted_history`, so
-  #477's deletion removes them from Default after the session is restored,
-  and again at each start until none is left. The extensions on in it go
+  as copied: a profile with a visit of the tag is never copied into again).
+  A history database writes a change some seconds later, so the host's
+  visits go only at a later start that finds the copy in the profile: then
+  the container joins the host's `koan.containers.deleted_history`, and
+  #477's deletion removes them from Default from a window once the session
+  is restored, again at each start until none is left. (So the migration is
+  done at the second start with the flag.) The extensions on in it go
   through #645's `WriteExtensions()` (Chrome Web Store download, silent
   store install, its state and pin as the host has them); one the store
   couldn't serve stays pending in the profile and is tried at each start

@@ -541,8 +541,10 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
 IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
                        PRE_EachContainerBecomesItsProfile) {
   ASSERT_NO_FATAL_FAILURE(WaitForMigration());
-  EXPECT_TRUE(real_profiles::IsContainerMigrationDone());
-  EXPECT_FALSE(Exists(real_profiles::migration::JournalPath(UserDataDir())));
+  // Not done yet: the host's visits go once the profiles' copies are on
+  // disk, at the next start.
+  EXPECT_FALSE(real_profiles::IsContainerMigrationDone());
+  EXPECT_TRUE(Exists(real_profiles::migration::JournalPath(UserDataDir())));
 
   // Two profiles, named and coloured as the containers were.
   const std::vector<real_profiles::KoanProfile> profiles =
@@ -624,7 +626,7 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
   EXPECT_EQ("", play_space->container);
 
   // History: each container's visits are its profile's; the host keeps its
-  // own, and its container visits are queued for deletion.
+  // own, and its container visits until the next start.
   EXPECT_TRUE(Visits(work, std::nullopt).contains(SiteUrl("work")));
   EXPECT_TRUE(Visits(work, std::nullopt).contains(SiteUrl("essential")));
   EXPECT_FALSE(Visits(work, std::nullopt).contains(SiteUrl("play")));
@@ -632,10 +634,11 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
   EXPECT_FALSE(Visits(play, std::nullopt).contains(SiteUrl("work")));
   EXPECT_FALSE(Visits(work, std::nullopt).contains(SiteUrl("default")));
   EXPECT_TRUE(Visits(host(), std::string()).contains(SiteUrl("default")));
-  const base::ListValue& forgetting =
-      host()->GetPrefs()->GetList(prefs::kDeletedContainersHistory);
-  EXPECT_TRUE(std::ranges::contains(forgetting, base::Value(work_container)));
-  EXPECT_TRUE(std::ranges::contains(forgetting, base::Value(play_container)));
+  EXPECT_TRUE(
+      host()->GetPrefs()->GetList(prefs::kDeletedContainersHistory).empty());
+  EXPECT_FALSE(
+      Visits(host(), containers::HistoryAppIdForProfile(work_container))
+          .empty());
 
   // The extension: installed where it was on, with its storage and pin;
   // not where it was off. The host keeps its own.
@@ -653,12 +656,16 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
   FlushSession(browser());
 }
 
-// A second start: nothing runs again, nothing more is made; the host's
-// container visits are gone; each tab is still its profile's.
+// A second start: the copies are there, so the host's container visits go
+// (from a window, once the session is restored) and the migration is done;
+// nothing more is made; each tab is still its profile's.
 IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
                        EachContainerBecomesItsProfile) {
   ASSERT_NO_FATAL_FAILURE(WaitForMigration());
   EXPECT_TRUE(real_profiles::IsContainerMigrationDone());
+  // The deletion runs from a window opened after it was queued (the first
+  // one may have come before).
+  CreateBrowser(host());
   ASSERT_EQ(2u, real_profiles::GetProfiles().size());
   EXPECT_FALSE(Exists(UserDataDir().AppendASCII("Profile 3")));
   EXPECT_FALSE(Exists(real_profiles::migration::JournalPath(UserDataDir())));
@@ -730,7 +737,6 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationCrashBrowserTest,
 IN_PROC_BROWSER_TEST_F(KoanProfileMigrationCrashBrowserTest,
                        ResumesAfterACrash) {
   ASSERT_NO_FATAL_FAILURE(WaitForMigration());
-  EXPECT_TRUE(real_profiles::IsContainerMigrationDone());
   ASSERT_EQ(2u, real_profiles::GetProfiles().size());
   Profile* work = real_profiles::GetLoadedProfile(kWorkDir);
   Profile* play = real_profiles::GetLoadedProfile(kPlayDir);

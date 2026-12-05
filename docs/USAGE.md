@@ -905,7 +905,7 @@ belongs to a Space, and new tabs open in the active one.
   profile with the same name and colour, before any window opens: its
   cookies, logins to sites and site data (Local Storage, IndexedDB, session
   storage, service workers, caches) move into the new profile's folder, its
-  history moves there (and leaves Default's), the extensions that were on in
+  history moves there (and leaves Default's at the next start), the extensions that were on in
   it are installed there with their settings (those it had off are not),
   and it gets a copy of Default's passwords, addresses and cards and
   bookmarks (from then on each keeps its own). Its Spaces, Essentials, open

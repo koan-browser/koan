@@ -316,7 +316,8 @@ bool MapTabData(std::map<std::string, std::string>& data,
     if (const std::string* profile = ProfileOf(migrated, it->second)) {
       const std::string dir = *profile;
       data.erase(it);
-      data[kTabProfileKey] = dir;
+      // A profile it already names wins (ProfileOfTabData()).
+      data.try_emplace(kTabProfileKey, dir);
       changed = true;
     }
   }

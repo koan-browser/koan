@@ -156,8 +156,11 @@ void LoadListedProfiles(Profile* initial_profile) {
 // couldn't be reached: the migration's, #757, or an import's), tried again
 // at each start, as a window's start does for the host's
 // (koan_import_summary.cc): a Koan profile has no window of its own.
-void ResumeExtensionInstalls() {
+void ResumeExtensionInstalls(const std::set<std::string>& skip) {
   for (const KoanProfile& listed : GetProfiles()) {
+    if (skip.contains(listed.dir)) {
+      continue;
+    }
     Profile* profile = GetLoadedProfile(listed.dir);
     if (profile && !profile->GetPrefs()
                         ->GetList(prefs::kImportPendingExtensions)
@@ -225,11 +228,15 @@ class RealProfilesMainParts : public ChromeBrowserMainExtraParts {
   void PostProfileInit(Profile* profile, bool is_initial_profile) override {
     if (IsEnabled() && is_initial_profile) {
       LoadListedProfiles(profile);
-      // The migration installs its own (#757); two installs of one
-      // extension at once would collide.
-      if (!FinishContainerMigration(profile)) {
-        ResumeExtensionInstalls();
+      // The migration installs its profiles' own (#757); two installs of
+      // one extension at once would collide.
+      std::set<std::string> migrating;
+      if (FinishContainerMigration(profile)) {
+        for (const auto& [container, dir] : MigratedContainerProfiles()) {
+          migrating.insert(dir);
+        }
       }
+      ResumeExtensionInstalls(migrating);
     }
   }
 };
