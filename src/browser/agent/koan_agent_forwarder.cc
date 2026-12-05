@@ -592,10 +592,11 @@ class AgentForwarder::Connection final : public FacadeBackend {
       forwarder_->ForgetTaskIfEmpty(client_id_, task);
       std::move(done).Run(
           std::nullopt, "Koan.notGranted",
-          "the saved container \"" + saved_container +
+          "the saved container or profile \"" + saved_container +
               "\" was not opened: the user has not let this agent use it, "
               "it does not exist, or another task has it open (Settings > "
-              "Agent Control)");
+              "Agent Control; a profile also needs Your logins on and "
+              "Strict off)");
       return;
     }
     if (!contents) {

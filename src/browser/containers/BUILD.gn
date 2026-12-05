@@ -14,6 +14,17 @@ source_set("domain") {
   sources = [ "koan_partition_domain.h" ]
 }
 
+# Which BrowsingInstances and renderer processes are an agent tab's own
+# (koan_agent_processes.h, #760): //base only, for the hooks in
+# //content/browser that keep them apart from the user's.
+source_set("agent_processes") {
+  sources = [
+    "koan_agent_processes.cc",
+    "koan_agent_processes.h",
+  ]
+  deps = [ "//base" ]
+}
+
 # "What agents can use": the switches' prefs (koan_agent_access_prefs.h).
 # //components/prefs only, for //koan/browser:prefs, which registers them.
 source_set("access_prefs") {
@@ -48,6 +59,7 @@ source_set("partition") {
     "//base",
   ]
   deps = [
+    ":agent_processes",
     "//components/prefs",
     "//components/user_prefs",
     "//content/public/browser",
@@ -210,6 +222,7 @@ source_set("impl") {
     "//koan/browser:prefs",
     "//koan/browser/agent:policy",
     "//koan/browser/agent:tab_hooks",
+    "//koan/browser/profiles",
     "//koan/browser/ui/views",
     "//mojo/public/cpp/bindings",
     "//services/network/public/cpp",

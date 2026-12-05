@@ -31,7 +31,8 @@ namespace koan::containers {
 void DenyAllAgentAccess(PrefService* prefs);
 
 // Whether the user lets agents use `capability`. Fails closed: false without
-// prefs, or if the switch isn't registered.
+// prefs, or if the switch isn't registered. The context forms read the
+// switches that apply to `context`'s tabs (AgentAccessPrefsOf()).
 bool AgentMay(const PrefService* prefs, AgentCapability capability);
 bool AgentMay(content::BrowserContext* context, AgentCapability capability);
 
@@ -39,6 +40,16 @@ bool AgentMay(content::BrowserContext* context, AgentCapability capability);
 // Fails closed: true without prefs, or if the pref isn't registered.
 bool LimitsTakeOverToSite(const PrefService* prefs);
 bool LimitsTakeOverToSite(content::BrowserContext* context);
+
+// The prefs whose "What agents can use" switches apply to the tabs of
+// `context`: its own, unless a source is set and says otherwise. With
+// features::kKoanRealProfiles on, the tabs of one of the user's real
+// profiles take the host's (Default's) switches, which Settings shows: a
+// real profile's own are its defaults, every switch on (#760). Null (every
+// block applies) when the source finds none.
+using AgentAccessPrefsSource = const PrefService* (*)(content::BrowserContext*);
+void SetAgentAccessPrefsSource(AgentAccessPrefsSource source);
+const PrefService* AgentAccessPrefsOf(content::BrowserContext* context);
 
 // The hooks. Whether to block `capability` for:
 // - a tab: IsAgentContents() (an agent's own tab, or a user's tab an agent
@@ -49,10 +60,11 @@ bool BlocksAgent(const content::WebContents* contents,
 //   tab in the user's partition) and the switch is off;
 bool BlocksAgentFrame(content::RenderFrameHost* frame,
                       AgentCapability capability);
-// - a renderer process: IsAgentProcess() (an agent container's) and the
-//   switch is off. An agent tab in the user's partition shares the user's
-//   processes, so what is decided per process (extensions' content scripts)
-//   can't be blocked there.
+// - a renderer process: IsAgentProcess() (an agent container's) or
+//   IsAgentTabProcess() (an agent tab's own, in a real profile) and the
+//   switch is off. An agent tab in the user's own partition shares the
+//   user's processes, so what is decided per process (extensions' content
+//   scripts) can't be blocked there.
 bool BlocksAgentProcess(content::RenderProcessHost* process,
                         AgentCapability capability);
 

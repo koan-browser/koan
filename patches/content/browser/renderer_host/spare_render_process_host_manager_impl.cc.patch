@@ -1,0 +1,23 @@
+diff --git a/content/browser/renderer_host/spare_render_process_host_manager_impl.cc b/content/browser/renderer_host/spare_render_process_host_manager_impl.cc
+--- a/content/browser/renderer_host/spare_render_process_host_manager_impl.cc
++++ b/content/browser/renderer_host/spare_render_process_host_manager_impl.cc
+@@ -28,6 +28,7 @@
+ #include "content/public/browser/security_principal.h"
+ #include "content/public/common/content_client.h"
+ #include "content/public/common/content_features.h"
++#include "koan/browser/containers/koan_agent_processes.h"
+ 
+ namespace content {
+ 
+@@ -634,6 +635,11 @@
+         "BrowserRenderProcessHost.SpareProcessRefusedByEmbedderReason",
+         refuse_reason.value());
+     action = SpareProcessMaybeTakeAction::kRefusedByEmbedder;
++  } else if (koan::containers::IsAgentBrowsingInstance(
++                 site_instance->GetBrowsingInstanceId().GetUnsafeValue())) {
++    // Koan: an agent tab's own processes are made for it
++    // (koan/browser/containers/koan_agent_processes.h).
++    action = SpareProcessMaybeTakeAction::kRefusedBySiteInstance;
+   } else if (
+       // We shouldn't use the spare if:
+       // 1. The SiteInstance has already got an associated process.  This is

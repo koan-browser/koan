@@ -6,6 +6,7 @@
 #define KOAN_BROWSER_CONTAINERS_KOAN_CONTAINER_GRANTS_H_
 
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -16,7 +17,8 @@
 // chose in Settings > Agent Control. A saved container keeps its logins, so a
 // task gets one only when its client holds a grant for it and the agent asked
 // for it by name (ChooseContainer()); everything else gets a throwaway
-// container.
+// container. With features::kKoanRealProfiles on, the user's own profiles
+// are granted the same way (ProfileGrantId(), #760).
 //
 // Grants are keyed by the client's stable id (ClientRecord::id) and the
 // container's id (never its name: deleting a container and making another
@@ -62,6 +64,13 @@ class ContainerGrants {
   std::map<std::string, std::string, std::less<>> labels_;
 };
 
+// The grant id of the user's real profile in the folder `dir` ("Profile 1"):
+// what ContainerGrants keeps for it, and what ChooseContainer()'s `saved`
+// maps its name to. No container id has it (they are [a-z]+).
+std::string ProfileGrantId(std::string_view dir);
+// The folder a ProfileGrantId() names, or nullopt for anything else.
+std::optional<std::string> ProfileDirOfGrantId(std::string_view grant_id);
+
 // What a task's tabs open in.
 struct ContainerChoice {
   enum class Kind {
@@ -69,6 +78,10 @@ struct ContainerChoice {
     kThrowaway,
     // The saved container `container_id`.
     kSaved,
+    // One of the user's real profiles: `container_id` is its
+    // ProfileGrantId(). Several tasks may use it at once, as the user's own
+    // partition.
+    kProfile,
     // Nothing: the agent asked for a saved container it may not use (not
     // granted, no such container, or another task of any client has it
     // open).
@@ -82,9 +95,10 @@ struct ContainerChoice {
 };
 
 // `requested_name` is the saved container the agent asked for (empty for
-// none); `saved` the profile's saved containers, name to id; `in_use` the
-// container ids other tasks have open. A name never creates a container: only
-// the user does, in Settings.
+// none); `saved` the profile's saved containers, name to id, and the user's
+// real profiles, name to ProfileGrantId() (a saved container wins a name
+// they share); `in_use` the container ids other tasks have open. A name never
+// creates a container: only the user does, in Settings.
 ContainerChoice ChooseContainer(
     const ContainerGrants& grants,
     std::string_view client_id,
@@ -98,6 +112,9 @@ enum class TaskPlace {
   kRefused,
   // The saved container the agent asked for and may use.
   kSaved,
+  // The user's real profile the agent asked for and may use, as agent tabs
+  // with processes of their own (AgentMode::kProfile).
+  kProfile,
   // A throwaway container in a hidden profile of its own (strict mode).
   kStrict,
   // The user's own partition, with their logins ("Your logins" on), as
@@ -110,7 +127,9 @@ enum class TaskPlace {
 // `choice` is ChooseContainer()'s; `strict` Settings > Agent Control >
 // Strict; `logins` "What agents can use" > Your logins. A saved container
 // the agent named wins (it asked for that account, not the user's); strict
-// mode wins over the user's logins (it shares nothing of the user's).
+// mode wins over the user's logins (it shares nothing of the user's). A real
+// profile holds the user's own logins: a grant alone isn't enough, so it is
+// refused in strict mode and with Your logins off.
 TaskPlace ChooseTaskPlace(ContainerChoice::Kind choice,
                           bool strict,
                           bool logins);

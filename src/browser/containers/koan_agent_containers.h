@@ -80,6 +80,16 @@ enum class AgentMode {
   // the default for tasks that ask for no saved container, unless strict
   // mode is on. The id is the task's, and no partition has it.
   kUserPartition,
+  // One of the user's real profiles (features::kKoanRealProfiles, #760),
+  // started in that profile: the task's tabs are tabs of it, with its logins,
+  // marked as the agent's own as with kUserPartition, in a temporary Space of
+  // that profile in the host's window. Unlike the user's own partition, they
+  // get renderer processes of their own (koan_agent_processes.h), so "What
+  // agents can use" > Your extensions decides for them alone. The agent
+  // asks for the profile by name and gets it only if the user granted it to
+  // the client (ProfileGrantId(), koan_container_grants.h), with Your logins
+  // on and strict mode off. The id is the task's, and no partition has it.
+  kProfile,
 };
 
 struct AgentContainerOptions {
@@ -111,14 +121,16 @@ struct AgentContainer {
 using AgentContainerResult =
     base::expected<AgentContainer, AgentContainerError>;
 
-// Starts a container for an agent's task, in `profile` (the user's) or, for
-// kStrict, in a new hidden profile, and runs `done` with it, always
-// asynchronously. The Space shows once the first tab opens in it.
+// Starts a container for an agent's task, in `profile` (the user's; for
+// kProfile one of the user's real profiles) or, for kStrict, in a new hidden
+// profile, and runs `done` with it, always asynchronously. The Space shows
+// once the first tab opens in it.
 void StartAgentContainer(Profile* profile,
                          const AgentContainerOptions& options,
                          base::OnceCallback<void(AgentContainerResult)> done);
 
-// Makes sure `profile` has a normal window with Spaces for agents' tabs,
+// Makes sure `profile` has a normal window with Spaces for agents' tabs (for
+// a real profile, the host has: its tabs are in the host's windows),
 // opening one in the background if not (never activated, behind the window
 // the user last used), then runs `ready`, always asynchronously. Requests
 // that come while a window is opening wait for the same one.
@@ -133,7 +145,8 @@ content::WebContents* OpenAgentTab(Profile* profile,
                                    const ContainerId& container,
                                    const GURL& url);
 
-// The open tabs of `container`, in every window of `profile`.
+// The open tabs of `container`, in every window of `profile` (for a real
+// profile, of the host).
 std::vector<content::WebContents*> GetContainerTabs(
     Profile* profile,
     const ContainerId& container);
@@ -165,6 +178,16 @@ void DeleteSavedAgentContainer(Profile* profile, const std::string& name);
 // `name`. Only the user makes saved containers; an agent's request for an
 // unknown name opens nothing. False for an invalid or existing name.
 bool CreateSavedAgentContainer(Profile* profile, const std::string& name);
+
+// The user's real profiles (features::kKoanRealProfiles on; none off) that
+// Settings > Agent Control lists for granting to agents, by name, with their
+// grant id (ProfileGrantId()). A profile that shares its name with a saved
+// container is left out: the name gets the container (ChooseContainer()).
+struct GrantableProfile {
+  std::string name;
+  std::string grant_id;
+};
+std::vector<GrantableProfile> GetGrantableProfiles(Profile* profile);
 
 }  // namespace koan::containers
 

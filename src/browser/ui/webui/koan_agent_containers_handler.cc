@@ -98,12 +98,17 @@ void KoanAgentContainersHandler::HandleSetGrant(const base::ListValue& args) {
   const std::optional<bool> granted = args[3].GetIfBool();
   bool ok = false;
   if (client_id && container_id && granted) {
-    // Only a saved container of this profile, and only a client the page
-    // lists (a connected one or one that already holds a grant).
+    // Only a saved container of this profile or one of the user's real
+    // profiles, and only a client the page lists (a connected one or one
+    // that already holds a grant).
     bool known_container = false;
     for (const containers::SavedContainer& saved :
          containers::GetSavedAgentContainers(&*profile_)) {
       known_container |= saved.id.id == *container_id;
+    }
+    for (const containers::GrantableProfile& real :
+         containers::GetGrantableProfiles(&*profile_)) {
+      known_container |= real.grant_id == *container_id;
     }
     std::string label;
     bool known_client = false;
@@ -139,6 +144,14 @@ base::DictValue KoanAgentContainersHandler::AgentContainers() const {
        containers::GetSavedAgentContainers(&*profile_)) {
     containers.Append(
         base::DictValue().Set("name", saved.name).Set("id", saved.id.id));
+  }
+  // The user's real profiles: granted the same way, never deleted here.
+  for (const containers::GrantableProfile& real :
+       containers::GetGrantableProfiles(&*profile_)) {
+    containers.Append(base::DictValue()
+                          .Set("name", real.name)
+                          .Set("id", real.grant_id)
+                          .Set("profile", true));
   }
   // id -> (label, connected)
   std::map<std::string, std::pair<std::string, bool>> clients;

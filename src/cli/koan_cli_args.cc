@@ -616,8 +616,8 @@ Options:
 
 Opens a background tab in the agent's Space and prints its id (4 or more
 of its first characters name it later). --task groups tabs into a task
-(koan end --task T closes them); --saved uses a saved container the user
-allowed (Koan.notGranted if not).)HELP"},
+(koan end --task T closes them); --saved uses a saved container, or one of
+the user's profiles, that the user allowed (Koan.notGranted if not).)HELP"},
       {"shell", R"HELP(koan shell [--stop-on-error]
 
 Reads commands from stdin, one a line, as a shell splits them (a leading
@@ -803,7 +803,8 @@ std::string UsageText() {
   koan tabs              the tabs this agent may see
   koan open [url] [--task T] [--saved NAME]
                          open a background tab in the agent's Space; prints
-                         its id. --saved uses a saved container you allowed
+                         its id. --saved uses a saved container or profile
+                         you allowed
   koan snapshot <tab> [--interactive] [--diff] [--scope S] [--full]
                          the page as an outline, with @refs for act;
                          --interactive: only controls, headings, messages;

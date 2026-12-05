@@ -54,7 +54,8 @@ the one the user approved.
    or by `koan open <url>` with the same `--task` (or none). Start another
    task only when the work must be kept apart: a saved container, or a
    separate job the user asked to keep apart. `--saved <name>` uses a
-   saved container the user allowed you (it keeps its own logins). If
+   saved container the user allowed you (it keeps its own logins), or one
+   of the user's profiles they allowed you (its logins, e.g. "Work"). If
    that is refused (Koan.notGranted), tell the user: only they can allow
    it, in Settings > Agent Control.
 3. Look: `koan snapshot <tab> --interactive` prints what you can act on:

@@ -21,6 +21,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
+#include "koan/browser/containers/koan_agent_processes.h"
 #include "url/gurl.h"
 
 namespace koan::containers {
@@ -189,6 +190,35 @@ bool IsAgentTab(const content::WebContents* contents) {
   return contents && (IsAgentPartition(ConfigOf(contents)) || MarkOf(contents));
 }
 
+scoped_refptr<content::SiteInstance> CreateAgentProcessSiteInstance(
+    content::BrowserContext* context) {
+  scoped_refptr<content::SiteInstance> site_instance =
+      content::SiteInstance::Create(context);
+  MarkAgentBrowsingInstance(
+      site_instance->GetBrowsingInstanceId().GetUnsafeValue());
+  return site_instance;
+}
+
+bool HasAgentProcesses(const content::WebContents* contents) {
+  return contents && IsAgentBrowsingInstance(contents->GetPrimaryMainFrame()
+                                                 ->GetSiteInstance()
+                                                 ->GetBrowsingInstanceId()
+                                                 .GetUnsafeValue());
+}
+
+bool IsAgentTabProcess(content::RenderProcessHost* process) {
+  return process && IsAgentProcessId(process->GetDeprecatedID());
+}
+
+scoped_refptr<content::SiteInstance> SiteInstanceForAgentProcessTab(
+    content::SiteInstance* source) {
+  if (!source || !IsAgentBrowsingInstance(
+                     source->GetBrowsingInstanceId().GetUnsafeValue())) {
+    return nullptr;
+  }
+  return CreateAgentProcessSiteInstance(source->GetBrowserContext());
+}
+
 bool IsAgentTabFrame(content::RenderFrameHost* frame) {
   return IsAgentFrame(frame) ||
          (frame &&
@@ -300,6 +330,9 @@ std::unique_ptr<content::WebContents> InheritAgentTab(
 
 scoped_refptr<content::SiteInstance> SiteInstanceForReplacement(
     content::WebContents* old_contents) {
+  if (HasAgentProcesses(old_contents)) {
+    return CreateAgentProcessSiteInstance(old_contents->GetBrowserContext());
+  }
   const content::StoragePartitionConfig& config = ConfigOf(old_contents);
   if (!IsContainerConfig(config)) {
     return nullptr;
@@ -330,7 +363,7 @@ void SetUserContainerCheck(UserContainerCheck check) {
 }
 
 bool AllowsPrerender(const content::WebContents& contents) {
-  return !IsContainerContents(&contents);
+  return !IsContainerContents(&contents) && !HasAgentProcesses(&contents);
 }
 
 base::FilePath AgentDownloadDirectory(const base::FilePath& download_dir) {
