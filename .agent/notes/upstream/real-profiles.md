@@ -163,18 +163,17 @@ profiles: ... (#751)". With the flag off none of it runs.
 | The launch picker | **reuse** #749's count | omitted profiles don't count, so no picker with any number of Koan profiles |
 | The Mac's Profiles menu and the Dock menu's profiles | **lock** | `HidesProfilesMenu()` is true with the flag: no `ProfileMenuController`, so neither lists a profile |
 
-Not here: a P tab's link opened in a new tab (#750: tabs of a Space in its
-profile), navigation capturing of a P tab's link into one of the host's apps
-(#750), P's extensions seeing Koan windows' tabs and `tabs.create` with no window of P (#754: upstream's "No current window" stays), session restore of P
+Not here: P's extensions seeing Koan windows' tabs, and `tabs.create` with no
+window of P (#754: upstream's "No current window" stays), session restore of P
 (#752). `FindNormalBrowser(P)` in navigation capturing (a link out of a P app's
 scope) finds no Koan window, so it opens a new one through `Browser::Create()`.
 A link's new window (`kNewWindow`) is Zen's New Blank Window while other windows
 are synced (`WillOpenWindowForNavigation()`, as upstream's path): it has no
-Spaces, so P's tab there has none either.
+Spaces, so P's tab there has none. chrome://settings opened for P is the
+host's, in P's Space, as #750 keeps it until #759.
 
 ## Not in this step
 
-Session per
-profile (#752), extensions UI (#753), migration of containers (#757), per-profile
+Session per profile (#752), extensions UI (#753), migration of containers (#757), per-profile
 settings (#759). `ForceEphemeralProfiles` doesn't apply to Koan's profiles
 (`UpdateIsEphemeralInStorage()` skips omitted entries).

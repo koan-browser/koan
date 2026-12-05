@@ -49,6 +49,7 @@
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_window_sync_hooks.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "koan/browser/ui/webui/koan_settings_url.h"
 #include "ui/base/base_window.h"
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
@@ -420,6 +421,12 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
   if (!host || host == profile) {
     return std::nullopt;
   }
+  // The tab's own profile: the profile's, but chrome://settings stays the
+  // host's whatever Space it is in (its Koan sections are the host's
+  // settings until #759), as a Space's tab of it is (#750,
+  // koan_space_containers.h).
+  Profile* const tab_profile =
+      settings::IsSettingsURL(params->url) ? host : profile;
   // A page to put in, which must be the profile's.
   if (params->contents_to_insert &&
       params->contents_to_insert->GetBrowserContext() != profile) {
@@ -445,13 +452,14 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
     return base::WeakPtr<content::NavigationHandle>();
   }
 
-  ForgetSourceOfOtherProfile(params, profile);
+  ForgetSourceOfOtherProfile(params, tab_profile);
 
   // Singleton tabs (Settings, Downloads, ...): the profile's own, if open.
   if (!fresh && !params->contents_to_insert &&
       (params->disposition == WindowOpenDisposition::kSingletonTab ||
        params->disposition == WindowOpenDisposition::kSwitchToTab)) {
-    if (tabs::TabInterface* tab = FindProfileTab(window, profile, *params)) {
+    if (tabs::TabInterface* tab =
+            FindProfileTab(window, tab_profile, *params)) {
       if (KoanWorkspaceController* spaces = SpacesOf(window);
           spaces && tab->GetGroup()) {
         spaces->SwitchTo(*tab->GetGroup());
@@ -480,7 +488,8 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
   std::optional<content::NavigationController::LoadURLParams> load;
   if (!owned) {
     content::WebContents::CreateParams create_params(
-        profile, tab_util::GetSiteInstanceForNewTab(profile, params->url));
+        tab_profile,
+        tab_util::GetSiteInstanceForNewTab(tab_profile, params->url));
     create_params.initially_hidden = !foreground;
     owned = content::WebContents::Create(create_params);
     if (!params->url.is_empty()) {
