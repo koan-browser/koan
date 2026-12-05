@@ -780,7 +780,8 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileTabsBrowserTest,
   KoanWindowSyncClient* here = KoanWindowSyncClient::ForBrowser(browser());
   here->sync()->RequestShow(here, item);
   ASSERT_TRUE(base::test::RunUntil([&] { return tab->GetContents() == page; }));
-  EXPECT_EQ("", content::EvalJs(page, "document.cookie"));
+  EXPECT_EQ(work(), ProfileOf(page));
+  EXPECT_EQ(Page(), page->GetLastCommittedURL());
 }
 
 // Off: every tab is the window's, the URL bar still navigates in place, and

@@ -182,9 +182,10 @@ void AdjustPlaceholderTabData(const tabs::TabInterface* tab,
   tabs::TabInterface* own = tabs::TabInterface::MaybeGetFromContents(contents);
   BrowserWindowInterface* window =
       own ? own->GetBrowserWindowInterface() : nullptr;
-  KoanWindowSync* sync = KoanWindowSync::ForProfile(
-      window ? window->GetProfile()
-             : Profile::FromBrowserContext(contents->GetBrowserContext()));
+  if (!window) {
+    return;
+  }
+  KoanWindowSync* sync = KoanWindowSync::ForProfile(window->GetProfile());
   content::WebContents* page =
       sync ? sync->LivePage(ItemIdOf(contents)) : nullptr;
   tabs::TabInterface* page_tab =
