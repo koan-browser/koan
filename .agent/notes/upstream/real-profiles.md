@@ -513,6 +513,8 @@ tab's profile, PR #791; nothing else stored).
 | `HistoryBackend::AddPage()` in a `HistoryDBTask` | **reuse** | keeps time, transition, title and the app_id tag; the profile's in-memory index and visited links follow its notices |
 | Per-partition zoom levels (`partition.per_host_zoom_levels.<hash>`) | **not moved** | keyed by the partition path's hash in the host's prefs; a container's zoom levels start over |
 | An extension's `localStorage`, its DNR dynamic rules | **not moved** | as #645: one LevelDB for every origin; per extension folders the importer doesn't copy either |
+| A container tab's session storage | **not kept** (as before) | its `Session Storage` folder moves, but the session records the namespace of the tab's default partition (`GetDefaultSessionStorageNamespace()`), not its container's, so a container tab never got its session storage back after a restart; the migrated tab doesn't either. Found by the browser test (a Default tab's comes back) |
+| Where the cookie jar is | **reuse** | `Network/Cookies`, or `Cookies` at the folder's root where the network data migration hasn't run (seen in the Flatpak): the same layout in a partition and a profile, whichever it is |
 
 **Rollback (manual, flag off).** Nothing moves back by itself. With Koan
 closed, for each `"<container>": "Profile N"` in Local State's

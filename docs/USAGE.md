@@ -903,8 +903,8 @@ belongs to a Space, and new tabs open in the active one.
   (Your extensions off: Work's extensions don't run in them at all). **Moving today's profiles over (#757):** the first start with
   the flag on turns each profile you made before (a container) into a real
   profile with the same name and colour, before any window opens: its
-  cookies, logins to sites and site data (Local Storage, IndexedDB, session
-  storage, service workers, caches) move into the new profile's folder, its
+  cookies, logins to sites and site data (Local Storage, IndexedDB, service
+  workers, caches) move into the new profile's folder, its
   history moves there (and leaves Default's at the next start), the extensions that were on in
   it are installed there with their settings (those it had off are not),
   and it gets a copy of Default's passwords, addresses and cards and

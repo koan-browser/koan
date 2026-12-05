@@ -178,8 +178,8 @@ std::string StoredFor(std::string_view who) {
   return base::StrCat({who, "|", who, "|", who, "|", who, "|1"});
 }
 
-// The same without the session storage, which a later restart doesn't keep
-// (the PR's notes).
+// The same without the session storage, which a container tab never kept
+// across a restart (the PR's notes).
 std::string Persistent(std::string_view stored) {
   std::vector<std::string> parts = base::SplitString(
       stored, "|", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
@@ -626,10 +626,14 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
   EXPECT_EQ(work, ProfileOf(SiteTab("essential")));
   EXPECT_EQ(play, ProfileOf(SiteTab("play")));
   EXPECT_EQ(host(), ProfileOf(SiteTab("default")));
-  EXPECT_EQ(StoredFor("work"), ReadSite("work"));
-  EXPECT_EQ(StoredFor("play"), ReadSite("play"));
+  // (A container tab's session storage never came back after a restart:
+  // the session records the namespace of the tab's default partition, not
+  // its container's, so there is none to move. Default's tab keeps its.)
+  EXPECT_EQ(Persistent(StoredFor("work")), Persistent(ReadSite("work")));
+  EXPECT_EQ(Persistent(StoredFor("play")), Persistent(ReadSite("play")));
   EXPECT_EQ(StoredFor("default"), ReadSite("default"));
-  EXPECT_EQ(StoredFor("essential"), ReadSite("essential"));
+  EXPECT_EQ(Persistent(StoredFor("essential")),
+            Persistent(ReadSite("essential")));
   // Its session data names its profile, no container.
   EXPECT_EQ(kWorkDir,
             GetTabSessionData(SiteTab("work"), kTabProfileSessionKey));
