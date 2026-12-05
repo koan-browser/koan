@@ -166,8 +166,10 @@ bool IsListedProfilePath(const PrefService& local_state,
 
 bool IsHostedProfilePath(const PrefService& local_state,
                          const base::FilePath& path) {
-  return features::IsRealProfilesEnabled() &&
-         IsListedProfilePath(local_state, path);
+  // The list first: with none listed, no feature is looked up (some callers
+  // may run early in startup).
+  return IsListedProfilePath(local_state, path) &&
+         features::IsRealProfilesEnabled();
 }
 
 std::string ListedSpaceProfile(const base::ListValue& list,

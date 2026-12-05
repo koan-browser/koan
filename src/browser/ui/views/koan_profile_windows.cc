@@ -343,9 +343,11 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
     window = browser;
   } else if (IsHosted(browser->GetProfile())) {
     // One of the profile's popup or app windows: a tab it can't hold.
+    const WindowFeatureController* features =
+        WindowFeatureController::From(browser);
     if (params->disposition == WindowOpenDisposition::kCurrentTab ||
-        (!new_window &&
-         WindowFeatureController::From(browser)->CanSupportWindowFeature(
+        (!new_window && features &&
+         features->CanSupportWindowFeature(
              WindowFeatureController::WindowFeature::kFeatureTabStrip))) {
       return std::nullopt;
     }
