@@ -365,6 +365,8 @@ void KoanSpaceRouting::OnTabInserted(tabs::TabInterface* tab,
   content::NavigationEntry* pending = navigation.GetPendingEntry();
   const GURL url = pending ? pending->GetURL() : contents->GetVisibleURL();
   if (url.SchemeIsHTTPOrHTTPS()) {
+    // (Not repaired in the Space it passes through, #756.)
+    SetAwaitingSpace(contents, true);
     // Not from inside the tab strip's notification.
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
@@ -390,6 +392,7 @@ void KoanSpaceRouting::OnFirstNavigation(content::WebContents* contents,
   if (tabs::TabInterface* tab =
           tabs::TabInterface::MaybeGetFromContents(contents);
       tab && url.SchemeIsHTTPOrHTTPS()) {
+    SetAwaitingSpace(contents, true);
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
         base::BindOnce(&KoanSpaceRouting::RouteTab, weak_factory_.GetWeakPtr(),
@@ -441,6 +444,9 @@ void KoanSpaceRouting::RouteTab(tabs::TabHandle handle,
                                 bool confirmed) {
   tabs::TabInterface* tab = handle.Get();
   TabStripModel* model = controller_->tab_strip_model();
+  if (tab) {
+    SetAwaitingSpace(tab->GetContents(), false);
+  }
   if (destroying_ || !tab || tab->IsPinned() || IsPinnedInSpace(tab)) {
     return;
   }

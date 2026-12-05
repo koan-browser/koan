@@ -166,6 +166,15 @@ tabs::TabInterface* ReopenInSpaceProfile(tabs::TabInterface* tab,
 // tab's it replaced, so it is no new page for Space routing.
 bool WasReopenedInSpace(content::WebContents* contents);
 
+// A tab that is about to go to another Space by itself: a new tab a route
+// sends on (KoanSpaceRouting), or a tab of a real profile that #775's
+// placement puts in a Space of its profile once its window has its Spaces
+// (koan_profile_windows.cc). KoanWorkspaceController::
+// MatchTabsToSpaceProfiles() leaves it alone until then, or it would reopen
+// it in the Space it only passes through (#756).
+void SetAwaitingSpace(content::WebContents* contents, bool awaiting);
+bool IsAwaitingSpace(content::WebContents* contents);
+
 }  // namespace koan
 
 #endif  // KOAN_BROWSER_UI_VIEWS_KOAN_SPACE_CONTAINERS_H_

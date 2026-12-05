@@ -2620,8 +2620,10 @@ void KoanWorkspaceController::MatchTabsToSpaceProfiles() {
   for (tabs::TabInterface* tab : *model) {
     const std::optional<tab_groups::TabGroupId> group = tab->GetGroup();
     const auto found = group ? containers.find(*group) : containers.end();
-    // (The empty tab: MatchEmptyTabsToSpaceContainers().)
-    if (found == containers.end() || IsEmptyTab(tab)) {
+    // (The empty tab: MatchEmptyTabsToSpaceContainers(). A tab a route or
+    // #775's placement is about to take to another Space: once it is there.)
+    if (found == containers.end() || IsEmptyTab(tab) ||
+        koan::IsAwaitingSpace(tab->GetContents())) {
       continue;
     }
     if (koan::MustReopenInSpaceProfile(tab, found->second)) {

@@ -110,6 +110,20 @@ class ReopenedInSpace : public content::WebContentsUserData<ReopenedInSpace> {
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(ReopenedInSpace);
 
+// SetAwaitingSpace()'s mark.
+class AwaitingSpace : public content::WebContentsUserData<AwaitingSpace> {
+ public:
+  ~AwaitingSpace() override = default;
+
+ private:
+  friend WebContentsUserData;
+  explicit AwaitingSpace(content::WebContents* contents)
+      : WebContentsUserData(*contents) {}
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+};
+
+WEB_CONTENTS_USER_DATA_KEY_IMPL(AwaitingSpace);
+
 // Whether `navigation` has committed a page (or has restored ones): not
 // only the initial blank entry a new tab starts with.
 bool HasPages(content::NavigationController& navigation) {
@@ -788,6 +802,21 @@ tabs::TabInterface* ReopenInSpaceProfile(tabs::TabInterface* tab,
 
 bool WasReopenedInSpace(content::WebContents* contents) {
   return contents && ReopenedInSpace::FromWebContents(contents);
+}
+
+void SetAwaitingSpace(content::WebContents* contents, bool awaiting) {
+  if (!contents) {
+    return;
+  }
+  if (awaiting) {
+    AwaitingSpace::CreateForWebContents(contents);
+  } else {
+    contents->RemoveUserData(AwaitingSpace::UserDataKey());
+  }
+}
+
+bool IsAwaitingSpace(content::WebContents* contents) {
+  return contents && AwaitingSpace::FromWebContents(contents);
 }
 
 }  // namespace koan

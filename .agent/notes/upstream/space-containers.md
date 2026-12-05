@@ -750,6 +750,10 @@ Date: 2026-12-05. Tracker #742; audit rows in `profiles-arc-audit.md` ("#756").
   first, so window sync doesn't take its delete for a close. `ReopenTabInSpaceProfile()` returns the
   tab in the old one's place; callers that hold tabs (Move To, routing, the Space's last active tab)
   use it. Routing skips a reopened tab (`WasReopenedInSpace()`).
+- **Not a tab on its way** (`SetAwaitingSpace()`): a new tab a route sends on, or a tab of a real
+  profile that #775's placement (`PlaceTabSoon()`: windows.create, Open in Koan, a new window) puts in
+  a Space of its profile once the window has its Spaces, is left alone by the repair until then.
+  Without it, CI showed the repair reopening such tabs in the Space they only passed through.
 - **Set Profile with real profiles** (`SetSpaceProfile()`) reopens the Space's tabs now (kReopen);
   deleting a profile passes kKeep (its tabs close next).
 
