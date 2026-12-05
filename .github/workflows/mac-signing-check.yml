@@ -7,7 +7,10 @@
 #   the mounted .dmg must verify (codesign --verify --deep --strict) and
 #   carry the certificate in its designated requirement; then the update
 #   manifest (scripts/ci/update_manifest.py make and verify) with an ed25519
-#   key made in the job. No secrets.
+#   key made in the job. Then the same as a develop nightly is signed
+#   (macos.yml's sign job, #763): a dummy app with this commit's nightly
+#   version, packed with KOAN_NIGHTLY, and a nightly-channel manifest that
+#   must not verify as a release one. No secrets.
 # - real (workflow_dispatch with real=true, from develop or a v* tag, which
 #   the "release" environment allows; the owner approves the job): the same
 #   with the real certificate (its SHA-1 must be scripts/ci/
@@ -23,6 +26,8 @@ on:
       - scripts/ci/mac_package.sh
       - scripts/ci/mac_signing_check.sh
       - scripts/ci/update_manifest.py
+      - src/version/koan_version.py
+      - .github/workflows/macos.yml
       - src/browser/updates/koan_update_public_key.txt
       - .github/workflows/release.yml
       - .github/workflows/mac-signing-check.yml
@@ -99,6 +104,53 @@ jobs:
             --manifest "$dist/koan-update.json" --file "$dist/$dmg" \
             --platform mac-arm64 --public-key-file "$RUNNER_TEMP/update-key.pub"
           rm -f "$RUNNER_TEMP/update-key.pem"
+
+      # Last: KOAN_CI_NIGHTLY leaves .cache/ci-nightly behind (mac_env.sh),
+      # which would make any later packaging a nightly's.
+      - name: Sign a dummy nightly and make its nightly manifest
+        env:
+          KOAN_CI_NIGHTLY: "1"
+          KOAN_SHA: ${{ github.sha }}
+          IDENTITY: ${{ steps.signing.outputs.identity }}
+          KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+        run: |
+          openssl=/opt/homebrew/opt/openssl@3/bin/openssl
+          [[ -x $openssl ]] || openssl=openssl
+          dist="$RUNNER_TEMP/nightly-dist"
+          app="$(KOAN_NIGHTLY=1 scripts/ci/mac_signing_check.sh dummy-app "$RUNNER_TEMP/nightly-dummy" |
+            sed -n 's/^app=//p')"
+          version="$(python3 -I src/version/koan_version.py show full --nightly)"
+          KOAN_PACKAGE_APP="$app" KOAN_CODESIGN_IDENTITY="$IDENTITY" \
+            KOAN_CODESIGN_KEYCHAIN="$KEYCHAIN" scripts/ci/mac_package.sh "$dist"
+          dmgs=("$dist"/*.dmg)
+          dmg="$(basename "${dmgs[0]}")"
+          [[ $dmg == "Koan-$(tr -d '[:space:]' < VERSION)-${KOAN_SHA:0:7}-arm64.dmg" ]] || {
+            echo "the nightly's disk image is $dmg" >&2
+            exit 1
+          }
+          scripts/ci/mac_signing_check.sh check-image "$dist/$dmg" "$IDENTITY"
+          (umask 077 && "$openssl" genpkey -algorithm ed25519 -out "$RUNNER_TEMP/update-key.pem")
+          "$openssl" pkey -in "$RUNNER_TEMP/update-key.pem" -pubout -outform DER |
+            tail -c 32 | base64 > "$RUNNER_TEMP/update-key.pub"
+          python3 -I scripts/ci/update_manifest.py make --channel nightly \
+            --platform mac-arm64 --file "$dist/$dmg" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/nightly/$dmg" \
+            --version "$version" --chromium "$(sed -n 1p CHROMIUM_VERSION)" \
+            --notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/nightly" \
+            --key-file "$RUNNER_TEMP/update-key.pem" --output "$dist/koan-update.json"
+          rm -f "$RUNNER_TEMP/update-key.pem"
+          python3 -I scripts/ci/update_manifest.py verify --channel nightly \
+            --manifest "$dist/koan-update.json" --file "$dist/$dmg" \
+            --platform mac-arm64 --public-key-file "$RUNNER_TEMP/update-key.pub"
+          python3 -I scripts/ci/update_manifest.py check-nightly \
+            --manifest "$dist/koan-update.json" --repo "$GITHUB_REPOSITORY" \
+            --tag nightly --platform mac-arm64 --version "$version"
+          if python3 -I scripts/ci/update_manifest.py verify \
+              --manifest "$dist/koan-update.json" --file "$dist/$dmg" \
+              --platform mac-arm64 --public-key-file "$RUNNER_TEMP/update-key.pub"; then
+            echo "a nightly manifest verified as a release one" >&2
+            exit 1
+          fi
 
       - name: Remove the keychain
         if: always()

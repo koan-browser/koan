@@ -103,6 +103,9 @@ jobs:
           # Test-only update hooks for a run whose build is never published
           # (scripts/ci/linux_env.sh; scripts/tests/test_update_test_hooks.py).
           KOAN_CI_UPDATE_TEST_HOOKS: ${{ (!inputs.keep_base && !inputs.release) && '1' || '0' }}
+          # A develop nightly's version (koan_nightly): a run kept as a base
+          # that isn't a release is a develop nightly (macos.yml, linux.yml).
+          KOAN_CI_NIGHTLY: ${{ (inputs.keep_base && !inputs.release) && '1' || '0' }}
           KOAN_BASE_RUN: ${{ steps.base.outputs.base_run }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -7,8 +7,10 @@
 # dummy-app: makes <dest dir>/Koan.app, a copy of /usr/bin/true with an
 #   Info.plist that carries the version VERSION wants, so mac_package.sh
 #   (KOAN_PACKAGE_APP) passes its version check on it, and a nested
-#   "Koan Framework.framework" like the real app's. Prints app=<path> (and
-#   writes it to $GITHUB_OUTPUT when set).
+#   "Koan Framework.framework" like the real app's. With KOAN_NIGHTLY=1 the
+#   version is this commit's nightly version (koan_version.py --nightly), as
+#   a develop nightly's. Prints app=<path> (and writes it to $GITHUB_OUTPUT
+#   when set).
 # check-image: mounts the .dmg read-only and runs the checks users' Macs
 #   would: codesign --verify --deep --strict on the app in it. With a
 #   SHA-1 it also requires the app, nested code included, to be signed by
@@ -23,7 +25,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 dummy_app() {
-  local dest="${1:?usage: $0 dummy-app <dest dir>}" app plist chromium
+  local dest="${1:?usage: $0 dummy-app <dest dir>}" app plist chromium nightly=()
+  [[ ${KOAN_NIGHTLY:-0} != 1 ]] || nightly=(--nightly)
   app="$dest/Koan.app"
   plist="$app/Contents/Info.plist"
   chromium="$(sed -n 1p "$ROOT/CHROMIUM_VERSION")"
@@ -34,7 +37,7 @@ dummy_app() {
   plutil -insert CFBundleIdentifier -string dev.koan.Koan.ci-check "$plist"
   plutil -insert CFBundlePackageType -string APPL "$plist"
   plutil -insert KoanVersion -string \
-    "$(python3 -I "$ROOT/src/version/koan_version.py" show full)" "$plist"
+    "$(python3 -I "$ROOT/src/version/koan_version.py" show full "${nightly[@]}")" "$plist"
   plutil -insert CFBundleShortVersionString -string \
     "$(python3 -I "$ROOT/src/version/koan_version.py" show short)" "$plist"
   plutil -insert CFBundleVersion -string \

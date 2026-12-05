@@ -27,6 +27,20 @@ From it this module derives (docs/RELEASING.md, "Versions"):
   commit     the Koan commit the build came from (git, else KOAN_SHA),
              which --version prints next to the version
 
+A develop nightly (--nightly after the command; the koan_nightly GN arg, which CI sets only for
+the nightlies, scripts/build.sh) carries a version of its own instead of
+VERSION, so that every nightly is newer than the one before it and sorts
+between the releases around it (nightly()):
+
+  X.Y.Z-<stage>.<N-1>.nightly.<YYYYMMDDhhmmss>   for VERSION X.Y.Z-<stage>.N
+  X.Y.Z-rc.99.nightly.<YYYYMMDDhhmmss>           for VERSION X.Y.Z
+
+with the commit's UTC committer time. VERSION on develop is the next release
+(docs/RELEASING.md), so a nightly comes after the release before VERSION and
+before VERSION itself, in SemVer order: 0.0.4-alpha.1 < 0.0.4-alpha.1.
+nightly.20261205012300 < 0.0.4-alpha.1.nightly.20261206013000 < 0.0.4-alpha.2.
+Its label is 'Nightly'; short and the counter stay VERSION's.
+
 Used by the build (//koan/version: the C++ header and the app's Info.plist),
 by scripts/ci/mac_package.sh and by the release workflow
 (scripts/ci/release_info.py). Keep it Python 3.9 compatible: that is macOS's
@@ -41,6 +55,7 @@ import plistlib
 import re
 import subprocess
 import sys
+import time
 
 # src/version/koan_version.py -> the repository root. realpath, since the
 # build runs it through chromium/src/koan, a link to src/.
@@ -55,6 +70,11 @@ _LIMIT = 99
 
 _SEMVER = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
                      r'(?:-(alpha|beta|rc)\.([1-9][0-9]*))?$')
+# What nightly() makes: the pre-release's N is 0-99, and the stamp has 14
+# digits (no leading zero: it starts with the year).
+_NIGHTLY = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+                      r'-(alpha|beta|rc)\.(0|[1-9][0-9]?)\.nightly\.'
+                      r'([1-9][0-9]{13})$')
 _CHROMIUM = re.compile(r'^([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)$')
 
 Version = collections.namedtuple('Version',
@@ -81,6 +101,44 @@ def parse(text):
   return Version(major, minor, patch, stage, number, text)
 
 
+def nightly(version, timestamp):
+  """The Version of a nightly built toward `version` from a commit made at
+  `timestamp` (seconds since the epoch, UTC): see the module's docstring.
+
+  Its text sorts after every release before `version` and before `version`
+  itself; of two nightlies, the later commit's (or the higher VERSION's) is
+  the newer. Only the text changes: short() and counter() stay `version`'s,
+  and label() says 'Nightly'.
+  """
+  if is_nightly(version):
+    raise ValueError('%r is a nightly already' % version.text)
+  stamp = time.strftime('%Y%m%d%H%M%S', time.gmtime(int(timestamp)))
+  if not re.match(r'^[1-9][0-9]{13}$', stamp):
+    raise ValueError('%r is not a time a nightly can carry' % (timestamp,))
+  if version.stage:
+    pre = '%s.%d' % (version.stage, version.number - 1)
+  else:
+    # After every release candidate (N stays below 100), before the release.
+    pre = 'rc.%d' % _LIMIT
+  return version._replace(text='%s-%s.nightly.%s' % (short(version), pre,
+                                                      stamp))
+
+
+def is_nightly(version):
+  return bool(_NIGHTLY.match(version.text))
+
+
+def parse_nightly(text):
+  """Checks that `text` is a nightly's version, as nightly() makes them;
+  ValueError if it isn't. Returns the text."""
+  if not isinstance(text, str) or not _NIGHTLY.match(text):
+    raise ValueError(
+        '%r is not a Koan nightly version: X.Y.Z-<alpha|beta|rc>.<N>.nightly.'
+        '<YYYYMMDDhhmmss> (e.g. 0.0.4-alpha.1.nightly.20261205012300)' %
+        (text,))
+  return text
+
+
 def read(path=VERSION_FILE):
   with open(path) as f:
     return parse(f.read())
@@ -91,6 +149,8 @@ def short(version):
 
 
 def label(version):
+  if is_nightly(version):
+    return 'Nightly'
   if not version.stage:
     return ''
   name = _LABELS[version.stage]
@@ -176,6 +236,22 @@ def commit():
   return 'unknown'
 
 
+def commit_time():
+  """The UTC committer time (seconds since the epoch) of the commit being
+  built: HEAD's, else $KOAN_COMMIT_TIME; ValueError if neither is there.
+
+  CI's build jobs check out KOAN_SHA (.git included, one commit deep), so
+  git has it there.
+  """
+  for text in (_git('log', '-1', '--format=%ct', 'HEAD'),
+               os.environ.get('KOAN_COMMIT_TIME', '')):
+    text = text.strip()
+    if re.match(r'^[1-9][0-9]*$', text):
+      return int(text)
+  raise ValueError('no commit time for a nightly: no git HEAD and no '
+                   'KOAN_COMMIT_TIME')
+
+
 def commit_inputs():
   """git's files that change when HEAD moves, for the header's depfile.
 
@@ -236,16 +312,21 @@ def main(argv):
   parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
   parser.add_argument('--version-file', default=str(VERSION_FILE))
   sub = parser.add_subparsers(dest='command', required=True)
-  p = sub.add_parser('header', help='write koan_version_values.h')
+  common = argparse.ArgumentParser(add_help=False)
+  common.add_argument('--nightly', action='store_true',
+                      help="a nightly's version (the koan_nightly GN arg)")
+  p = sub.add_parser('header', parents=[common],
+                     help='write koan_version_values.h')
   p.add_argument('--output', required=True)
   p.add_argument('--depfile', required=True)
-  p = sub.add_parser('plist', help="put Koan's version into an Info.plist")
+  p = sub.add_parser('plist', parents=[common],
+                     help="put Koan's version into an Info.plist")
   p.add_argument('--input', required=True)
   p.add_argument('--output', required=True)
   p.add_argument('--depfile', required=True)
   p.add_argument('--chromium-version-file', required=True,
                  help='chrome/VERSION')
-  p = sub.add_parser('show', help='print one derived value')
+  p = sub.add_parser('show', parents=[common], help='print one derived value')
   p.add_argument('what', choices=('full', 'short', 'label', 'counter',
                                   'bundle', 'title', 'commit'))
   p.add_argument('--chromium', help="Chromium's version, for bundle and title")
@@ -253,6 +334,8 @@ def main(argv):
 
   try:
     version = read(args.version_file)
+    if args.nightly:
+      version = nightly(version, commit_time())
   except (OSError, ValueError) as e:
     print('koan_version.py: %s' % e, file=sys.stderr)
     return 1
@@ -277,7 +360,9 @@ def main(argv):
     tweak_plist(plist, version, chromium)
     with open(args.output, 'wb') as f:
       plistlib.dump(plist, f, fmt=plistlib.FMT_XML)
-    _write_depfile(args.depfile, args.output, [args.version_file])
+    # A nightly's KoanVersion changes with the commit.
+    _write_depfile(args.depfile, args.output, [args.version_file] +
+                   (commit_inputs() if args.nightly else []))
   else:
     chromium = parse_chromium(args.chromium) if args.chromium else None
     if args.what in ('bundle', 'title') and not chromium:

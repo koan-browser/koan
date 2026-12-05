@@ -2,9 +2,11 @@
 # Copyright 2026 The Koan Authors
 # Use of this source code is governed by the MIT license that can be
 # found in the LICENSE file.
-"""Tests for scripts/ci/update_manifest.py, with throwaway Ed25519 keys."""
+"""Tests for scripts/ci/update_manifest.py, with throwaway Ed25519 keys, and
+for the nightly channel's versions (src/version/koan_version.py)."""
 
 import base64
+import calendar
 import contextlib
 import hashlib
 import io
@@ -13,10 +15,13 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts' / 'ci'))
+sys.path.insert(0, str(ROOT / 'src' / 'version'))
+import koan_version  # noqa: E402
 import update_manifest  # noqa: E402
 
 PUBLIC_KEY_FILE = ROOT / 'src' / 'browser' / 'updates' / (
@@ -533,6 +538,336 @@ class CheckReleaseTest(unittest.TestCase):
                   '--version', VERSION, '--repo', REPO, '--tag', TAG,
                   '--platform', 'mac-arm64', '--platform', 'linux-x86_64']),
         1)
+
+
+# The nightly channel (#763): its messages, versions and manifests.
+NIGHTLY_VERSION = '0.0.4-alpha.1.nightly.20261205012300'
+NIGHTLY_URL = 'https://github.com/koan-browser/koan/releases/download/nightly/'
+NIGHTLY_NOTES = 'https://github.com/koan-browser/koan/releases/tag/nightly'
+NIGHTLY_DMG = 'Koan-0.0.4-alpha.2-1a2b3c4-arm64.dmg'
+
+
+class NightlyMessageTest(unittest.TestCase):
+
+  def test_fixed_vectors(self):
+    self.assertEqual(
+        update_manifest.message('mac-arm64', NIGHTLY_VERSION, 'ab' * 32, 7,
+                                'nightly'),
+        b'koan-update-nightly-v1\nmac-arm64\n' + NIGHTLY_VERSION.encode() +
+        b'\n' + b'ab' * 32 + b'\n7\n')
+    self.assertEqual(
+        update_manifest.flatpak_message('linux-x86_64', NIGHTLY_VERSION,
+                                        'cd' * 32, 'nightly'),
+        b'koan-update-flatpak-nightly-v1\nlinux-x86_64\n' +
+        NIGHTLY_VERSION.encode() + b'\n' + b'cd' * 32 + b'\n')
+
+  def test_the_first_line_names_the_channel(self):
+    # No message of one kind or channel is a message of another: the four
+    # first lines differ, and each ends in a newline.
+    first_lines = [
+        update_manifest.message('mac-arm64', VERSION, 'ab' * 32, 7),
+        update_manifest.message('mac-arm64', NIGHTLY_VERSION, 'ab' * 32, 7,
+                                'nightly'),
+        update_manifest.flatpak_message('linux-x86_64', VERSION, 'cd' * 32),
+        update_manifest.flatpak_message('linux-x86_64', NIGHTLY_VERSION,
+                                        'cd' * 32, 'nightly'),
+    ]
+    self.assertEqual(len({m.split(b'\n')[0] for m in first_lines}), 4)
+    self.assertEqual(update_manifest.MESSAGE_PREFIX, 'koan-update-v1\n')
+    self.assertEqual(update_manifest.FLATPAK_MESSAGE_PREFIX,
+                     'koan-update-flatpak-v1\n')
+
+  def test_each_channel_takes_only_its_versions(self):
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.message('mac-arm64', NIGHTLY_VERSION, 'ab' * 32, 7)
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.message('mac-arm64', VERSION, 'ab' * 32, 7, 'nightly')
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.message('mac-arm64', VERSION, 'ab' * 32, 7, 'beta')
+    for bad in ('0.0.4-alpha.1.nightly.2026120501230',
+                '0.0.4-alpha.1.nightly.020261205012300',
+                '0.0.4-alpha.100.nightly.20261205012300',
+                '0.0.4-dev.1.nightly.20261205012300',
+                '0.0.4-nightly.20261205012300',
+                '0.0.4-alpha.1.nightly.20261205012300+x',
+                ' ' + NIGHTLY_VERSION):
+      with self.assertRaises(update_manifest.ManifestError, msg=bad):
+        update_manifest.check_version(bad, 'nightly')
+
+  def test_cli_prints_the_nightly_bytes(self):
+    result = subprocess.run([
+        sys.executable, '-I',
+        str(ROOT / 'scripts' / 'ci' / 'update_manifest.py'), 'message',
+        '--channel', 'nightly', '--platform', 'linux-x86_64', '--version',
+        NIGHTLY_VERSION, '--flatpak-commit', '1' * 64
+    ], capture_output=True)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(
+        result.stdout, b'koan-update-flatpak-nightly-v1\nlinux-x86_64\n' +
+        NIGHTLY_VERSION.encode() + b'\n' + b'1' * 64 + b'\n')
+
+
+class NightlyVersionTest(unittest.TestCase):
+  """src/version/koan_version.py's nightly(), against the app's order."""
+
+  def nightly(self, version, stamp):
+    return koan_version.nightly(
+        koan_version.parse(version),
+        calendar.timegm(time.strptime(stamp, '%Y%m%d%H%M%S'))).text
+
+  def test_examples(self):
+    for version, nightly in (
+        ('0.0.4-alpha.2', '0.0.4-alpha.1.nightly.20261205012300'),
+        ('0.0.4-alpha.1', '0.0.4-alpha.0.nightly.20261205012300'),
+        ('0.0.4-beta.1', '0.0.4-beta.0.nightly.20261205012300'),
+        ('0.0.4-rc.3', '0.0.4-rc.2.nightly.20261205012300'),
+        ('0.0.4', '0.0.4-rc.99.nightly.20261205012300'),
+        ('1.2.3-alpha.10', '1.2.3-alpha.9.nightly.20261205012300')):
+      self.assertEqual(self.nightly(version, '20261205012300'), nightly)
+      self.assertEqual(koan_version.parse_nightly(nightly), nightly)
+      self.assertEqual(update_manifest.check_version(nightly, 'nightly'),
+                       nightly)
+
+  def test_the_rest_stays_versions(self):
+    for text in ('0.0.4-alpha.2', '0.0.4'):
+      version = koan_version.parse(text)
+      night = koan_version.nightly(version, 1796432580)
+      self.assertEqual(koan_version.short(night), koan_version.short(version))
+      self.assertEqual(koan_version.counter(night),
+                       koan_version.counter(version))
+      self.assertEqual(koan_version.label(night), 'Nightly')
+      with self.assertRaises(ValueError):
+        koan_version.nightly(night, 1796432580)
+      with self.assertRaises(ValueError):
+        koan_version.parse(night.text)
+
+  def test_orders_between_the_releases_around_it(self):
+    # As the app compares versions (koan_update_logic.cc, CompareVersions).
+    ordered = [
+        '0.0.3',
+        self.nightly('0.0.4-alpha.1', '20261201000000'),
+        '0.0.4-alpha.1',
+        self.nightly('0.0.4-alpha.2', '20261205012300'),
+        self.nightly('0.0.4-alpha.2', '20261206013000'),
+        '0.0.4-alpha.2',
+        self.nightly('0.0.4-alpha.3', '20261207000000'),
+        self.nightly('0.0.4-beta.1', '20261208000000'),
+        '0.0.4-beta.1',
+        self.nightly('0.0.4-rc.1', '20261209000000'),
+        '0.0.4-rc.1',
+        self.nightly('0.0.4-rc.2', '20261210000000'),
+        '0.0.4-rc.2',
+        self.nightly('0.0.4', '20261211000000'),
+        '0.0.4',
+        self.nightly('0.0.5-alpha.1', '20261212000000'),
+        '0.0.5-alpha.1',
+        self.nightly('0.1.0', '20261213000000'),
+        '0.1.0',
+    ]
+    self.assertEqual(sorted(ordered, key=update_manifest.semver_key), ordered)
+    for a, b in zip(ordered, ordered[1:]):
+      self.assertTrue(update_manifest.is_newer(b, a), (b, a))
+      self.assertFalse(update_manifest.is_newer(a, b), (a, b))
+
+  def test_a_later_commit_of_a_higher_version_is_always_newer(self):
+    # VERSION only goes up on develop; the commit time with it.
+    versions = ['0.0.4-alpha.1', '0.0.4-alpha.2', '0.0.4-beta.1',
+                '0.0.4-rc.1', '0.0.4-rc.99', '0.0.4', '0.0.5-alpha.1']
+    stamps = ['20261201000000', '20261201000001', '20261231235959']
+    nightlies = [self.nightly(v, s) for v in versions for s in stamps]
+    self.assertEqual(sorted(nightlies, key=update_manifest.semver_key),
+                     nightlies)
+
+  def test_semver_key_takes_what_the_app_takes(self):
+    for good in ('0.0.3', '1.0.0+build.5', '0.0.3-alpha.1', NIGHTLY_VERSION):
+      update_manifest.semver_key(good)
+    for bad in ('0.0', 'v0.0.3', '0.0.03', '0.0.3-', '0.0.3-alpha.01',
+                '0.0.3+', '0.0.3-a..b', None):
+      with self.assertRaises(update_manifest.ManifestError, msg=bad):
+        update_manifest.semver_key(bad)
+    self.assertFalse(update_manifest.is_newer('1.0.0+a', '1.0.0+b'))
+
+  def test_newer_through_the_cli(self):
+    self.assertEqual(run_main(['newer', '--version', '0.0.4-alpha.2',
+                               '--than', NIGHTLY_VERSION]), 0)
+    self.assertEqual(run_main(['newer', '--version', NIGHTLY_VERSION,
+                               '--than', NIGHTLY_VERSION]), 1)
+    self.assertEqual(run_main(['newer', '--version', 'x', '--than', '1.0.0']),
+                     2)
+
+  def test_the_build_uses_the_commit_time(self):
+    result = subprocess.run([
+        sys.executable, '-I',
+        str(ROOT / 'src' / 'version' / 'koan_version.py'), 'show', 'full',
+        '--nightly'
+    ], capture_output=True, text=True)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(
+        result.stdout.strip(),
+        koan_version.nightly(koan_version.read(),
+                             koan_version.commit_time()).text)
+
+
+class NightlyManifestTest(unittest.TestCase):
+  """Throwaway keys and a file, as ManifestTest has them."""
+
+  @classmethod
+  def setUpClass(cls):
+    ManifestTest.setUpClass.__func__(cls)
+
+  @classmethod
+  def tearDownClass(cls):
+    ManifestTest.tearDownClass.__func__(cls)
+
+  setUp = ManifestTest.setUp
+  load = ManifestTest.load
+  save = ManifestTest.save
+
+  def make(self, platform='mac-arm64', file=None, version=NIGHTLY_VERSION,
+           flatpak_commit=None, channel='nightly', expect=0):
+    file = file or self.dmg
+    args = [
+        'make', '--channel', channel, '--platform', platform, '--file',
+        str(file), '--url', NIGHTLY_URL + file.name, '--version', version,
+        '--chromium', CHROMIUM, '--notes-url', NIGHTLY_NOTES, '--key-file',
+        str(self.key), '--output', str(self.manifest)
+    ]
+    if flatpak_commit is not None:
+      args += ['--flatpak-commit', flatpak_commit]
+    self.assertEqual(run_main(args), expect)
+
+  def verify(self, channel='nightly', file=None, platform='mac-arm64',
+             public=None, commit=None):
+    update_manifest.verify(self.manifest, file or self.dmg, platform,
+                           public or self.public, commit, channel)
+
+  def test_round_trip(self):
+    self.make()
+    manifest = self.load()
+    self.assertEqual(manifest['channel'], 'nightly')
+    self.assertEqual(manifest['schema'], 1)
+    self.assertEqual(manifest['version'], NIGHTLY_VERSION)
+    self.assertEqual(sorted(manifest), ['channel', 'chromium', 'notes_url',
+                                        'platforms', 'schema', 'version'])
+    item = manifest['platforms']['mac-arm64']
+    self.assertTrue(
+        update_manifest.signature_is_valid(
+            self.public,
+            update_manifest.message('mac-arm64', NIGHTLY_VERSION,
+                                    item['sha256'], item['size'], 'nightly'),
+            base64.b64decode(item['signature'])))
+    self.verify()
+
+  def test_a_release_manifest_has_no_channel(self):
+    self.make(version=VERSION, channel='release')
+    self.assertNotIn('channel', self.load())
+    self.verify(channel='release')
+    with self.assertRaises(update_manifest.ManifestError):
+      self.verify()
+
+  def test_never_verifies_as_a_release_even_with_the_same_key(self):
+    # The keys mixed up: the nightly's signed with what a release-channel
+    # app trusts. Neither the channel field nor the signature passes.
+    self.make()
+    with self.assertRaises(update_manifest.ManifestError):
+      self.verify(channel='release')
+    manifest = self.load()
+    del manifest['channel']
+    self.save(manifest)
+    with self.assertRaises(update_manifest.ManifestError):
+      self.verify(channel='release')
+    manifest['version'] = VERSION
+    self.save(manifest)
+    with self.assertRaises(update_manifest.ManifestError):
+      self.verify(channel='release')
+    # Nor the other way round.
+    self.make(version=VERSION, channel='release')
+    manifest = self.load()
+    manifest['channel'] = 'nightly'
+    manifest['version'] = NIGHTLY_VERSION
+    self.save(manifest)
+    with self.assertRaises(update_manifest.ManifestError):
+      self.verify()
+
+  def test_the_flatpak_commit_too(self):
+    flatpak = self.path / 'Koan-0.0.4-alpha.2-1a2b3c4-x86_64.flatpak'
+    flatpak.write_bytes(b'a flatpak bundle' * 1000)
+    self.make(platform='linux-x86_64', file=flatpak, flatpak_commit='5e' * 32)
+    item = self.load()['platforms']['linux-x86_64']
+    self.assertTrue(
+        update_manifest.signature_is_valid(
+            self.public,
+            update_manifest.flatpak_message('linux-x86_64', NIGHTLY_VERSION,
+                                            '5e' * 32, 'nightly'),
+            base64.b64decode(item['flatpak_signature'])))
+    # The same bytes under the release's first line don't verify.
+    self.assertFalse(
+        update_manifest.signature_is_valid(
+            self.public,
+            update_manifest.flatpak_message(
+                'linux-x86_64', NIGHTLY_VERSION, '5e' * 32,
+                'nightly').replace(b'koan-update-flatpak-nightly-v1\n',
+                                   b'koan-update-flatpak-v1\n'),
+            base64.b64decode(item['flatpak_signature'])))
+    self.verify(file=flatpak, platform='linux-x86_64', commit='5e' * 32)
+    with self.assertRaises(update_manifest.ManifestError):
+      self.verify(file=flatpak, platform='linux-x86_64', commit='6f' * 32)
+
+  def test_wrong_key_fails(self):
+    self.make()
+    with self.assertRaises(update_manifest.ManifestError):
+      self.verify(public=self.other_public)
+
+  def test_a_release_version_or_unknown_channel_is_refused(self):
+    self.make(version=VERSION, expect=1)
+    self.make(channel='beta', expect=1)
+    self.assertFalse(self.manifest.exists())
+
+  def test_a_nightly_never_merges_into_a_release(self):
+    self.make(version=VERSION, channel='release')
+    self.make()
+    self.assertEqual(list(self.load()['platforms']), ['mac-arm64'])
+    self.assertEqual(self.load()['channel'], 'nightly')
+
+  def check(self, tag='nightly', platform='mac-arm64', version=None,
+            repo=REPO):
+    update_manifest.check_nightly(self.manifest, repo, tag, platform, version)
+
+  def test_check_nightly(self):
+    dmg = self.path / NIGHTLY_DMG
+    dmg.write_bytes(b'x' * 10)
+    self.make(file=dmg)
+    self.check()
+    self.check(version=NIGHTLY_VERSION)
+    for kwargs in ({'tag': 'nightly-linux'}, {'platform': 'linux-x86_64'},
+                   {'repo': 'someone/koan'},
+                   {'version': '0.0.4-alpha.1.nightly.20261205012301'}):
+      with self.assertRaises(update_manifest.ManifestError, msg=kwargs):
+        self.check(**kwargs)
+    self.assertEqual(
+        run_main(['check-nightly', '--manifest', str(self.manifest), '--repo',
+                  REPO, '--tag', 'nightly', '--platform', 'mac-arm64']), 0)
+    # Not a release's.
+    with self.assertRaises(update_manifest.ManifestError):
+      update_manifest.check_release(self.manifest, VERSION, REPO, 'nightly',
+                                    ['mac-arm64'])
+    # A file the app wouldn't take.
+    manifest = self.load()
+    manifest['platforms']['mac-arm64']['url'] = NIGHTLY_URL + 'Koan 1.dmg'
+    self.save(manifest)
+    with self.assertRaises(update_manifest.ManifestError):
+      self.check()
+
+  def test_check_nightly_refuses_a_release(self):
+    self.make(version=VERSION, channel='release')
+    with self.assertRaises(update_manifest.ManifestError):
+      self.check()
+
+  def test_the_app_takes_its_url(self):
+    # IsReleaseDownloadUrl: releases/download/<tag>/<file>.
+    self.assertTrue((NIGHTLY_URL + NIGHTLY_DMG).startswith(APP_DOWNLOAD_PREFIX))
+    rest = (NIGHTLY_URL + NIGHTLY_DMG)[len(APP_DOWNLOAD_PREFIX):].split('/')
+    self.assertEqual(rest, ['nightly', NIGHTLY_DMG])
 
 
 if __name__ == '__main__':

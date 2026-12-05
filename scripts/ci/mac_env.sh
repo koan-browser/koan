@@ -37,3 +37,16 @@ if [[ "$(cat "$ROOT/.cache/ci-update-test-hooks" 2>/dev/null || true)" == 1 ]]; 
 else
   export KOAN_UPDATE_TEST_HOOKS=0
 fi
+# A develop nightly's version (koan_nightly, src/version/version.gni;
+# scripts/build.sh adds it to args.gn): only in a run of develop that isn't a
+# release. The chain's fetch job gets KOAN_CI_NIGHTLY (1 or 0) and leaves it
+# in .cache, as above; an unpacked base's file is overwritten there.
+if [[ -n ${KOAN_CI_NIGHTLY:-} ]]; then
+  mkdir -p "$ROOT/.cache"
+  printf '%s\n' "$KOAN_CI_NIGHTLY" > "$ROOT/.cache/ci-nightly"
+fi
+if [[ "$(cat "$ROOT/.cache/ci-nightly" 2>/dev/null || true)" == 1 ]]; then
+  export KOAN_NIGHTLY=1
+else
+  export KOAN_NIGHTLY=0
+fi

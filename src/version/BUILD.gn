@@ -2,9 +2,11 @@
 # Use of this source code is governed by the MIT license that can be
 # found in the LICENSE file.
 
+import("//koan/version/version.gni")
+
 # Koan's version from VERSION at the root of the repository
-# (koan_version.py). VERSION is outside //koan's tree as GN sees it, so it
-# reaches ninja through the depfile.
+# (koan_version.py), or a nightly's (koan_nightly). VERSION is outside
+# //koan's tree as GN sees it, so it reaches ninja through the depfile.
 action("version_header") {
   script = "koan_version.py"
   outputs = [ "$target_gen_dir/koan_version_values.h" ]
@@ -16,6 +18,7 @@ action("version_header") {
     "--depfile",
     rebase_path(depfile, root_build_dir),
   ]
+  args += koan_version_args
 }
 
 # What About and chrome://version show (koan_version.h). Only this file sees

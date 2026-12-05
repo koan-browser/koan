@@ -400,8 +400,14 @@ resumed Linux job's explain. It has the same resume check and copies
 
 ## Release signing
 
-- **Nightly:** ad hoc (`codesign -s -`, `mac_package.sh` without
-  `KOAN_CODESIGN_IDENTITY`), unchanged.
+- **Nightly:** the chain's `.dmg` is ad hoc (`codesign -s -`,
+  `mac_package.sh` without `KOAN_CODESIGN_IDENTITY`). `macos.yml`'s `sign`
+  job (the `nightly` environment, develop only, #763) re-signs it the way
+  `publish` does below, with the nightly certificate
+  (`scripts/ci/codesign_identity_nightly.txt`, `KOAN_CODESIGN_IDENTITY_FILE`)
+  and `KOAN_CI_NIGHTLY=1`, and makes the nightly's `koan-update.json`; without
+  the `nightly` environment's secrets the nightly stays ad hoc
+  (docs/RELEASING.md, "Nightlies").
 - **Tagged release:** `release.yml`'s `publish` job (macOS, `xcode-27`, the
   only job with `environment: release`, so one approval) takes Koan.app out
   of the build's ad hoc .dmg, imports the certificate into a temporary
