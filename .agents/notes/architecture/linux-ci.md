@@ -30,6 +30,13 @@ packaging changed shape. What changed for the new base:
   pre-release with `--prerelease --latest=false`. Not `release.yml`: that marks a Latest release, writes
   `koan-update.json` and commits into the Flatpak repository, which would move every old-build install onto the new
   base, and it needs the Mac leg.
+- **Checked locally (2026-12-06, 01d1c10 + the `ConfigDir` fix):** `KOAN_CONFIG=release scripts/build.sh chrome` from
+  scratch at 16 jobs (~2.5 h, 86k steps; `out/Release/chrome` 551 MB unstripped) ran with the compiled shell and no
+  `--koan-shell-source`. `linux_package.sh` made a 141 MB bundle; installed into a separate installation and `HOME`
+  (below), `flatpak run dev.koan.Koan` started under zypak (no `--no-sandbox` on any process), drew the shell on
+  Wayland, downloaded Widevine 4.10.3112.0 from `chrome://components`, and after one restart played Shaka's Widevine
+  DASH demo. The first try had `ConfigDir=koan`: the CDM downloaded but the sandbox refused it ("CDM at
+  .../config/chromium/WidevineCdm/... could not be loaded ... Operation not permitted").
 - **Testing a bundle locally:** `org.flatpak.Builder` runs the host's `flatpak` through `flatpak-spawn --host`,
   which ignores `FLATPAK_USER_DIR`: `linux_package.sh` installs the runtime, SDK and BaseApp 25.08 into the
   user's real installation even when `FLATPAK_USER_DIR` points elsewhere. Installing and running the bundle with
@@ -316,9 +323,11 @@ sandbox patches, on Flathub's big builders):
   com.google.Chrome); `chrome-sandbox` is a stub that fails if called.
 - finish-args are com.google.Chrome's without its dconf module (GNOME proxy
   settings).
-- The profile is `~/.var/app/dev.koan.Koan/config/koan`: the branding
-  renames Chromium's folder (seen on a desktop install, 2026-11-24).
-  cobalt.ini's ConfigDir says the same.
+- The profile is `~/.var/app/dev.koan.Koan/config/koan` in the old build
+  (its branding renamed Chromium's folder) and
+  `~/.var/app/dev.koan.Koan/config/chromium` on the new base (no rename
+  patch). cobalt.ini's ConfigDir must say the same, or Widevine can't load
+  ("New base alpha").
 - **Widevine (#494):** `build/koan-release.gn` sets `enable_widevine`
   (upstream: Chrome-branded only), so `enable_widevine_cdm_component`
   follows; `bundle_widevine_cdm` stays false (Google's binary) and host

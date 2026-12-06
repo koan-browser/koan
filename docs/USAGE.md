@@ -1427,7 +1427,8 @@ on.
 the CDM only when the browser starts (before its sandbox locks down), so the
 first download plays only after a restart; later updates, too, take effect
 at the next start. Each profile folder keeps its own copy: in the Flatpak
-it is `~/.var/app/dev.koan.Koan/config/koan/WidevineCdm/`. The Flatpak's
+it is `~/.var/app/dev.koan.Koan/config/chromium/WidevineCdm/` (`config/koan/` in
+the older builds). The Flatpak's
 sandbox can read only that default profile's copy: a profile started with
 `--user-data-dir=<folder>` downloads its own but can't load it (the new base
 dropped the old build's fix for that, #617). Netflix's VMP signature (below) is a macOS
@@ -1465,11 +1466,12 @@ similar). See "VMP signing" below for where that stands.
 
 1. Install the bundle and start Koan with an empty profile
    (`flatpak run dev.koan.Koan`; to start over, quit and delete
-   `~/.var/app/dev.koan.Koan/config/koan`).
+   `~/.var/app/dev.koan.Koan/config/chromium`; `config/koan` in the older
+   builds).
 2. Wait a minute, open `chrome://components`: **Widevine Content Decryption
    Module** has a version (not `0.0.0.0`). If it doesn't, click **Check for
    update**.
-3. `~/.var/app/dev.koan.Koan/config/koan/WidevineCdm/` has a version folder
+3. `~/.var/app/dev.koan.Koan/config/chromium/WidevineCdm/` has a version folder
    and `latest-component-updated-widevine-cdm`.
 4. Quit Koan completely and start it again.
 5. <https://bitmovin.com/demos/drm>: the Widevine stream plays. If the
@@ -2247,9 +2249,11 @@ install a new nightly. Click **Always Allow**. The profile is in
 [`alpha-linux`](https://github.com/koan-browser/koan/releases/tag/alpha-linux)
 pre-release, `Koan-<version>-<commit>-x86_64.flatpak`, installed the same way
 as below (`flatpak install --user --reinstall ./Koan-*.flatpak`). It has the
-same app id as the older builds: it replaces an installed Koan and opens its
-profile. It has no updates, Flatpak repository or agent control yet; the rest
-of this section describes the older builds.
+same app id as the older builds, so it replaces an installed Koan, but it
+starts with a new profile in `~/.var/app/dev.koan.Koan/config/chromium`: the
+older builds' `config/koan` stays as it was (reinstall an older bundle to get
+back to it). It has no updates, Flatpak repository or agent control yet; the
+rest of this section describes the older builds.
 
 A Flatpak for x86_64 Linux. Every tagged release has it next to the Mac
 disk image, on the [Releases page](https://github.com/koan-browser/koan/releases):

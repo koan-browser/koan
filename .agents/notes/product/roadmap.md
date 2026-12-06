@@ -21,7 +21,10 @@ feature gets designed again from what it is for, and the current build is only e
    - [ ] uBlock Origin bundled into each profile on the new base (MV2 runs; [ublock](../features/ublock.md))
    - [ ] Shell: URL bar placeholder names the search engine, a blank tab reads "New Tab" ([url-bar](../features/url-bar.md))
    - [x] Safe Browsing off; password and autofill saving off by default ([decision](../decisions/2026-12-05-safe-browsing-passwords-off.md))
-   - [ ] Widevine on the new base, with a VMP signature so Netflix plays on the Mac ([#483](https://github.com/koan-browser/koan/issues/483))
+   - [x] Widevine on the new base, Linux: `enable_widevine` in the dev and release args, CDM from the component
+     updater, plays after one restart ([drm-video](../features/drm-video.md))
+   - [ ] Widevine on the Mac build of the new base (host verification has no signer yet), with a VMP signature so
+     Netflix plays ([#483](https://github.com/koan-browser/koan/issues/483))
 3. **The shell** (the browser's "chrome" around web content), split into layers so it is fast to iterate on, without
    rebuilding Chromium for UI work: a Lit WebUI shell on a thin C++ core, after Chromium's Webium. Decided, spike
    first ([decision](../decisions/2026-12-05-shell-lit-webui-webium.md),
@@ -41,6 +44,9 @@ feature gets designed again from what it is for, and the current build is only e
      frontend); `--koan-shell-source` stays for development
    - [x] Zen/Arc pinned tabs and tiles, per profile ([note](../features/pinned-tabs.md), [model](../decisions/2026-12-06-pinned-set-per-profile.md), agent decision, owner to review)
    - [ ] Agents: start from OpenCode Browse ([research](../research/opencode-browse.md))
+   - [ ] Installable Linux alpha (Flatpak) of the new base: CI and packaging switched on `rethink/v1`; cut as the
+     `alpha-linux` pre-release ([linux-ci](../architecture/linux-ci.md), "New base alpha";
+     [decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to review)
    - [ ] Mac build of the clean base
 4. **Every feature, from scratch**, on the new base and shell (list below).
 
