@@ -20,6 +20,9 @@ html {
   --koan-gutter: 8px;
   --koan-sidebar-width: 248px;
   --koan-row-height: 36px;
+  /* A pinned tile (Essentials): Zen's 46 px tile inside its 50 px cell. */
+  --koan-tile-height: 46px;
+  --koan-radius-tile: 12px;
 
   /* Tab group colours: Chrome's own, so they follow its theme (light, dark,
    * custom) exactly as its tab strip does. */

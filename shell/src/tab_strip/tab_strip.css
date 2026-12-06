@@ -12,15 +12,28 @@
   width: 100%;
 }
 
-/* A vertical list of tab rows (Zen/Arc). The empty space below the rows
+/* A vertical list of tab rows (Zen/Arc) under a grid of tiles: one grid,
+ * where tiles take a cell each and everything else spans the width, so a row
+ * can turn into a tile in place. The column count comes from the strip's
+ * width and the tile count (tab_strip.ts). The empty space below the rows
  * stays a window-drag area; rows and buttons opt out. */
 #tabstrip {
   -webkit-app-region: drag;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(var(--tile-columns, 1), minmax(0, 1fr));
   align-items: stretch;
-  gap: 2px;
+  column-gap: 4px;
+  row-gap: 2px;
   padding-bottom: 24px;
+}
+
+#tabstrip > * {
+  grid-column: 1 / -1;
+}
+
+#tabstrip > webui-browser-tab[tile] {
+  grid-column: auto;
+  margin-bottom: 2px;
 }
 
 :host([drag-in-progress]) #tabstrip {
@@ -32,15 +45,17 @@
 }
 
 #newTabButton,
-#pinnedDivider,
+.divider,
 webui-browser-tab,
 webui-browser-tab-group {
   -webkit-app-region: no-drag;
 }
 
 /* The line under the pinned tabs. With none pinned it shows only while a tab
- * is dragged, as the place to drop it to pin it. */
-#pinnedDivider {
+ * is dragged, as the place to drop it to pin it. Under the tiles, a gap that
+ * is the place to drop a tile out of them; with no tiles, it shows only
+ * while a pinned tab is dragged, as the place to drop it for Essentials. */
+.divider {
   position: relative;
   display: flex;
   align-items: center;
@@ -49,14 +64,22 @@ webui-browser-tab-group {
   animation: koan-divider-in var(--koan-dur-base) var(--koan-ease-out) both;
 }
 
-#pinnedDivider[empty] {
+#tileDivider {
+  height: 4px;
+}
+
+.divider[empty] {
   display: none;
 }
 
-:host([drag-in-progress]) #pinnedDivider[empty] {
+:host([drag-in-progress]) .divider[empty] {
   display: flex;
   height: var(--koan-row-height);
   margin-bottom: 4px;
+}
+
+:host([drag-in-progress]) #tileDivider[empty] {
+  height: var(--koan-tile-height);
 }
 
 @keyframes koan-divider-in {
@@ -77,7 +100,7 @@ webui-browser-tab-group {
   opacity: 0.3;
 }
 
-#pinnedDivider .hint {
+.divider .hint {
   display: none;
   align-items: center;
   gap: 10px;
@@ -92,7 +115,7 @@ webui-browser-tab-group {
   display: none;
 }
 
-:host([drag-in-progress]) #pinnedDivider[empty] .hint {
+:host([drag-in-progress]) .divider[empty] .hint {
   display: flex;
   flex: 1;
   height: 100%;

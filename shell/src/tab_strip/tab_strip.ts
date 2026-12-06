@@ -33,7 +33,7 @@ import type {TabAdded, TabClosed, TabUpdated} from './events.js';
 import type {TabStripItem} from './items.js';
 import type {TabElement} from './tab.js';
 import {TabDragDelegate} from './tab_drag_delegate.js';
-import {DIVIDER_ID, TabTree} from './tab_tree.js';
+import {DIVIDER_ID, TILE_DIVIDER_ID, TabTree} from './tab_tree.js';
 import type {Row, TabRow} from './tab_tree.js';
 import type {TabDragHost} from './tab_drag_host.js';
 import {getCss} from './tab_strip.css.js';
@@ -56,7 +56,15 @@ interface PinnedTabInfo {
   id: string;
   pinnedUrl: string;
   unloaded: boolean;
+  tile: boolean;
 }
+
+// Zen's Essentials grid: a column is at least 23.7% of the strip (four fit
+// from ~230 px) and 48 px, with 4 px between; fewer tiles than that fill the
+// width (zen-vertical-tabs.css, research/zen/behaviour/essentials-and-pinned.md).
+const TILE_GAP = 4;
+const TILE_MIN_WIDTH = 48;
+const TILE_MIN_SHARE = 0.237;
 
 // A tab strip API node id is "<handle>:<type>"; Koan's core names tabs by
 // their handle.
@@ -120,6 +128,10 @@ export class TabStripElement extends CrLitElement implements
         type: Object,
         state: true,
       },
+      stripWidth_: {
+        type: Number,
+        state: true,
+      },
     };
   }
 
@@ -131,6 +143,11 @@ export class TabStripElement extends CrLitElement implements
   // From the core: each pinned tab's pinned URL and whether it is unloaded,
   // by tab handle.
   protected accessor pinnedInfo_ = new Map<string, PinnedTabInfo>();
+  // The strip's width, for the tiles' column count.
+  protected accessor stripWidth_ = 0;
+  // Tabs dropped on (or off) the tiles, by handle, until the core confirms:
+  // they stay where they were dropped meanwhile.
+  private tileOverride_ = new Map<string, boolean>();
   // Pinned tabs closed here and not yet confirmed unloaded by the core: they
   // dim at once.
   private closing_ = new Set<string>();
@@ -148,8 +165,8 @@ export class TabStripElement extends CrLitElement implements
   private leaving_ = new Map<string, {row: Row, index: number}>();
   private leavingTimer_ = 0;
   private left_ = new Set<string>();
-  // Each row's position before an update, for the FLIP animation.
-  private firstTops_ = new Map<string, number>();
+  // Each row's box before an update, for the FLIP animation.
+  private firstRects_ = new Map<string, DOMRect>();
 
   constructor() {
     super();
@@ -228,17 +245,15 @@ export class TabStripElement extends CrLitElement implements
   override update(changedProperties: PropertyValues<this>) {
     // First: where every row is now, before the DOM changes.
     if (changedProperties.has('items_' as keyof TabStripElement)) {
-      this.firstTops_.clear();
+      this.firstRects_.clear();
       for (const el of this.shadowRoot.querySelectorAll<HTMLElement>('[data-row]')) {
-        this.firstTops_.set(el.dataset['row']!, el.getBoundingClientRect().top);
+        this.firstRects_.set(el.dataset['row']!, el.getBoundingClientRect());
       }
     }
     super.update(changedProperties);
     this.dragDelegate_.onUpdate();
   }
 
-  // Last, Invert, Play: rows that moved slide from where they were, on the
-  // compositor (transform only).
   override willUpdate(changedProperties: PropertyValues<this>) {
     super.willUpdate(changedProperties);
 
@@ -252,14 +267,17 @@ export class TabStripElement extends CrLitElement implements
     this.registerDropTarget_();
   }
 
+  // Last, Invert, Play: rows and tiles that moved slide from where they
+  // were, and one that turned from a row into a tile (or back) grows or
+  // shrinks from its old box, on the compositor (transform only).
   override updated(changedProperties: PropertyValues<this>) {
     super.updated(changedProperties);
-    if (!changedProperties.has('items_' as keyof TabStripElement) ||
-        this.firstTops_.size === 0) {
+    if (this.firstRects_.size === 0) {
       return;
     }
     const duration = this.motionDuration_();
     if (!duration) {
+      this.firstRects_.clear();
       return;
     }
     // The dragged row follows the pointer instead.
@@ -268,19 +286,33 @@ export class TabStripElement extends CrLitElement implements
       if (el.dataset['row'] === dragged) {
         continue;
       }
-      const first = this.firstTops_.get(el.dataset['row']!);
+      const first = this.firstRects_.get(el.dataset['row']!);
       if (first === undefined) {
         continue;  // A new row: it animates in by itself (tab.css).
       }
-      const delta = first - el.getBoundingClientRect().top;
-      if (Math.abs(delta) < 0.5) {
+      const last = el.getBoundingClientRect();
+      if (!last.width || !last.height || !first.width || !first.height) {
+        continue;  // Shown or hidden (a divider), not moved.
+      }
+      const dx = first.left - last.left;
+      const dy = first.top - last.top;
+      const sx = first.width / last.width;
+      const sy = first.height / last.height;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 &&
+          Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) {
         continue;
       }
       el.animate(
-          [{transform: `translateY(${delta}px)`}, {transform: 'none'}],
+          [
+            {
+              transformOrigin: '0 0',
+              transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
+            },
+            {transformOrigin: '0 0', transform: 'none'},
+          ],
           {duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)'});
     }
-    this.firstTops_.clear();
+    this.firstRects_.clear();
   }
 
   private async registerDropTarget_() {
@@ -307,6 +339,7 @@ export class TabStripElement extends CrLitElement implements
       const y = tabstripRect.top;
       const width = Math.max(0, hostRect.right - tabstripRect.left);
       const height = tabstripRect.height;
+      this.stripWidth_ = tabstripRect.width;
 
       this.dropTargetRegistration_.onBoundsChanged({
         x: Math.round(x),
@@ -420,6 +453,10 @@ export class TabStripElement extends CrLitElement implements
     const old = this.pinnedInfo_;
     this.pinnedInfo_ = new Map(tabs.map(tab => [tab.id, tab]));
     this.closing_.clear();
+    this.tileOverride_.clear();
+    if (!this.dragInProgress_) {
+      this.refresh_();  // Tiles may have changed.
+    }
     for (const tab of tabs) {
       if (tab.unloaded && !old.get(tab.id)?.unloaded) {
         const row = this.items_.find(r => tabHandle(r.id) === tab.id);
@@ -457,6 +494,26 @@ export class TabStripElement extends CrLitElement implements
 
   protected hasPinned_(): boolean {
     return this.items_.some(r => r.type === 'tab' && r.pinned);
+  }
+
+  protected hasTiles_(): boolean {
+    return this.items_.some(r => r.type === 'tab' && r.tile);
+  }
+
+  private isTile_(id: string): boolean {
+    const handle = tabHandle(id);
+    return this.tileOverride_.get(handle) ??
+        !!this.pinnedInfo_.get(handle)?.tile;
+  }
+
+  // As many columns as fit (Zen's rule), never more than there are tiles.
+  protected tileColumns_(): number {
+    const tiles = this.items_.filter(r => r.type === 'tab' && r.tile).length;
+    const width = this.stripWidth_;
+    const fit = Math.floor(
+        (width + TILE_GAP) /
+        (Math.max(width * TILE_MIN_SHARE, TILE_MIN_WIDTH) + TILE_GAP));
+    return Math.max(1, Math.min(tiles, fit || 1));
   }
 
   protected activateTab(tabId: NodeId) {
@@ -526,11 +583,20 @@ export class TabStripElement extends CrLitElement implements
     if (!this.tree_) {
       return;
     }
-    const rows: Row[] = this.tree_.rows();
-    const firstUnpinned = rows.findIndex(r => !(r.type === 'tab' && r.pinned));
-    rows.splice(
-        firstUnpinned === -1 ? rows.length : firstUnpinned, 0,
-        {type: 'divider', id: DIVIDER_ID});
+    // Pinned tabs come first; of them the tiles, then the tiles' divider,
+    // the pinned rows, the pinned divider, the rest.
+    const tree: Row[] = this.tree_.rows().map(
+        r => r.type === 'tab' && r.pinned ? {...r, tile: this.isTile_(r.id)} :
+                                            r);
+    const pinnedEnd = tree.findIndex(r => !(r.type === 'tab' && r.pinned));
+    const pinned = tree.slice(0, pinnedEnd === -1 ? tree.length : pinnedEnd);
+    const rows: Row[] = [
+      ...pinned.filter(r => r.type === 'tab' && r.tile),
+      {type: 'divider', id: TILE_DIVIDER_ID},
+      ...pinned.filter(r => !(r.type === 'tab' && r.tile)),
+      {type: 'divider', id: DIVIDER_ID},
+      ...tree.slice(pinned.length),
+    ];
     const ids = new Set(rows.map(r => r.id));
     const duration = this.motionDuration_();
     if (duration > 0 && !this.dragInProgress_) {
@@ -639,6 +705,18 @@ export class TabStripElement extends CrLitElement implements
         (r): r is TabRow => r.type === 'tab' && !this.isLeaving_(r.id));
     const dragged = rows.find(r => r.id === nodeId);
     if (!dragged) {
+      return;
+    }
+    // Onto the tiles, or from them to a pinned row: the core places it
+    // (koan::PlacePinnedTab), at its index among its kind.
+    const handle = tabHandle(nodeId);
+    if (dragged.pinned &&
+        (dragged.tile || !!this.pinnedInfo_.get(handle)?.tile)) {
+      const kind = rows.filter(r => r.pinned && r.tile === dragged.tile);
+      this.tileOverride_.set(handle, dragged.tile);
+      // eslint-disable-next-line no-restricted-properties
+      chrome.send(
+          'koanPlacePinnedTab', [handle, dragged.tile, kind.indexOf(dragged)]);
       return;
     }
     if (dragged.pinned) {

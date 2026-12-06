@@ -56,6 +56,12 @@ export class TabElement extends CrLitElement {
         type: Boolean,
         reflect: true,
       },
+      // A pinned tab shown as a tile (Essentials): its favicon alone, the
+      // title in its tooltip.
+      tile: {
+        type: Boolean,
+        reflect: true,
+      },
     };
   }
 
@@ -77,6 +83,7 @@ export class TabElement extends CrLitElement {
   protected accessor inactiveFrame = false;
   protected accessor pinned = false;
   protected accessor away = false;
+  protected accessor tile = false;
 
   private readonly tabStripUiController_: TabStripUIControllerRemote;
 
@@ -148,6 +155,11 @@ export class TabElement extends CrLitElement {
     const {title, url} = this.tabData;
     const blank = url.startsWith('chrome://newtab') || url === 'about:blank';
     return blank && (!title || url.startsWith(title)) ? 'New Tab' : title;
+  }
+
+  // A tile shows no title, so its tooltip does.
+  protected tooltip_(): string {
+    return this.tile ? this.title_() : '';
   }
 
   protected onCloseClick() {

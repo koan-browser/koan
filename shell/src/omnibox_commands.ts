@@ -43,6 +43,8 @@ export const COMMANDS: OmniboxCommand[] = [
    shortcut: ['⇧⌘D', 'Ctrl+Shift+D']},
   {id: 'reset-pinned-tab', label: 'Back to pinned page',
    keywords: ['reset pinned tab', 'home'], icon: 'cr:arrow-back'},
+  {id: 'toggle-essential', label: 'Add to or remove from Essentials',
+   keywords: ['tile', 'favorite', 'favourite', 'pin'], icon: 'koan:star-outline'},
   {id: 'group-tab', label: 'Add tab to new group', icon: 'cr:group-filled'},
   {id: 'move-tab-to-new-window', label: 'Move tab to new window',
    keywords: ['detach'], icon: 'koan:tab'},

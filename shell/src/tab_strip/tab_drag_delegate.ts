@@ -14,18 +14,29 @@ import type {NodeId} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
 import type {TabStripItem} from './items.js';
 import type {TabElement} from './tab.js';
 import type {TabDragHost} from './tab_drag_host.js';
-import type {Row} from './tab_tree.js';
+import {TILE_DIVIDER_ID} from './tab_tree.js';
+import type {Row, TabRow} from './tab_tree.js';
+
+// Most tiles (koan::kMaxPinnedTiles, src/browser/koan_pinned_tabs.h).
+const MAX_TILES = 12;
 
 interface DragSession {
   draggedTabId: string;
   initialItems: TabStripItem[];
-  // Where in the row the pointer holds it, from the row's top.
+  // Where in the row (or tile) the pointer holds it, from its top left.
+  grabOffsetX: number;
   grabOffsetY: number;
+  lastMouseX: number;
   lastMouseY: number;
   containerBounds: DOMRect;
+  rowWidth: number;
   rowHeight: number;
-  // The row's top in its current slot, before any transform.
+  // The row's top left in its current slot, before any transform.
+  originLeft: number;
   originTop: number;
+  // Whether it is a tile now: a row and a tile differ in size, so the grab
+  // point moves to the middle when it turns from one into the other.
+  tile: boolean;
 }
 
 export class TabDragDelegate {
@@ -57,9 +68,19 @@ export class TabDragDelegate {
     }
     const transform = element.style.transform;
     element.style.transform = '';
-    session.originTop = element.getBoundingClientRect().top;
+    const rect = element.getBoundingClientRect();
     element.style.transform = transform;
-    this.moveTo_(session.lastMouseY);
+    session.originLeft = rect.left;
+    session.originTop = rect.top;
+    const tile = element.hasAttribute('tile');
+    if (tile !== session.tile) {
+      session.tile = tile;
+      session.rowWidth = rect.width;
+      session.rowHeight = rect.height;
+      session.grabOffsetX = rect.width / 2;
+      session.grabOffsetY = rect.height / 2;
+    }
+    this.moveTo_(session.lastMouseX, session.lastMouseY);
   }
 
   onMouseDown(e: MouseEvent) {
@@ -108,18 +129,26 @@ export class TabDragDelegate {
 
     const element = this.host_.getTabElementForDrag(nodeId);
     const rect = element?.getBoundingClientRect();
+    const rowWidth = rect?.width ?? 200;
     const rowHeight = rect?.height ?? 36;
+    const originLeft = rect?.left ?? localPoint.x;
     const originTop = rect?.top ?? localPoint.y;
     const grabbed = localPoint.y >= originTop &&
-        localPoint.y <= originTop + rowHeight;
+        localPoint.y <= originTop + rowHeight &&
+        localPoint.x >= originLeft && localPoint.x <= originLeft + rowWidth;
     this.session_ = {
       draggedTabId: nodeId,
       initialItems: [...this.host_.itemsForDrag],
+      grabOffsetX: grabbed ? localPoint.x - originLeft : rowWidth / 2,
       grabOffsetY: grabbed ? localPoint.y - originTop : rowHeight / 2,
+      lastMouseX: localPoint.x,
       lastMouseY: localPoint.y,
       containerBounds: this.host_.getDragContainerBounds(),
+      rowWidth,
       rowHeight,
+      originLeft,
       originTop,
+      tile: !!element?.hasAttribute('tile'),
     };
     element?.setAttribute('dragging', '');
     this.onMojoDrag(localPoint);
@@ -130,18 +159,30 @@ export class TabDragDelegate {
     if (!session) {
       return;
     }
+    session.lastMouseX = localPoint.x;
     session.lastMouseY = localPoint.y;
-    const top = session.originTop + this.moveTo_(localPoint.y);
+    const top = session.originTop + this.moveTo_(localPoint.x, localPoint.y);
     const middle = top + session.rowHeight / 2;
+
+    let items = this.host_.itemsForDrag as Row[];
+    const dragged = items.find(item => item.id === session.draggedTabId);
+    if (dragged?.type === 'tab' && dragged.tile) {
+      // A tile goes to the tile under the pointer, or leaves the tiles below
+      // them.
+      const next = this.moveTile_(items, dragged, localPoint.x, localPoint.y);
+      if (next) {
+        this.host_.setItemsForDrag(next as TabStripItem[]);
+      }
+      return;
+    }
 
     // Swap with the neighbour whose middle the dragged row's middle crossed,
     // as many times as it crossed. Only within the same section: pinned with
     // pinned, a group's tabs with that group (crossing a group header is for
     // later). An ungrouped tab also crosses the pinned divider, which pins or
-    // unpins it.
+    // unpins it, and a pinned one the tiles' divider, which makes it a tile.
     // The rows' rects are where they were before this move, so once it has
     // gone one way it only goes on that way.
-    let items = this.host_.itemsForDrag as Row[];
     let steps = [-1, 1];
     for (let swaps = 0; swaps < items.length; ++swaps) {
       const next = this.swapOnce_(items, session.draggedTabId, middle, steps);
@@ -155,6 +196,43 @@ export class TabDragDelegate {
     }
   }
 
+  // `items` with the dragged tile moved to the tile under (`x`, `y`), or out
+  // of the tiles (the first pinned row) when the pointer is below them; null
+  // when it stays.
+  private moveTile_(items: Row[], dragged: TabRow, x: number, y: number):
+      Row[]|null {
+    const divider = this.host_.getRowElementForDrag(TILE_DIVIDER_ID);
+    const index = items.indexOf(dragged);
+    if (divider) {
+      // Clear of the divider, so a row that just became a tile (its middle
+      // crossed the divider's) doesn't turn straight back.
+      const rect = divider.getBoundingClientRect();
+      if (y > rect.bottom + 20) {
+        const next = items.filter(item => item !== dragged);
+        const at = next.findIndex(item => item.id === TILE_DIVIDER_ID);
+        next.splice(at + 1, 0, {...dragged, tile: false});
+        return next;
+      }
+    }
+    for (let i = 0; i < items.length; ++i) {
+      const row = items[i]!;
+      if (row === dragged || row.type !== 'tab' || !row.tile) {
+        continue;
+      }
+      const element = this.host_.getRowElementForDrag(row.id);
+      const rect = element?.getBoundingClientRect();
+      if (!rect || x < rect.left || x > rect.right || y < rect.top ||
+          y > rect.bottom) {
+        continue;
+      }
+      const next = [...items];
+      next.splice(index, 1);
+      next.splice(i, 0, dragged);
+      return next;
+    }
+    return null;
+  }
+
   // `items` with the dragged row moved one place toward `middle` (one of
   // `steps`), or null when it stays.
   private swapOnce_(
@@ -165,10 +243,14 @@ export class TabDragDelegate {
     if (!dragged || dragged.type !== 'tab') {
       return null;
     }
+    const tilesFull =
+        items.filter(item => item.type === 'tab' && item.tile).length >=
+        MAX_TILES;
     const canSwap = (row: Row|undefined) => !!row &&
         ((row.type === 'tab' && row.pinned === dragged.pinned &&
-          row.groupId === dragged.groupId) ||
-         (row.type === 'divider' && !dragged.groupId));
+          row.tile === dragged.tile && row.groupId === dragged.groupId) ||
+         (row.type === 'divider' && !dragged.groupId &&
+          (row.id !== TILE_DIVIDER_ID || (dragged.pinned && !tilesFull))));
     for (const step of steps) {
       const neighbour = items[index + step];
       if (!canSwap(neighbour)) {
@@ -187,9 +269,10 @@ export class TabDragDelegate {
           (step > 0 && middle >= neighbourMiddle - 1)) {
         const next = [...items];
         next[index] = neighbour!;
-        next[index + step] = neighbour!.type === 'divider' ?
-            {...dragged, pinned: step < 0} :
-            dragged;
+        next[index + step] = neighbour!.id === TILE_DIVIDER_ID ?
+            {...dragged, pinned: true, tile: step < 0} :
+            neighbour!.type === 'divider' ? {...dragged, pinned: step < 0} :
+                                            dragged;
         return {items: next, step};
       }
     }
@@ -232,9 +315,10 @@ export class TabDragDelegate {
 
   // Internals ----------------------------------------------------------------
 
-  // Puts the dragged row under the pointer, kept inside the strip; returns
-  // its offset from its slot.
-  private moveTo_(localY: number): number {
+  // Puts the dragged row under the pointer, kept inside the strip (a row
+  // only moves up and down, a tile anywhere); returns its vertical offset
+  // from its slot.
+  private moveTo_(localX: number, localY: number): number {
     const session = this.session_;
     if (!session) {
       return 0;
@@ -243,13 +327,22 @@ export class TabDragDelegate {
     if (!element) {
       return 0;
     }
-    const wanted = localY - session.grabOffsetY - session.originTop;
-    const min = session.containerBounds.top - session.originTop;
-    const max = session.containerBounds.bottom - session.rowHeight -
-        session.originTop;
-    const delta = Math.min(Math.max(wanted, min), Math.max(min, max));
-    element.style.transform = `translateY(${delta}px)`;
-    return delta;
+    const bounds = session.containerBounds;
+    const clamp = (value: number, min: number, max: number) =>
+        Math.min(Math.max(value, min), Math.max(min, max));
+    const dy = clamp(
+        localY - session.grabOffsetY - session.originTop,
+        bounds.top - session.originTop,
+        bounds.bottom - session.rowHeight - session.originTop);
+    const dx = !session.tile ? 0 :
+                               clamp(
+                                   localX - session.grabOffsetX -
+                                       session.originLeft,
+                                   bounds.left - session.originLeft,
+                                   bounds.right - session.rowWidth -
+                                       session.originLeft);
+    element.style.transform = `translate(${dx}px, ${dy}px)`;
+    return dy;
   }
 
   private clear_() {

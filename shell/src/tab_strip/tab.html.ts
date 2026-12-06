@@ -8,7 +8,7 @@ import type {TabElement} from './tab.js';
 
 export function getHtml(this: TabElement) {
   return html`<!--_html_template_start_-->
-<div class="tab">
+<div class="tab" title="${this.tooltip_()}">
   <div id="faviconContainer">
     <div id="favicon"></div>
     <button class="reset" title="Back to pinned page"

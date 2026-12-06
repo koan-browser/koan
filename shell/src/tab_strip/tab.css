@@ -74,6 +74,9 @@
   width: var(--favicon-size);
   background-size: contain;
   background-image: var(--favicon-url);
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      filter var(--koan-dur-base) var(--koan-ease-out);
 }
 
 #title {
@@ -83,6 +86,8 @@
   overflow: hidden;
   /* Fade long titles out instead of an ellipsis. */
   mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out);
 }
 
 /* The close button shows on hover and on the active tab. */
@@ -162,16 +167,54 @@ cr-icon {
 
 /* Pinned tabs are rows like the rest, above the divider. Unloaded, a pinned
  * tab fades back; the selected one never does. */
-#favicon,
-#title {
-  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
-      transform var(--koan-dur-base) var(--koan-ease-out);
+/* Unloaded (closed, or not opened in this window yet): greyed out. */
+:host([unloaded]) #favicon {
+  filter: grayscale(1);
+  opacity: 0.45;
 }
 
-:host([unloaded]) #favicon,
 :host([unloaded]) #title,
 :host([unloaded]) #slash {
   opacity: 0.5;
+}
+
+/* A tile: the favicon alone, centred on a tinted square; selected, the same
+ * card as a selected row. Away from its pinned page, a dot under the icon
+ * (the favicon still turns into the way back on hover). */
+:host([tile]) .tab {
+  height: var(--koan-tile-height);
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: var(--koan-radius-tile);
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+:host([tile]:not([drag-in-progress]):not([active])) .tab:hover {
+  background-color: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+:host([active][tile]) .tab {
+  background-color: var(--color-toolbar);
+}
+
+:host([tile]) #title,
+:host([tile]) #slash,
+:host([tile]) .close {
+  display: none;
+}
+
+:host([tile][away]) .tab::after {
+  content: '';
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background-color: currentColor;
+  opacity: 0.45;
 }
 
 :host(:not([closable])) .close {

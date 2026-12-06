@@ -25,6 +25,9 @@ export interface TabRow {
   id: string;
   tabData: Tab;
   pinned: boolean;
+  // A pinned tab shown as a tile above the pinned rows (Essentials). The
+  // core says which (koan-pinned-tabs); the tree doesn't know.
+  tile: boolean;
   // Set when the tab is in a tab group.
   groupId?: string;
   groupColor?: number;
@@ -39,13 +42,15 @@ export interface GroupRow {
 
 // The line between pinned tabs and the rest. A tab dragged across it is
 // pinned or unpinned; with no pinned tabs it shows only during a drag, as the
-// place to drop a tab to pin it.
+// place to drop a tab to pin it. The same between the tiles and the pinned
+// rows: a tab dragged across it becomes a tile or stops being one.
 export interface DividerRow {
   type: 'divider';
   id: string;
 }
 
 export const DIVIDER_ID = 'pinned-divider';
+export const TILE_DIVIDER_ID = 'tile-divider';
 
 export type Row = TabRow|GroupRow|DividerRow;
 
@@ -186,6 +191,7 @@ export class TabTree {
             id: node.id,
             tabData: node.tab!,
             pinned,
+            tile: false,
             groupId: group?.id,
             groupColor: group?.group?.color,
           });
