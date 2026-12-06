@@ -399,15 +399,27 @@ jobs:
             "$RUNNER_TEMP/previous.json"
 
   # The nightly repository goes live on GitHub Pages next to the release one
-  # (flatpak-pages.yml deploys both): only for a signed nightly. The
-  # github-pages environment must allow develop (docs/RELEASING.md,
-  # "Nightlies").
+  # (flatpak-pages.yml deploys both): only for a signed nightly. It runs as
+  # a workflow_dispatch run of its own on develop, which this job starts and
+  # waits for: called from this run (workflow_call), deploy-pages failed
+  # every time (#814). The github-pages environment must allow develop
+  # (docs/RELEASING.md, "Nightlies").
   pages:
     name: Deploy the Flatpak repositories
     needs: [sign, release]
     if: ${{ !cancelled() && needs.release.result == 'success' && needs.sign.outputs.signed == 'true' }}
-    uses: ./.github/workflows/flatpak-pages.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
-      pages: write
-      id-token: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Deploy (flatpak-pages.yml) and wait for it
+        run: scripts/ci/dispatch_flatpak_pages.sh develop
