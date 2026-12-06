@@ -10,8 +10,8 @@
   not `develop`, so the run is untrusted (no base kept, nothing published; the `.dmg` stays a 7-day artifact).
 - **No CDM host verification on the Mac.** `enable_cdm_host_verification = true` makes the build sign the framework
   with `third_party/widevine/scripts/signature_generator.py`, which is Google-internal; the old build pointed it at a
-  placeholder through a `widevine.gni` patch, which the new base doesn't carry. Turned off in `build/koan-mac.gn` and
-  `build/koan-mac-official.gn` rather than bringing the patch and placeholder back. Why: verification only matters
+  placeholder through a `widevine.gni` patch, which the new base doesn't carry. Turned off in `build/koan-mac.gn`
+  (and the official args, since removed: [no local official build](2026-12-06-no-local-official-build.md)) rather than bringing the patch and placeholder back. Why: verification only matters
   for VMP-only content (Netflix), which didn't play on the old build either (no VMP licence,
   [#483](https://github.com/koan-browser/koan/issues/483)); the CDM itself still downloads and plays everything else.
   When #483 gets a signer, host verification and its signing step come back together.
@@ -22,6 +22,6 @@
   upstream code that can't be compiled here, and a wrong guess costs a day-long build): see
   [macos-ci](../architecture/macos-ci.md), "New base (2026-12-06)".
 
-Consequence / code: `build/koan-mac.gn`, `build/koan-mac-official.gn`, `.github/workflows/macos-chain.yml`,
-`scripts/ci/mac_package.sh`, `scripts/tests/test_widevine.py`, `scripts/tests/test_build_official.py`,
+Consequence / code: `build/koan-mac.gn`, `.github/workflows/macos-chain.yml`,
+`scripts/ci/mac_package.sh`, `scripts/tests/test_widevine.py`,
 [drm-video](../features/drm-video.md), [macos-ci](../architecture/macos-ci.md).

@@ -422,6 +422,9 @@ private key or a `.p12`, or paste one into a log, an issue or a pull request.
 
 ## Official builds
 
+> On the new base (`rethink/v1`) the official args and `build_official.sh` are removed
+> ([decision](../.agents/notes/decisions/2026-12-06-no-local-official-build.md)); this section describes the old build.
+
 The official configuration (`scripts/mac/build_official.sh`,
 `build/koan-mac-official.gn`: `is_official_build`, ThinLTO, PGO) is about 38%
 faster on Speedometer than the dev configuration, and 0.0.1 shipped with it.

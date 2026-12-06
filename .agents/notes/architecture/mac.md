@@ -105,7 +105,7 @@ scripts/run_mac.sh             # test run, profile in $KOAN_MAC/profile
 
 - `build/koan-mac.gn`: arm64, optimised, not a component build, no DCHECKs,
   `symbol_level = 0`. No `is_official_build`: the official build (ThinLTO +
-  PGO) is separate, in `out/KoanOfficial` (below, "Official build"). Every incremental change relinks the whole
+  PGO) was separate, in `out/KoanOfficial` (below, "Official build"; old build only). Every incremental change relinks the whole
   framework; a component `koan-mac-dev.gn` could come later for iterating
   on Mac-only code. `out/Koan` is estimated at 10-15 GB.
 - `JOBS` defaults to 2, 4 or 6 by the memory free at the start (free,
@@ -134,6 +134,9 @@ scripts/run_mac.sh             # test run, profile in $KOAN_MAC/profile
   (below, "Signing builds with one identity (#141)").
 
 ## Official build (ThinLTO + PGO)
+
+> Old build only (`develop`). Not on the new base: `rethink/v1` removed `build/koan-mac-official.gn` and
+> `scripts/mac/build_official.sh` ([decision](../decisions/2026-12-06-no-local-official-build.md)).
 
 `scripts/mac/build_official.sh` builds `chromium/src/out/KoanOfficial/Koan.app`
 from `build/koan-mac-official.gn`. It is a separate out dir: `out/Koan` (the

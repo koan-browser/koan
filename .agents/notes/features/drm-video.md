@@ -30,7 +30,7 @@
   (`koan_flatpak_widevine`, patch on `chrome_content_browser_client.cc`,
   [#617](https://github.com/koan-browser/koan/issues/617)) is not on the new base: another profile folder downloads
   its CDM but can't load it in the sandbox ([decision](../decisions/2026-12-06-linux-alpha-new-base.md)).
-- **Mac:** no CDM host verification on the new base (`build/koan-mac.gn`, `koan-mac-official.gn`): its signing
+- **Mac:** no CDM host verification on the new base (`build/koan-mac.gn`): its signing
   action needs Google's internal `third_party/widevine/scripts/signature_generator.py`, and the old placeholder
   patch is gone. Widevine stays on through the component updater; VMP-only content (Netflix) doesn't play, as before
   ([#483](https://github.com/koan-browser/koan/issues/483);
@@ -39,7 +39,7 @@
 ## Old build
 
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
-> Code: `src/browser/koan_flatpak_widevine.h`, `src/browser/koan_flatpak_widevine_linux.cc`, `src/build/widevine_signature_placeholder.py`, `build/koan-mac.gn`, `build/koan-mac-official.gn`, `flatpak/cobalt.ini`, `scripts/mac/widevine_vmp_sign.sh`, `patches/third_party/widevine/cdm/widevine.gni.patch`, `patches/chrome/common/media/cdm_host_file_path.cc.patch`, `patches/chrome/browser/chrome_content_browser_client.cc.patch` (on `develop`)
+> Code: `src/browser/koan_flatpak_widevine.h`, `src/browser/koan_flatpak_widevine_linux.cc`, `src/build/widevine_signature_placeholder.py`, `build/koan-mac.gn`, `flatpak/cobalt.ini`, `scripts/mac/widevine_vmp_sign.sh`, `patches/third_party/widevine/cdm/widevine.gni.patch`, `patches/chrome/common/media/cdm_host_file_path.cc.patch`, `patches/chrome/browser/chrome_content_browser_client.cc.patch` (on `develop`)
 
 Koan plays DRM-protected video and music (Spotify Web, Bitmovin's demo, most Widevine sites), as Zen does with
 Firefox's Widevine plug-in. Chromium can't ship Google's CDM in an unbranded app, so it is downloaded by the
@@ -72,7 +72,7 @@ but doesn't have: the blocker is a Widevine agreement, not code.
 
 ## Tech
 
-- **GN args, no patch:** `enable_widevine = true` in `build/koan-mac.gn`, `build/koan-mac-official.gn`
+- **GN args, no patch:** `enable_widevine = true` in `build/koan-mac.gn`
   (+ `ignore_missing_widevine_signing_cert`) and `build/koan-release.gn` (Linux). `enable_widevine_cdm_component`
   follows; `bundle_widevine_cdm` stays false. macOS also `enable_cdm_host_verification = true` so the CDM reads
   `Koan Framework.sig`. Checked by `scripts/tests/test_widevine.py`.

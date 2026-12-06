@@ -45,7 +45,7 @@
 #   --gen         only gn gen (CI uses it to check the build files before
 #                 the long build); no other step
 #   --sync-only   macOS: only steps 1-3 (prerequisites, fetch, patches and
-#                 branding); scripts/mac/build_official.sh uses it
+#                 branding)
 #
 # JOBS (parallel compile jobs) defaults to 2, 4 or 6 depending on the memory
 # available right now, so a build fits next to other apps in 16 GB of RAM.
@@ -382,8 +382,8 @@ if [[ $TARGET == chrome ]]; then
     echo "built $PWD/$OUT/$(app_name).app"
     # Widevine VMP (Netflix) first: only with an EVS login on this Mac. Its
     # .sig goes inside the bundle, so it must come BEFORE the code signature
-    # (castLabs; scripts/mac/widevine_vmp_sign.sh, mac_package.sh,
-    # build_official.sh do the same), or it would break that signature.
+    # (castLabs; scripts/mac/widevine_vmp_sign.sh, mac_package.sh do the
+    # same), or it would break that signature.
     "$ROOT/scripts/mac/widevine_vmp_sign.sh" --if-configured \
       "$PWD/$OUT/$(app_name).app"
     # Same signature on every build, so the saved Keychain item (the key for

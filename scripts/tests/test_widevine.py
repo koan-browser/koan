@@ -58,7 +58,7 @@ class MacArgsTest(unittest.TestCase):
     # Host verification signs the framework with Google's internal
     # signature_generator.py, which the public tree lacks: on, the build
     # fails at that action (decisions/2026-12-06-mac-new-base-ci.md).
-    for name in ('koan-mac.gn', 'koan-mac-official.gn'):
+    for name in ('koan-mac.gn',):
       args = (ROOT / 'build' / name).read_text().splitlines()
       self.assertIn('enable_widevine = true', args, name)
       self.assertFalse(
