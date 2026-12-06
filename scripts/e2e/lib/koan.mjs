@@ -548,17 +548,12 @@ async function viewProps(ui, nodeId) {
   return p;
 }
 
-// Where the view with element id `id` is: its node and position in the root
-// view of its widget, or null.
-async function findInMenu(ui, id) {
-  const doc = (await ui.send('DOM.getDocument', { depth: -1 })).result.root;
-  const search = (await ui.send('DOM.performSearch', { query: `id:${id}` })).result;
-  const [itemId] = search?.resultCount ? (await ui.send('DOM.getSearchResults',
-      { searchId: search.searchId, fromIndex: 0, toIndex: 1 })).result.nodeIds : [];
-  // The views from the widget's root view down to the item.
+// The views from the root view of the widget of the view `nodeId` down to
+// it, in `doc`, or null.
+function viewChain(doc, nodeId) {
   const chain = [];
   const findChain = n => {
-    if (n.nodeId === itemId) {
+    if (n.nodeId === nodeId) {
       chain.push(n);
       return true;
     }
@@ -570,10 +565,54 @@ async function findInMenu(ui, id) {
     }
     return false;
   };
-  if (!itemId || !findChain(doc)) return null;
+  if (!nodeId || !findChain(doc)) return null;
   // Below the widget: the views of other widgets above don't count.
-  const widgetAt = chain.findLastIndex(n => n.nodeName !== 'View');
-  const views = chain.slice(widgetAt + 1);
+  return chain.slice(chain.findLastIndex(n => n.nodeName !== 'View') + 1);
+}
+
+// Where the view `nodeId` is in its widget's root view, its size and how
+// opaque it is drawn (its layer's combined opacity; 1 without a layer), or
+// null.
+async function rootBounds(ui, nodeId) {
+  const doc = (await ui.send('DOM.getDocument', { depth: -1 })).result.root;
+  const views = viewChain(doc, nodeId);
+  if (!views) return null;
+  let x = 0, y = 0, p = {};
+  for (const n of views.slice(1)) {
+    p = await viewProps(ui, n.nodeId);
+    x += +p.X;
+    y += +p.Y;
+  }
+  const opacity = p.combined_opacity ?? p.opacity;
+  return { x, y, w: +p.Width, h: +p.Height,
+           opacity: opacity === undefined ? 1 : +opacity };
+}
+
+// Waits until the view `nodeId` is drawn in full and has stopped moving: a
+// new tab fades and slides into the tab list, and the view in its place
+// moves while the list animates. A press sent before then can land outside
+// the tab (View::ProcessMousePressed() shows the context menu only for a
+// press that hits the view), and no menu opens (#807). True once settled.
+async function waitForSettled(ui, nodeId, timeout = 5000) {
+  let last = null;
+  return !!await waitFor(async () => {
+    const now = await rootBounds(ui, nodeId);
+    const settled = now && last && now.opacity >= 1 && now.w > 0 && now.h > 0 &&
+        ['x', 'y', 'w', 'h'].every(k => now[k] === last[k]);
+    last = now;
+    return settled;
+  }, timeout);
+}
+
+// Where the view with element id `id` is: its node and position in the root
+// view of its widget, or null.
+async function findInMenu(ui, id) {
+  const doc = (await ui.send('DOM.getDocument', { depth: -1 })).result.root;
+  const search = (await ui.send('DOM.performSearch', { query: `id:${id}` })).result;
+  const [itemId] = search?.resultCount ? (await ui.send('DOM.getSearchResults',
+      { searchId: search.searchId, fromIndex: 0, toIndex: 1 })).result.nodeIds : [];
+  const views = viewChain(doc, itemId);
+  if (!views) return null;
   let x = 20, y = 0;
   for (const n of views.slice(1)) {
     const p = await viewProps(ui, n.nodeId);
@@ -612,12 +651,47 @@ export async function tabMenuCommand(tab, item, { via } = {}) {
     ui.close();
     return false;
   }
-  for (const type of ['mousePressed', 'mouseReleased']) {
-    await ui.send('DOM.dispatchMouseEvent', { nodeId: tabId,
-        event: { type, x: 20, y: 10, button: 'right', wheelDirection: 'none' } });
+  // The menu, in a later document: a new widget. (UI DevTools serves one
+  // client at a time: each look is its own connection.)
+  const menuOpen = () => waitFor(async () => {
+    const c = await connect(`ws://127.0.0.1:${UI_PORT}/0`);
+    try {
+      await c.send('DOM.enable');
+      await c.send('CSS.enable');
+      const doc = (await c.send('DOM.getDocument', { depth: -1 })).result.root;
+      const isMenu = n => {
+        const a = n.attributes ?? [];
+        return a[a.indexOf('class') + 1] === 'MenuHostRootView' ||
+               (n.children ?? []).some(isMenu);
+      };
+      return isMenu(doc);
+    } finally {
+      c.close();
+    }
+  }, 4000);
+  // Right-clicks the tab once it has settled; a press that still missed it
+  // (the list moved again) is sent once more.
+  let opened = false;
+  for (let attempt = 0; attempt < 2 && !opened; attempt++) {
+    if (attempt) {
+      ui = await connect(`ws://127.0.0.1:${UI_PORT}/0`);
+      await ui.send('DOM.enable');
+      await ui.send('CSS.enable');
+    }
+    await waitForSettled(ui, tabId);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await ui.send('DOM.dispatchMouseEvent', { nodeId: tabId,
+          event: { type, x: 20, y: 10, button: 'right', wheelDirection: 'none' } });
+    }
+    ui.close();
+    opened = !!await menuOpen();
   }
-  ui.close();
-  await sleep(1500);
+  if (!opened) {
+    check(`tabMenuCommand(): a right-click on the tab opened its menu`, false,
+          `no menu after two right-clicks on ${JSON.stringify(tab)}`);
+    return false;
+  }
+  await sleep(500);
 
   ui = await connect(`ws://127.0.0.1:${UI_PORT}/0`);
   await ui.send('DOM.enable');
