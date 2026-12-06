@@ -441,12 +441,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   protected onTabAdded_(event: CustomEvent<TabAdded>) {
-    this.$.contentRegion.createWebView(event.detail.id, event.detail.isActive);
+    this.$.contentRegion.addTab(event.detail.id, event.detail.isActive);
     this.refreshLayout();
-  }
-
-  protected onTabUnloaded_(event: CustomEvent<string>) {
-    this.$.contentRegion.reattachTab(event.detail);
   }
 
   protected onTabClosed_(event: CustomEvent<TabClosed>) {

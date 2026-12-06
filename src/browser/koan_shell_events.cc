@@ -228,12 +228,25 @@ class ShellEventsHandler
       const TabStripSelectionChange& selection) override {
     SchedulePinnedTabs();
     ScheduleAgentTabs();  // A tab an agent drives may have come or gone.
+    if (change.type() == TabStripModelChange::kInserted) {
+      for (const auto& inserted : change.GetInsert()->contents) {
+        CheckLoaded(inserted.tab);
+      }
+    } else if (change.type() == TabStripModelChange::kReplaced) {
+      CheckLoaded(change.GetReplace()->tab);
+    } else if (change.type() == TabStripModelChange::kRemoved) {
+      for (const auto& removed : change.GetRemove()->contents) {
+        loaded_.erase(removed.tab->GetHandle().raw_value());
+      }
+    }
   }
   void OnTabChangedAt(tabs::TabInterface* tab,
                       TabChangeType change_type) override {
     if (tab->IsPinned()) {
       SchedulePinnedTabs();
     }
+    // A discard, or a restored or discarded tab starting to load.
+    CheckLoaded(tab);
   }
   void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override {
     SchedulePinnedTabs();
@@ -339,6 +352,10 @@ class ShellEventsHandler
     SendPinnedTabs();
     agent_tabs_ = base::Value();
     SendAgentTabs();
+    loaded_.clear();
+    for (int i = 0; model && i < model->count(); ++i) {
+      CheckLoaded(model->GetTabAtIndex(i));
+    }
   }
 
   void StopWatchingTabs() {
@@ -349,6 +366,58 @@ class ShellEventsHandler
     pinned_subscription_ = {};
     agent_subscription_ = {};
     agent_capture_.RunAndReset();
+    loaded_.clear();
+    load_changes_.clear();
+  }
+
+  // Loaded pages --------------------------------------------------------------
+
+  // Whether each tab holds a page, as last sent: the shell gives a tab a
+  // webview only while it does, or while it is the active tab. A webview
+  // shows its tab, and a shown tab that isn't loaded loads, so a webview for
+  // every restored tab would load them all and override Chromium's restore
+  // policy (BackgroundTabLoadingPolicy loads at most 20, by recency and
+  // memory); and after a discard Surface Embed doesn't follow the tab to its
+  // next page, so its webview has to be made anew. Only tabs whose state
+  // changed are sent.
+  // Note: .agents/notes/features/session-restore.md
+  void CheckLoaded(tabs::TabInterface* tab) {
+    if (!tab || !tab->GetContents() || !watching_tabs_) {
+      return;
+    }
+    const int32_t id = tab->GetHandle().raw_value();
+    const bool loaded = !koan::IsTabUnloaded(tab);
+    auto [it, inserted] = loaded_.try_emplace(id, loaded);
+    if (!inserted && it->second == loaded) {
+      return;
+    }
+    it->second = loaded;
+    load_changes_[id] = loaded;
+    if (load_changes_.size() == 1) {
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(&ShellEventsHandler::SendLoadChanges,
+                                    weak_factory_.GetWeakPtr()));
+    }
+  }
+
+  // "koan-tab-pages" {loaded: [id], unloaded: [id]}, by handle: the tabs
+  // whose page came or went since the last message (every tab in the first
+  // one).
+  void SendLoadChanges() {
+    if (!IsJavascriptAllowed() || load_changes_.empty()) {
+      load_changes_.clear();
+      return;
+    }
+    base::ListValue loaded;
+    base::ListValue unloaded;
+    for (const auto& [id, is_loaded] : load_changes_) {
+      (is_loaded ? loaded : unloaded).Append(base::NumberToString(id));
+    }
+    load_changes_.clear();
+    FireWebUIListener("koan-tab-pages",
+                      base::Value(base::DictValue()
+                                      .Set("loaded", std::move(loaded))
+                                      .Set("unloaded", std::move(unloaded))));
   }
 
   void SchedulePinnedTabs() {
@@ -851,6 +920,10 @@ class ShellEventsHandler
   base::Value agent_tabs_;
   // The shell's hidden capturer while an agent drives a tab here.
   base::ScopedClosureRunner agent_capture_;
+  // Whether each tab holds a page, by handle, as the shell knows it; and the
+  // changes not sent yet.
+  base::flat_map<int32_t, bool> loaded_;
+  base::flat_map<int32_t, bool> load_changes_;
   base::WeakPtrFactory<ShellEventsHandler> weak_factory_{this};
 };
 

@@ -481,20 +481,11 @@ export class TabStripElement extends CrLitElement implements
   }
 
   private onPinnedTabs_(tabs: PinnedTabInfo[]) {
-    const old = this.pinnedInfo_;
     this.pinnedInfo_ = new Map(tabs.map(tab => [tab.id, tab]));
     this.closing_.clear();
     this.tileOverride_.clear();
     if (!this.dragInProgress_) {
       this.refresh_();  // Tiles may have changed.
-    }
-    for (const tab of tabs) {
-      if (tab.unloaded && !old.get(tab.id)?.unloaded) {
-        const row = this.items_.find(r => tabHandle(r.id) === tab.id);
-        if (row) {
-          this.fire('tab-unloaded', row.id);
-        }
-      }
     }
   }
 

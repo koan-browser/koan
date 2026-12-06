@@ -86,7 +86,6 @@ export function getHtml(this: WebuiBrowserAppElement) {
         <webui-browser-tab-strip id="tabstrip"
             ?inactive-frame="${this.inactive_}" @tab-added="${this.onTabAdded_}"
             @tab-closed="${this.onTabClosed_}"
-            @tab-unloaded="${this.onTabUnloaded_}"
             @tab-updated="${this.onTabUpdated_}">
         </webui-browser-tab-strip>
       </div>

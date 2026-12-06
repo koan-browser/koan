@@ -5,6 +5,11 @@
 import './webview.js';
 
 import {assert} from '//resources/js/assert.js';
+// Koan's own core events (koan_shell_events.h).
+// eslint-disable-next-line no-restricted-imports
+import {addWebUiListener, removeWebUiListener} from '//resources/js/cr.js';
+// eslint-disable-next-line no-restricted-imports
+import type {WebUiListener} from '//resources/js/cr.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
@@ -33,10 +38,43 @@ export class ContentRegionElement extends CrLitElement {
     return false;
   }
 
+  // A tab's webview (a Surface Embed of its page) exists only while the tab
+  // holds a page or is the active tab. A webview shows its tab, and a shown
+  // tab that isn't loaded loads: one per tab would load every restored tab
+  // and override Chromium's restore policy (at most 20, by recency and
+  // memory). And after a discard Surface Embed doesn't follow the tab to its
+  // next page (it shows a sad face), so a discarded tab's webview goes and a
+  // new one is made when the tab is shown. The core says which tabs hold a
+  // page ("koan-tab-pages", koan_shell_events.h).
+  // Note: .agents/notes/features/session-restore.md
   private webviews: Map<string, TabWebviewElement> = new Map();
+  // Every tab of the window, by its core handle ("<handle>:<type>" ids).
+  private tabIds_: Map<string, string> = new Map();
+  // Handles of the tabs that hold a page, as the core last said.
+  private loaded_: Set<string> = new Set();
+  private pagesListener_: WebUiListener|null = null;
   activeWebview?: TabWebviewElement;
+  private activeTab_ = '';
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.pagesListener_ = addWebUiListener(
+        'koan-tab-pages',
+        (pages: {loaded: string[], unloaded: string[]}) =>
+            this.onTabPages_(pages.loaded, pages.unloaded));
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this.pagesListener_) {
+      removeWebUiListener(this.pagesListener_);
+      this.pagesListener_ = null;
+    }
+  }
 
   activateTab(tabId: string) {
+    this.activeTab_ = tabId;
+    this.createWebView_(tabId);
     const webview = this.webviews.get(tabId);
     assert(webview);
     if (this.activeWebview === webview) {
@@ -50,48 +88,71 @@ export class ContentRegionElement extends CrLitElement {
     webview.setActive(true);
   }
 
-  hasTab(tabId: string) {
-    return this.webviews.has(tabId);
+  addTab(tabId: string, isActive: boolean) {
+    this.tabIds_.set(handleOf(tabId), tabId);
+    if (isActive) {
+      this.activateTab(tabId);
+    } else if (this.loaded_.has(handleOf(tabId))) {
+      this.createWebView_(tabId);
+    }
   }
 
-  createWebView(tabId: string, isActive: boolean) {
-    if (this.hasTab(tabId)) {
+  removeTab(tabId: string) {
+    this.tabIds_.delete(handleOf(tabId));
+    if (this.activeTab_ === tabId) {
+      this.activeTab_ = '';
+    }
+    this.removeWebView_(tabId);
+  }
+
+  private onTabPages_(loaded: string[], unloaded: string[]) {
+    for (const handle of loaded) {
+      this.loaded_.add(handle);
+      const tabId = this.tabIds_.get(handle);
+      if (tabId) {
+        this.createWebView_(tabId);
+      }
+    }
+    for (const handle of unloaded) {
+      this.loaded_.delete(handle);
+      const tabId = this.tabIds_.get(handle);
+      if (!tabId || !this.webviews.has(tabId)) {
+        continue;
+      }
+      this.removeWebView_(tabId);
+      if (tabId === this.activeTab_) {
+        this.activateTab(tabId);
+      }
+    }
+  }
+
+  private createWebView_(tabId: string) {
+    if (this.webviews.has(tabId)) {
       return;
     }
-
     const webview = document.createElement('cr-tab-webview');
     webview.attachTabContents(tabId);
     this.webviews.set(tabId, webview);
     this.shadowRoot.appendChild(webview);
-    if (isActive) {
-      this.activateTab(tabId);
-    }
-    this.requestUpdate();
   }
 
-  // Koan: a tab's page was unloaded (discarded). Surface Embed doesn't follow
-  // the tab to the page it loads next (it shows a sad face), so its webview
-  // is made anew, keeping whether it is shown.
-  // Note: .agents/notes/features/pinned-tabs.md
-  reattachTab(tabId: string) {
-    if (!this.hasTab(tabId)) {
+  private removeWebView_(tabId: string) {
+    const webview = this.webviews.get(tabId);
+    if (!webview) {
       return;
     }
-    const active = this.activeWebview === this.webviews.get(tabId);
-    this.removeTab(tabId);
-    this.createWebView(tabId, active);
-  }
-
-  removeTab(tabId: string) {
-    const webview = this.webviews.get(tabId);
-    assert(webview);
     if (this.activeWebview === webview) {
       this.activeWebview = undefined;
     }
     this.webviews.delete(tabId);
     webview.remove();
-    this.requestUpdate();
   }
+}
+
+// A tab strip API node id is "<handle>:<type>"; the core names tabs by
+// their handle.
+function handleOf(tabId: string): string {
+  return tabId.split(':')[0]!;
 }
 
 declare global {
