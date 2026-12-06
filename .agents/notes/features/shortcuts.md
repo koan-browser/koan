@@ -78,6 +78,10 @@ Not verified: Ctrl+Alt+Shift+S (would open a native file dialog on the desktop),
 macOS menu bar has its own keys, e.g. Save Page As ⌘S and Downloads ⌥⌘L, and may win over the table), held-key
 repeat (upstream's `IsCommandRepeatable` should drop it).
 
+Audit 2026-12-06 (every table key, page and URL-bar focus): [findings/shortcuts-audit-2026-12-06](../findings/shortcuts-audit-2026-12-06.md).
+Broken: Ctrl+K / Ctrl+E (Webium's `FocusSearch()` is a stub) and F6 from the page. CDP keys need
+`nativeVirtualKeyCode` or the core ignores them.
+
 Agent decisions, owner to review (2026-12-06):
 
 - **Zen's own keys, not Firefox's.** Where Zen just inherits a Firefox key (Ctrl+Shift+Y downloads, Ctrl+Shift+P
