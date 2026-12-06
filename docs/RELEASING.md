@@ -117,12 +117,13 @@ GitHub showed none in the repository's sidebar and `/releases/latest` was a
    until `publish` is approved too, and a `publish` that is rejected leaves
    only that unused artifact (kept 3 days).
 6. **The repository goes live** by itself after `publish`: the `pages` job
-   (`flatpak-pages.yml`) deploys the release's `koan-flatpak-repo.tar` to
+   starts `flatpak-pages.yml` as a run of its own, waits for it and fails
+   with it; that run deploys the release's `koan-flatpak-repo.tar` to
    this repository's GitHub Pages. Within about 10 minutes
    `https://koan-browser.github.io/koan/release.txt` says the new tag, and
    installed Flatpaks start updating at their next poll (30 minutes). A
    draft (`-f draft=true`) isn't deployed: after publishing it, run
-   `gh workflow run flatpak-pages.yml`. Neither is a release that isn't
+   `gh workflow run flatpak-pages.yml --ref develop`. Neither is a release that isn't
    the latest (a fix on a `release/*` branch): the repository serves only
    what `releases/latest` does.
 7. **Check the release:** download the `.dmg`, compare its SHA-256, install
@@ -237,7 +238,7 @@ An OSTree repository on this repository's GitHub Pages,
   compressed (often most of the 140 MB, since `chrome` changes every
   release): about 700 updates a month.
 - **Serving it:** [`flatpak-pages.yml`](../.github/workflows/flatpak-pages.yml),
-  which `release.yml`'s `pages` job calls after `publish`, deploys the
+  which `release.yml`'s `pages` job starts after `publish`, deploys the
   latest release's `koan-flatpak-repo.tar` as it is with
   `actions/upload-pages-artifact` and `actions/deploy-pages` (the
   `github-pages` environment). It deploys only what `releases/latest`
@@ -248,6 +249,18 @@ An OSTree repository on this repository's GitHub Pages,
   or a signed Linux nightly. If both repositories together would pass
   950 MB, it leaves the nightly's out. The release keeps the
   tar as an asset, since the next release builds on it.
+- **Its own run, not a reusable workflow** (#814): `release.yml` and
+  `linux.yml` start it with `workflow_dispatch`
+  ([`dispatch_flatpak_pages.sh`](../scripts/ci/dispatch_flatpak_pages.sh),
+  `actions: write`; `release.yml` on the ref its run comes from, the tag
+  for a pushed one; `linux.yml` on `develop`), then watch that run, so
+  their `pages` job is red when the deploy is. Called from Linux
+  nightly's run (`workflow_call`), `actions/deploy-pages` failed every
+  time with "Deployment failed, try again later" (the Pages deployment
+  `deployment_failed`, nothing more in the log), while the same workflow
+  run on its own deployed the same site. The deploy is a separate
+  "Flatpak repository" run in the Actions tab; its link is in the
+  caller's summary.
 - **Trust:** Flatpak installs only commits signed with the repository key,
   checks the summary's signature, and refuses a commit older than the
   installed one. Koan asks for an update only while the repository serves
@@ -531,8 +544,13 @@ commands above). A `.flatpakref` can't move an installed Koan either
 2. `release` (no secrets): replaces the rolling pre-release with the file,
    its `.sha256` (Linux: and `koan-flatpak-nightly-repo.tar`), then the
    manifest, and checks the published nightly.
-3. Linux only, `pages` (a signed nightly only): `flatpak-pages.yml` deploys
-   the latest release's site and the nightly's under `nightly/`.
+3. Linux only, `pages` (a signed nightly only): starts `flatpak-pages.yml`
+   on `develop` as a run of its own and waits for it (#814); that run
+   deploys the latest release's site and the nightly's under `nightly/`.
+   When it was red, redeploy with `gh workflow run flatpak-pages.yml --ref
+   develop`: `https://koan-browser.github.io/koan/nightly/release.txt` says
+   `nightly-linux`, and `flatpak remote-ls --user koan-nightly` (or the
+   repository's `summary`) shows the new commit.
 
 **The `nightly` environment** holds the nightly keys: develop only, no
 required reviewers, so a nightly never waits for a click. Only the `sign`
@@ -606,7 +624,8 @@ an offline backup too.
    ```
 4. **Let the `github-pages` environment deploy from `develop`** too (its
    deployment branch and tag rules: `v*` tags, as for releases, and now the
-   `develop` branch), or the Linux nightly's `pages` job fails.
+   `develop` branch), or the deploy that Linux nightly's `pages` job
+   starts fails.
 5. Back up the private keys offline, delete the local copies, and run both
    nightlies by hand on develop (`gh workflow run macos.yml`, `gh workflow
    run linux.yml`): their summaries say "Signed nightly <version>", and the

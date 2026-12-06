@@ -63,7 +63,8 @@
 #    koan-update.json and koan-flatpak-repo.tar.
 # 5. pages (after publish, for the latest published release): deploys
 #    koan-flatpak-repo.tar to this repository's GitHub Pages
-#    (flatpak-pages.yml, the github-pages environment), where installed
+#    (flatpak-pages.yml as a run of its own, the github-pages environment;
+#    scripts/ci/dispatch_flatpak_pages.sh starts it and waits), where installed
 #    Flatpaks update from: https://koan-browser.github.io/koan/repo/.
 #    Approving only flatpak-repo publishes nothing: the repository goes live
 #    only after publish. Title "Koan <x.y.z> (<Label>) · Chromium <version>";
@@ -556,12 +557,29 @@ jobs:
   # that releases/latest serves, so not a draft (run flatpak-pages.yml by hand
   # after publishing it) and not a fix on an older branch. The release keeps
   # koan-flatpak-repo.tar as an asset: the next release builds on it.
+  # flatpak-pages.yml runs as a workflow_dispatch run of its own, on the ref
+  # this run's workflow comes from (the tag, or the branch a manual release
+  # runs on), which this job starts and waits for: deploy-pages failed every
+  # time Linux nightly called it as a reusable workflow (#814). The
+  # github-pages environment must allow v* tags and develop
+  # (docs/RELEASING.md).
   pages:
     name: Deploy the Flatpak repository
     needs: [prepare, publish]
     if: needs.prepare.outputs.latest == 'true' && !inputs.draft
-    uses: ./.github/workflows/flatpak-pages.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
-      pages: write
-      id-token: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REF: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Deploy (flatpak-pages.yml) and wait for it
+        run: scripts/ci/dispatch_flatpak_pages.sh "$REF"

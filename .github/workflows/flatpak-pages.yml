@@ -13,17 +13,20 @@
 # in-app updater) is deployed at the root, and the nightly never replaces or
 # changes a file of it.
 #
-# release.yml calls it once a release is published (not a draft, and not a
-# fix on an older branch), linux.yml once a signed nightly is. Run it by hand
-# after publishing a draft release:
+# release.yml starts it once a release is published (not a draft, and not a
+# fix on an older branch), linux.yml once a signed nightly is, each as a
+# workflow_dispatch run of its own (scripts/ci/dispatch_flatpak_pages.sh,
+# which waits for it and fails with it). Not a reusable workflow: called from
+# Linux nightly's run (workflow_call), deploy-pages failed every time on
+# GitHub's side, "Deployment failed, try again later" (#814). Run it by hand
+# after publishing a draft release, or to redeploy:
 #
-#   gh workflow run flatpak-pages.yml
+#   gh workflow run flatpak-pages.yml --ref develop
 #
 # docs/RELEASING.md, "Koan's Flatpak repository" and "Nightlies".
 name: Flatpak repository
 
 on:
-  workflow_call:
   workflow_dispatch:
 
 permissions: {}
@@ -42,8 +45,8 @@ jobs:
       pages: write
       id-token: write
     # Pages' own environment. Its deployment rules must allow v* tags for
-    # release.yml's call from a tag, and develop for linux.yml's
-    # (docs/RELEASING.md).
+    # release.yml's runs from a tag, and develop for linux.yml's and manual
+    # ones (docs/RELEASING.md).
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
