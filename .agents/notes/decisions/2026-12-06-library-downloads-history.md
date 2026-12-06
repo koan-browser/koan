@@ -33,5 +33,5 @@ download bubble), and a window with a running download could not close (Webium's
   and filters in the list (Chrome's page has them).
 
 Open for the owner: whether the button should stay visible with no recent downloads (a fixed footer slot, so nothing
-moves), and whether Ctrl+J should open the shell's list instead of the page. Known gap: "Exit" from the window's close
-button leaves a windowless process ([note](../features/library.md)).
+moves), and whether Ctrl+J should open the shell's list instead of the page. The known gap ("Exit" from the window's close button left a windowless
+process) was fixed the same day ([note](../features/library.md)).
