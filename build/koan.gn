@@ -15,3 +15,8 @@ disable_fieldtrial_testing_config = true
 # src/browser/koan_privacy_defaults.cc); Chromium's search engine choice
 # screen (EEA) would ask again on first start. Android's setting.
 choice_screen_in_chrome = false
+# Widevine DRM, as in the release and Mac builds: the component updater
+# downloads Google's CDM into the profile's WidevineCdm/ (it can't be bundled
+# unbranded); on Linux it loads at the next start
+# (.agents/notes/features/drm-video.md).
+enable_widevine = true

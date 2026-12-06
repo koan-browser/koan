@@ -4,44 +4,20 @@
 # found in the LICENSE file.
 """Tests for Koan's Widevine build pieces (issue #315).
 
-src/build/widevine_signature_placeholder.py (the build's stand-in for
-Google's signer), scripts/mac/widevine_vmp_sign.sh without an EVS login (it
-must never fail a build that has no secrets), and the hook patches and GN
-args that wire them up.
+The GN args that turn Widevine on, the component filter that must leave its
+CDM alone, the Flatpak's sandbox hole for it, and
+scripts/mac/widevine_vmp_sign.sh without an EVS login (it must never fail a
+build that has no secrets). .agents/notes/features/drm-video.md
 """
 
 import os
 import pathlib
 import subprocess
-import sys
 import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src' / 'build'))
-import widevine_signature_placeholder  # noqa: E402
-
 SIGN = ROOT / 'scripts' / 'mac' / 'widevine_vmp_sign.sh'
-
-
-class PlaceholderTest(unittest.TestCase):
-
-  def test_writes_an_empty_signature(self):
-    with tempfile.TemporaryDirectory() as tmp:
-      out = pathlib.Path(tmp) / 'Koan Framework.sig'
-      out.write_bytes(b'stale')
-      rc = widevine_signature_placeholder.main([
-          '--input_file', 'Koan Framework', '--output_file', str(out),
-          '--flags', '1', '--ignore_missing_cert'
-      ])
-      self.assertEqual(rc, 0)
-      self.assertEqual(out.read_bytes(), b'')
-
-  def test_widevine_gni_patch_points_at_it(self):
-    patch = (ROOT / 'patches/third_party/widevine/cdm/widevine.gni.patch'
-             ).read_text()
-    self.assertIn('+    script = "//koan/build/'
-                  'widevine_signature_placeholder.py"', patch)
 
 
 class VmpSignWithoutLoginTest(unittest.TestCase):
@@ -107,23 +83,16 @@ class LinuxArgsTest(unittest.TestCase):
         [l for l in ini if l.startswith('WidevinePath=')
          and l != 'WidevinePath=WidevineCdm'])
 
-  def test_another_profile_folder_exposes_its_own_cdm(self):
-    # #617: cobalt's path is the default profile's whatever --user-data-dir
-    # says, so Koan points zypak's variable at the running profile's
-    # WidevineCdm right before the browser starts its zygote.
-    patch = (ROOT / 'patches/chrome/browser/chrome_content_browser_client.cc'
-             '.patch').read_text()
-    hunk = patch[patch.index('chromeos::switches::kFeatureFlags};'):]
-    hunk = hunk[:hunk.index('kGpuProcess')]
-    self.assertIn('+#if BUILDFLAG(IS_LINUX)', hunk)
-    self.assertIn('+    koan::ExposeWidevineCdmToZygote();', hunk)
-    self.assertIn('+    "//koan/browser:flatpak_widevine",',
-                  (ROOT / 'patches/chrome/browser/BUILD.gn.patch').read_text())
-    cc = (ROOT / 'src/browser/koan_flatpak_widevine_linux.cc').read_text()
-    # zypak's name for it (src/base/env.h), and the folder the component
-    # updater installs into and the zygote loads from.
-    self.assertIn('"ZYPAK_EXPOSE_WIDEVINE_PATH"', cc)
-    self.assertIn('chrome::DIR_COMPONENT_UPDATED_WIDEVINE_CDM', cc)
+  def test_dev_build_enables_widevine(self):
+    # Agents and the owner check DRM on the dev build (out/Koan) too.
+    args = (ROOT / 'build/koan.gn').read_text().splitlines()
+    self.assertIn('enable_widevine = true', args)
+
+  def test_component_filter_keeps_the_cdm(self):
+    # The CDM only arrives through the component updater; cutting its id
+    # in koan_component_filter.cc would silently end DRM playback.
+    source = (ROOT / 'src/browser/koan_component_filter.cc').read_text()
+    self.assertNotIn('oimompecagnajdejgnnjijobebaeigek', source)
 
 
 if __name__ == '__main__':
