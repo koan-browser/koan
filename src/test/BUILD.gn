@@ -198,6 +198,7 @@ source_set("browsertests_impl") {
     "browser/koan_new_tab_background_browsertest.cc",
     "browser/koan_playing_page_adoption_browsertest.cc",
     "browser/koan_profile_extension_tabs_browsertest.cc",
+    "browser/koan_profile_menus_browsertest.cc",
     "browser/koan_profile_migration_browsertest.cc",
     "browser/koan_profile_move_browsertest.cc",
     "browser/koan_profile_windows_browsertest.cc",

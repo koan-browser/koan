@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/ui/cocoa/history_menu_cocoa_controller.mm b/chrome/browser/ui/cocoa/history_menu_cocoa_controller.mm
+--- a/chrome/browser/ui/cocoa/history_menu_cocoa_controller.mm
++++ b/chrome/browser/ui/cocoa/history_menu_cocoa_controller.mm
+@@ -20,6 +20,7 @@
+ #include "components/history/core/browser/history_types.h"
+ #include "components/sessions/core/session_id.h"
+ #include "components/sessions/core/tab_restore_service.h"
++#include "koan/browser/ui/views/koan_active_profile.h"
+ #import "ui/base/cocoa/cocoa_base_utils.h"
+ #include "ui/base/page_transition_types.h"
+ #include "ui/base/window_open_disposition.h"
+@@ -43,7 +44,10 @@
+   // If this item can be restored using TabRestoreService, do so. Otherwise,
+   // just load the URL.
+   if (node.session_id.is_valid()) {
+-    app_controller_mac::TabRestorer::RestoreByID(profile, node.session_id);
++    // Koan: from the list it is in, the host's for a Koan profile
++    // (koan_active_profile.h).
++    app_controller_mac::TabRestorer::RestoreByID(
++        koan::ClosedTabsProfileOf(profile), node.session_id);
+   } else {
+     CHECK(node.url.is_valid(), base::NotFatalUntil::M162);
+     Profile* target_profile = profile;

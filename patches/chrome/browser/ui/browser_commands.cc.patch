@@ -108,7 +108,17 @@ diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_c
    return browser_defaults::bookmarks_enabled &&
           browser->GetProfile()->GetPrefs()->GetBoolean(
               bookmarks::prefs::kEditBookmarksEnabled) &&
-@@ -2148,7 +2176,7 @@
+@@ -2123,7 +2151,8 @@
+ }
+ 
+ bool CanBookmarkAllTabs(BrowserWindowInterface* browser) {
+-  return browser->GetTabStripModel()->count() > 1 &&
++  // Koan: the tabs it saves (koan_active_profile.h).
++  return koan::BookmarkAllTabsCount(browser) > 1 &&
+          CanBookmarkCurrentTab(browser);
+ }
+ 
+@@ -2148,7 +2177,7 @@
    for (WebContents* const web_contents : web_contentses) {
      GURL url;
      std::u16string title;
@@ -117,7 +127,7 @@ diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_c
      if (!CanMoveWebContentsToReadLater(browser, web_contents, model, &url,
                                         &title)) {
        continue;
-@@ -2698,6 +2726,8 @@
+@@ -2698,6 +2727,8 @@
  
  void FocusLocationBar(BrowserWindowInterface* browser) {
    base::RecordAction(UserMetricsAction("FocusLocation"));

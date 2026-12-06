@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <optional>
+#include <utility>
 
+#include "base/callback_list.h"
 #include "base/functional/bind.h"
+#include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/bubble/download_bubble_ui_controller.h"
@@ -26,6 +29,7 @@
 #include "chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
+#include "koan/browser/ui/views/koan_active_profile.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_download_animation.h"
 #include "koan/browser/ui/views/koan_omnibox_profile.h"
@@ -34,6 +38,22 @@
 #include "koan/browser/ui/views/koan_workspaces.h"
 
 namespace koan {
+
+namespace {
+
+// AddShownProfileChangedCallback()'s.
+base::RepeatingClosureList& ShownProfileChangedCallbacks() {
+  static base::NoDestructor<base::RepeatingClosureList> callbacks;
+  return *callbacks;
+}
+
+}  // namespace
+
+// koan_active_profile.h.
+base::CallbackListSubscription AddShownProfileChangedCallback(
+    base::RepeatingClosure callback) {
+  return ShownProfileChangedCallbacks().Add(std::move(callback));
+}
 
 KoanActiveProfileController::KoanActiveProfileController(
     BrowserView* browser_view)
@@ -199,6 +219,7 @@ void KoanActiveProfileController::Apply(Profile* profile) {
                      weak_factory_.GetWeakPtr()));
 
   profile_changed_.Notify(profile);
+  ShownProfileChangedCallbacks().Notify();
 }
 
 void KoanActiveProfileController::ReloadProfileSidePanels() {

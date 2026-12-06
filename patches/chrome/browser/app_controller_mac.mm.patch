@@ -1,17 +1,87 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
-@@ -137,6 +137,9 @@
+@@ -137,6 +137,10 @@
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/extension_system.h"
  #include "extensions/buildflags/buildflags.h"
 +#include "koan/browser/ui/cocoa/koan_main_menu.h"
 +#include "koan/browser/ui/cocoa/koan_session_reopen.h"
++#include "koan/browser/ui/views/koan_active_profile.h"
 +#include "koan/browser/ui/views/koan_spaces.h"
  #include "net/base/apple/url_conversions.h"
  #include "net/base/filename_util.h"
  #include "ui/base/base_window.h"
-@@ -1920,6 +1923,10 @@
+@@ -590,6 +594,9 @@
+ // position of the tab strip.
+ - (void)onVerticalTabStripModeChanged:
+     (tabs::VerticalTabStripStateController*)stateController;
++
++// Koan: the profile the last active window shows changed.
++- (void)koanShownProfileChanged;
+ @end
+ 
+ class AppControllerProfileObserver : public ProfileAttributesStorage::Observer,
+@@ -780,6 +787,10 @@
+   // state controller changes.
+   base::CallbackListSubscription _verticalTabSubscription;
+ 
++  // Koan: the profile the last active window shows changed
++  // (-koanShownProfileChanged).
++  base::CallbackListSubscription _koanShownProfileChangedSubscription;
++
+   // The last active browser, used to query its ColorProvider on demand.
+   // WeakPtr self-nulls on browser destruction.
+   base::WeakPtr<BrowserWindowInterface> _lastActiveBrowser;
+@@ -892,6 +903,15 @@
+   return shiftCmdWMenuItem;
+ }
+ 
++// The menu bar's Bookmarks and History show the profile the last active
++// window shows (koan::MenuBarProfile(), koan_active_profile.h): they are made
++// again when it changes, as for a new last profile.
++- (void)koanShownProfileChanged {
++  if (_lastProfile && !_isShuttingDown) {
++    [self setLastProfile:_lastProfile];
++  }
++}
++
+ // This method is called very early in application startup (ie, before
+ // the profile is loaded or any preferences have been registered). Defer any
+ // user-data initialization until -applicationDidFinishLaunching:.
+@@ -919,6 +939,13 @@
+ 
+   // Initialize the Profile menu.
+   [self initProfileMenu];
++
++  _koanShownProfileChangedSubscription =
++      koan::AddShownProfileChangedCallback(base::BindRepeating(
++          [](AppController* controller) {
++            [controller koanShownProfileChanged];
++          },
++          self));
+ }
+ 
+ - (void)unregisterEventHandlers {
+@@ -1544,6 +1571,17 @@
+   }
+ 
+   auto it = _profileBookmarkMenuBridgeMap.find(profilePath);
++  // Koan: the bridge the menu shows may be the active Space's profile's, not
++  // _lastProfile's (koan_active_profile.h): it lets go of the profile, and
++  // stays until the menu shows another.
++  if (it != _profileBookmarkMenuBridgeMap.end() &&
++      it->second.get() == _bookmarkMenuBridge && _lastProfile &&
++      it->second->GetProfile() != _lastProfile->GetOriginalProfile()) {
++    if (it->second->GetProfile() && !isOffTheRecord) {
++      it->second->OnProfileWillBeDestroyed();
++    }
++    return;
++  }
+   if (it != _profileBookmarkMenuBridgeMap.end() &&
+       (!base::FeatureList::IsEnabled(features::kDestroyProfileOnBrowserClose) ||
+        (it->second->GetProfile() && !isOffTheRecord))) {
+@@ -1920,6 +1958,10 @@
            if (!profile) {
              return;
            }
@@ -22,7 +92,7 @@ diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controlle
            CreateBrowser(profile);
          }),
          app_controller_mac::kShowProfilePickerOnFailure);
-@@ -1961,7 +1968,8 @@
+@@ -1961,7 +2003,8 @@
    NSMenu* mainMenu = [NSApp mainMenu];
    NSMenuItem* profileMenu = [mainMenu itemWithTag:IDC_PROFILE_MAIN_MENU];
  
@@ -32,7 +102,7 @@ diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controlle
      [mainMenu removeItem:profileMenu];
      return;
    }
-@@ -2167,6 +2175,7 @@
+@@ -2167,6 +2210,7 @@
    // profile picker is shown at startup, these buttons won't be added until the
    // user picks a profile.
    if (!profile) {
@@ -40,7 +110,7 @@ diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controlle
      return dockMenu;
    }
  
-@@ -2194,6 +2203,7 @@
+@@ -2194,6 +2238,7 @@
      [dockMenu addItem:item];
    }
  
@@ -48,7 +118,57 @@ diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controlle
    return dockMenu;
  }
  
-@@ -2677,6 +2687,8 @@
+@@ -2211,7 +2256,12 @@
+ }
+ 
+ - (void)setLastProfile:(Profile*)profile {
+-  if (profile == _lastProfile)
++  // Koan: also when the Bookmarks and History menus are to show another
++  // profile (koan::MenuBarProfile()).
++  if (profile == _lastProfile &&
++      (!profile || !_historyMenuBridge || !_historyMenuBridge->profile() ||
++       _historyMenuBridge->profile() ==
++           koan::MenuBarProfile(_lastActiveBrowser.get(), profile)))
+     return;
+ 
+   // If _lastProfile becomes null, remember the last state of Cmd+Shift+T so the
+@@ -2273,6 +2323,16 @@
+ 
+   NSMenuItem* bookmarkItem = [NSApp.mainMenu itemWithTag:IDC_BOOKMARKS_MENU];
+   BOOL hidden = bookmarkItem.hidden;
++  // Koan: the bridge told that _lastProfile goes is its own, though the menu
++  // may show another profile's (koan::MenuBarProfile()).
++  if (!profile && !_isShuttingDown && _lastProfile && _bookmarkMenuBridge &&
++      _bookmarkMenuBridge->GetProfile() != _lastProfile->GetOriginalProfile()) {
++    auto own = _profileBookmarkMenuBridgeMap.find(_lastProfile->GetPath());
++    _bookmarkMenuBridge = own != _profileBookmarkMenuBridgeMap.end() &&
++                                  own->second->GetProfile()
++                              ? own->second.get()
++                              : nullptr;
++  }
+   if (profile != nullptr) {
+     // Rebuild the menus with the new profile. The bookmarks submenu is cached
+     // to avoid slowdowns when switching between profiles with large numbers of
+@@ -2298,6 +2358,9 @@
+   if (_lastProfile == nullptr)
+     return;
+ 
++  // Koan: the Bookmarks and History menus show the profile the last active
++  // window shows (koan_active_profile.h); the rest stays _lastProfile's.
++  profile = koan::MenuBarProfile(_lastActiveBrowser.get(), profile);
+   auto& entry = _profileBookmarkMenuBridgeMap[profile->GetPath()];
+   if (!entry || !entry->GetProfile()) {
+     // This creates a deep copy, but only the first 3 items in the root menu
+@@ -2320,7 +2383,7 @@
+   bookmarkItem.submenu = _bookmarkMenuBridge->BookmarkMenu();
+   bookmarkItem.hidden = hidden;
+ 
+-  _historyMenuBridge = std::make_unique<HistoryMenuBridge>(_lastProfile);
++  _historyMenuBridge = std::make_unique<HistoryMenuBridge>(profile);
+   _historyMenuBridge->BuildMenu();
+ 
+ 
+@@ -2677,6 +2740,8 @@
        first_run::IsChromeFirstRun() ? chrome::startup::IsFirstRun::kYes
                                      : chrome::startup::IsFirstRun::kNo;
    StartupBrowserCreatorImpl launch(base::FilePath(), dummy, first_run);

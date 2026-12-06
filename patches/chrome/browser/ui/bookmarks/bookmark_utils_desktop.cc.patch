@@ -1,0 +1,35 @@
+diff --git a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
+--- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
++++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
+@@ -53,6 +53,7 @@
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/web_contents.h"
++#include "koan/browser/ui/views/koan_active_profile.h"
+ #include "ui/base/base_window.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/models/dialog_model.h"
+@@ -270,7 +271,12 @@
+   for (int i = 0; i < browser->GetTabStripModel()->count(); ++i) {
+     std::pair<GURL, std::u16string> entry;
+     auto* contents = browser->GetTabStripModel()->GetWebContentsAt(i);
+-    chrome::GetURLAndTitleToBookmark(contents, &(entry.first), &(entry.second));
++    // Koan: only the tabs of the profile it saves into, left empty (and so
++    // out) here (koan_active_profile.h).
++    if (!koan::LeavesOutOfBookmarkAllTabs(browser, contents)) {
++      chrome::GetURLAndTitleToBookmark(contents, &(entry.first),
++                                       &(entry.second));
++    }
+     tab_entries.push_back(entry);
+     auto tab_group_id = browser->GetTabStripModel()->GetTabGroupForTab(i);
+     std::u16string title;
+@@ -450,7 +456,8 @@
+ }
+ 
+ void ShowBookmarkAllTabsDialog(BrowserWindowInterface* browser) {
+-  Profile* profile = browser->GetProfile();
++  // Koan: the active Space's profile's bookmarks (koan_active_profile.h).
++  Profile* profile = koan::BookmarkAllTabsProfile(browser);
+   BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(profile);
+   CHECK(model && model->loaded(), base::NotFatalUntil::M162);
+ 
