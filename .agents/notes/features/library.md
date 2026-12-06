@@ -76,12 +76,15 @@ own history, downloads and Spaces UI over the sidebar) is not rebuilt.
   other later sign-in promos; no patch). Alternative for the owner: run without a sync service at all
   (`--disable-sync` semantics), which also hides it and saves the sync engine's startup work, but is a bigger call.
 
+- The clear-browsing-data dialog's "Browsing history" line counts registrable domains
+  (`HistoryDatabase::GetUniqueDomainsVisited()`), which skips IP addresses, `localhost` and `chrome://` pages. So
+  after browsing only a local test server it reads "None" though `chrome://history` lists the visits; after
+  example.com and iana.org it read "From iana.org + 1 site" (checked 2026-12-06). Upstream behaviour, not a bug.
+
 ## Known gaps
 
 - Not verified on screen: open and show in folder (both hand off to the desktop: `platform_util`), Retry of a
   non-resumable failure (only Resume was seen), Incognito, the compact-mode pause, macOS.
-- The clear-browsing-data dialog read "Browsing history: None" for the last hour right after browsing (seen
-  2026-12-06; see below for the check).
 - If deep scanning is ever turned on (Safe Browsing is off by default), the bubble's scan prompt path expects a
   bubble controller Webium doesn't have; such rows go to Review (`chrome://downloads`), but that path is untested.
 
