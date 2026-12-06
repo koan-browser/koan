@@ -302,9 +302,7 @@ With the flag off nothing changes: per-tab commands go to the tab's profile
 Left for later, with their seams: the pinned-tab startup list
 (`PinnedTabCodec`, read only when the startup setting isn't "continue where
 you left off"), history deletion's tab pruning (`navigation_entry_remover.cc`),
-session sync and saved groups under the host (sync is off in Koan), a real
-profile's extension seeing the host's closed tabs through `chrome.sessions`
-(#754: hidden since; P's extensions don't read them yet), dropping a deleted profile's Recently Closed entries at deletion (they
+session sync and saved groups under the host (sync is off in Koan), dropping a deleted profile's Recently Closed entries at deletion (they
 restore as dropped tabs), and `kPinnedTabRestoreToPinnedUrl` read through the
 tab's profile (#759's per-profile settings).
 
@@ -342,19 +340,22 @@ function already asks, also hides another profile's closed tab
 (`containers::IsOtherProfilesClosedTab()`, by the folder; no patch grows), so
 the host's extensions no longer list P's closed tabs, nor restore them by id.
 
-Left out: P's extensions reading P's closed tabs (they are in the host's
-Recently Closed, while `chrome.sessions` reads P's own, empty, service and
-finds no window of P to restore into; the sessions API's service and window
-lookups would need hooks), `GetSplitById()` (P can't address a split view by id), `tabs.discard()`
-with no id (upstream picks the least important tab of any profile; the result
-is scrubbed for another profile's tab), and a tab's `index`, which stays its
-index in the window's one tab strip (other profiles' tabs leave gaps), so
-`tabs.move`/`tabs.group` with an index can put P's tab into another
-profile's Space, where #756's catch-all reopens it as that profile's tab
-(a new tab id). A Space's
-`tabGroups.onCreated` comes while the group is empty and before Koan saves
-its profile, so it goes to the window's (the host's) extensions; its
-`onUpdated` and the later events go to its own profile's.
+Left out: `GetSplitById()` (P can't address a split view by id), and
+`tabs.discard()` with no id (upstream picks the least important tab of any
+profile; the result is scrubbed for another profile's tab). The rest of
+what #754 left out is #796's, below.
+
+### Indexes, moves, a new Space's onCreated, closed tabs (#796)
+
+| Upstream piece | Verdict | What Koan does |
+|---|---|---|
+| A tab's `index` (`ExtensionTabUtil::CreateTabObject`, so every tab object; `onMoved`, `onAttached`, `onDetached`) | **override** (B3's and the tabs event router's hunks grow) | its place among the tabs the extension sees (its profile's, never Zen's empty tab, nor an agent's tab hidden from it by #798's `HidesTabFromExtensionsOf()`): no gaps (`ExtensionTabIndex()`). With only the `Extension` known, its profile is the one whose registry holds that object, as for the scrub. A move that changes no index for the router's profile (only past other profiles' tabs) sends no `onMoved` |
+| Indexes an extension passes: `tabs.query({index})`, `tabs.highlight` | **override** (#473's hunks grow) | read among the tabs it sees (`ModelTabIndex()`, `ToModelTabIndices()`); one it sees no tab at fails as upstream ("No tab at index") |
+| `tabs.move` with an index, in the window | **override** | right before the tab the extension sees at that index (or right after its last), of the same pinned state, into that tab's Space, with `TabStripModel::MoveWebContentsAt(…, group)` (`MoveTabForExtension()`): upstream's `GetGroupToAssign()` would put a tab at a Space's edge in no Space, and Koan's heal back into its old one; inside another profile's Space it would join it, and #789's catch-all would reopen it there with a new id. Clamped, not refused: an index always names a place among P's own tabs. Never into or out of an agent's Space (`IsAgentSpace()`, nor as "the first Space of P"): a tab is never placed next to a hidden agent tab, and the agent's Space keeps only its tabs |
+| `tabs.move` to another window | **override** | refused (`kNoProfileSpaceError`) when that window has Spaces and none of the tab's profile; else upstream moves it to the end and `MoveTabForExtension()` puts it in place (upstream refuses an index inside a group, and a tab between Spaces would go into the shown one) |
+| `tabs.create({index})`, `tabGroups.move({index})` | **reuse** | not mapped: `tabs.create` from P goes into a Space of P (`PlaceExtensionTab()`, #750) whatever the index; a Space's index is a window index |
+| A new Space's `tabGroups.onCreated` | **override** (the tab groups event router's hunk) | upstream reports a new group inside `AddToNewGroup()` (`kCreated`, then an empty `kVisualsChanged`), before `KoanWorkspaceController::WriteSpace()` gives its tabs the Space's profile. `RouteGroupChange()` holds every event of a group Koan is making (`IsCreatingSpace()`) and sends `onCreated` with the visuals change `WriteSpace()` makes, now after it writes the tabs (`IsWritingSpace()`), to the Space's profile's extensions only. An agent's Space whose tabs #798 hides gets none: `HidesGroupFromExtensionsOf()` decides that from its tabs, since `IsAgentSpace()` is set only after `WriteSpace()` |
+| `chrome.sessions` (`getRecentlyClosed`, `restore`, `onChanged`) | **override** (`sessions_api.cc`'s patch grows) | P's extensions read the host's `TabRestoreService` (`ClosedTabsProfileFor()`), where P's closed tabs are (#752), and see only P's (#754's `HidesClosedEntry()`); `restore` finds the Koan window (`LastActiveWindowForExtensionsOf()`), and #752's `CreateRestoredTab` hook makes the tab in P. With no id it restores the most recent entry it may (`MostRecentClosedIdFor()`). A window or group entry that also holds another profile's tab is not restored whole by an extension (it would bring that tab back); its own tabs are restored one by one. P's `onChanged` fires for any change of the host's list (it carries no data) |
 
 ## Agent tabs in a real profile (#760)
 
@@ -433,7 +434,7 @@ processes started with, as an agent container's do (B3). Leases of the user's ow
 rules: per-tab blocks apply, the process stays the user's.
 
 Guards: `KoanAgentProfileBrowserTest.*`, `KoanAgentProfileFlagOffBrowserTest.NothingChanges`,
-`KoanAgentProfileWorkersBrowserTest.*`, `KoanAgentProfileWorkersFlagOffBrowserTest.NothingChanges` (#798),
+`KoanAgentProfileWorkersBrowserTest.*` (`TabIndexesLeaveOutTheAgentsTabsWithExtensionsOff`: #796's indexes and moves skip the hidden tab), `KoanAgentProfileWorkersFlagOffBrowserTest.NothingChanges` (#798),
 `AgentProcessesTest.*`, `ContainerGrantsTest.AProfile*` (koan_unittests).
 
 ## Step 6: Migration of containers (#757)

@@ -4,6 +4,8 @@
 
 #include "koan/browser/containers/koan_extension_events.h"
 
+#include <algorithm>
+#include <list>
 #include <memory>
 #include <optional>
 #include <set>
@@ -215,6 +217,15 @@ bool HidesClosedId(
     int id) {
   for (const auto& entry : entries) {
     if (entry->id.id() == id) {
+      // Real profiles (#796): restoring a window or group would also bring
+      // back the tabs of it that are another profile's.
+      if (!extension_id.empty() && features::IsRealProfilesEnabled() &&
+          std::ranges::any_of(
+              TabsOf(*entry), [&](const sessions::tab_restore::Tab* tab) {
+                return IsOtherProfilesClosedTab(context, tab->extra_data);
+              })) {
+        return true;
+      }
       return HidesClosedEntry(context, extension_id, *entry);
     }
     if (entry->type == sessions::tab_restore::Type::TAB) {
@@ -227,6 +238,31 @@ bool HidesClosedId(
     }
   }
   return false;
+}
+
+std::optional<int> MostRecentClosedIdFor(
+    content::BrowserContext* context,
+    std::string_view extension_id,
+    const std::list<std::unique_ptr<sessions::tab_restore::Entry>>& entries) {
+  if (extension_id.empty() || !features::IsRealProfilesEnabled()) {
+    return std::nullopt;
+  }
+  for (const auto& entry : entries) {
+    if (!HidesClosedId(context, extension_id, entries, entry->id.id())) {
+      return entry->id.id();
+    }
+    // A window or group with some of its tabs: the most recent of those (a
+    // window's in its order, as sessions.getRecentlyClosed lists them).
+    if (entry->type == sessions::tab_restore::Type::TAB) {
+      continue;
+    }
+    for (const sessions::tab_restore::Tab* tab : TabsOf(*entry)) {
+      if (!HidesClosedEntry(context, extension_id, *tab)) {
+        return tab->id.id();
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 }  // namespace koan::containers

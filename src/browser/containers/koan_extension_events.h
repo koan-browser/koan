@@ -128,12 +128,24 @@ bool HidesClosedEntry(content::BrowserContext* context,
 
 // Whether `extension_id` doesn't see the entry, or the tab in an entry, that
 // `id` names in `entries` (TabRestoreService::entries()): what
-// sessions.restore(sessionId) refuses.
+// sessions.restore(sessionId) refuses. With real profiles also a window or
+// group that holds another profile's tab (#796): restoring it would bring
+// that tab back too; its own tabs are restored one by one.
 bool HidesClosedId(
     content::BrowserContext* context,
     std::string_view extension_id,
     const std::list<std::unique_ptr<sessions::tab_restore::Entry>>& entries,
     int id);
+
+// sessions.restore() with no id, when the most recent entry is one
+// HidesClosedId() refuses: with real profiles, the id of the most recent
+// entry, or tab of a window or group, that `extension_id` may restore (#796:
+// a Koan profile's extension restores its own profile's most recent closed
+// tab). Nullopt with the flag off, for a WebUI page, or when there is none.
+std::optional<int> MostRecentClosedIdFor(
+    content::BrowserContext* context,
+    std::string_view extension_id,
+    const std::list<std::unique_ptr<sessions::tab_restore::Entry>>& entries);
 
 }  // namespace koan::containers
 

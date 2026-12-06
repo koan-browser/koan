@@ -1,16 +1,17 @@
 diff --git a/chrome/browser/extensions/api/sessions/sessions_api.cc b/chrome/browser/extensions/api/sessions/sessions_api.cc
-index 0d736fe..40aa5a8 100644
+index 0d736fe..b8c1874 100644
 --- a/chrome/browser/extensions/api/sessions/sessions_api.cc
 +++ b/chrome/browser/extensions/api/sessions/sessions_api.cc
-@@ -53,6 +53,7 @@
+@@ -53,6 +53,8 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/mojom/context_type.mojom.h"
 +#include "koan/browser/containers/koan_extension_events.h"
++#include "koan/browser/ui/views/koan_profile_extension_tabs.h"
  #include "ui/base/mojom/window_show_state.mojom.h"
  #include "ui/base/window_open_disposition.h"
  
-@@ -298,6 +299,13 @@ api::windows::Window SessionsGetRecentlyClosedFunction::CreateWindowModel(
+@@ -298,6 +300,13 @@ api::windows::Window SessionsGetRecentlyClosedFunction::CreateWindowModel(
  
    std::vector<api::tabs::Tab> tabs;
    for (const auto& tab : window.tabs) {
@@ -24,7 +25,18 @@ index 0d736fe..40aa5a8 100644
      tabs.push_back(
          CreateTabModel(*tab, tab->tabstrip_index == window.selected_tab_index));
    }
-@@ -368,11 +376,24 @@ ExtensionFunction::ResponseAction SessionsGetRecentlyClosedFunction::Run() {
+@@ -352,8 +361,8 @@ ExtensionFunction::ResponseAction SessionsGetRecentlyClosedFunction::Run() {
+       max_results_ <= static_cast<size_t>(api::sessions::MAX_SESSION_RESULTS));
+ 
+   sessions::TabRestoreService* tab_restore_service =
+-      TabRestoreServiceFactory::GetForProfile(
+-          Profile::FromBrowserContext(browser_context()));
++      TabRestoreServiceFactory::GetForProfile(koan::ClosedTabsProfileFor(
++          Profile::FromBrowserContext(browser_context())));  // Koan
+ 
+   // TabRestoreServiceFactory::GetForProfile() can return nullptr (i.e., when in
+   // incognito mode)
+@@ -368,11 +377,24 @@ ExtensionFunction::ResponseAction SessionsGetRecentlyClosedFunction::Run() {
    // We prune the list to contain max 25 entries at any time and removes
    // uninteresting entries.
    for (const auto& entry : tab_restore_service->entries()) {
@@ -49,21 +61,51 @@ index 0d736fe..40aa5a8 100644
          if (result_.size() < max_results_) {
            result_.push_back(CreateSessionModel(*tab));
          } else {
-@@ -744,6 +765,13 @@ SessionsRestoreFunction::RestoreMostRecentlyClosed(
+@@ -725,8 +747,8 @@ ExtensionFunction::ResponseAction
+ SessionsRestoreFunction::RestoreMostRecentlyClosed(
+     BrowserWindowInterface* browser) {
+   sessions::TabRestoreService* tab_restore_service =
+-      TabRestoreServiceFactory::GetForProfile(
+-          Profile::FromBrowserContext(browser_context()));
++      TabRestoreServiceFactory::GetForProfile(koan::ClosedTabsProfileFor(
++          Profile::FromBrowserContext(browser_context())));  // Koan
+   const sessions::TabRestoreService::Entries& entries =
+       tab_restore_service->entries();
+ 
+@@ -744,6 +766,21 @@ SessionsRestoreFunction::RestoreMostRecentlyClosed(
  #endif
    }
  
-+  // Koan: not an entry sessions.getRecentlyClosed doesn't list.
-+  if (koan::containers::HidesClosedEntry(
++  // Koan: not an entry sessions.getRecentlyClosed doesn't list, nor with
++  // real profiles one that holds another profile's tab; then the most recent
++  // one of the extension's profile (koan_extension_events.h).
++  if (koan::containers::HidesClosedId(
 +          browser_context(), extension() ? extension()->id() : std::string(),
-+          *entries.front())) {
++          entries, entries.front()->id.id())) {
++    if (const std::optional<int> koan_id =
++            koan::containers::MostRecentClosedIdFor(
++                browser_context(),
++                extension() ? extension()->id() : std::string(), entries)) {
++      return RestoreLocalSession(SessionId(std::string(), *koan_id), browser);
++    }
 +    return RespondNow(Error(kNoRecentlyClosedSessionsError));
 +  }
 +
    bool is_window = is_window_entry(*entries.front());
    sessions::LiveTabContext* context = GetLiveTabContextForBrowser(browser);
    if (!context) {
-@@ -915,6 +943,13 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
+@@ -898,8 +935,8 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
+     const SessionId& session_id,
+     BrowserWindowInterface* browser) {
+   sessions::TabRestoreService* tab_restore_service =
+-      TabRestoreServiceFactory::GetForProfile(
+-          Profile::FromBrowserContext(browser_context()));
++      TabRestoreServiceFactory::GetForProfile(koan::ClosedTabsProfileFor(
++          Profile::FromBrowserContext(browser_context())));  // Koan
+   const sessions::TabRestoreService::Entries& entries =
+       tab_restore_service->entries();
+ 
+@@ -915,6 +952,13 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
  #endif
    }
  
@@ -77,3 +119,24 @@ index 0d736fe..40aa5a8 100644
    // Check if the recently closed list contains an entry with the provided id.
    bool is_window = false;
    for (const auto& entry : entries) {
+@@ -1030,6 +1074,9 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::Run() {
+   Profile* profile = Profile::FromBrowserContext(browser_context());
+   BrowserWindowInterface* browser =
+       FindBrowserWindowInterfaceWithProfile(profile);
++  // Koan: or a Koan window, which holds the tabs of Koan's profiles
++  // (koan_profile_extension_tabs.h).
++  browser = koan::LastActiveWindowForExtensionsOf(profile, browser);
+   if (!browser) {
+     return RespondNow(Error(kNoBrowserToRestoreSession));
+   }
+@@ -1062,7 +1109,9 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::Run() {
+ 
+ SessionsEventRouter::SessionsEventRouter(Profile* profile)
+     : profile_(profile),
+-      tab_restore_service_(TabRestoreServiceFactory::GetForProfile(profile)) {
++      // Koan: the host's for a Koan profile (koan_profile_extension_tabs.h).
++      tab_restore_service_(TabRestoreServiceFactory::GetForProfile(
++          koan::ClosedTabsProfileFor(profile))) {
+   CHECK(profile_);
+   // TabRestoreServiceFactory::GetForProfile() can return nullptr (i.e., when in
+   // incognito mode)

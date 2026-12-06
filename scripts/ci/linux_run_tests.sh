@@ -31,12 +31,8 @@ EXCLUDED=(
   'KoanFullscreenBrowserTest.PageFullscreenInsideWindowFullscreenHidesAll'
   'KoanSplitViewBrowserTest.TheHeaderIsClientAreaInTheWindowsHitTest'
   'KoanTopEdgeHitTestBrowserTest.AboveTheWindowIsNotClientWithToolbarAway'
-  # Space profiles: notifications, extensions, history: #718.
+  # Space profiles: notifications and the quick window: #718.
   'KoanQuickWindowBrowserTest.TakesTheSpacesProfile'
-  'KoanSpaceExtensionsBrowserTest.ChangeRestartsTheProfilesTabs'
-  'KoanSpaceExtensionsBrowserTest.NavigationsTabsAndMenusOnlyOutsideTheProfile'
-  'KoanSpaceExtensionsBrowserTest.SharedStoresLeaveOutTheProfile'
-  'KoanSpaceExtensionsBrowserTest.SharedStoresWithNoExtension'
   'KoanSpaceNotificationsBrowserTest.ClickShowsTheTabInItsSpace'
   'KoanSpaceNotificationsBrowserTest.DefaultTabStillNotifiesAndSharesTheAnswer'
   'KoanSpaceNotificationsBrowserTest.PageInSpaceProfileAsksAndNotifies'

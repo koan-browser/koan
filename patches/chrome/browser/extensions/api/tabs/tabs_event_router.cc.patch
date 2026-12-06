@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/extensions/api/tabs/tabs_event_router.cc b/chrome/browser/extensions/api/tabs/tabs_event_router.cc
-index f575867..d1593e0 100644
+index f575867..c729e1c 100644
 --- a/chrome/browser/extensions/api/tabs/tabs_event_router.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_event_router.cc
 @@ -27,6 +27,9 @@
@@ -80,7 +80,18 @@ index f575867..d1593e0 100644
    DispatchEvent(profile, events::TABS_ON_REMOVED,
                  api::tabs::OnRemoved::kEventName, std::move(args),
                  EventRouter::UserGestureState::kUnknown);
-@@ -383,6 +410,8 @@ void TabsEventRouter::DispatchTabDetachedEvent(
+@@ -378,11 +405,18 @@ void TabsEventRouter::DispatchTabDetachedEvent(
+   base::DictValue object_args;
+   object_args.Set(kOldWindowIdKey,
+                   ExtensionTabUtil::GetWindowIdOfTab(&web_contents));
+-  object_args.Set(kOldPositionKey, tab_entry->last_known_index());
++  // Koan: among this profile's tabs (koan_profile_extension_tabs.h).
++  object_args.Set(
++      kOldPositionKey,
++      koan::ExtensionTabIndexInWindow(
++          profile_, ExtensionTabUtil::GetWindowIdOfTab(&web_contents),
++          tab_entry->last_known_index()));
+   args->data.Append(std::move(object_args));
  
    Profile* profile =
        Profile::FromBrowserContext(web_contents.GetBrowserContext());
@@ -89,7 +100,7 @@ index f575867..d1593e0 100644
    DispatchEvent(profile, events::TABS_ON_DETACHED,
                  api::tabs::OnDetached::kEventName, std::move(args),
                  EventRouter::UserGestureState::kUnknown);
-@@ -402,6 +431,8 @@ void TabsEventRouter::DispatchEvent(
+@@ -402,6 +436,8 @@ void TabsEventRouter::DispatchEvent(
    auto event = std::make_unique<Event>(histogram_value, event_name,
                                         std::move(args), profile);
    event->user_gesture = user_gesture;
@@ -98,7 +109,15 @@ index f575867..d1593e0 100644
    event_router->BroadcastEvent(std::move(event));
  }
  
-@@ -450,6 +481,8 @@ void TabsEventRouter::OnTabAdded(TabListInterface& tab_list,
+@@ -445,11 +481,15 @@ void TabsEventRouter::OnTabAdded(TabListInterface& tab_list,
+     base::DictValue object_args;
+     object_args.Set(kNewWindowIdKey,
+                     base::Value(ExtensionTabUtil::GetWindowIdOfTab(contents)));
+-    object_args.Set(kNewPositionKey, base::Value(index));
++    // Koan: among this profile's tabs (koan_profile_extension_tabs.h).
++    object_args.Set(kNewPositionKey, base::Value(koan::ExtensionTabIndex(
++                                         profile_, tab_list, tab, index)));
+     args->data.Append(std::move(object_args));
  
      Profile* profile =
          Profile::FromBrowserContext(contents->GetBrowserContext());
@@ -107,7 +126,7 @@ index f575867..d1593e0 100644
      DispatchEvent(profile, events::TABS_ON_ATTACHED,
                    api::tabs::OnAttached::kEventName, std::move(args),
                    EventRouter::UserGestureState::kUnknown);
-@@ -496,6 +529,8 @@ void TabsEventRouter::OnActiveTabChanged(TabListInterface& tab_list,
+@@ -496,6 +536,8 @@ void TabsEventRouter::OnActiveTabChanged(TabListInterface& tab_list,
    // deprecated events take two arguments: tabId, {windowId}.
    Profile* profile =
        Profile::FromBrowserContext(tab_contents->GetBrowserContext());
@@ -116,7 +135,23 @@ index f575867..d1593e0 100644
  
    DispatchEvent(profile, events::TABS_ON_SELECTION_CHANGED,
                  api::tabs::OnSelectionChanged::kEventName, args,
-@@ -564,6 +599,8 @@ void TabsEventRouter::OnTabMoved(TabListInterface& tab_list,
+@@ -552,6 +594,15 @@ void TabsEventRouter::OnTabMoved(TabListInterface& tab_list,
+   // tabs before both keep their indices.
+   UpdateTabIndices(tab_list, std::min(from_index, to_index));
+ 
++  // Koan: the indexes among this profile's tabs; a move past only other
++  // profiles' tabs isn't one for its extensions
++  // (koan_profile_extension_tabs.h).
++  from_index = koan::ExtensionTabIndex(profile_, tab_list, tab, from_index);
++  to_index = koan::ExtensionTabIndex(profile_, tab_list, tab, to_index);
++  if (from_index == to_index) {
++    return;
++  }
++
+   auto args = base::MakeRefCounted<EventArgs>();
+   args->data.Append(ExtensionTabUtil::GetTabId(web_contents));
+ 
+@@ -564,6 +615,8 @@ void TabsEventRouter::OnTabMoved(TabListInterface& tab_list,
  
    Profile* profile =
        Profile::FromBrowserContext(web_contents->GetBrowserContext());
@@ -125,7 +160,7 @@ index f575867..d1593e0 100644
    DispatchEvent(profile, events::TABS_ON_MOVED, api::tabs::OnMoved::kEventName,
                  std::move(args), EventRouter::UserGestureState::kUnknown);
  }
-@@ -582,9 +619,17 @@ void TabsEventRouter::OnHighlightedTabsChanged(
+@@ -582,9 +635,17 @@ void TabsEventRouter::OnHighlightedTabsChanged(
      return;
    }
  
@@ -143,7 +178,7 @@ index f575867..d1593e0 100644
  
      // All the tabs should be in the same window, so just grab the window ID and
      // browser context from the first.
-@@ -597,6 +642,9 @@ void TabsEventRouter::OnHighlightedTabsChanged(
+@@ -597,6 +658,9 @@ void TabsEventRouter::OnHighlightedTabsChanged(
      int tab_id = ExtensionTabUtil::GetTabId(web_contents);
      highlight_info.tab_ids.push_back(tab_id);
    }
@@ -153,7 +188,7 @@ index f575867..d1593e0 100644
    CHECK(profile);
  
    auto args = base::MakeRefCounted<EventArgs>(
-@@ -623,6 +671,8 @@ void TabsEventRouter::OnWebContentsReplaced(
+@@ -623,6 +687,8 @@ void TabsEventRouter::OnWebContentsReplaced(
    args->data.Append(new_tab_id);
    args->data.Append(old_tab_id);
  
@@ -162,7 +197,7 @@ index f575867..d1593e0 100644
    DispatchEvent(Profile::FromBrowserContext(new_contents->GetBrowserContext()),
                  events::TABS_ON_REPLACED, api::tabs::OnReplaced::kEventName,
                  std::move(args), EventRouter::UserGestureState::kUnknown);
-@@ -669,6 +719,8 @@ void TabsEventRouter::OnZoomChanged(
+@@ -669,6 +735,8 @@ void TabsEventRouter::OnZoomChanged(
        Profile::FromBrowserContext(data.web_contents->GetBrowserContext());
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tabs::OnZoomChange::Create(zoom_change_info));

@@ -5,10 +5,15 @@
 #ifndef KOAN_BROWSER_UI_VIEWS_KOAN_PROFILE_EXTENSION_TABS_H_
 #define KOAN_BROWSER_UI_VIEWS_KOAN_PROFILE_EXTENSION_TABS_H_
 
+#include <optional>
+#include <set>
+#include <string>
+
 #include "components/tab_groups/tab_group_id.h"
 
 class BrowserWindowInterface;
 class Profile;
+class TabListInterface;
 class TabStripModel;
 
 namespace content {
@@ -20,6 +25,10 @@ namespace extensions {
 class Extension;
 class WindowController;
 }  // namespace extensions
+
+namespace tabs {
+class TabInterface;
+}  // namespace tabs
 
 // The tabs and windows APIs of a real profile's extensions (#754, tracker
 // #742, .agent/notes/upstream/real-profiles.md "Extensions' tabs and
@@ -43,6 +52,10 @@ inline constexpr char kOtherProfileTabError[] =
 // window also holds the host's and other profiles' tabs.
 inline constexpr char kSharedWindowError[] =
     "This window holds other profiles' tabs, so an extension can't close it.";
+// tabs.move() of a tab to a window with Spaces but none of the tab's profile:
+// it would land in another profile's Space.
+inline constexpr char kNoProfileSpaceError[] =
+    "That window has no Space of this tab's profile.";
 
 // --- Windows ---
 
@@ -122,6 +135,103 @@ content::WebContents* TabUnlessHiddenFrom(
     content::BrowserContext* context,
     content::WebContents* contents);
 
+// --- Tab indexes (#796) ---
+//
+// A tab's `index` for an extension is its place among the tabs of its window
+// that the extension sees: its profile's, and never Zen's hidden empty tab
+// nor an agent's tab hidden from it (HidesTabFromExtensionsOf(), #798), so
+// the tabs it doesn't see leave no gaps and no index names one. Indexes an
+// extension passes are read the same way. Only for an extension with the flag
+// on: with it off, and for a WebUI page that may use the tabs API (no
+// extension), every index is the window's, as upstream.
+
+// The index `context`'s extensions see for the place `index` of `list`,
+// counted as if `without` (a tab of `list`, or null) weren't in it: the
+// number of tabs they see before it. The tabs event router's onMoved,
+// onAttached (`without` the tab itself, at its new place).
+int ExtensionTabIndex(content::BrowserContext* context,
+                      TabListInterface& list,
+                      const tabs::TabInterface* without,
+                      int index);
+
+// ExtensionTabIndex() of the tab at `index` of `list` for `extension`, where
+// upstream knows only the extension: ExtensionTabUtil::CreateTabObject(), so
+// every tab object (tabs.query/get, the windows API, the tabs events) has
+// it. `index` as is with no `list` or extension, or for no tab (-1).
+int ExtensionTabIndexFor(const extensions::Extension* extension,
+                         TabListInterface* list,
+                         int index);
+
+// onDetached's old position: `index` was the tab's place in the window
+// `window_id` (a window id for extensions) before it left.
+int ExtensionTabIndexInWindow(content::BrowserContext* context,
+                              int window_id,
+                              int index);
+
+// The window's index of the tab `extension`, whose function runs in
+// `context`, sees at `index` (tabs.query({index})): -1 as is, and
+// `list.GetTabCount()` (no tab) when it sees no tab there.
+int ModelTabIndex(content::BrowserContext* context,
+                  const extensions::Extension* extension,
+                  TabListInterface& list,
+                  int index);
+
+// tabs.highlight(): `indices` and `active`, the extension's, become the
+// window's. Returns the first index at which it sees no tab, if any (the
+// caller's "No tab at index" names it), and then changes nothing.
+std::optional<int> ToModelTabIndices(content::BrowserContext* context,
+                                     const extensions::Extension* extension,
+                                     TabListInterface& list,
+                                     std::set<int>& indices,
+                                     int& active);
+
+// Whether indexes are read among the extension's profile's tabs at all: an
+// extension (not a WebUI page) with the flag on.
+bool MapsTabIndexes(content::BrowserContext* context,
+                    const extensions::Extension* extension);
+
+// tabs.move() of the tab at `tab_index` of `window` to the extension's
+// `index` (-1, or past its last tab: after its last tab): moves it right
+// before the tab the extension sees at `index`, or right after its last one,
+// of the same pinned state, and returns its window index. In a window with
+// Spaces it goes into that tab's Space (upstream's move would put a tab at a
+// Space's edge in no Space, and Koan back into its own); with none of its
+// own there (a move from another window), to the end of its Space, or of the
+// first Space of its profile. So it never lands in another profile's Space,
+// nor into or out of an agent's Space (IsAgentSpace()), and is never placed
+// next to a tab the extension doesn't see.
+// Stays put when the extension sees no other place for it. With the flag off
+// or no extension it moves nothing and gives back `index`, for upstream's
+// move.
+int MoveTabForExtension(content::BrowserContext* context,
+                        const extensions::Extension* extension,
+                        BrowserWindowInterface* window,
+                        int tab_index,
+                        int index);
+
+// tabs.move() of `contents` to another window, `window`: false, with
+// `error`, when the window has Spaces and none of the tab's profile (an
+// agent's Space doesn't count), which the tab would land outside of.
+// Otherwise the tab goes to the end of the window first (`index` becomes
+// -1), and MoveTabForExtension() puts it in place: upstream would refuse an
+// index inside a Space (group contiguity) and leave the tab out of every
+// Space, which puts it into the shown one.
+bool PrepareTabMoveToWindow(content::BrowserContext* context,
+                            const extensions::Extension* extension,
+                            content::WebContents* contents,
+                            BrowserWindowInterface* window,
+                            int& index,
+                            std::string* error);
+
+// --- Recently closed tabs (chrome.sessions) ---
+
+// The profile whose Recently Closed (TabRestoreService) `profile`'s
+// extensions read and restore from: the host's for a Koan profile, whose
+// tabs close in the host's windows and are recorded there with their profile
+// (#752's `koan.tab_profile`; koan_extension_events.h's HidesClosedEntry()
+// leaves the others' out). `profile` otherwise.
+Profile* ClosedTabsProfileFor(Profile* profile);
+
 // --- Tab groups (Spaces) ---
 
 // Whether the tab group `group` in `model` (a Space of a Koan window) is
@@ -136,6 +246,23 @@ content::WebContents* TabUnlessHiddenFrom(
 bool HidesGroupFromExtensionsOf(content::BrowserContext* context,
                                 TabStripModel* model,
                                 const tab_groups::TabGroupId& group);
+
+// What the tabGroups event router of `context` does with a change of `group`
+// in `model` (#796). Upstream reports a new group before Koan has written
+// its Space, so its profile isn't known yet: a Space Koan is making waits,
+// and its onCreated is sent with the change that writes it (its visuals,
+// after its tabs carry its profile), to its profile's extensions only;
+// nothing about it is sent before. Otherwise HidesGroupFromExtensionsOf().
+enum class GroupChangeRoute {
+  kSend,          // Send the change's event.
+  kHide,          // Send nothing.
+  kCreatedFirst,  // Send onCreated, then the change's event.
+};
+GroupChangeRoute RouteGroupChange(content::BrowserContext* context,
+                                  TabStripModel* model,
+                                  const tab_groups::TabGroupId& group,
+                                  bool created,
+                                  bool closed);
 
 }  // namespace koan
 

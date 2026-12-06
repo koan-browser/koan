@@ -72,6 +72,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
+#include "content/public/test/no_renderer_crashes_assertion.h"
 #include "extensions/browser/api_test_utils.h"
 #include "extensions/browser/background_script_executor.h"
 #include "extensions/browser/extension_function.h"
@@ -87,6 +88,7 @@
 #include "koan/browser/ui/views/koan_space_extensions.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
+#include "net/dns/mock_host_resolver.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
@@ -169,6 +171,8 @@ class KoanSpaceExtensionsBrowserTest : public InProcessBrowserTest {
  public:
   void SetUpOnMainThread() override {
     InProcessBrowserTest::SetUpOnMainThread();
+    // Pages on hosts of their own (topSites lists one page per host).
+    host_resolver()->AddRule("*", "127.0.0.1");
     ASSERT_TRUE(embedded_test_server()->Start());
   }
 
@@ -229,10 +233,12 @@ class KoanSpaceExtensionsBrowserTest : public InProcessBrowserTest {
 
   // The extension's content script ran in the page.
   bool Injected(content::WebContents* contents) {
-    return content::EvalJs(contents,
-                           "document.documentElement.dataset.koanExtension "
-                           "|| 'none'")
-               .ExtractString() == "injected";
+    // (Not ExtractString(): a profile restart may end the frame meanwhile.)
+    const content::EvalJsResult result =
+        content::EvalJs(contents,
+                        "document.documentElement.dataset.koanExtension "
+                        "|| 'none'");
+    return result.is_string() && result.ExtractString() == "injected";
   }
 
   // The page's fetch of a URL the extension's rule blocks.
@@ -384,7 +390,6 @@ class KoanSpaceExtensionsBrowserTest : public InProcessBrowserTest {
     std::unique_ptr<TestRenderViewContextMenu> menu =
         TestRenderViewContextMenu::Create(contents,
                                           contents->GetLastCommittedURL());
-    menu->Init();
     return !menu->extension_items().extension_item_map().empty();
   }
 
@@ -633,8 +638,10 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   // (Its rules load after the install: wait for the first block.)
   EXPECT_TRUE(base::test::RunUntil(
       [&] { return !PageLoads(in_work, "/title2.html?koan-blocked-work"); }));
-  EXPECT_EQ("blocked", IframeLoads(in_work, "/title2.html?koan-blocked-sub"));
+  // (The blocked load left an error page, where the frames' paths don't
+  // resolve to the test server: a page of its own first.)
   EXPECT_TRUE(PageLoads(in_work, "/title1.html?work-main"));
+  EXPECT_EQ("blocked", IframeLoads(in_work, "/title2.html?koan-blocked-sub"));
   EXPECT_EQ("loaded", IframeLoads(in_work, "/title2.html?work-sub"));
   // (Only the navigations themselves have these URLs.)
   EXPECT_TRUE(base::test::RunUntil([&] { return Has("seen", "?work-main"); }));
@@ -683,12 +690,18 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   const std::string work = AddProfile(u"Work");
   SetOff(bank, true);
   const GURL both = embedded_test_server()->GetURL("/title1.html?both");
+  // Each on a host of its own: topSites lists one page per host (upstream's
+  // visit segments), the one last typed.
+  const GURL bank_only =
+      embedded_test_server()->GetURL("bank-only.example", "/title1.html");
+  const GURL work_only =
+      embedded_test_server()->GetURL("work-only.example", "/title1.html");
 
   // Bank, where it is off: a page only Bank visits, one both visit, and a
   // download.
   spaces->CreateSpace(u"Bank", u"", {}, bank);
   ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
-  content::WebContents* in_bank = OpenInActiveSpace("/title1.html?bank-only");
+  content::WebContents* in_bank = OpenUrlInActiveSpace(bank_only);
   ASSERT_TRUE(in_bank);
   const int bank_tab = extensions::ExtensionTabUtil::GetTabId(in_bank);
   ASSERT_TRUE(content::NavigateToURL(in_bank, both));
@@ -697,7 +710,7 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   // Work, where it is on: the same.
   spaces->CreateSpace(u"Work", u"", {}, work);
   ASSERT_TRUE(WaitForSpaceCount(browser(), 3));
-  content::WebContents* in_work = OpenInActiveSpace("/title1.html?work-only");
+  content::WebContents* in_work = OpenUrlInActiveSpace(work_only);
   ASSERT_TRUE(in_work);
   const int work_tab = extensions::ExtensionTabUtil::GetTabId(in_work);
   ASSERT_TRUE(content::NavigateToURL(in_work, both));
@@ -720,10 +733,8 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   EXPECT_EQ(std::string::npos, found.find("bank-only")) << found;
   EXPECT_NE(std::string::npos, found.find(both.spec() + " 1")) << found;
   EXPECT_EQ(1, VisitsOf(both));
-  EXPECT_EQ(0,
-            VisitsOf(embedded_test_server()->GetURL("/title1.html?bank-only")));
-  EXPECT_EQ(1,
-            VisitsOf(embedded_test_server()->GetURL("/title1.html?work-only")));
+  EXPECT_EQ(0, VisitsOf(bank_only));
+  EXPECT_EQ(1, VisitsOf(work_only));
 
   // downloads.search and onCreated: Work's download only, and Bank's can't be
   // looked up by its id.
@@ -765,6 +776,8 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   scoped_refptr<history::TopSites> top_sites =
       TopSitesFactory::GetForProfile(profile());
   ASSERT_TRUE(top_sites);
+  // (SyncWithHistory() does nothing before TopSites has loaded.)
+  ASSERT_TRUE(base::test::RunUntil([&] { return top_sites->loaded(); }));
   top_sites->SyncWithHistory();
   EXPECT_TRUE(base::test::RunUntil([&] {
     return Urls("chrome.topSites.get()", "url").find("work-only") !=
@@ -801,6 +814,18 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
        "').then(() => chrome.test.sendScriptResult('ok'),"
        " () => chrome.test.sendScriptResult('error'));"}));
   EXPECT_EQ("error", restored.is_string() ? restored.GetString() : "");
+
+  // Both downloads are done: closing the window with one in progress would
+  // wait on the "downloads in progress" question and time the test out.
+  content::DownloadManager::DownloadVector items;
+  manager->GetAllDownloads(&items);
+  for (download::DownloadItem* item : items) {
+    if (item->GetState() != download::DownloadItem::COMPLETE) {
+      ADD_FAILURE() << item->GetURL().spec() << " not complete: state "
+                    << item->GetState() << ", danger " << item->GetDangerType();
+      item->Cancel(/*user_cancel=*/false);
+    }
+  }
 }
 
 // The history, sessions and topSites functions called with no extension, as
@@ -842,12 +867,14 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   scoped_refptr<history::TopSites> top_sites =
       TopSitesFactory::GetForProfile(profile());
   ASSERT_TRUE(top_sites);
+  // (SyncWithHistory() does nothing before TopSites has loaded.)
+  ASSERT_TRUE(base::test::RunUntil([&] { return top_sites->loaded(); }));
   top_sites->SyncWithHistory();
   EXPECT_TRUE(base::test::RunUntil([&] {
     return FieldsWithNoExtension(
                base::MakeRefCounted<extensions::TopSitesGetFunction>(), "[]",
                "url")
-               .find("bank-first") != std::string::npos;
+               .find("bank-") != std::string::npos;
   }));
 
   // sessions.getRecentlyClosed, then sessions.restore of the most recent
@@ -887,6 +914,8 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   content::WebContents* in_bank = OpenInActiveSpace("/title1.html?bank");
   ASSERT_TRUE(in_bank);
   EXPECT_TRUE(Injected(in_bank));
+  // RestartProfileTabs() ends the profile's renderer processes on purpose.
+  content::ScopedAllowRendererCrashes allow_restarts;
 
   // Off: the tab's process ends and the tab reloads in a new one, without
   // the extension.
@@ -895,11 +924,14 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   SetOff(bank, true);
   RestartProfileTabs(profile(), bank_id);
   ASSERT_TRUE(base::test::RunUntil([&] {
-    return !in_bank->IsCrashed() && !in_bank->IsLoading() &&
-           in_bank->GetPrimaryMainFrame()->IsRenderFrameLive() &&
-           content::EvalJs(in_bank,
-                           "performance.getEntriesByType('navigation')[0].type")
-                   .ExtractString() == "reload";
+    if (in_bank->IsCrashed() || in_bank->IsLoading() ||
+        !in_bank->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+      return false;
+    }
+    // The old process may end while this runs.
+    const content::EvalJsResult type = content::EvalJs(
+        in_bank, "performance.getEntriesByType('navigation')[0].type");
+    return type.is_string() && type.ExtractString() == "reload";
   }));
   EXPECT_EQ("/title1.html?bank",
             in_bank->GetLastCommittedURL().PathForRequest());

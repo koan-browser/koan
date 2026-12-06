@@ -10,7 +10,8 @@
 // service worker and no shared worker either (those run in the user's
 // processes, where Work's webRequest listeners would see their fetches), and
 // Work's extensions with the tabs permission don't list the tab, its Space or
-// get their events. Your extensions on, and the flag off, nothing changes.
+// get their events, nor count it in a tab's index or let an index name it
+// (#796). Your extensions on, and the flag off, nothing changes.
 
 #include <memory>
 #include <optional>
@@ -28,8 +29,15 @@
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/test/base/in_process_browser_test.h"
+#include "chrome/test/base/ui_test_utils.h"
 #include "components/prefs/pref_service.h"
+#include "components/tabs/public/tab_group.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
@@ -44,12 +52,15 @@
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_profile_windows.h"
 #include "koan/browser/ui/views/koan_space_profiles.h"
+#include "koan/browser/ui/views/koan_spaces.h"
+#include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
 #include "net/dns/mock_host_resolver.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "net/test/embedded_test_server/http_request.h"
 #include "net/test/embedded_test_server/http_response.h"
 #include "ui/base/page_transition_types.h"
+#include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
 
 namespace koan {
@@ -460,6 +471,136 @@ IN_PROC_BROWSER_TEST_F(KoanAgentProfileWorkersBrowserTest,
   EXPECT_FALSE(Has("tabEvents", agent_id));
   EXPECT_FALSE(Has("tabEvents", "agent-tab"));
   EXPECT_FALSE(Has("tabEvents", "Work job"));
+}
+
+// Your extensions off, an agent's Work tab between two of the user's Work
+// tabs leaves no gap in the indexes Work's extension sees, no index it
+// passes names it (tabs.query({index}), tabs.highlight), and tabs.move by
+// index places a tab among the user's tabs, never next to it in its Space.
+IN_PROC_BROWSER_TEST_F(KoanAgentProfileWorkersBrowserTest,
+                       TabIndexesLeaveOutTheAgentsTabsWithExtensionsOff) {
+  LoadWorkExtension();
+  SetHostSwitch(AgentCapability::kExtensions, false);
+  TabStripModel* model = browser()->GetTabStripModel();
+  KoanWorkspaceController* spaces = GetSpaces(browser());
+  ASSERT_TRUE(spaces);
+  const auto space_of = [](content::WebContents* contents)
+      -> std::optional<tab_groups::TabGroupId> {
+    tabs::TabInterface* tab =
+        tabs::TabInterface::MaybeGetFromContents(contents);
+    return tab ? tab->GetGroup() : std::nullopt;
+  };
+  const auto index_of = [&](content::WebContents* contents) {
+    return model->GetIndexOfWebContents(contents);
+  };
+
+  // Office (u0 u1), the agent's Space, Studio (u2): all Work's.
+  content::WebContents* u0 = UserWorkTab(Url("u0"));
+  content::WebContents* u1 = UserWorkTab(Url("u1"));
+  ASSERT_TRUE(u0 && u1);
+  const std::optional<tab_groups::TabGroupId> office = space_of(u0);
+  ASSERT_TRUE(office);
+  ASSERT_EQ(office, space_of(u1));
+  const std::optional<containers::AgentContainer> task = StartWorkTask();
+  ASSERT_TRUE(task);
+  content::WebContents* agent = AgentTab(*task, Url("agent-index"));
+  ASSERT_TRUE(agent);
+  ASSERT_TRUE(containers::HasAgentProcessesWithoutExtensions(agent));
+  const std::optional<tab_groups::TabGroupId> agent_space = space_of(agent);
+  ASSERT_TRUE(agent_space);
+  ASSERT_TRUE(IsAgentSpace(*agent_space));
+  // Studio right after the agent's Space, as the user would make it (a new
+  // Space goes after the shown one).
+  spaces->SwitchTo(*agent_space);
+  ASSERT_EQ(agent_space, spaces->GetActiveSpace());
+  const size_t count = spaces->GetSpaces().size();
+  spaces->CreateSpace(u"Studio", u"", {}, std::string(), dir_);
+  ASSERT_TRUE(WaitForSpaceCount(browser(), count + 1));
+  const tab_groups::TabGroupId studio = *spaces->GetActiveSpace();
+  NavigateParams params(browser(), Url("u2"), ui::PAGE_TRANSITION_TYPED);
+  params.disposition = WindowOpenDisposition::kNewForegroundTab;
+  ui_test_utils::NavigateToURL(&params);
+  content::WebContents* u2 = params.navigated_or_inserted_contents;
+  ASSERT_TRUE(u2);
+  ASSERT_EQ(work(), Profile::FromBrowserContext(u2->GetBrowserContext()));
+  ASSERT_EQ(studio, space_of(u2));
+  ASSERT_LT(index_of(u1), index_of(agent));
+  ASSERT_LT(index_of(agent), index_of(u2));
+
+  const std::string window_id = base::NumberToString(
+      extensions::ExtensionTabUtil::GetWindowId(browser()));
+  const auto listed = [&] {
+    return RunInBackground("chrome.tabs.query({windowId: " + window_id +
+                           "}).then((tabs) => tabs.map((t) => t.index + ':' + "
+                           "(t.url || t.pendingUrl).split('?')[1]).join(','))");
+  };
+  const auto index_from_get = [&](content::WebContents* contents) {
+    return RunInBackground(base::StrCat(
+        {"chrome.tabs.get(",
+         base::NumberToString(extensions::ExtensionTabUtil::GetTabId(contents)),
+         ").then((t) => t.index)"}));
+  };
+  const auto move = [&](content::WebContents* contents, int index) {
+    return RunInBackground(base::StrCat(
+        {"chrome.tabs.move(",
+         base::NumberToString(extensions::ExtensionTabUtil::GetTabId(contents)),
+         ", {index: ", base::NumberToString(index),
+         "}).then((t) => t.index, (e) => 'error: ' + e.message)"}));
+  };
+  const auto highlight = [&](int index) {
+    return RunInBackground(
+        "chrome.tabs.highlight({windowId: " + window_id + ", tabs: [" +
+        base::NumberToString(index) +
+        "]}).then(() => 'highlighted', (e) => 'error: ' + e.message)");
+  };
+
+  // Contiguous: the agent's tab counts for nothing.
+  EXPECT_EQ("0:u0,1:u1,2:u2", listed());
+  EXPECT_EQ("2", index_from_get(u2));
+  // No index names it.
+  EXPECT_EQ("u2", RunInBackground(
+                      "chrome.tabs.query({windowId: " + window_id +
+                      ", index: 2}).then((tabs) => tabs.map((t) => "
+                      "(t.url || t.pendingUrl).split('?')[1]).join(','))"));
+  EXPECT_EQ("", RunInBackground("chrome.tabs.query({windowId: " + window_id +
+                                ", index: 3}).then((tabs) => tabs.map((t) => "
+                                "t.id).join(','))"));
+  EXPECT_EQ("highlighted", highlight(2));
+  EXPECT_EQ(u2, model->GetActiveWebContents());
+  EXPECT_EQ("error: No tab at index: 3.", highlight(3));
+  EXPECT_EQ(u2, model->GetActiveWebContents());
+
+  // tabs.move by index places a tab next to a tab the extension sees, in
+  // that tab's Space, never in the agent's: after Work's last tab (past the
+  // agent's Space, into Studio), before u2 (Studio, not the end of Office
+  // nor the agent's Space), before u0 (Office), clamped past the end.
+  EXPECT_EQ("2", move(u1, 2));
+  EXPECT_EQ(studio, space_of(u1));
+  EXPECT_LT(index_of(agent), index_of(u2));
+  EXPECT_LT(index_of(u2), index_of(u1));
+  EXPECT_EQ("0:u0,1:u2,2:u1", listed());
+  EXPECT_EQ("1", move(u1, 1));
+  EXPECT_EQ(studio, space_of(u1));
+  EXPECT_LT(index_of(agent), index_of(u1));
+  EXPECT_LT(index_of(u1), index_of(u2));
+  EXPECT_EQ("0:u0,1:u1,2:u2", listed());
+  EXPECT_EQ("0", move(u1, 0));
+  EXPECT_EQ(office, space_of(u1));
+  EXPECT_LT(index_of(u1), index_of(u0));
+  EXPECT_EQ("0:u1,1:u0,2:u2", listed());
+  EXPECT_EQ("2", move(u1, 50));
+  EXPECT_EQ(studio, space_of(u1));
+  EXPECT_EQ("0:u0,1:u2,2:u1", listed());
+
+  // The agent's tab and Space are untouched: one tab, its own.
+  EXPECT_EQ(agent_space, space_of(agent));
+  EXPECT_EQ(
+      1u, model->group_model()->GetTabGroup(*agent_space)->ListTabs().length());
+  EXPECT_EQ("error", GetTab(agent));
+
+  containers::EndAgentContainer(work(), task->id);
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return containers::GetContainerTabs(work(), task->id).empty(); }));
 }
 
 // Your extensions on: the agent's Work tab is listed and evented as the
