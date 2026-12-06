@@ -113,3 +113,4 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-06 | [Import from Chromium-based browsers: bookmarks and history as sources in Chrome's import dialog](2026-12-06-chromium-import.md) | agent decision, owner to review |
 | 2026-12-06 | [The local official Mac build (ThinLTO + PGO) is not on the new base](2026-12-06-no-local-official-build.md) | agent decision, owner to review |
 | 2026-12-06 | [CI checks only what the new base has; no release workflow until old-build users are moved](2026-12-06-ci-release-new-base.md) | agent decision, owner to review |
+| 2026-12-06 | [The new base replaces develop's old build; later old-build work dropped](2026-12-06-rethink-replaces-develop.md) | owner |
