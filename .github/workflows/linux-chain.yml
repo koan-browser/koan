@@ -91,9 +91,9 @@ jobs:
       - name: Fetch Chromium, apply patches and branding, gn gen
         id: fetch
         env:
-          # Test-only update hooks for a run whose build is never published
-          # (scripts/ci/linux_env.sh; scripts/tests/test_update_test_hooks.py).
-          KOAN_CI_UPDATE_TEST_HOOKS: ${{ (!inputs.keep_base && !inputs.release) && '1' || '0' }}
+          # No test-only update hooks: the new base has no updater
+          # (scripts/ci/linux_env.sh).
+          KOAN_CI_UPDATE_TEST_HOOKS: '0'
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           KOAN_BASE_RUN: ${{ steps.base.outputs.base_run }}
@@ -105,12 +105,6 @@ jobs:
           else
             echo "Full build: fresh Chromium checkout" >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      # The C++ tests' build needs the test fonts and WebUI test sources the
-      # pruning deletes (issue #558); a separate step so the pruning, a
-      # full-build input, stays as the bases were made.
-      - name: Restore the tests' sources
-        run: python3 -I scripts/ci/restore_test_sources.py chromium/src "$(sed -n 2p CHROMIUM_VERSION)"
 
       - name: Pack the source
         run: |

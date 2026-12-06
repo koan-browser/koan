@@ -1,10 +1,41 @@
 # DRM video (Widevine)
 
-> Status: partial (Widevine plays; Netflix on macOS blocked on VMP signature) · Platforms: macOS, Linux (Flatpak) · Updated: 2026-12-05
-> Code: `src/browser/koan_flatpak_widevine.h`, `src/browser/koan_flatpak_widevine_linux.cc`, `src/build/widevine_signature_placeholder.py`, `build/koan-mac.gn`, `build/koan-mac-official.gn`, `build/koan-release.gn`, `flatpak/cobalt.ini`, `scripts/mac/widevine_vmp_sign.sh`, `patches/third_party/widevine/cdm/widevine.gni.patch`, `patches/chrome/common/media/cdm_host_file_path.cc.patch`, `patches/chrome/browser/chrome_content_browser_client.cc.patch`
-> Related: [updates](updates.md), [settings](settings.md), [Linux CI](../architecture/linux-ci.md)
+> Status: new base: works on Linux (dev build checked 2026-12-06; Flatpak see below); Mac not built yet · Platforms: macOS, Linux (Flatpak) · Updated: 2026-12-06
+> Code (new base): `build/koan.gn`, `build/koan-release.gn` (`enable_widevine = true`), `src/browser/koan_component_filter.cc` (must not cut the CDM), `flatpak/cobalt.ini`, `scripts/tests/test_widevine.py`
+> Related: [updates](updates.md), [settings](settings.md), [Linux CI](../architecture/linux-ci.md), [Linux alpha decision](../decisions/2026-12-06-linux-alpha-new-base.md)
+
+## New base (2026-12-06)
+
+- **Args only, no patch:** `enable_widevine = true` in `build/koan.gn` (dev, `out/Koan`) and
+  `build/koan-release.gn` (release, Flatpak). At M159 that makes `enable_library_widevine_cdm` and
+  `enable_widevine_cdm_component` true (`third_party/widevine/cdm/widevine.gni`); `bundle_widevine_cdm` stays false
+  (Chrome-branded only) and no host verification on Linux. Turning it on in `out/Koan` recompiled the 87 objects
+  that include `third_party/widevine/cdm/buildflags.h` plus the new component installer, hint file and key-system
+  sources and the links: about two minutes at 16 jobs.
+- **CDM:** downloaded by the component updater (id `oimompecagnajdejgnnjijobebaeigek`, not in
+  `koan_component_filter.cc`'s cut list; `test_widevine.py` guards that) into `<profile>/WidevineCdm/<version>/`
+  with the hint file `latest-component-updated-widevine-cdm`. Linux registers it only at browser start, so it plays
+  after one restart, as before.
+- **Checked on `out/Koan` (2026-12-06, fresh profile):** `chrome://components` listed "Widevine Content Decryption
+  Module" at 0.0.0.0; **Check for update** installed 4.10.3112.0 within seconds. Before a restart,
+  `requestMediaKeySystemAccess('com.widevine.alpha')` failed (`NotSupportedError`); after one it resolved and
+  `createMediaKeys()` worked. Shaka Player 5.3.7 played `angel-one-widevine/dash.mpd` with the
+  `cwip-shaka-proxy.appspot.com/no_auth` licence server: `keySystem() == com.widevine.alpha`, frames decoded and drawn
+  (video advancing, readyState 4).
+- **Flatpak:** cobalt's `ExposeWidevine=true` lets zypak's sandbox read the default profile's `WidevineCdm`. The old
+  build's re-pointing for `--user-data-dir` (`koan_flatpak_widevine`, patch on `chrome_content_browser_client.cc`,
+  [#617](https://github.com/koan-browser/koan/issues/617)) is not on the new base: another profile folder downloads
+  its CDM but can't load it in the sandbox ([decision](../decisions/2026-12-06-linux-alpha-new-base.md)).
+- **Mac, not done:** `build/koan-mac.gn` still sets `enable_cdm_host_verification = true`, but the new base has
+  neither the `widevine.gni` patch nor `src/build/widevine_signature_placeholder.py`, and
+  `third_party/widevine/scripts/signature_generator.py` isn't in the public tree: the Mac build will fail at the
+  signing action until one of the two comes back (or host verification goes). Netflix still needs VMP
+  ([#483](https://github.com/koan-browser/koan/issues/483)).
+
+## Old build
+
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
-> The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+> Code: `src/browser/koan_flatpak_widevine.h`, `src/browser/koan_flatpak_widevine_linux.cc`, `src/build/widevine_signature_placeholder.py`, `build/koan-mac.gn`, `build/koan-mac-official.gn`, `flatpak/cobalt.ini`, `scripts/mac/widevine_vmp_sign.sh`, `patches/third_party/widevine/cdm/widevine.gni.patch`, `patches/chrome/common/media/cdm_host_file_path.cc.patch`, `patches/chrome/browser/chrome_content_browser_client.cc.patch` (on `develop`)
 
 Koan plays DRM-protected video and music (Spotify Web, Bitmovin's demo, most Widevine sites), as Zen does with
 Firefox's Widevine plug-in. Chromium can't ship Google's CDM in an unbranded app, so it is downloaded by the
@@ -75,6 +106,7 @@ Tests:
 
 ## Decisions
 
+- 2026-12-06: new base: Widevine on in the dev build too; Flatpak keeps cobalt's default-profile exposure without the `--user-data-dir` patch ([decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to review).
 - 2026-11-12: Widevine on macOS via `enable_widevine` + component updater (can't bundle unbranded CDM); host verification on with a placeholder signer and a separate castLabs EVS VMP step ([#315](https://github.com/koan-browser/koan/issues/315), [#321](https://github.com/koan-browser/koan/pull/321)).
 - 2026-11-20: `scripts/build.sh` VMP-signs local builds before the code signature ([#405](https://github.com/koan-browser/koan/pull/405)).
 - 2026-11-27: Netflix blocker is a Widevine agreement (Google programme or castLabs 3PL), not engineering; EVS free tier expected to refuse a Chromium fork ([#483](https://github.com/koan-browser/koan/issues/483)).

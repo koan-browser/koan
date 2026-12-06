@@ -10,6 +10,31 @@ releases, built by CI (the owner decided on 2026-11-26, decisions.md). It was bu
 over as #466. There is still no Windows build. Nothing here changes the Linux
 development build.
 
+## New base alpha (2026-12-06)
+
+On `rethink/v1` the chain builds the new base (clean M159, Koan's patches, the Lit shell compiled into
+`resources.pak` through `//koan/shell`) with `build/koan-release.gn`; nothing about the fetch, slices, archives or
+packaging changed shape. What changed for the new base:
+
+- `linux_build_slice.sh` builds `chrome` only: the new base has no `koan_unittests` / `koan_browsertests`, so the
+  test step in `linux-build.yml`, `linux_run_tests.sh` and the "Restore the tests' sources" step in
+  `linux-chain.yml` are gone. `KOAN_CI_UPDATE_TEST_HOOKS` is always `0` (no updater); the hooks check still runs.
+- `linux_package.sh` requires only Chromium's own files (`chrome`, crashpad, ICU, paks, locales): no
+  `koan_fonts`, `koan_ublock`, `koan`, `koan-relay`. The manifest no longer links fonts, and its read-only
+  folders are the three Firefox ones Chromium's import reads (`test_flatpak_import_paths.py`).
+- `develop` pins Chromium 158, `rethink/v1` 159, so the first run on `rethink/v1` is a full build (incremental.sh
+  sees `CHROMIUM_VERSION` changed); ~86k steps against the old ~73k, so expect 2 slices, ~9-10 h.
+- **Cutting the alpha** ([decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to
+  review): `gh workflow run linux.yml --ref rethink/v1` (untrusted: not published, not kept as a base); when it
+  finishes, download the `Koan-<version>-<sha>-x86_64.flatpak` artifact and publish it as the `alpha-linux`
+  pre-release with `--prerelease --latest=false`. Not `release.yml`: that marks a Latest release, writes
+  `koan-update.json` and commits into the Flatpak repository, which would move every old-build install onto the new
+  base, and it needs the Mac leg.
+- **Testing a bundle locally:** `org.flatpak.Builder` runs the host's `flatpak` through `flatpak-spawn --host`,
+  which ignores `FLATPAK_USER_DIR`: `linux_package.sh` installs the runtime, SDK and BaseApp 25.08 into the
+  user's real installation even when `FLATPAK_USER_DIR` points elsewhere. Installing and running the bundle with
+  `FLATPAK_USER_DIR` and `HOME` both set keeps a test away from an installed Koan and its profile.
+
 ## Shape
 
 The macOS chain's design (macos-ci.md); the workflows are copies, the
@@ -110,6 +135,9 @@ patches; a changed and a deleted repo file; untouched files keep their
 mtimes; branding change exits 3.
 
 ## C++ tests (#558)
+
+> Old build only. The new base has no Koan C++ test targets; `rethink/v1` dropped the test build, the run step,
+> `linux_run_tests.sh` and the restore step (see "New base alpha").
 
 The fetch job puts back what the tests' upstream support builds from and
 `prune_chromium_source.py` deletes (`scripts/ci/restore_test_sources.py`):
@@ -352,6 +380,8 @@ runtime repo, so `flatpak install ./Koan-….flatpak` fetches the runtime.
   config dir).
 
 ## Agent control's tools (#489)
+
+> Old build only: the new base has no `koan` CLI or relay, and the Flatpak no longer stages them.
 
 - **Build:** `scripts/build.sh chrome` on Linux builds `chrome koan/cli:koan
   koan/cli:koan-relay` (`TARGETS` in build.sh; on the Mac `chrome` already

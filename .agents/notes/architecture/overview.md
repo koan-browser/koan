@@ -1,6 +1,6 @@
 # Architecture overview
 
-> Updated: 2026-12-05 · Related: [decisions](../decisions/README.md), [native Linux dev machine](linux-native-dev.md), [architecture review 2026-11-02](../findings/architecture-review-2026-11-02.md), [docs/REBASE.md](../../../docs/REBASE.md)
+> Updated: 2026-12-06 · Related: [decisions](../decisions/README.md), [native Linux dev machine](linux-native-dev.md), [architecture review 2026-11-02](../findings/architecture-review-2026-11-02.md), [docs/REBASE.md](../../../docs/REBASE.md)
 
 Koan is a Chromium fork. Koan code is a separate GN tree, upstream is touched only through hook patches, and all
 state lives in Chromium's own systems. The aim is that a new Chromium is a mechanical rebase.
@@ -57,7 +57,7 @@ Macs.
 | `ci.yml`                      | Every PR                                     | Patches apply, Python tests, clang-format, shellcheck, policy checks |
 | `mac-compile.yml`             | PRs changing C++ or patches                  | Compiles changed files on a macOS runner (no link)        |
 | `macos.yml` / `macos-chain.yml` / `macos-build.yml` | Nightly, dispatch, `macos-build` label | Chained build jobs, signed `.dmg`, `nightly` pre-release |
-| `linux.yml` / `linux-chain.yml` / `linux-build.yml` | Nightly, dispatch, `linux-build` label | Build, unit and browser tests, Flatpak               |
+| `linux.yml` / `linux-chain.yml` / `linux-build.yml` | Nightly, dispatch, `linux-build` label | Build and Flatpak; on `develop` also the old build's unit and browser tests. On `rethink/v1` they build the new base ([linux-ci](linux-ci.md), "New base alpha") |
 | `chromium-releases.yml`       | Scheduled                                    | Watches Chromium releases, patch checks                   |
 | `release.yml`                 | Release                                      | Versioned GitHub release                                  |
 

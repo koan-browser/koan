@@ -1427,10 +1427,10 @@ on.
 the CDM only when the browser starts (before its sandbox locks down), so the
 first download plays only after a restart; later updates, too, take effect
 at the next start. Each profile folder keeps its own copy: in the Flatpak
-it is `~/.var/app/dev.koan.Koan/config/koan/WidevineCdm/`, or
-`<folder>/WidevineCdm/` for a profile started with `--user-data-dir=<folder>`
-(on the command line or in `koan-flags.conf`), and Koan lets the sandbox read
-the copy of the profile it runs with. Netflix's VMP signature (below) is a macOS
+it is `~/.var/app/dev.koan.Koan/config/koan/WidevineCdm/`. The Flatpak's
+sandbox can read only that default profile's copy: a profile started with
+`--user-data-dir=<folder>` downloads its own but can't load it (the new base
+dropped the old build's fix for that, #617). Netflix's VMP signature (below) is a macOS
 and Windows matter; on Linux, Netflix and other services that need a
 higher security level may play at a lower resolution or not at all, as in
 other Chromium-based browsers.
@@ -1480,12 +1480,6 @@ similar). See "VMP signing" below for where that stands.
    <profile>/WidevineCdm/<version>/... could not be loaded`. Until the
    restart after the download, the page finds no Widevine at all.
 6. Spotify Web (<https://open.spotify.com>, signed in) plays a song.
-7. The same with another profile folder: steps 1 to 5 with
-   `flatpak run dev.koan.Koan --user-data-dir=<folder>`, where `<folder>` is
-   one the Flatpak can write to (under `~/.var/app/dev.koan.Koan/`, or
-   Downloads, Documents and the other folders it has access to); its CDM
-   goes to `<folder>/WidevineCdm/`.
-
 ### VMP signing
 
 `scripts/mac/widevine_vmp_sign.sh <Koan.app>` writes the VMP signature with
@@ -2248,6 +2242,14 @@ install a new nightly. Click **Always Allow**. The profile is in
 `~/Library/Application Support/Koan`.
 
 ## Installing the Linux build
+
+**The rebuilt Koan (new base, 2026-12-06 on):** its alpha Flatpak is the
+[`alpha-linux`](https://github.com/koan-browser/koan/releases/tag/alpha-linux)
+pre-release, `Koan-<version>-<commit>-x86_64.flatpak`, installed the same way
+as below (`flatpak install --user --reinstall ./Koan-*.flatpak`). It has the
+same app id as the older builds: it replaces an installed Koan and opens its
+profile. It has no updates, Flatpak repository or agent control yet; the rest
+of this section describes the older builds.
 
 A Flatpak for x86_64 Linux. Every tagged release has it next to the Mac
 disk image, on the [Releases page](https://github.com/koan-browser/koan/releases):

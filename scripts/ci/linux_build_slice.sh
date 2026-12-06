@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Linux CI: builds Koan (out/Release) with scripts/build.sh until it is done
-# or a deadline passes, whichever comes first. The C++ test binaries
-# (TEST_TARGETS below) are built in the same run, so they share the out dir,
-# the base's objects and the deadline; linux_run_tests.sh runs them. The Linux twin of
+# or a deadline passes, whichever comes first. The new base has no Koan C++
+# test targets yet; when it gets some, build them here with chrome, so they
+# share the out dir, the base's objects and the deadline. The Linux twin of
 # scripts/ci/mac_build_slice.sh, whose header has the details: at the
 # deadline siso gets SIGINT and saves its state; anything still running 10
 # minutes later is killed.
@@ -41,15 +41,10 @@ fi
 echo "build budget: $((budget / 60)) min, JOBS=${JOBS:-default}"
 
 RESUME="$ROOT/chromium/src/out/Release/koan-ci-resume"
-# Issue #558. koan_browsertests is the one binary with all of Koan's browser
-# tests (linux_run_tests.sh runs a filter of them); it links much of Chromium
-# again, which an incremental build pays at every link.
-TEST_TARGETS=(koan_unittests koan_browsertests)
-
 # Job control gives the build its own process group, so SIGINT reaches
 # build.sh, autoninja and siso together.
 set -m
-scripts/build.sh chrome "${TEST_TARGETS[@]}" >> "$LOGS/build.log" 2>&1 &
+scripts/build.sh chrome >> "$LOGS/build.log" 2>&1 &
 build=$!
 set +m
 timer="$LOGS/.deadline-reached"
