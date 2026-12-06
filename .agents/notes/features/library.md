@@ -69,12 +69,19 @@ own history, downloads and Spaces UI over the sidebar) is not rebuilt.
   `koan:download`, `koan:pause`, `koan:play` added to `icons.html.ts`.
 - REBASE row: "Closing a window with downloads asks first".
 
+- **No "Sync history" card on `chrome://history`** (agent decision, owner to review, 2026-12-06): Chrome showed
+  "See your history on other devices / Sync history" whenever no account syncs history, without checking that
+  signing in is possible; Koan can't sign in to Google (disable-gaia), so it was a dead end. Turned off by
+  configuration: `syncer::kUnoPhase2FollowUp` off in `koan_feature_overrides.cc` (it gates that card and Chrome's
+  other later sign-in promos; no patch). Alternative for the owner: run without a sync service at all
+  (`--disable-sync` semantics), which also hides it and saves the sync engine's startup work, but is a bigger call.
+
 ## Known gaps
 
 - Not verified on screen: open and show in folder (both hand off to the desktop: `platform_util`), Retry of a
   non-resumable failure (only Resume was seen), Incognito, the compact-mode pause, macOS.
-- `chrome://history` shows Chrome's "Sync history" promo; the clear-browsing-data dialog read "Browsing history:
-  None" for the last hour right after browsing. Both upstream, not looked into.
+- The clear-browsing-data dialog read "Browsing history: None" for the last hour right after browsing (seen
+  2026-12-06; see below for the check).
 - If deep scanning is ever turned on (Safe Browsing is off by default), the bubble's scan prompt path expects a
   bubble controller Webium doesn't have; such rows go to Review (`chrome://downloads`), but that path is untested.
 

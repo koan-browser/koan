@@ -12,6 +12,7 @@
 #include "components/permissions/features.h"
 #include "components/search/ntp_features.h"
 #include "components/surface_embed/common/features.h"
+#include "components/sync/base/features.h"
 #include "components/variations/feature_overrides.h"
 #include "extensions/common/extension_features.h"
 
@@ -47,6 +48,12 @@ void RegisterFeatureOverrides(variations::FeatureOverrides& overrides) {
   // play.google.com. (kNtpLogo only hides the logo; the doodle is fetched
   // anyway.)
   overrides.DisableFeature(ntp_features::kNtpOneGoogleBar);
+  // Chrome's later sign-in promos, among them chrome://history's "Sync
+  // history" card, which shows whenever no account syncs history and doesn't
+  // check that signing in is possible. Koan can't sign in to Google
+  // (disable-gaia), so every one of them is a dead end. Agent decision, owner
+  // to review: .agents/notes/features/library.md.
+  overrides.DisableFeature(syncer::kUnoPhase2FollowUp);
 
   // Components Koan doesn't download at first start (the rest, which no
   // feature gates, are in koan_component_filter.cc). Owner's decision:
