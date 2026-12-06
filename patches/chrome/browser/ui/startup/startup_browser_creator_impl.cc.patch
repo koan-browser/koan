@@ -29,7 +29,21 @@ diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/
  #if BUILDFLAG(IS_LINUX)
    auto token = base::nix::GetXdgActivationTokenFromCommandLine(*command_line_);
    if (!token) {
-@@ -592,6 +606,14 @@
+@@ -462,6 +476,13 @@
+     }
+ #endif  // BUILDFLAG(ENABLE_RLZ)
+ 
++    // Koan: a stored Essential opens in its Koan profile, and is left out when
++    // that profile is gone (koan_profile_windows.h).
++    std::optional<base::ScopedClosureRunner> koan_tab_profile =
++        koan::OpenStartupTabInProfile(browser, tab.koan_profile);
++    if (!koan_tab_profile) {
++      continue;
++    }
+     Navigate(&params);
+     first_tab = false;
+   }
+@@ -592,6 +613,14 @@
          restore_tabbed_browser);
    }
  

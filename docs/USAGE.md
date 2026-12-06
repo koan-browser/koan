@@ -936,7 +936,8 @@ belongs to a Space, and new tabs open in the active one.
   Space's profile, an Essential is a tab of its profile (its logins are that
   profile's), a tab you add to Essentials goes into its profile's grid and
   stays in its profile when you take it out again, and the other windows
-  show it in the same profile's grid; after a restart, and after the move
+  show it in the same profile's grid; after a restart (also with "On
+  startup" set to open the New Tab page or pages, #808), and after the move
   above, it is in its profile's grid. (Profile-specific Essentials off in
   Settings > Pinned Tabs still shows every Essential in every Space.)
 - **Delete browsing data** (Chromium's Clear browsing data: Settings >

@@ -301,7 +301,7 @@ With the flag off nothing changes: per-tab commands go to the tab's profile
 
 Left for later, with their seams: the pinned-tab startup list
 (`PinnedTabCodec`, read only when the startup setting isn't "continue where
-you left off"), history deletion's tab pruning (`navigation_entry_remover.cc`),
+you left off"; done in #808, see "Essentials per real profile"), history deletion's tab pruning (`navigation_entry_remover.cc`),
 session sync and saved groups under the host (sync is off in Koan), dropping a deleted profile's Recently Closed entries at deletion (they
 restore as dropped tabs), and `kPinnedTabRestoreToPinnedUrl` read through the
 tab's profile (#759's per-profile settings).
@@ -646,7 +646,7 @@ from `EssentialsProfileKey()` for a Space (`SpaceData::profile`) and
 | A new pinned tab (`ADD_PINNED` through `Navigate()`) | **reuse** #750 | `ProfileForNewTab()` makes it in the active Space's profile, the grid shown |
 | Window sync | **reuse** #750, #752 | a placeholder is made in the live page's profile, or with none in the item's (`ItemRecord::profile`, #752), so its grid is the page's |
 | Restart | **reuse** #752 | an Essential is restored into its profile from its `koan.tab_profile`, so into its grid (`KoanRealProfileEssentialsBrowserTest.EssentialsComeBackInTheirProfile`) |
-| Chromium's pinned list (`PinnedTabCodec`, a start without session restore) | **left** | URLs only, read into the host; #752's note leaves it too |
+| Chromium's pinned list (`PinnedTabCodec`, a start without session restore) | **override** (#808: new patches `pinned_tab_codec.cc`, 6 lines, and `startup_tab.h`, 5 lines; `startup_browser_creator_impl.cc` grows by 7) | each entry stores its Koan profile folder (`koan.tab_profile`, only for a Koan profile's tab, so the host's entries are stored as before) and `OpenTabsInBrowser()` opens it in that profile (`OpenStartupTabInProfile()` → `HostProfileTabsInScope()` → `NavigateInHostWindow()`), so in its grid. An entry of a profile gone since is left out, not opened in Default (as #752 drops such a tab). Off: the key is neither written nor read (`KoanRealProfileEssentialsBrowserTest.PinnedListEssentialsOpenInTheirProfile`) |
 | The pinned URL's favicon (`FetchPinnedIcon()`) | Koan code | from the tab's profile's favicon database |
 | Close behaviour and Change Label (`CloseButtonUnloads()`, `RenameTabsEnabled()`) | Koan code | read from the window's (the host's) prefs, as the rest of Koan's settings until #759; they read the tab's profile's defaults before |
 | An agent's Space of a real profile (#760) | Koan code | shows the default grid and gives its profile none (`IsAgentSpace()`), as an agent container's Space does: it is the agent's, not the user's |
