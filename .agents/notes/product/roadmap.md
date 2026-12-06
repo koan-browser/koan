@@ -19,7 +19,7 @@ feature gets designed again from what it is for, and the current build is only e
      page's Google bar off by feature override. Then: no ListAccounts (disable-gaia), Brave Search by default, no new
      tab page (`about:blank`), unneeded components cut; nothing goes to `www.google.com` on a fresh profile
    - [ ] uBlock Origin bundled into each profile on the new base (MV2 runs; [ublock](../features/ublock.md))
-   - [ ] Shell: URL bar placeholder names the search engine, a blank tab reads "New Tab" ([url-bar](../features/url-bar.md))
+   - [x] Shell: URL bar placeholder names the search engine, a blank tab reads "New Tab" ([url-bar](../features/url-bar.md))
    - [x] Safe Browsing off; password and autofill saving off by default ([decision](../decisions/2026-12-05-safe-browsing-passwords-off.md))
    - [x] Widevine on the new base, Linux: `enable_widevine` in the dev and release args, CDM from the component
      updater, plays after one restart ([drm-video](../features/drm-video.md))
@@ -38,8 +38,9 @@ feature gets designed again from what it is for, and the current build is only e
    - [ ] A best-in-class omnibox ([research](../research/omnibox.md),
      [decision](../decisions/2026-12-05-omnibox-floating-instant.md)): floating bar, Ctrl+T without a tab, Enter
      switches to open tabs, theme colours ([finding](../findings/shell-colours-2026-12-05.md)), commands (">", Tab,
-     mixed in) and Tab to search with a keyword chip done; next: latency at large history
-     ([#740](https://github.com/koan-browser/koan/issues/740), [measured](../findings/omnibox-latency-2026-12-05.md)), learning which commands get used
+     mixed in) and Tab to search with a keyword chip done; latency at large history cut (key to paint 71 to 56 ms
+     seeded, [#740](https://github.com/koan-browser/koan/issues/740), [measured](../findings/omnibox-latency-2026-12-05.md));
+     click selects the address, Esc reverts; next: learning which commands get used
    - [x] Shell compiled into the binary (`//koan/shell`, `shell/src/BUILD.gn`, in place of upstream Webium's
      frontend); `--koan-shell-source` stays for development
    - [x] Zen/Arc pinned tabs and tiles, per profile ([note](../features/pinned-tabs.md), [model](../decisions/2026-12-06-pinned-set-per-profile.md), agent decision, owner to review)
@@ -52,7 +53,12 @@ feature gets designed again from what it is for, and the current build is only e
    - [ ] Installable Linux alpha (Flatpak) of the new base: CI and packaging switched on `rethink/v1`; cut as the
      `alpha-linux` pre-release ([linux-ci](../architecture/linux-ci.md), "New base alpha";
      [decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to review)
-   - [ ] Mac build of the clean base
+   - [ ] Mac build of the clean base: CI set up, first run blocked (the fork's Actions are disabled; owner to
+     unblock, [decision](../decisions/2026-12-06-mac-new-base-ci.md))
+   - [x] Feel pass with recordings: pending tab selection, compact slide, tabs/bookmarks swap, URL bar click and Esc
+     ([finding](../findings/shell-feel-pass-2026-12-06.md))
+   - [x] Look after Aside's browser: soft rows, raised selection, recessed wells, hairline card
+     ([decision](../decisions/2026-12-06-shell-look-after-aside.md)); font not chosen yet
 4. **Every feature, from scratch**, on the new base and shell (list below).
 
 ## Features to rethink
