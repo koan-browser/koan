@@ -78,6 +78,33 @@
   color: var(--tab-group-color);
 }
 
+/* An agent drives a tab in the group (tab.css's dot, without the ring). It
+ * takes no room while hidden, and grows in and out without moving the
+ * header's other parts more than its own width. */
+#agentDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--color-sys-primary);
+  flex: none;
+  transition: transform var(--koan-dur-base) var(--koan-ease-spring),
+      opacity var(--koan-dur-fast) var(--koan-ease-out),
+      display var(--koan-dur-fast) allow-discrete;
+}
+
+#agentDot[hidden] {
+  display: none;
+  opacity: 0;
+  transform: scale(0);
+}
+
+@starting-style {
+  #agentDot {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+
 #count {
   font-weight: 500;
   opacity: 0;

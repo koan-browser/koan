@@ -13,6 +13,7 @@
 #include "base/containers/fixed_flat_map.h"
 #include "base/containers/flat_map.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -42,8 +43,10 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
+#include "koan/browser/koan_agent_tabs.h"
 #include "koan/browser/koan_pinned_tabs.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
+#include "ui/gfx/geometry/size.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_observer.h"
 #include "url/gurl.h"
@@ -202,6 +205,7 @@ class ShellEventsHandler
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override {
     SchedulePinnedTabs();
+    ScheduleAgentTabs();  // A tab an agent drives may have come or gone.
   }
   void OnTabChangedAt(tabs::TabInterface* tab,
                       TabChangeType change_type) override {
@@ -304,9 +308,14 @@ class ShellEventsHandler
       pinned_subscription_ =
           koan::AddPinnedTabsChangedCallback(base::BindRepeating(
               &ShellEventsHandler::SchedulePinnedTabs, base::Unretained(this)));
+      agent_subscription_ =
+          koan::AddAgentTabsChangedCallback(base::BindRepeating(
+              &ShellEventsHandler::ScheduleAgentTabs, base::Unretained(this)));
     }
     pinned_tabs_ = base::Value();  // The shell is new: send in full.
     SendPinnedTabs();
+    agent_tabs_ = base::Value();
+    SendAgentTabs();
   }
 
   void StopWatchingTabs() {
@@ -315,6 +324,8 @@ class ShellEventsHandler
     }
     watching_tabs_ = false;
     pinned_subscription_ = {};
+    agent_subscription_ = {};
+    agent_capture_.RunAndReset();
   }
 
   void SchedulePinnedTabs() {
@@ -352,6 +363,55 @@ class ShellEventsHandler
     }
     pinned_tabs_ = value.Clone();
     FireWebUIListener("koan-pinned-tabs", value);
+  }
+
+  // Agent tabs ----------------------------------------------------------------
+
+  void ScheduleAgentTabs() {
+    if (agent_tabs_scheduled_ || !IsJavascriptAllowed()) {
+      return;
+    }
+    agent_tabs_scheduled_ = true;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ShellEventsHandler::SendAgentTabs,
+                                  weak_factory_.GetWeakPtr()));
+  }
+
+  // "koan-agent-tabs" [id] for the window's tabs an agent drives
+  // (koan_agent_tabs.h), by handle. While there is one, the shell's own
+  // contents count as captured (hidden: the shell page sees no change), so
+  // its window keeps its compositor visible when minimized
+  // (WebContentsViewAura's VideoCaptureLock). Without that a minimized
+  // window draws no frames, and an agent's screenshot of a background tab
+  // never returns: SurfaceEmbed keeps the tab's surface alive for capture,
+  // but only the window's compositor produces it.
+  // Note: .agents/notes/features/agents.md
+  void SendAgentTabs() {
+    agent_tabs_scheduled_ = false;
+    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
+    if (!IsJavascriptAllowed() || !model) {
+      return;
+    }
+    base::ListValue tabs;
+    for (int i = 0; koan::AnyAgentTabs() && i < model->count(); ++i) {
+      tabs::TabInterface* tab = model->GetTabAtIndex(i);
+      if (koan::IsAgentTab(tab->GetContents())) {
+        tabs.Append(base::NumberToString(tab->GetHandle().raw_value()));
+      }
+    }
+    if (tabs.empty()) {
+      agent_capture_.RunAndReset();
+    } else if (!agent_capture_ && contents_) {
+      agent_capture_ = contents_->IncrementCapturerCount(
+          gfx::Size(), /*stay_hidden=*/true, /*stay_awake=*/false,
+          /*is_activity=*/false);
+    }
+    base::Value value(std::move(tabs));
+    if (value == agent_tabs_) {
+      return;
+    }
+    agent_tabs_ = value.Clone();
+    FireWebUIListener("koan-agent-tabs", value);
   }
 
   // The window's tab with handle `id` (a string), or null.
@@ -662,6 +722,12 @@ class ShellEventsHandler
   bool pinned_tabs_scheduled_ = false;
   // What the shell was last sent of pinned tabs.
   base::Value pinned_tabs_;
+  base::CallbackListSubscription agent_subscription_;
+  bool agent_tabs_scheduled_ = false;
+  // What the shell was last sent of agent tabs.
+  base::Value agent_tabs_;
+  // The shell's hidden capturer while an agent drives a tab here.
+  base::ScopedClosureRunner agent_capture_;
   base::WeakPtrFactory<ShellEventsHandler> weak_factory_{this};
 };
 

@@ -11,6 +11,8 @@ export function getHtml(this: TabElement) {
 <div class="tab" title="${this.tooltip_()}">
   <div id="faviconContainer">
     <div id="favicon"></div>
+    <span id="agentDot" title="An agent is using this tab"
+        ?hidden="${!this.agent}"></span>
     <button class="reset" title="Back to pinned page"
         aria-label="Back to pinned page" ?hidden="${!this.away}"
         @click="${this.onResetClick_}">

@@ -24,7 +24,7 @@ export function getHtml(this: TabStripElement) {
         ?inactive-frame="${this.inactiveFrame}" ?pinned="${row.pinned}"
         ?tile="${row.tile}"
         ?unloaded="${this.isUnloaded_(row)}" ?away="${this.isAway_(row)}"
-        ?closable="${this.isClosable_(row)}"
+        ?closable="${this.isClosable_(row)}" ?agent="${this.isAgent_(row)}"
         ?in-group="${!!row.groupId}" ?leaving="${this.isLeaving_(row.id)}"
         group-color="${row.groupId ? groupColorName(row.groupColor!) : nothing}"
         @tab-close-click="${this.onTabCloseClick}"
@@ -32,6 +32,7 @@ export function getHtml(this: TabStripElement) {
     </webui-browser-tab>` : html`${row.type === 'group' ? html`
     <webui-browser-tab-group data-row="${row.id}" .collectionId="${row.id}"
         .groupData="${row.groupData}" .tabCount="${row.tabCount}"
+        ?agent="${this.isAgentGroup_(row)}"
         @group-toggle="${this.onGroupToggle_}">
     </webui-browser-tab-group>` : html`${row.id === TILE_DIVIDER_ID ? html`
     <div id="tileDivider" class="divider" data-row="${row.id}"

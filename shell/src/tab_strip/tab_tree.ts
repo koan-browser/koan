@@ -145,6 +145,22 @@ export class TabTree {
     return this.nodes_.get(id)?.group;
   }
 
+  // The ids of the tabs under `id` (a group's, even while it is collapsed).
+  tabIdsIn(id: string): string[] {
+    const ids: string[] = [];
+    const walk = (node: Node) => {
+      if (node.tab) {
+        ids.push(node.id);
+      }
+      node.children.forEach(walk);
+    };
+    const node = this.nodes_.get(id);
+    if (node) {
+      walk(node);
+    }
+    return ids;
+  }
+
   // The path (window, tab strip, collection) to the pinned tabs' collection,
   // as the tab strip API's positions take it; null before the snapshot has
   // one.

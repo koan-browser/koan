@@ -13,6 +13,8 @@ export function getHtml(this: TabGroupElement) {
   <cr-icon id="chevron" icon="cr:chevron-right"></cr-icon>
   <span id="dot"></span>
   <span id="title">${this.groupData.title || 'Group'}</span>
+  <span id="agentDot" title="An agent is using a tab here"
+      ?hidden="${!this.agent}"></span>
   <span id="count">${this.tabCount}</span>
 </button>
 <!--_html_template_end_-->`;

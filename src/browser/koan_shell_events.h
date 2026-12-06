@@ -32,7 +32,8 @@ struct BrowserCommands {
 // "koan-toggle-bookmarks", "koan-search-engine" {name},
 // "koan-window-state" {maximized}, "koan-sidebar" {collapsed},
 // "koan-zoom" {percent, isDefault, changed}, "koan-url-copied",
-// "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}]). Shell to core: the URL
+// "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}], "koan-agent-tabs"
+// [id] (koan_agent_tabs.h)). Shell to core: the URL
 // bar's commands, "koanCommandStates" (which of them are enabled now) and
 // "koanRunCommand" (run one by name), and "koanSetSidebarCollapsed"
 // [collapsed], "koanOpenBookmark" [id, disposition] from the bookmarks panel,

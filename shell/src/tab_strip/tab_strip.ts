@@ -34,7 +34,7 @@ import type {TabStripItem} from './items.js';
 import type {TabElement} from './tab.js';
 import {TabDragDelegate} from './tab_drag_delegate.js';
 import {DIVIDER_ID, TILE_DIVIDER_ID, TabTree} from './tab_tree.js';
-import type {Row, TabRow} from './tab_tree.js';
+import type {GroupRow, Row, TabRow} from './tab_tree.js';
 import type {TabDragHost} from './tab_drag_host.js';
 import {getCss} from './tab_strip.css.js';
 import {getHtml} from './tab_strip.html.js';
@@ -58,6 +58,10 @@ interface PinnedTabInfo {
   unloaded: boolean;
   tile: boolean;
 }
+
+// Tabs an agent drives, by handle ("koan-agent-tabs",
+// src/browser/koan_agent_tabs.h).
+type AgentTabIds = string[];
 
 // Zen's Essentials grid: a column is at least 23.7% of the strip (four fit
 // from ~230 px) and 48 px, with 4 px between; fewer tiles than that fill the
@@ -128,6 +132,10 @@ export class TabStripElement extends CrLitElement implements
         type: Object,
         state: true,
       },
+      agentTabs_: {
+        type: Object,
+        state: true,
+      },
       stripWidth_: {
         type: Number,
         state: true,
@@ -143,6 +151,8 @@ export class TabStripElement extends CrLitElement implements
   // From the core: each pinned tab's pinned URL and whether it is unloaded,
   // by tab handle.
   protected accessor pinnedInfo_ = new Map<string, PinnedTabInfo>();
+  // From the core: the tabs an agent drives now, by handle.
+  protected accessor agentTabs_ = new Set<string>();
   // The strip's width, for the tiles' column count.
   protected accessor stripWidth_ = 0;
   // Tabs dropped on (or off) the tiles, by handle, until the core confirms:
@@ -152,6 +162,7 @@ export class TabStripElement extends CrLitElement implements
   // dim at once.
   private closing_ = new Set<string>();
   private pinnedListener_: WebUiListener|null = null;
+  private agentListener_: WebUiListener|null = null;
 
   private readonly tabStripService_: TabStripServiceRemote;
   private readonly tabDragService_: TabDragServiceRemote;
@@ -183,6 +194,9 @@ export class TabStripElement extends CrLitElement implements
     this.pinnedListener_ = addWebUiListener(
         'koan-pinned-tabs',
         (tabs: PinnedTabInfo[]) => this.onPinnedTabs_(tabs));
+    this.agentListener_ = addWebUiListener(
+        'koan-agent-tabs',
+        (ids: AgentTabIds) => this.agentTabs_ = new Set(ids));
   }
 
   private async loadTabStripModel_(observation: TabStripObservation) {
@@ -218,6 +232,10 @@ export class TabStripElement extends CrLitElement implements
     if (this.pinnedListener_) {
       removeWebUiListener(this.pinnedListener_);
       this.pinnedListener_ = null;
+    }
+    if (this.agentListener_) {
+      removeWebUiListener(this.agentListener_);
+      this.agentListener_ = null;
     }
     if (this.resizeObserver_) {
       this.resizeObserver_.disconnect();
@@ -475,6 +493,18 @@ export class TabStripElement extends CrLitElement implements
 
   private isPinned_(id: string): boolean {
     return this.items_.some(r => r.id === id && r.type === 'tab' && r.pinned);
+  }
+
+  // An agent drives this tab (the core says which).
+  protected isAgent_(row: TabRow): boolean {
+    return this.agentTabs_.has(tabHandle(row.id));
+  }
+
+  // An agent drives a tab in this group, shown on its header even while
+  // the group is collapsed (OpenCode Browse folds its "Agents" group away).
+  protected isAgentGroup_(row: GroupRow): boolean {
+    return !!this.tree_ &&
+        this.tree_.tabIdsIn(row.id).some(id => this.agentTabs_.has(tabHandle(id)));
   }
 
   // A pinned tab that holds no page now (and isn't the one shown).

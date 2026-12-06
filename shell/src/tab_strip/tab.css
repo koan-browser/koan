@@ -79,6 +79,33 @@
       filter var(--koan-dur-base) var(--koan-ease-out);
 }
 
+/* An agent drives this tab: a dot in the theme's primary colour on the
+ * favicon's corner, ringed in the sidebar's colour so it reads on any icon.
+ * It grows in when an agent attaches and shrinks away when it lets go; no
+ * animation runs while it shows (idle means idle). */
+#agentDot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--color-sys-primary);
+  box-shadow: 0 0 0 2px var(--color-frame-active);
+  transition: transform var(--koan-dur-base) var(--koan-ease-spring),
+      opacity var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+:host([active]) #agentDot {
+  box-shadow: 0 0 0 2px var(--color-toolbar);
+}
+
+#agentDot[hidden] {
+  display: block;
+  opacity: 0;
+  transform: scale(0);
+}
+
 #title {
   flex: 1 1 0%;
   text-align: left;

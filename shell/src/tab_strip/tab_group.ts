@@ -50,6 +50,8 @@ export class TabGroupElement extends CrLitElement {
       groupData: {type: Object},
       tabCount: {type: Number},
       collapsed: {type: Boolean, reflect: true},
+      // An agent drives a tab in the group.
+      agent: {type: Boolean, reflect: true},
     };
   }
 
@@ -61,6 +63,7 @@ export class TabGroupElement extends CrLitElement {
   };
   accessor tabCount: number = 0;
   accessor collapsed: boolean = false;
+  accessor agent: boolean = false;
 
   // A click on the header collapses or expands the group.
   protected onClick_() {

@@ -62,6 +62,11 @@ export class TabElement extends CrLitElement {
         type: Boolean,
         reflect: true,
       },
+      // An agent drives this tab (koan_agent_tabs.h): a dot on its favicon.
+      agent: {
+        type: Boolean,
+        reflect: true,
+      },
     };
   }
 
@@ -84,6 +89,7 @@ export class TabElement extends CrLitElement {
   protected accessor pinned = false;
   protected accessor away = false;
   protected accessor tile = false;
+  protected accessor agent = false;
 
   private readonly tabStripUiController_: TabStripUIControllerRemote;
 

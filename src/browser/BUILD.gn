@@ -106,6 +106,20 @@ source_set("pinned_tabs") {
 # tab, window and sidebar state, the URL bar's commands, opening bookmarks and
 # Ctrl+D's bookmark editor), and reloading the shell after its renderer
 # crashes.
+# Tabs an agent drives over the DevTools protocol (koan_agent_tabs.h), for
+# the shell's indicator and the window's capture lock.
+source_set("agent_tabs") {
+  sources = [
+    "koan_agent_tabs.cc",
+    "koan_agent_tabs.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    "//chrome/browser/devtools",
+    "//content/public/browser",
+  ]
+}
+
 source_set("shell_events") {
   sources = [
     "koan_shell_events.cc",
@@ -118,6 +132,7 @@ source_set("shell_events") {
     "//content/public/browser",
   ]
   deps = [
+    ":agent_tabs",
     ":pinned_tabs",
     "//chrome/app:command_ids",
     "//chrome/app:generated_resources",
@@ -134,6 +149,7 @@ source_set("shell_events") {
     "//components/tabs:public",
     "//components/zoom",
     "//ui/base",
+    "//ui/gfx/geometry",
     "//ui/views",
     "//url",
   ]
