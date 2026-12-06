@@ -4,6 +4,7 @@
 > Code: `src/browser/agent/`, `src/browser/containers/koan_agent_*`, `src/browser/ui/views/koan_agent_indicator.*`, `src/browser/ui/webui/koan_agent_{containers,setup}_handler.*`, `scripts/agent/`, hook patches below
 > Related: [koan-cli](koan-cli.md), [spaces](spaces.md), [space-profiles](../upstream/space-containers.md), [remote-spaces](../upstream/remote-spaces.md), [settings](settings.md), [design](../design/agent-control.md), [upstream audit](../upstream/agent-control.md), [containers audit](../upstream/containers.md), [agent Space lifetime](../upstream/agent-space-lifetime.md), [ego(lite) research](../research/ego-lite-public-research.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
+> New design: [agents](agents.md) (OpenCode Browse in Koan).
 > The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
 
 A local agent (Claude Code, Codex, a script, Vercel's agent-browser) works in the user's real, signed-in Koan:

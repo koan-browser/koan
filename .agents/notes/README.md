@@ -57,8 +57,9 @@ Code wins. When a note and the code disagree, fix the note in the same change.
 | [session-restore](features/session-restore.md)       | Koan session data, crash restore, tab auto-close and unload, power      |
 | [quick-window](features/quick-window.md)             | Quick window for links opened from other apps                           |
 | [window-sync](features/window-sync.md)               | Keeping windows in sync                                                 |
-| [agent-control](features/agent-control.md)           | Agent gateway, agent containers, take-over, pairing                     |
-| [koan-cli](features/koan-cli.md)                     | The `koan` tool and relay                                               |
+| [agents](features/agents.md)                         | Agents through OpenCode Browse: agent tab dots, minimized-window capture |
+| [agent-control](features/agent-control.md)           | Old build: agent gateway, agent containers, take-over, pairing          |
+| [koan-cli](features/koan-cli.md)                     | Old build: the `koan` tool and relay                                    |
 | [importer](features/importer.md)                     | Import from other browsers (Arc, Zen, Chrome, ...)                      |
 | [updates](features/updates.md)                       | In-app updates on macOS and Linux                                       |
 | [ublock](features/ublock.md)                         | Built-in uBlock Origin                                                  |

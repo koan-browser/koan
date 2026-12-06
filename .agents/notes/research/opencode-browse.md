@@ -121,7 +121,8 @@ logins/2FA/payment, close your tabs. "Tabs are the handle; there are no sessions
 
 ## 8. How Koan could build on it
 
-Paths, cheapest first (all UNVERIFIED; none tried):
+Paths, cheapest first (UNVERIFIED when written; 2026-12-06: path 1 tried and works in the new base with the extension
+loaded unpacked, see [agents](../features/agents.md)):
 
 1. **Works today, zero code.** If Koan can install Chrome Web Store extensions, a user installs OpenCode Browse and
    it drives Koan like any Chromium (browser name detection may call Koan "Chrome"). Confirms the model before

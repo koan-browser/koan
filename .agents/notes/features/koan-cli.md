@@ -4,6 +4,7 @@
 > Code: `src/cli/`, `skills/koan-browser/SKILL.md`, `src/browser/agent/koan_agent_setup.*` (entry skill text), `patches/chrome/BUILD.gn.patch`, `scripts/ci/{mac,linux}_package.sh`
 > Related: [agent-control](agent-control.md), [updates](updates.md), [design §11-§12, §20](../design/agent-control.md), [upstream audit Part D (agent-browser)](../upstream/agent-control.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
+> New design: [agents](agents.md) (OpenCode Browse in Koan).
 > The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
 
 `koan` is how agents use Koan: shell commands, no SDK, no remote-debugging setup (ego(lite)'s integration model). It

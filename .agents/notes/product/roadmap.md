@@ -43,7 +43,10 @@ feature gets designed again from what it is for, and the current build is only e
    - [x] Shell compiled into the binary (`//koan/shell`, `shell/src/BUILD.gn`, in place of upstream Webium's
      frontend); `--koan-shell-source` stays for development
    - [x] Zen/Arc pinned tabs and tiles, per profile ([note](../features/pinned-tabs.md), [model](../decisions/2026-12-06-pinned-set-per-profile.md), agent decision, owner to review)
-   - [ ] Agents: start from OpenCode Browse ([research](../research/opencode-browse.md))
+   - [ ] Agents: start from OpenCode Browse ([research](../research/opencode-browse.md)). First slice on Linux: browse's
+     CLI and extension unchanged drive Koan tabs, a dot on agent tabs, screenshots with the window minimized
+     ([note](../features/agents.md), [decision](../decisions/2026-12-06-agents-on-opencode-browse.md), agent decision,
+     owner to review); next: how the extension ships, agent tabs after a restart, a stop control
    - [ ] Installable Linux alpha (Flatpak) of the new base: CI and packaging switched on `rethink/v1`; cut as the
      `alpha-linux` pre-release ([linux-ci](../architecture/linux-ci.md), "New base alpha";
      [decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to review)
