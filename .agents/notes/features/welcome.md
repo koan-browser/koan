@@ -22,8 +22,8 @@ they should be calm and lead to their own data fast.
 
 ## Next
 
-Once the Chromium-profile importer lists Chrome ([importer](importer.md) "Next"): a one-time quiet way to import on
-first run (a hint or the dialog itself). Owner to decide.
+The import dialog now lists Chrome, Brave, Helium and the other Chromium-based browsers ([importer](importer.md)), so
+a one-time quiet way to import on first run (a hint or the dialog itself) is the next candidate. Owner to decide.
 
 ## Before the rethink
 

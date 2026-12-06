@@ -109,9 +109,11 @@ Links go to notes on the current build (what it does today, what went wrong), fo
   the sidebar's slowness at 1000+ tabs is fixed by the virtual tab list (below)
 - [ ] Quick window for links from other apps ([current](../features/quick-window.md))
 - [ ] Window sync ([current](../features/window-sync.md))
-- [ ] Import from other browsers: Chrome's dialog (Firefox, bookmarks file) and an "Import browser data" URL bar
-  command done; a Chromium-profile importer (Chrome, Brave, Helium) is next ([note](../features/importer.md),
-  [decision](../decisions/2026-12-06-import-and-first-run.md))
+- [x] Import from other browsers: Chrome's dialog (Firefox, bookmarks file), an "Import browser data" URL bar
+  command, and Chromium-based browsers (Chrome, Chromium, Brave, Helium, Vivaldi, Edge) as sources in it for
+  bookmarks and history; passwords, Arc and a first-run hint for the owner ([note](../features/importer.md),
+  [decision](../decisions/2026-12-06-import-and-first-run.md),
+  [decision](../decisions/2026-12-06-chromium-import.md))
 - [ ] Updates ([current](../features/updates.md))
 - [ ] Ad blocking, uBlock Origin ([current](../features/ublock.md))
 - [ ] DRM video, Widevine ([current](../features/drm-video.md))
