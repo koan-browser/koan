@@ -2,8 +2,8 @@
 # Use of this source code is governed by the MIT license that can be
 # found in the LICENSE file.
 
-import("//testing/test.gni")
 import("//koan/third_party/ublock/ublock.gni")
+import("//testing/test.gni")
 
 # The built-in uBlock Origin's ID and key. Header-only.
 source_set("ids") {
