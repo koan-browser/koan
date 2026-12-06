@@ -67,7 +67,7 @@ owner to review). The fetch, slices, archives and packaging keep their shape. Wh
   Google's internal `signature_generator.py`, absent from the public tree, and the old placeholder patch is gone.
   Widevine itself stays on (component-updated CDM); VMP-only content won't play
   ([#483](https://github.com/koan-browser/koan/issues/483)).
-- `KOAN_CI_UPDATE_TEST_HOOKS` is always `0` (no updater); `mac_package.sh` no longer checks `KoanVersion` in
+- The update test hooks (`KOAN_CI_UPDATE_TEST_HOOKS`, `check_update_test_hooks.sh`) are gone (no updater); `mac_package.sh` no longer checks `KoanVersion` in
   Info.plist (no `//koan/version`) or signs `Resources/bin` tools (no `koan` CLI or update helper).
 - `mac_build_slice.sh` already built `chrome` only; nothing else to drop.
 - `develop` pins 158, `rethink/v1` 159: `find_base.sh` still finds develop's base, `incremental.sh` downloads its
@@ -109,6 +109,10 @@ Likely broken on the Mac, by reading (check on the first build; each fix is a pa
   `.sig` nothing reads without host verification; harmless.
 
 ## Incremental builds
+
+> On the new base there is no release workflow: only develop's nightlies are bases (`find_base.sh` and
+> `prune_bases.sh` take no release runs unless `RELEASE_WORKFLOW` is set). The release-run parts below are the old
+> build's.
 
 A full build is ~16 h, but most nightlies change a few files. Runs of
 `macos.yml` and `release.yml` pass `incremental: true` to `macos-chain.yml`.
@@ -451,6 +455,10 @@ resumed Linux job's explain. It has the same resume check and copies
 `siso_explain` to its logs.
 
 ## Release signing
+
+> Old build only: `release.yml`, `mac-signing-check.yml` and `scripts/ci/mac_signing_check.sh` are removed on the new
+> base ([decision](../decisions/2026-12-06-ci-release-new-base.md)); `mac_codesign.sh` and the throwaway check in
+> `macos-chain.yml` stay for a later Mac release.
 
 - **Nightly:** ad hoc (`codesign -s -`, `mac_package.sh` without
   `KOAN_CODESIGN_IDENTITY`), unchanged.

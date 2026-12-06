@@ -1,12 +1,14 @@
 # Linux CI and the Flatpak
 
 The Linux build: Koan for x86_64 as a Flatpak bundle, built on GitHub's
-free runners, nightly (`.github/workflows/linux.yml`) and for every tagged
-release (`release.yml`, "Releases" below). User-facing docs are in
-docs/USAGE.md ("Installing the Linux build").
+free runners, nightly (`.github/workflows/linux.yml`). The old build also
+built it for every tagged release (`release.yml`, "Releases" below; removed
+on the new base). User-facing docs are in docs/USAGE.md ("Installing the
+Linux build").
 
-**Status:** Linux x86_64 ships as a Flatpak, nightly and with tagged
-releases, built by CI (the owner decided on 2026-11-26, decisions.md). It was built on a fork (#442) and taken
+**Status:** Linux x86_64 ships as a Flatpak, nightly (`nightly-linux`) and as the hand-copied `alpha-linux`
+pre-release on the new base (docs/RELEASING.md); no tagged releases on the new base
+([decision](../decisions/2026-12-06-ci-release-new-base.md)). CI was decided by the owner on 2026-11-26. It was built on a fork (#442) and taken
 over as #466. There is still no Windows build. Nothing here changes the Linux
 development build.
 
@@ -18,14 +20,16 @@ packaging changed shape. What changed for the new base:
 
 - `linux_build_slice.sh` builds `chrome` only: the new base has no `koan_unittests` / `koan_browsertests`, so the
   test step in `linux-build.yml`, `linux_run_tests.sh` and the "Restore the tests' sources" step in
-  `linux-chain.yml` are gone. `KOAN_CI_UPDATE_TEST_HOOKS` is always `0` (no updater); the hooks check still runs.
+  `linux-chain.yml` are gone. The update test hooks (`KOAN_CI_UPDATE_TEST_HOOKS`, `check_update_test_hooks.sh`) are gone (no updater).
 - `linux_package.sh` requires Chromium's own files (`chrome`, crashpad, ICU, paks, locales) and `koan_ublock`
   (uBlock Origin's zip and licence, [ublock](../features/ublock.md)): no `koan_fonts`, `koan`, `koan-relay`. The manifest no longer links fonts, and its read-only
   folders are the three Firefox ones Chromium's import reads (`test_flatpak_import_paths.py`).
 - `develop` pins Chromium 158, `rethink/v1` 159, so the first run on `rethink/v1` is a full build (incremental.sh
   sees `CHROMIUM_VERSION` changed); ~86k steps against the old ~73k, so expect 2 slices, ~9-10 h.
-- **Cutting the alpha** ([decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to
-  review): `gh workflow run linux.yml --ref rethink/v1` (untrusted: not published, not kept as a base); when it
+- **Cutting the alpha** (once merged: copy a `develop` nightly, docs/RELEASING.md,
+  [decision](../decisions/2026-12-06-ci-release-new-base.md); before the merge, as first decided
+  ([decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to
+  review)): `gh workflow run linux.yml --ref rethink/v1` (untrusted: not published, not kept as a base); when it
   finishes, download the `Koan-<version>-<sha>-x86_64.flatpak` artifact and publish it as the `alpha-linux`
   pre-release with `--prerelease --latest=false`. Not `release.yml`: that marks a Latest release, writes
   `koan-update.json` and commits into the Flatpak repository, which would move every old-build install onto the new
@@ -204,6 +208,9 @@ which had no test objects yet):
   to the filter costs only their run time.
 
 ## Releases
+
+> Old build only: `release.yml`, the Flatpak repository and `koan-update.json` are removed on the new base
+> ([decision](../decisions/2026-12-06-ci-release-new-base.md)).
 
 `release.yml`'s `build-linux` job calls `linux-chain.yml` with
 `ref: <the tag's commit>` and `release: true` (bundle
