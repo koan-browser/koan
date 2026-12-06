@@ -83,6 +83,7 @@
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_space_title.h"
+#include "koan/browser/profiles/koan_profile_migration_logic.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/vector_icons/vector_icons.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces.h"
@@ -284,6 +285,15 @@ constexpr char kNoSpaceContainer[] = "none";
 // profile's folder. A Space that uses Default has none, so its tabs' data is
 // as it was before kKoanRealProfiles.
 constexpr char kSpaceProfileSessionKey[] = "koan.space_profile";
+
+// The migration of containers to profiles rewrites them in restored tabs
+// (#757).
+static_assert(std::string_view(kSpaceContainerSessionKey) ==
+              real_profiles::migration::kTabSpaceContainerKey);
+static_assert(std::string_view(kNoSpaceContainer) ==
+              real_profiles::migration::kNoSpaceContainer);
+static_assert(std::string_view(kSpaceProfileSessionKey) ==
+              real_profiles::migration::kTabSpaceProfileKey);
 
 // A Space's container as SpaceData has it: a valid saved user container,
 // Serialize()d, or empty.

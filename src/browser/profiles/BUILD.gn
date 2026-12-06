@@ -23,6 +23,29 @@ source_set("list") {
   ]
 }
 
+# The migration of the user's containers to real profiles (#757): what the
+# host's Preferences say, the journal, the rewrites of the host's state
+# (koan_profile_migration_logic.h) and the file moves
+# (koan_profile_migration_files.h). Pure logic and blocking file IO, for
+# koan_unittests; the browser side is in :profiles.
+source_set("migration_logic") {
+  sources = [
+    "koan_profile_migration_files.cc",
+    "koan_profile_migration_files.h",
+    "koan_profile_migration_logic.cc",
+    "koan_profile_migration_logic.h",
+  ]
+  public_deps = [
+    ":list",
+    "//base",
+    "//components/tab_groups",
+  ]
+  deps = [
+    "//koan/browser/containers:user_containers",
+    "//sql",
+  ]
+}
+
 # The hook chrome/browser/chrome_browser_main.cc calls
 # (koan_real_profiles_main_parts.h). Header-only, so //chrome/browser:core
 # depends on nothing more; the definition is in :profiles, linked through
@@ -34,14 +57,21 @@ source_set("main_parts") {
 # The browser side (koan_real_profiles.h): profiles made, renamed and deleted
 # through ProfileManager, and loaded at startup (a ChromeBrowserMainExtraParts
 # added in chrome/browser/chrome_browser_main.cc).
+#
+# With it, the migration of containers to real profiles (#757,
+# koan_profile_migration.h): run from the same startup parts, before the
+# profiles load and once they are.
 source_set("profiles") {
   sources = [
+    "koan_profile_migration.cc",
+    "koan_profile_migration.h",
     "koan_real_profiles.cc",
     "koan_real_profiles.h",
   ]
   public_deps = [
     ":list",
     ":main_parts",
+    ":migration_logic",
     "//base",
     "//components/tab_groups",
   ]
@@ -49,16 +79,30 @@ source_set("profiles") {
     "//chrome/browser:browser_process",
     "//chrome/browser:main_extra_parts",
     "//chrome/browser/browsing_data:constants",
+    "//chrome/browser/history",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/profiles:profile_manager",
     "//chrome/browser/profiles:profile_util",
     "//chrome/browser/profiles/keep_alive",
+    "//chrome/browser/sessions",
     "//chrome/common:constants",
+    "//components/bookmarks/common",
+    "//components/history/core/browser",
+    "//components/keyed_service/core",
+    "//components/password_manager/core/browser",
     "//components/prefs",
+    "//components/webdata/common",
     "//content/public/browser",
+    "//extensions/browser",
+    "//extensions/common",
     "//koan/browser:features",
     "//koan/browser:prefs",
     "//koan/browser/containers:partition",
     "//koan/browser/containers:user_containers",
+    "//koan/browser/importer:extensions",
+    "//koan/browser/importer:extensions_reader",
+    "//koan/browser/ublock:ids",
+    "//ui/base",
+    "//url",
   ]
 }
