@@ -8,35 +8,49 @@
 // Essentials are WebContents of their profile (pinning and unpinning keep
 // it, and so their logins), window sync keeps a synced Essential in its
 // profile's grid, and an Essential comes back in its profile after a
-// restart (#752). Off, the grids are the containers' as before
-// (koan_essentials_profiles_browsertest.cc).
+// restart (#752), also from Chromium's pinned-tab list on a start that
+// doesn't restore the session (#808). Off, the grids are the containers' as
+// before (koan_essentials_profiles_browsertest.cc).
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "base/files/file_path.h"
+#include "base/files/file_util.h"
+#include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
+#include "base/path_service.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/test_future.h"
+#include "base/threading/thread_restrictions.h"
+#include "base/values.h"
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/pinned_tab_codec.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+#include "chrome/common/chrome_constants.h"
+#include "chrome/common/chrome_paths.h"
+#include "chrome/common/pref_names.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
+#include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_prefs.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_essentials_profiles.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
@@ -507,6 +521,203 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
   ASSERT_TRUE(WaitForGrid(work_dir));
   EXPECT_TRUE(IsEssentialShown(mail));
   EXPECT_FALSE(IsEssentialShown(news));
+}
+
+// A start that doesn't restore the session (On startup: the New Tab page)
+// opens Chromium's pinned-tab list (PinnedTabCodec, #808): each Essential
+// stored there comes back in its profile, with its logins, and in its grid,
+// whichever Space was shown when Koan quit (Work's here).
+IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
+                       PRE_PinnedListEssentialsOpenInTheirProfile) {
+  SessionStartupPref::SetStartupPref(
+      host(), SessionStartupPref(SessionStartupPref::DEFAULT));
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  const tab_groups::TabGroupId home = spaces()->GetSpaces()[0].id;
+  const std::string work_dir = AddProfileSpace(u"Work", u"Office");
+  const tab_groups::TabGroupId office = *spaces()->GetActiveSpace();
+  Profile* work = real_profiles::GetLoadedProfile(work_dir);
+  tabs::TabInterface* mail = OpenEssential(Page("/title2.html"));
+  ASSERT_TRUE(mail);
+  ASSERT_EQ(work, ProfileOf(mail->GetContents()));
+  ASSERT_TRUE(content::ExecJs(mail->GetContents(),
+                              "document.cookie = 'login=alice; max-age=3600'"));
+  spaces()->SwitchTo(home);
+  ASSERT_TRUE(WaitForGrid(std::string()));
+  tabs::TabInterface* news = OpenEssential(Page("/title1.html"));
+  ASSERT_TRUE(news);
+  ASSERT_EQ(host(), ProfileOf(news->GetContents()));
+  ASSERT_TRUE(content::ExecJs(news->GetContents(),
+                              "document.cookie = 'login=bob; max-age=3600'"));
+  // Quit with Work's Space shown.
+  spaces()->SwitchTo(office);
+  ASSERT_TRUE(WaitForGrid(work_dir));
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    const base::ListValue& list =
+        host()->GetPrefs()->GetList(prefs::kWorkspaceList);
+    return list.size() == 2u;
+  }));
+
+  // The list Chromium opens at the next start: Work's Essential with its
+  // profile, Default's as upstream stores it.
+  PinnedTabCodec::WritePinnedTabs(host());
+  const base::ListValue& stored =
+      host()->GetPrefs()->GetList(::prefs::kPinnedTabs);
+  ASSERT_EQ(2u, stored.size());
+  for (const base::Value& entry : stored) {
+    const base::DictValue& dict = entry.GetDict();
+    const std::string* url = dict.FindString("url");
+    ASSERT_TRUE(url);
+    const std::string* dir = dict.FindString(kTabProfileSessionKey);
+    if (GURL(*url).path() == "/title2.html") {
+      ASSERT_TRUE(dir);
+      EXPECT_EQ(work_dir, *dir);
+    } else {
+      EXPECT_FALSE(dir) << *dir;
+    }
+  }
+  for (Profile* each : {host(), work}) {
+    base::test::TestFuture<void> flushed;
+    each->GetDefaultStoragePartition()
+        ->GetCookieManagerForBrowserProcess()
+        ->FlushCookieStore(flushed.GetCallback());
+    ASSERT_TRUE(flushed.Wait());
+  }
+}
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
+                       PinnedListEssentialsOpenInTheirProfile) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  const tab_groups::TabGroupId home = spaces()->GetSpaces()[0].id;
+  const std::optional<tab_groups::TabGroupId> office =
+      SpaceNamed(browser(), u"Office");
+  ASSERT_TRUE(office);
+  const std::string work_dir = spaces()->GetSpaceProfile(*office);
+  ASSERT_FALSE(work_dir.empty());
+  Profile* work = real_profiles::GetLoadedProfile(work_dir);
+  ASSERT_TRUE(work);
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return tabs()->IndexOfFirstNonPinnedTab() == 2; }));
+  tabs::TabInterface* news = nullptr;
+  tabs::TabInterface* mail = nullptr;
+  // By path: the test server's port is another one after the restart.
+  for (int i = 0; i < 2; ++i) {
+    tabs::TabInterface* each = tabs()->GetTabAtIndex(i);
+    (CurrentTabUrl(each->GetContents()).path() == "/title2.html" ? mail
+                                                                 : news) = each;
+  }
+  ASSERT_TRUE(news && mail) << CurrentTabUrl(tabs()->GetWebContentsAt(0)) << " "
+                            << CurrentTabUrl(tabs()->GetWebContentsAt(1));
+  EXPECT_EQ(host(), ProfileOf(news->GetContents()));
+  EXPECT_EQ(work, ProfileOf(mail->GetContents()));
+  EXPECT_EQ("", EssentialsProfileOf(news->GetContents()));
+  EXPECT_EQ(work_dir, GetEssentialsGrid(mail));
+  // Essentials, in no Space, and no Space was made for Work's.
+  EXPECT_FALSE(news->GetGroup());
+  EXPECT_FALSE(mail->GetGroup());
+
+  // Each with its profile's login.
+  EXPECT_EQ(std::vector<std::string>{"login=alice"}, Cookies(work));
+  EXPECT_EQ(std::vector<std::string>{"login=bob"}, Cookies(host()));
+  ASSERT_TRUE(
+      content::NavigateToURL(mail->GetContents(), Page("/title2.html")));
+  ASSERT_TRUE(
+      content::NavigateToURL(news->GetContents(), Page("/title1.html")));
+  EXPECT_EQ("login=alice",
+            content::EvalJs(mail->GetContents(), "document.cookie"));
+  EXPECT_EQ("login=bob",
+            content::EvalJs(news->GetContents(), "document.cookie"));
+
+  // Each in its grid.
+  spaces()->SwitchTo(home);
+  ASSERT_TRUE(WaitForGrid(std::string()));
+  EXPECT_TRUE(IsEssentialShown(news));
+  EXPECT_FALSE(IsEssentialShown(mail));
+  spaces()->SwitchTo(*office);
+  ASSERT_TRUE(WaitForGrid(work_dir));
+  EXPECT_TRUE(IsEssentialShown(mail));
+  EXPECT_FALSE(IsEssentialShown(news));
+  EXPECT_EQ(2u, spaces()->GetSpaces().size());
+}
+
+// Chromium's pinned-tab list in Preferences before the start (the New Tab
+// page start of a new profile, so the list opens): an Essential of the
+// Koan profile "Profile 7", which isn't there, and one of Default's.
+class KoanPinnedListBrowserTest : public InProcessBrowserTest {
+ protected:
+  static constexpr char kGone[] = "data:text/html,gone";
+  static constexpr char kOwn[] = "data:text/html,own";
+
+  bool SetUpUserDataDirectory() override {
+    base::FilePath user_data;
+    if (!base::PathService::Get(chrome::DIR_USER_DATA, &user_data)) {
+      return false;
+    }
+    const base::FilePath profile =
+        user_data.AppendASCII(chrome::kInitialProfile);
+    if (!base::CreateDirectory(profile)) {
+      return false;
+    }
+    base::ListValue pinned;
+    pinned.Append(base::DictValue()
+                      .Set("url", kGone)
+                      .Set(kTabProfileSessionKey, "Profile 7"));
+    pinned.Append(base::DictValue().Set("url", kOwn));
+    const std::optional<std::string> json = base::WriteJson(
+        base::DictValue().Set(::prefs::kPinnedTabs, std::move(pinned)));
+    return json &&
+           base::WriteFile(profile.Append(chrome::kPreferencesFilename), *json);
+  }
+
+  // The pinned tabs' URLs and profiles, in order.
+  std::vector<std::pair<std::string, Profile*>> Pinned() {
+    TabStripModel* model = browser()->GetTabStripModel();
+    std::vector<std::pair<std::string, Profile*>> pinned;
+    for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
+      content::WebContents* each = model->GetWebContentsAt(i);
+      pinned.emplace_back(CurrentTabUrl(each).spec(), ProfileOf(each));
+    }
+    return pinned;
+  }
+};
+
+class KoanPinnedListRealBrowserTest : public KoanPinnedListBrowserTest {
+ public:
+  KoanPinnedListRealBrowserTest() {
+    features_.InitAndEnableFeature(features::kKoanRealProfiles);
+  }
+
+ private:
+  base::test::ScopedFeatureList features_;
+};
+
+// With real profiles: an Essential whose profile is gone is left out, not
+// opened in Default (as #752 drops such a restored tab).
+IN_PROC_BROWSER_TEST_F(KoanPinnedListRealBrowserTest,
+                       AnEssentialOfAGoneProfileIsLeftOut) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  const std::vector<std::pair<std::string, Profile*>> expected = {
+      {kOwn, browser()->GetProfile()}};
+  EXPECT_EQ(expected, Pinned());
+}
+
+class KoanPinnedListOffBrowserTest : public KoanPinnedListBrowserTest {
+ public:
+  KoanPinnedListOffBrowserTest() {
+    features_.InitAndDisableFeature(features::kKoanRealProfiles);
+  }
+
+ private:
+  base::test::ScopedFeatureList features_;
+};
+
+// Off: a stored profile means nothing, and every entry opens in the window's
+// profile, as before.
+IN_PROC_BROWSER_TEST_F(KoanPinnedListOffBrowserTest,
+                       EveryEssentialOpensInTheWindowsProfile) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  const std::vector<std::pair<std::string, Profile*>> expected = {
+      {kGone, browser()->GetProfile()}, {kOwn, browser()->GetProfile()}};
+  EXPECT_EQ(expected, Pinned());
 }
 
 // Off: the grids are the containers', and a real profile's folder means

@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/ui/startup/startup_tab.h b/chrome/browser/ui/startup/startup_tab.h
+--- a/chrome/browser/ui/startup/startup_tab.h
++++ b/chrome/browser/ui/startup/startup_tab.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_STARTUP_STARTUP_TAB_H_
+ #define CHROME_BROWSER_UI_STARTUP_STARTUP_TAB_H_
+ 
++#include <string>
+ #include <vector>
+ 
+ #include "url/gurl.h"
+@@ -31,6 +32,10 @@
+   // True if this tab was launched from an untrusted external custom protocol
+   // (e.g., google-chrome://) that was stripped on startup.
+   bool is_untrusted_launch = false;
++
++  // Koan: a pinned tab's Koan profile, its folder (empty: the window's).
++  // koan/browser/ui/views/koan_profile_windows.h.
++  std::string koan_profile;
+ };
+ 
+ using StartupTabs = std::vector<StartupTab>;

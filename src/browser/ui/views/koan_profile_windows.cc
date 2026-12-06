@@ -19,6 +19,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
+#include "base/values.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
@@ -48,6 +49,7 @@
 #include "koan/browser/profiles/koan_profile_list.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
+#include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_containers.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_window_sync_hooks.h"
@@ -729,6 +731,41 @@ base::ScopedClosureRunner WillOpenStartupTabs(
   StartupProfilePath() = profile->GetPath();
   return base::ScopedClosureRunner(
       base::BindOnce([] { StartupProfilePath().clear(); }));
+}
+
+base::DictValue WithPinnedTabProfile(content::WebContents* contents,
+                                     base::DictValue tab) {
+  if (!contents || !real_profiles::IsEnabled()) {
+    return tab;
+  }
+  const std::string dir = real_profiles::DirOf(
+      Profile::FromBrowserContext(contents->GetBrowserContext()));
+  if (!dir.empty()) {
+    tab.Set(kTabProfileSessionKey, dir);
+  }
+  return tab;
+}
+
+std::string PinnedTabProfileOf(const base::DictValue& tab) {
+  const std::string* dir = tab.FindString(kTabProfileSessionKey);
+  return dir ? *dir : std::string();
+}
+
+std::optional<base::ScopedClosureRunner> OpenStartupTabInProfile(
+    BrowserWindowInterface* window,
+    const std::string& dir) {
+  if (dir.empty() || !real_profiles::IsEnabled()) {
+    return base::ScopedClosureRunner();
+  }
+  Profile* profile = real_profiles::GetLoadedProfile(dir);
+  if (!window || !IsHosted(profile) ||
+      window->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
+      window->GetProfile() != HostProfile()) {
+    return std::nullopt;
+  }
+  // NavigateInHostWindow() makes the tab in `profile`; pinned, it stays in no
+  // Space.
+  return HostProfileTabsInScope(window, profile);
 }
 
 }  // namespace koan

@@ -6,10 +6,12 @@
 #define KOAN_BROWSER_UI_VIEWS_KOAN_PROFILE_WINDOWS_H_
 
 #include <optional>
+#include <string>
 
 #include "base/files/file_path.h"
 #include "base/functional/callback_helpers.h"
 #include "base/memory/weak_ptr.h"
+#include "base/values.h"
 #include "ui/base/page_transition_types.h"
 
 class BrowserWindowInterface;
@@ -117,6 +119,29 @@ base::FilePath StartupProfileDirectory(const base::CommandLine& command_line,
 // until the launch's window is filled.
 [[nodiscard]] base::ScopedClosureRunner WillOpenStartupTabs(
     const base::CommandLine& command_line);
+
+// Chromium's pinned-tab list (prefs::kPinnedTabs), which a start without
+// session restore opens (#808). PinnedTabCodec's EncodePinnedTabs()
+// (pinned_tab_codec.cc.patch): `tab`, the entry of the pinned tab (an
+// Essential) `contents`, with the tab's Koan profile (its folder, under
+// kTabProfileSessionKey) for a tab of one. A tab of the host is stored as
+// before.
+base::DictValue WithPinnedTabProfile(content::WebContents* contents,
+                                     base::DictValue tab);
+// PinnedTabCodec::ReadPinnedTabs(): the Koan profile folder stored with the
+// entry `tab`, or empty.
+std::string PinnedTabProfileOf(const base::DictValue& tab);
+
+// StartupBrowserCreatorImpl::OpenTabsInBrowser()
+// (startup_browser_creator_impl.cc.patch), around opening a startup tab in
+// `window` whose stored Koan profile (PinnedTabProfileOf()) is `dir`: until
+// the result goes, the window's new tab is that profile's (an Essential, so
+// in its profile's grid). Nullopt: the profile is gone (deleted since) or the
+// window isn't the host's, and the tab is left out rather than opened in the
+// window's profile. With no `dir`, or the flag off, nothing changes.
+[[nodiscard]] std::optional<base::ScopedClosureRunner> OpenStartupTabInProfile(
+    BrowserWindowInterface* window,
+    const std::string& dir);
 
 }  // namespace koan
 
