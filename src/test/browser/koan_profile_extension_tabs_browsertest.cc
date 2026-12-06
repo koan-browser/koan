@@ -29,10 +29,13 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
+#include "base/test/test_future.h"
 #include "base/values.h"
 #include "chrome/browser/extensions/chrome_test_extension_loader.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/sessions/tab_restore_service_factory.h"
+#include "chrome/browser/sessions/tab_restore_service_load_waiter.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_window.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -42,6 +45,9 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
+#include "components/sessions/core/tab_restore_service.h"
+#include "components/sessions/core/tab_restore_types.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
@@ -310,6 +316,9 @@ class KoanProfileExtensionTabsBrowserTest : public InProcessBrowserTest {
   raw_ptr<KoanWorkspaceController> spaces_ = nullptr;
   tab_groups::TabGroupId default_space_ = tab_groups::TabGroupId::CreateEmpty();
   tab_groups::TabGroupId office_ = tab_groups::TabGroupId::CreateEmpty();
+  // After Work is deleted: its profile is gone.
+  void ForgetWork() { work_ = nullptr; }
+
   std::string work_dir_;
   raw_ptr<content::WebContents> host_tab_ = nullptr;
   raw_ptr<content::WebContents> work_tab_ = nullptr;
@@ -877,6 +886,77 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
              (profile == work() ? work_dir_ : std::string());
     }));
   }
+}
+
+// A deleted profile's closed tabs (#759): Delete takes them out of the
+// host's Recently Closed (#781), so no extension's chrome.sessions lists or
+// restores them any more, while the host's own closed tab stays listed and
+// restorable.
+IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
+                       RecentlyClosedOfADeletedProfileIsGone) {
+  sessions::TabRestoreService* closed =
+      TabRestoreServiceFactory::GetForProfile(host());
+  TabRestoreServiceLoadWaiter waiter(closed);
+  closed->LoadTabsFromLastSession();
+  waiter.Wait();
+  ASSERT_NO_FATAL_FAILURE(OpenTabsInBothSpaces());
+  for (content::WebContents* contents : {work_tab_.get(), host_tab_.get()}) {
+    tabs()->CloseWebContentsAt(tabs()->GetIndexOfWebContents(contents),
+                               TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
+  }
+  work_tab_ = nullptr;
+  host_tab_ = nullptr;
+  // The closed tab of Work's session id, from the host's list.
+  const auto work_closed_id = [&]() -> std::optional<int> {
+    for (const auto& entry : closed->entries()) {
+      if (entry->type != sessions::tab_restore::Type::TAB) {
+        continue;
+      }
+      for (const sessions::SerializedNavigationEntry& navigation :
+           static_cast<const sessions::tab_restore::Tab&>(*entry)
+               .navigations) {
+        if (navigation.virtual_url().query() == "work-tab") {
+          return entry->id.id();
+        }
+      }
+    }
+    return std::nullopt;
+  };
+  std::optional<int> id;
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    id = work_closed_id();
+    return id.has_value();
+  }));
+  const std::string closed_tabs =
+      "chrome.sessions.getRecentlyClosed({}).then((items) => items.flatMap("
+      "(i) => i.tab ? [i.tab] : (i.window ? i.window.tabs : [])))";
+  ASSERT_NE(std::string::npos, TabUrls(work(), closed_tabs).find("work-tab"));
+
+  // Arc's rule: Office moves to Default first. Then Work is deleted.
+  spaces_->SetSpaceProfile(office_, std::string());
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return spaces_->GetSpaceProfile(office_).empty(); }));
+  base::test::TestFuture<void> deleted;
+  ASSERT_TRUE(DeleteSpaceProfile(host(), work_dir_, deleted.GetCallback()));
+  ForgetWork();
+  ASSERT_TRUE(deleted.Wait());
+  EXPECT_FALSE(work_closed_id());
+
+  // The host's extension: its own closed tab, and nothing of Work's, by the
+  // list or by Work's old id.
+  const std::string from_host = TabUrls(host(), closed_tabs);
+  EXPECT_NE(std::string::npos, from_host.find("host-tab")) << from_host;
+  EXPECT_EQ(std::string::npos, from_host.find("work-tab")) << from_host;
+  EXPECT_EQ(0u, Call(host(), "chrome.sessions.restore('" +
+                                 base::NumberToString(*id) + "')")
+                    .find("error: "));
+  ui_test_utils::TabAddedWaiter added(browser());
+  const std::string restored = Call(host(), "chrome.sessions.restore()",
+                                    "(s) => s.tab.url || s.tab.pendingUrl");
+  EXPECT_NE(std::string::npos, restored.find("host-tab")) << restored;
+  content::WebContents* contents = added.Wait();
+  ASSERT_TRUE(contents);
+  EXPECT_EQ(host(), ProfileOf(contents));
 }
 
 // tabGroups: each extension sees the Spaces of its own profile only.

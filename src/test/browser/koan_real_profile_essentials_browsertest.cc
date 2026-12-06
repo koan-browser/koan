@@ -24,6 +24,7 @@
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/path_service.h"
+#include "base/run_loop.h"
 #include "base/strings/strcat.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
@@ -658,6 +659,138 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
   EXPECT_TRUE(IsEssentialShown(mail));
   EXPECT_FALSE(IsEssentialShown(news));
   EXPECT_EQ(2u, spaces()->GetSpaces().size());
+}
+
+// A deleted profile's Essentials in Chromium's pinned-tab list (#759 with
+// #808): the PRE_ step stores Work's Essential and Default's in the list,
+// then deletes Work (Arc's rule: its Space moves to Default first). The next
+// start opens Default's only, also when the list still has Work's (as a
+// crash before the list is written again would leave it), and Work stays
+// gone.
+class KoanRealProfileEssentialsDeleteBrowserTest
+    : public KoanRealProfileEssentialsBrowserTest {
+ protected:
+  static constexpr char kDeletedMarker[] = "koan-test-deleted-profile";
+  static constexpr char kStale[] = "http://127.0.0.1:9/stale";
+
+  // Before the main step: Work's entry back in the list, whatever the PRE_
+  // step's quit wrote there.
+  bool SetUpUserDataDirectory() override {
+    base::FilePath user_data;
+    if (!base::PathService::Get(chrome::DIR_USER_DATA, &user_data)) {
+      return false;
+    }
+    std::string dir;
+    if (!base::ReadFileToString(user_data.AppendASCII(kDeletedMarker), &dir)) {
+      // The PRE_ step.
+      return true;
+    }
+    const base::FilePath file = user_data.AppendASCII(chrome::kInitialProfile)
+                                    .Append(chrome::kPreferencesFilename);
+    std::string text;
+    if (!base::ReadFileToString(file, &text)) {
+      return false;
+    }
+    std::optional<base::Value> prefs =
+        base::JSONReader::Read(text, base::JSON_PARSE_CHROMIUM_EXTENSIONS);
+    if (!prefs || !prefs->is_dict()) {
+      return false;
+    }
+    base::ListValue pinned;
+    if (const base::ListValue* stored =
+            prefs->GetDict().FindList(::prefs::kPinnedTabs)) {
+      pinned = stored->Clone();
+    }
+    pinned.Append(
+        base::DictValue().Set("url", kStale).Set(kTabProfileSessionKey, dir));
+    prefs->GetDict().Set(::prefs::kPinnedTabs, std::move(pinned));
+    const std::optional<std::string> json = base::WriteJson(*prefs);
+    return json && base::WriteFile(file, *json);
+  }
+};
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsDeleteBrowserTest,
+                       PRE_PinnedListLeavesOutADeletedProfile) {
+  SessionStartupPref::SetStartupPref(
+      host(), SessionStartupPref(SessionStartupPref::DEFAULT));
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  const tab_groups::TabGroupId home = spaces()->GetSpaces()[0].id;
+  const std::string work_dir = AddProfileSpace(u"Work", u"Office");
+  ASSERT_FALSE(work_dir.empty());
+  const tab_groups::TabGroupId office = *spaces()->GetActiveSpace();
+  Profile* work = real_profiles::GetLoadedProfile(work_dir);
+  tabs::TabInterface* mail = OpenEssential(Page("/title2.html"));
+  ASSERT_TRUE(mail);
+  ASSERT_EQ(work, ProfileOf(mail->GetContents()));
+  spaces()->SwitchTo(home);
+  ASSERT_TRUE(WaitForGrid(std::string()));
+  tabs::TabInterface* news = OpenEssential(Page("/title1.html"));
+  ASSERT_TRUE(news);
+  ASSERT_EQ(host(), ProfileOf(news->GetContents()));
+  PinnedTabCodec::WritePinnedTabs(host());
+  ASSERT_EQ(2u, host()->GetPrefs()->GetList(::prefs::kPinnedTabs).size());
+
+  spaces()->SetSpaceProfile(office, std::string());
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return spaces()->GetSpaceProfile(office).empty(); }));
+  const base::FilePath path = real_profiles::PathOf(work_dir);
+  base::test::TestFuture<void> deleted;
+  ASSERT_TRUE(DeleteSpaceProfile(host(), work_dir, deleted.GetCallback()));
+  work = nullptr;
+  mail = nullptr;
+  ASSERT_TRUE(deleted.Wait());
+  ASSERT_EQ(nullptr, real_profiles::GetLoadedProfile(work_dir));
+  // Its Essential closed with it; Default's stays.
+  ASSERT_EQ(1, tabs()->IndexOfFirstNonPinnedTab()) << TabsText(browser());
+  // The list as a write now leaves it.
+  PinnedTabCodec::WritePinnedTabs(host());
+  ASSERT_EQ(1u, host()->GetPrefs()->GetList(::prefs::kPinnedTabs).size());
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    base::FilePath user_data;
+    ASSERT_TRUE(base::PathService::Get(chrome::DIR_USER_DATA, &user_data));
+    ASSERT_TRUE(base::WriteFile(user_data.AppendASCII(kDeletedMarker),
+                                work_dir));
+  }
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    return !base::DirectoryExists(path);
+  }));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsDeleteBrowserTest,
+                       PinnedListLeavesOutADeletedProfile) {
+  std::string work_dir;
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    base::FilePath user_data;
+    ASSERT_TRUE(base::PathService::Get(chrome::DIR_USER_DATA, &user_data));
+    ASSERT_TRUE(
+        base::ReadFileToString(user_data.AppendASCII(kDeletedMarker), &work_dir));
+  }
+  ASSERT_FALSE(work_dir.empty());
+  // Only Default's Essential, in Default.
+  ASSERT_TRUE(base::test::RunUntil(
+      [&] { return tabs()->IndexOfFirstNonPinnedTab() >= 1; }))
+      << TabsText(browser());
+  // The start opened every tab it would before the test body; a left-out
+  // entry would be there by now.
+  base::RunLoop().RunUntilIdle();
+  ASSERT_EQ(1, tabs()->IndexOfFirstNonPinnedTab()) << TabsText(browser());
+  content::WebContents* news = tabs()->GetWebContentsAt(0);
+  EXPECT_EQ("/title1.html", news->GetVisibleURL().path())
+      << TabsText(browser());
+  EXPECT_EQ(host(), ProfileOf(news));
+  for (int i = 0; i < tabs()->count(); ++i) {
+    EXPECT_EQ(host(), ProfileOf(tabs()->GetWebContentsAt(i)))
+        << TabsText(browser());
+    EXPECT_NE(GURL(kStale), tabs()->GetWebContentsAt(i)->GetVisibleURL());
+  }
+  // Work isn't loaded or listed again.
+  EXPECT_EQ(nullptr, real_profiles::GetLoadedProfile(work_dir));
+  for (const SpaceProfileInfo& info : GetSpaceProfiles(host())) {
+    EXPECT_NE(work_dir, info.id);
+  }
 }
 
 // Chromium's pinned-tab list in Preferences before the start: the PRE_ step
