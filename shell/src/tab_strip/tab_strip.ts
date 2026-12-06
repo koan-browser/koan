@@ -211,6 +211,11 @@ export class TabStripElement extends CrLitElement implements
   // slide in. A row that only scrolls into view doesn't.
   private entering_ = new Set<string>();
   private enteringTimer_ = 0;
+  // Tabs the core added since the last refresh: only their rows slide in.
+  // "Not in the last row list" isn't enough: a press on a row (the drag it
+  // may start) or a move reshuffles the list, and the row then slid in as if
+  // new under the pointer.
+  private added_ = new Set<string>();
 
   // The list is virtual (shell/AGENTS.md, "Work follows what changed"): the
   // pinned section is always drawn; of the rest, only the rows within half
@@ -868,6 +873,7 @@ export class TabStripElement extends CrLitElement implements
   // End TabStripObserver impl:
 
   private addTab(tab: Tab, position: Position) {
+    this.added_.add(tab.id);
     this.tree_?.insertTab(tab, position);
     this.refresh_();
 
@@ -1132,7 +1138,7 @@ export class TabStripElement extends CrLitElement implements
     if (duration > 0 && this.items_.length) {
       let entered = false;
       for (const row of rows) {
-        if (!this.index_.has(row.id) && row.type !== 'divider') {
+        if (this.added_.has(row.id) && !this.index_.has(row.id)) {
           this.entering_.add(row.id);
           entered = true;
         }
@@ -1145,6 +1151,7 @@ export class TabStripElement extends CrLitElement implements
         }, 2 * duration);
       }
     }
+    this.added_.clear();
     this.setItems_(rows);
   }
 
