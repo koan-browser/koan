@@ -74,6 +74,13 @@ owner to review). The fetch, slices, archives and packaging keep their shape. Wh
   source, sees `CHROMIUM_VERSION` changed and falls back to a full fetch, so the first run is a full ~16 h chain.
 - **Starting it:** `gh workflow run macos.yml --ref rethink/v1`. Untrusted (not develop): no base kept, no nightly
   release; the `.dmg` is an artifact of the run for 7 days.
+- **First run: not started (2026-12-06).** `rethink/v1` lives only on the fork (`tnfssc/koan`, PR #741's head), and
+  `gh workflow run macos.yml --repo tnfssc/koan --ref rethink/v1` answers "HTTP 422: Actions has been disabled for
+  this repository" (the fork's last runs were 2026-12-02), though its workflows and Actions permissions read as
+  enabled. Ways to start it, owner's call: re-enable Actions on the fork and dispatch as above; push `rethink/v1` to
+  `koan-browser/koan` and dispatch there; or dispatch `develop`'s `macos.yml` there with
+  `-f ref=refs/pull/741/head` (develop's workflow files then run: its update-hook env adds an unused
+  `koan_update_test_hooks` arg, which `gn gen` only warns about).
 
 Checked statically for the Mac (no Mac here; the first CI build is the real check):
 
