@@ -800,9 +800,17 @@ class PinnedTabsController : public BrowserCollectionObserver,
             browser->GetProfile(), nullptr);
     nav->SetTitle(entry.title);
     nav->SetUserData(kPinnedIdKey, std::make_unique<PinnedIdData>(entry.id));
-    const sessions::SerializedNavigationEntry serialized =
+    sessions::SerializedNavigationEntry serialized =
         sessions::ContentSerializedNavigationBuilder::FromNavigationEntry(
             0, nav.get());
+    // The entry has never held a document, so the page state built from it
+    // carries unset sequence numbers (-1). Saved that way, the tab comes
+    // back after a restart with a renderer that is killed as it commits the
+    // page (bad message RFH_INVALID_DOCUMENT_SEQUENCE_NUMBER): a sad face.
+    // With no page state, restore builds one from the URL, as it does for
+    // any entry the session has none for.
+    // Note: .agents/notes/features/session-restore.md
+    serialized.set_encoded_page_state(std::string());
     content::WebContents* contents = chrome::AddRestoredTab(
         browser, {serialized}, index, 0, std::string(), std::nullopt,
         /*select=*/false, /*pin=*/true, base::TimeTicks(), base::Time(),
