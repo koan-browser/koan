@@ -638,8 +638,10 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
   // (Its rules load after the install: wait for the first block.)
   EXPECT_TRUE(base::test::RunUntil(
       [&] { return !PageLoads(in_work, "/title2.html?koan-blocked-work"); }));
-  EXPECT_EQ("blocked", IframeLoads(in_work, "/title2.html?koan-blocked-sub"));
+  // (The blocked load left an error page, where the frames' paths don't
+  // resolve to the test server: a page of its own first.)
   EXPECT_TRUE(PageLoads(in_work, "/title1.html?work-main"));
+  EXPECT_EQ("blocked", IframeLoads(in_work, "/title2.html?koan-blocked-sub"));
   EXPECT_EQ("loaded", IframeLoads(in_work, "/title2.html?work-sub"));
   // (Only the navigations themselves have these URLs.)
   EXPECT_TRUE(base::test::RunUntil([&] { return Has("seen", "?work-main"); }));
@@ -812,6 +814,18 @@ IN_PROC_BROWSER_TEST_F(KoanSpaceExtensionsBrowserTest,
        "').then(() => chrome.test.sendScriptResult('ok'),"
        " () => chrome.test.sendScriptResult('error'));"}));
   EXPECT_EQ("error", restored.is_string() ? restored.GetString() : "");
+
+  // Both downloads are done: closing the window with one in progress would
+  // wait on the "downloads in progress" question and time the test out.
+  content::DownloadManager::DownloadVector items;
+  manager->GetAllDownloads(&items);
+  for (download::DownloadItem* item : items) {
+    if (item->GetState() != download::DownloadItem::COMPLETE) {
+      ADD_FAILURE() << item->GetURL().spec() << " not complete: state "
+                    << item->GetState() << ", danger " << item->GetDangerType();
+      item->Cancel(/*user_cancel=*/false);
+    }
+  }
 }
 
 // The history, sessions and topSites functions called with no extension, as

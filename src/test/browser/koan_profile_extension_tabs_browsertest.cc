@@ -1018,14 +1018,15 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsFlagOffBrowserTest,
         });
     return other != nullptr;
   }));
-  const std::string moved =
-      Call("chrome.tabs.move(" + base::NumberToString(TabIdOf(a)) +
-               ", {windowId: " + other_id + ", index: -1})",
-           "(t) => t.index + ' ' + t.windowId");
-  EXPECT_EQ(base::NumberToString(
-                other->GetTabStripModel()->GetIndexOfWebContents(a)) +
-                " " + other_id,
-            moved);
+  // (Upstream's index, not the one asked for: Koan then puts the tab into
+  // the window's Space, which may move it.)
+  EXPECT_EQ("1 " + other_id,
+            Call("chrome.tabs.move(" + base::NumberToString(TabIdOf(a)) +
+                     ", {windowId: " + other_id + ", index: -1})",
+                 "(t) => (t.index >= 0 ? 1 : 0) + ' ' + t.windowId"));
+  EXPECT_EQ(other->GetTabStripModel(), tabs::TabInterface::GetFromContents(a)
+                                           ->GetBrowserWindowInterface()
+                                           ->GetTabStripModel());
 
   // The new Space's onCreated reached the extension.
   const std::string two_id =
