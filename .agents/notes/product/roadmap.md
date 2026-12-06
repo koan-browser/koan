@@ -71,7 +71,11 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 
 - [ ] Agent control: agents in the user's browser, approval, take-over ([current](../features/agent-control.md))
 - [ ] `koan` CLI and agent skill ([current](../features/koan-cli.md))
-- [ ] Sidebar and tabs ([current](../features/sidebar-tabs.md))
+- [x] Sidebar and tabs, scale and the rows' feel: the tab list is virtual (5000 tabs: a switch 3 s -> 52 ms to the
+  frame, shell renderer 858 -> 126 MB, flat from 1000 to 5000), keyboard list, active tab kept in view
+  ([note](../features/sidebar-tabs.md), [decision](../decisions/2026-12-06-virtual-tab-list.md),
+  [finding](../findings/tab-list-scale-2026-12-06.md)); width, Ctrl+Tab order, close selection and Clear not yet
+  rethought, and per-interaction main-thread time is still ~100-200 ms shell-wide
 - [ ] Layout modes and compact mode ([current](../features/compact-mode.md))
 - [ ] Window frame: traffic lights, corners, glass, gestures ([current](../features/window-chrome.md))
 - [ ] URL bar and new tab page ([current](../features/url-bar.md))
@@ -93,7 +97,7 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 - [x] Session restore, tab auto-close, unload: upstream restore and loading policy, the shell no longer loads every
   restored tab or shows discarded tabs dead, auto-close dropped for now ([note](../features/session-restore.md),
   [decision](../decisions/2026-12-06-session-restore-unload.md), [finding](../findings/session-restore-2026-12-06.md));
-  the sidebar is still slow at 1000+ tabs
+  the sidebar's slowness at 1000+ tabs is fixed by the virtual tab list (below)
 - [ ] Quick window for links from other apps ([current](../features/quick-window.md))
 - [ ] Window sync ([current](../features/window-sync.md))
 - [ ] Import from other browsers ([current](../features/importer.md))

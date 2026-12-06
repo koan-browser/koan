@@ -45,7 +45,8 @@ processes; discarding them all: 2.3 GB, 11 processes.
   shell, 250-550 ms now. Idle: no long tasks. Per click: hit test ~15 ms, forced style and layout ~80 ms in the
   mousedown handler, post-layout tasks ~33 ms, and per frame `Layerize` 210-310 ms over 19k layout objects. Turning off
   the rows' animations or adding `content-visibility: auto` didn't fix it. The tab list needs to be virtualized
-  (`shell/AGENTS.md`), [sidebar-tabs](../features/sidebar-tabs.md).
+  (`shell/AGENTS.md`), [sidebar-tabs](../features/sidebar-tabs.md). Done the same day:
+  [tab list at scale](tab-list-scale-2026-12-06.md).
 
 ## Bugs found and fixed
 
