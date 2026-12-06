@@ -51,6 +51,7 @@ export interface WebuiBrowserAppElement {
     locationIconButton: HTMLElement,
     contentRegion: ContentRegionElement,
     sidePanel: SidePanelElement,
+    main: HTMLElement,
     sidebar: HTMLElement,
     tabstrip: TabStripElement,
   };
@@ -617,9 +618,21 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
   }
 
-  // Esc with nothing left to dismiss in the bar: back to the page.
+  // Esc that undid what was typed: the bar shows the page's address again,
+  // selected. In the floating bar the next Esc closes it anyway.
+  protected onUrlReverted_() {
+    if (this.addressBox_.matches(':popover-open') || !this.activeTab_) {
+      return;
+    }
+    this.updateUrlForActiveTab_(this.activeTab_, /*revert=*/ true);
+    this.$.address.selectAll();
+  }
+
+  // Esc with nothing left to undo in the bar: back to the page, from the
+  // floating bar and the sidebar's alike (agent decision, owner to review:
+  // Chrome's omnibox keeps focus there).
   protected onAddressKeydown_(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !this.addressBox_.matches(':popover-open') ||
+    if (e.key !== 'Escape' || e.defaultPrevented ||
         this.$.address.hasAttribute('dropdown-is-visible')) {
       return;
     }
@@ -645,12 +658,31 @@ export class WebuiBrowserAppElement extends CrLitElement {
     chrome.send('koanSetSidebarCollapsed', [this.compact_]);
   }
 
-  private setCompact_(compact: boolean) {
+  // The sidebar slides away or back (its transform transition), and the page
+  // takes its new size at once, then slides from where its left edge was to
+  // where it is, so nothing jumps. Transform only: the page isn't resized on
+  // every frame.
+  private async setCompact_(compact: boolean) {
     if (compact === this.compact_) {
       return;
     }
+    const main = this.$.main;
+    const before = main.getBoundingClientRect().left;
     this.compact_ = compact;
     this.peek_ = false;
+    await this.updateComplete;
+    const dx = before - main.getBoundingClientRect().left;
+    const style = getComputedStyle(this);
+    const duration = parseFloat(style.getPropertyValue('--koan-dur-slow'));
+    if (!dx || !duration) {
+      return;
+    }
+    this.toggleAttribute('sliding', true);
+    const slide = main.animate(
+        [{transform: `translateX(${dx}px)`}, {transform: 'none'}],
+        {duration, easing: style.getPropertyValue('--koan-ease-out')});
+    slide.finished.catch(() => {}).finally(
+        () => this.toggleAttribute('sliding', false));
   }
 
   // The sidebar is off screen and peeks from the left edge: compact mode, or

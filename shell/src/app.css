@@ -50,6 +50,13 @@
       box-shadow var(--koan-dur-slow) var(--koan-ease-out);
 }
 
+/* While the page slides after compact mode turns off, it passes under the
+ * sidebar sliding back in, not over it. */
+:host([sliding]) #sidebar {
+  position: relative;
+  z-index: 30;
+}
+
 #sidebarHeader,
 #sidebarFooter {
   display: flex;
@@ -452,7 +459,10 @@ koan-bookmarks-panel {
   grid-area: 1 / 1;
   min-width: 0;
   min-height: 0;
-  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+  /* The view coming in: it fades in once the other has mostly gone, so the
+   * two never show their text over each other. */
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out)
+      calc(var(--koan-dur-fast) / 2),
       transform var(--koan-dur-base) var(--koan-ease-out),
       visibility 0s linear 0s;
 }
@@ -469,22 +479,42 @@ koan-bookmarks-panel {
   opacity: 0;
   transform: translateX(24px);
   visibility: hidden;
-  transition-delay: 0s, 0s, var(--koan-dur-base);
 }
 
 :host([bookmarks]) koan-bookmarks-panel {
   opacity: 1;
   transform: none;
   visibility: visible;
-  transition-delay: 0s;
+  /* Coming in: more specific than the "going out" rule below. */
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out)
+      calc(var(--koan-dur-fast) / 2),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      visibility 0s linear 0s;
 }
 
 :host([bookmarks]) .tabstripDiv {
   opacity: 0;
   transform: translateX(-24px);
   visibility: hidden;
-  transition-delay: 0s, 0s, var(--koan-dur-base);
 }
+
+/* The panel is created on first open; it comes in from its hidden state
+ * then too, not at once. */
+@starting-style {
+  :host([bookmarks]) koan-bookmarks-panel {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+/* The view going out: a quick fade; it hides once its slide ends. */
+koan-bookmarks-panel,
+:host([bookmarks]) .tabstripDiv {
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      visibility 0s linear var(--koan-dur-base);
+}
+
 
 /* The footer's bookmarks button reads as on while the panel shows. */
 #bookmarksButton[aria-pressed='true'] {

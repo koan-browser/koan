@@ -18,6 +18,11 @@ per-window controller owns all three; every state is a profile pref shared by al
 
 ## New shell (rethink/v1, 2026-12-06)
 
+- **Toggle motion** (2026-12-06): the sidebar slides out or in on its transform; the page takes its final size at
+  once and slides from its old left edge to its new one (`setCompact_()` in `shell/src/app.ts`, Web Animations on
+  `#main`, `--koan-dur-slow`), so nothing jumps and the page isn't resized per frame. While it slides back the
+  sidebar sits above it (`:host([sliding])`). [Feel pass](../findings/shell-feel-pass-2026-12-06.md).
+
 The Lit shell's compact mode (sidebar hidden, peeks at the left edge) is **upstream's vertical tab strip collapse
 state**, not a Koan pref: `tabs::VerticalTabStripStateController` already keeps it per window, writes it into the
 window's session data (`vertical_tab_strip_collapsed`) so session restore brings each window back as it was, and

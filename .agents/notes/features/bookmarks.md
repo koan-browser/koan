@@ -12,6 +12,10 @@ with years of them (imports from Chrome, Arc, Zen), Ctrl+D is muscle memory, and
 surface is small on purpose: a calm list in the sidebar, the URL bar's star, and the URL bar's search. Organizing
 large trees stays in Chrome's own manager (`chrome://bookmarks`, "Bookmark manager" in the URL bar's commands).
 
+- **Swap motion** (2026-12-06): tabs slide left and fade fast, the panel slides in and fades in a beat later, so the
+  two never show text over each other; `@starting-style` animates the lazily created panel on first open too
+  (`shell/src/app.css`, `#sidebarViews`). [Feel pass](../findings/shell-feel-pass-2026-12-06.md).
+
 ## Product
 
 - **Where:** a second view of the sidebar, in place of the tab list (Arc puts its library in the sidebar too).
