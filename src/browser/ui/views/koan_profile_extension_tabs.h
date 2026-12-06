@@ -138,11 +138,12 @@ content::WebContents* TabUnlessHiddenFrom(
 // --- Tab indexes (#796) ---
 //
 // A tab's `index` for an extension is its place among the tabs of its window
-// that the extension sees: its profile's, and never Zen's hidden empty tab,
-// so the other profiles' tabs leave no gaps. Indexes an extension passes are
-// read the same way. Only for an extension with the flag on: with it off,
-// and for a WebUI page that may use the tabs API (no extension), every index
-// is the window's, as upstream.
+// that the extension sees: its profile's, and never Zen's hidden empty tab
+// nor an agent's tab hidden from it (HidesTabFromExtensionsOf(), #798), so
+// the tabs it doesn't see leave no gaps and no index names one. Indexes an
+// extension passes are read the same way. Only for an extension with the flag
+// on: with it off, and for a WebUI page that may use the tabs API (no
+// extension), every index is the window's, as upstream.
 
 // The index `context`'s extensions see for the place `index` of `list`,
 // counted as if `without` (a tab of `list`, or null) weren't in it: the
@@ -196,7 +197,9 @@ bool MapsTabIndexes(content::BrowserContext* context,
 // Spaces it goes into that tab's Space (upstream's move would put a tab at a
 // Space's edge in no Space, and Koan back into its own); with none of its
 // own there (a move from another window), to the end of its Space, or of the
-// first Space of its profile. So it never lands in another profile's Space.
+// first Space of its profile. So it never lands in another profile's Space,
+// nor into or out of an agent's Space (IsAgentSpace()), and is never placed
+// next to a tab the extension doesn't see.
 // Stays put when the extension sees no other place for it. With the flag off
 // or no extension it moves nothing and gives back `index`, for upstream's
 // move.
@@ -207,11 +210,12 @@ int MoveTabForExtension(content::BrowserContext* context,
                         int index);
 
 // tabs.move() of `contents` to another window, `window`: false, with
-// `error`, when the window has Spaces and none of the tab's profile, which
-// the tab would land outside of. Otherwise the tab goes to the end of the
-// window first (`index` becomes -1), and MoveTabForExtension() puts it in
-// place: upstream would refuse an index inside a Space (group contiguity)
-// and leave the tab out of every Space, which puts it into the shown one.
+// `error`, when the window has Spaces and none of the tab's profile (an
+// agent's Space doesn't count), which the tab would land outside of.
+// Otherwise the tab goes to the end of the window first (`index` becomes
+// -1), and MoveTabForExtension() puts it in place: upstream would refuse an
+// index inside a Space (group contiguity) and leave the tab out of every
+// Space, which puts it into the shown one.
 bool PrepareTabMoveToWindow(content::BrowserContext* context,
                             const extensions::Extension* extension,
                             content::WebContents* contents,

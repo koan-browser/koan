@@ -139,7 +139,9 @@ std::optional<int> MoveAnchor(content::BrowserContext* context,
   return seen.same[after ? count - 1 : place];
 }
 
-// The first Space of `contents`' profile in `model`'s window.
+// The first Space of `contents`' profile in `model`'s window, never an
+// agent's (IsAgentSpace(): the agent's tabs only, maybe hidden from the
+// extension, #798).
 std::optional<tab_groups::TabGroupId> FirstSpaceOfProfile(
     TabStripModel* model,
     content::WebContents* contents) {
@@ -151,7 +153,7 @@ std::optional<tab_groups::TabGroupId> FirstSpaceOfProfile(
   const std::string profile = real_profiles::DirOf(
       Profile::FromBrowserContext(contents->GetBrowserContext()));
   for (const KoanWorkspaceController::SpaceInfo& space : spaces->GetSpaces()) {
-    if (space.profile == profile) {
+    if (space.profile == profile && !IsAgentSpace(space.id)) {
       return space.id;
     }
   }
@@ -421,9 +423,18 @@ int MoveTabForExtension(content::BrowserContext* context,
   std::optional<tab_groups::TabGroupId> space;
   if (in_spaces) {
     space = anchor ? model->GetTabGroupForTab(*anchor) : std::nullopt;
+    // An agent's Space holds its agent's tabs only (IsAgentSpace()): no tab
+    // moves into or out of one (an agent's tab the extension sees, with
+    // Your extensions on).
+    const std::optional<tab_groups::TabGroupId> own = tab->GetGroup();
+    if (space && space != own &&
+        (IsAgentSpace(*space) || (own && IsAgentSpace(*own)))) {
+      space.reset();
+    }
     if (!space) {
-      // A tab out of every Space (Koan puts it back into one): the end of
-      // the tab's Space, or of its profile's first.
+      // A tab out of every Space (Koan puts it back into one), or kept out
+      // of or in an agent's: the end of the tab's Space, or of its
+      // profile's first.
       anchor.reset();
       space = OwnSpaceOf(model, tab);
     }
