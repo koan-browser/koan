@@ -56,6 +56,14 @@ own history, downloads and Spaces UI over the sidebar) is not rebuilt.
 - Close-with-downloads: Webium's `ConfirmBrowserCloseWithPendingDownloads()` was `NOTIMPLEMENTED()` and never ran its
   callback, so a window with a running download could not close. The hook calls
   `koan::ConfirmCloseWithDownloads()` → Views' `DownloadInProgressDialogView::Show()`.
+- "Exit" from the window's close button used to close the window but leave the process running, windowless, with
+  downloads going on (fixed 2026-12-06). Webium closes the tabs synchronously inside the dialog's answer; that
+  answer still holds `UnloadController`'s weak pointers, so `ClearUnloadState()` doesn't post the
+  `ProcessPendingTabs()` that finishes the close, and Webium's second close request (from `TabStripEmpty()`) goes
+  straight to the native close without calling `OnWindowClosing()` (BrowserView's does). The Browser was never
+  destroyed. Koan's wrapper posts `UnloadController::OnWindowClosing()` after an Exit when the tab strip is empty
+  and no delete is scheduled. Verified: Exit quits in ~2 s; Continue keeps the window and opens
+  `chrome://downloads`.
 - Shell: `koan-downloads-button` keeps only shell state (open, commands in flight). The card is a `popover="auto"`,
   placed above the button at the sidebar footer's left edge. Animations are transform / opacity only. Icons
   `koan:download`, `koan:pause`, `koan:play` added to `icons.html.ts`.
@@ -63,9 +71,6 @@ own history, downloads and Spaces UI over the sidebar) is not rebuilt.
 
 ## Known gaps
 
-- "Exit" in the close dialog from the window's close button closes the window but leaves the process running with
-  no window (downloads continue; the process never exits). Quitting with Ctrl+Q and Exit quits. Same close sequence
-  as without the dialog in logs; not found yet. A Webium close-flow issue to chase upstream or in Koan's close path.
 - Not verified on screen: open and show in folder (both hand off to the desktop: `platform_util`), Retry of a
   non-resumable failure (only Resume was seen), Incognito, the compact-mode pause, macOS.
 - `chrome://history` shows Chrome's "Sync history" promo; the clear-browsing-data dialog read "Browsing history:

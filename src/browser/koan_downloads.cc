@@ -20,8 +20,10 @@
 #include "chrome/browser/download/download_item_model.h"
 #include "chrome/browser/download/download_ui_model.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/download/download_bubble_info_utils.h"
 #include "chrome/browser/ui/download/download_bubble_row_view_info.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/download/download_in_progress_dialog_view.h"  // nogncheck
 #include "chrome/grit/generated_resources.h"
 #include "components/download/content/public/all_download_item_notifier.h"
@@ -350,12 +352,39 @@ std::unique_ptr<DownloadsWatcher> WatchDownloads(
   return std::make_unique<DownloadsWatcherImpl>(profile, std::move(send));
 }
 
-void ConfirmCloseWithDownloads(gfx::NativeWindow parent,
+void ConfirmCloseWithDownloads(BrowserWindowInterface* browser,
+                               gfx::NativeWindow parent,
                                int download_count,
                                UnloadController::DownloadCloseType dialog_type,
                                base::OnceCallback<void(bool)> callback) {
-  DownloadInProgressDialogView::Show(parent, download_count, dialog_type,
-                                     std::move(callback));
+  DownloadInProgressDialogView::Show(
+      parent, download_count, dialog_type,
+      base::BindOnce(
+          [](base::WeakPtr<BrowserWindowInterface> browser,
+             base::OnceCallback<void(bool)> callback, bool exit) {
+            std::move(callback).Run(exit);
+            if (!exit) {
+              return;
+            }
+            // Once this answer has unwound, nothing holds UnloadController's
+            // weak pointers; finish the close the way its own task would.
+            base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+                FROM_HERE,
+                base::BindOnce(
+                    [](base::WeakPtr<BrowserWindowInterface> browser) {
+                      if (!browser || !browser->GetTabStripModel()->empty()) {
+                        return;
+                      }
+                      UnloadController* unload =
+                          UnloadController::From(browser.get());
+                      if (unload && !unload->is_delete_scheduled() &&
+                          unload->is_attempting_to_close_browser()) {
+                        unload->OnWindowClosing();
+                      }
+                    },
+                    browser));
+          },
+          browser->GetWeakPtr(), std::move(callback)));
 }
 
 }  // namespace koan

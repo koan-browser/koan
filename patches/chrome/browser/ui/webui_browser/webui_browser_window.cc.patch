@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_window.cc b/chrome/browser/ui/webui_browser/webui_browser_window.cc
-index f62a8f30e551dc4fb94c5cfa252053c1c7467137..4a0c0e0a1bd4124e490115ea6571233f3afcc4f4 100644
+index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64faf3319cee 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_window.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_window.cc
 @@ -10,6 +10,10 @@
@@ -71,18 +71,19 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..4a0c0e0a1bd4124e490115ea6571233f
    NOTIMPLEMENTED_LOG_ONCE();
  }
  
-@@ -991,7 +1014,9 @@ void WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
+@@ -991,7 +1014,10 @@ void WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
      int download_count,
      UnloadController::DownloadCloseType dialog_type,
      base::OnceCallback<void(bool)> callback) {
 -  NOTIMPLEMENTED_LOG_ONCE();
 +  // Koan: Chrome's "Download is in progress" dialog (koan_downloads.h).
-+  koan::ConfirmCloseWithDownloads(GetNativeWindow(), download_count,
-+                                  dialog_type, std::move(callback));
++  koan::ConfirmCloseWithDownloads(browser_, GetNativeWindow(),
++                                  download_count, dialog_type,
++                                  std::move(callback));
  }
  
  void WebUIBrowserWindow::UserChangedTheme(
-@@ -1068,6 +1093,12 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+@@ -1068,6 +1094,12 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -95,7 +96,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..4a0c0e0a1bd4124e490115ea6571233f
    // TODO(webium): Handle shortcuts that are registered in the FocusManager.
    // We handle only browser window shortcuts here. Secondary UIs can
    // registered their own shortcuts (e.g. Ctrl+Enter closes the Find Bar) via
-@@ -1090,7 +1121,8 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+@@ -1090,7 +1122,8 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
  #if !BUILDFLAG(IS_MAC)
  bool WebUIBrowserWindow::HandleKeyboardEvent(
      const input::NativeWebKeyboardEvent& event) {
@@ -105,7 +106,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..4a0c0e0a1bd4124e490115ea6571233f
  }
  
  views::NativeWidget* WebUIBrowserWindow::CreateNativeWidget() {
-@@ -1312,6 +1344,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
+@@ -1312,6 +1345,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
                                      TransferOwnershipOfContentsView());
  }
  

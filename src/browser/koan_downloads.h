@@ -13,6 +13,8 @@
 #include "chrome/browser/ui/unload_controller.h"  // nogncheck
 #include "ui/gfx/native_ui_types.h"
 
+class BrowserWindowInterface;
+
 class Profile;
 
 namespace base {
@@ -53,9 +55,15 @@ std::unique_ptr<DownloadsWatcher> WatchDownloads(
 // cancelled: Chrome's own dialog ("Download is in progress"), over `parent`.
 // Webium leaves WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads()
 // unimplemented, which never answers, so the window could not close at all.
-// Known gap: "Exit" from the window's close button closes the window but the
-// process stays, windowless (quitting with Ctrl+Q exits); see the feature note.
-void ConfirmCloseWithDownloads(gfx::NativeWindow parent,
+//
+// After "Exit", finishes closing `browser` if Webium's close flow stalled:
+// Webium closes the tabs synchronously inside the dialog's answer, while that
+// answer still holds UnloadController's weak pointers, so UnloadController
+// never posts the task that completes the close, and the window's Browser
+// (and with it the process) stays alive, windowless. BrowserView doesn't
+// stall: its second close request calls OnWindowClosing() itself.
+void ConfirmCloseWithDownloads(BrowserWindowInterface* browser,
+                               gfx::NativeWindow parent,
                                int download_count,
                                UnloadController::DownloadCloseType dialog_type,
                                base::OnceCallback<void(bool)> callback);
