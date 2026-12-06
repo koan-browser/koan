@@ -126,8 +126,9 @@ export const COMMANDS: OmniboxCommand[] = [
   {id: 'devtools', label: 'Developer tools',
    keywords: ['inspect', 'console'], icon: 'cr:computer',
    shortcut: ['⌥⌘I', 'Ctrl+Shift+I']},
+  // No Mac key: Chrome's ⌥⌘U is Koan's unsplit there.
   {id: 'view-source', label: 'View page source', icon: 'cr:computer',
-   shortcut: ['⌥⌘U', 'Ctrl+U']},
+   shortcut: ['', 'Ctrl+U']},
   {id: 'task-manager', label: 'Task manager', keywords: ['memory'],
    icon: 'cr:computer', shortcut: ['', 'Shift+Esc']},
   // Agents (src/browser/koan_agent_scope.h); each shows only when it applies.

@@ -65,8 +65,7 @@ live text announces it). Verified 2026-12-06 (Linux, CDP keys with native key co
 that claims Ctrl+S and Ctrl+F keeps them (compact mode doesn't toggle; no find bar); a plain page sees Ctrl+S and then
 compact mode toggles; Ctrl+T reaches the URL bar and never the page; F11 enters fullscreen after the page sees it, and
 in fullscreen it is reserved; zoom keys and Ctrl+Shift+C reach the page and then run; the shell's Ctrl+S toggles
-compact mode core-first. Not verified: macOS (its `HandleKeyboardEvent()` redispatches to the menu bar, which should
-give the same result; unbuilt); that Ctrl+F's find bar opens on a plain page (a native widget, invisible to CDP and to
+compact mode core-first. Not verified: macOS (unbuilt; see below); that Ctrl+F's find bar opens on a plain page (a native widget, invisible to CDP and to
 AT-SPI here; same path as Ctrl+S, which was seen).
 
 Verified 2026-12-06 (Linux, Wayland, CDP key events with native key codes, sent to the page target and to the shell
@@ -79,6 +78,15 @@ macOS menu bar has its own keys, e.g. Save Page As ⌘S and Downloads ⌥⌘L, a
 repeat (upstream's `IsCommandRepeatable` should drop it).
 
 Audit 2026-12-06 (every table key, page and URL-bar focus): [findings/shortcuts-audit-2026-12-06](../findings/shortcuts-audit-2026-12-06.md).
+
+**macOS (2026-12-06, unbuilt).** Cmd keys reach Webium past the menu bar two ways: reserved keys with a menu item
+(Cmd+T, Cmd+W) run from `prePerformKeyEquivalent` through the native widget's `ExecuteCommand()` before the page or
+shell sees them, and a key a page leaves goes back to the menu bar through the Mac `HandleKeyboardEvent()`. Upstream,
+that made Cmd+T open a tab and, with a page focused, Cmd+S run Save Page As (Chrome's menu keys won). Koan's patch on
+`webui_browser_window_mac.mm` runs the shell's commands first in `ExecuteCommand()` (key and menu bar) and Koan's table
+first in `HandleKeyboardEvent()` (REBASE "Koan's keys on macOS"). The menu bar still shows Chrome's keys for moved
+commands, and Cmd+Opt+H/L/U take macOS's Hide Others, Chrome's hidden Downloads key and View Source: open, in
+[findings/mac-static-review-2026-12-06](../findings/mac-static-review-2026-12-06.md).
 Ctrl+K / Ctrl+E from the page focus the URL bar since 2026-12-06 (Koan's `FocusSearch()` in the stub location bar patch). Broken: F6 from the page. CDP keys need
 `nativeVirtualKeyCode` or the core ignores them.
 

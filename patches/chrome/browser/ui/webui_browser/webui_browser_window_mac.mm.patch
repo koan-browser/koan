@@ -1,0 +1,51 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_browser_window_mac.mm b/chrome/browser/ui/webui_browser/webui_browser_window_mac.mm
+index 8fc290cedc183e202a195bb3e875dff1de60dda7..f6b4da496cf44ea577799bd7dec5cd865a451636 100644
+--- a/chrome/browser/ui/webui_browser/webui_browser_window_mac.mm
++++ b/chrome/browser/ui/webui_browser/webui_browser_window_mac.mm
+@@ -15,8 +15,11 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #import "chrome/browser/ui/cocoa/browser_window_command_handler.h"
+ #import "chrome/browser/ui/cocoa/chrome_command_dispatcher_delegate.h"
++#include "chrome/browser/ui/webui_browser/webui_browser_ui.h"
+ #include "components/input/native_web_keyboard_event.h"
+ #import "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
++#include "content/public/browser/web_ui.h"
++#include "koan/browser/koan_accelerators.h"
+ #include "ui/base/accelerators/global_accelerator_listener/global_accelerator_listener.h"
+ #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
+ #include "ui/views/cocoa/native_widget_mac_ns_window_host.h"
+@@ -62,6 +65,13 @@ bool WebUIBrowserWindow::HandleKeyboardEvent(
+     return false;
+   }
+ 
++  // Koan: a Koan key the page had first and left (Cmd+S, Cmd+Shift+B, ...)
++  // runs Koan's command, not the menu item Chrome has on that key, as
++  // HandleKeyboardEvent() does on Linux (koan_accelerators.h).
++  if (koan::HandleKeyPageLeft(event, accelerator_manager_)) {
++    return true;
++  }
++
+   // On Mac keyboard shortcuts are caught by the menu entries, so the keyboard
+   // shortcut events must be redispatched to the system so properly configured
+   // menu items can catch the keyboard shortcuts.
+@@ -148,6 +158,20 @@ class WebUIBrowserNativeWidgetMac : public views::NativeWidgetMac {
+       return false;
+     }
+ 
++    // Koan: commands the shell answers (Cmd+T opens the URL bar for a new
++    // tab), from a key or the menu bar, as AcceleratorPressed() runs them on
++    // Linux (koan_accelerators.h).
++    if (WebUIBrowserWindow* window =
++            WebUIBrowserWindow::FromBrowser(browser_.get());
++        window && window->GetWebUIBrowserUI() &&
++        koan::RunShellAccelerator(
++            window->GetWebUIBrowserUI()->web_ui()->GetWebContents(), command)) {
++      if (command == IDC_NEW_TAB) {
++        window->SetFocusToLocationBar(/*is_user_initiated=*/true);
++      }
++      return true;
++    }
++
+     // Actually Execute the specific command with |browser_|.
+     // This facilitates commands initiated from keyboard shortcuts.
+     chrome::ExecuteCommandWithDisposition(browser_, command,
