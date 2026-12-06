@@ -8,8 +8,11 @@
 #include <map>
 #include <string>
 
+#include "base/callback_list.h"
+#include "base/functional/callback_forward.h"
 #include "base/functional/function_ref.h"
 
+class BookmarksServiceFeature;
 class BrowserWindowInterface;
 class DownloadBubbleUpdateService;
 class OmniboxController;
@@ -19,9 +22,13 @@ namespace content {
 class WebContents;
 }  // namespace content
 
-namespace sessions::tab_restore {
+namespace sessions {
+class LiveTabContext;
+class TabRestoreService;
+namespace tab_restore {
 struct Entry;
-}  // namespace sessions::tab_restore
+}  // namespace tab_restore
+}  // namespace sessions
 
 namespace tabs {
 class TabInterface;
@@ -100,6 +107,64 @@ bool HidesRecentlyClosedEntry(BrowserWindowInterface* window,
 // profiles.
 bool IsClosedTabOfProfile(const std::map<std::string, std::string>& data,
                           const Profile* profile);
+
+// --- chrome://bookmarks, Bookmark All Tabs, Cmd+Shift+T, the Mac's menu bar
+// (#803, #797) ---
+
+// BookmarksUI::BindInterface(): the BookmarksServiceFeature that serves the
+// bookmark manager (chrome://bookmarks) in `contents`, a tab of `window`.
+// Upstream's is the window's (BrowserWindowFeatures makes it over the
+// window's profile's bookmarks); a tab of another Koan profile gets one of
+// its own profile's, kept with that profile, so the page lists and edits the
+// bookmarks its chrome.bookmarks API reads. The window's with the flag off.
+BookmarksServiceFeature* BookmarksServiceFeatureFor(
+    BrowserWindowInterface* window,
+    content::WebContents* contents);
+
+// Bookmark All Tabs (bookmarks::ShowBookmarkAllTabsDialog()): the profile
+// whose bookmarks it saves into, the active Space's (ActiveProfileOf()); and
+// whether it leaves out `contents`, a tab of `window` of another profile
+// (Default's hidden empty tab in a Space of Work, the other Spaces' tabs of
+// other profiles). The window's profile and every tab with the flag off.
+Profile* BookmarkAllTabsProfile(BrowserWindowInterface* window);
+bool LeavesOutOfBookmarkAllTabs(BrowserWindowInterface* window,
+                                content::WebContents* contents);
+
+// Whether `entry` of the host's recently closed list, which holds every
+// profile's closed tabs (#752), is left out of a list of `profile`'s: a
+// closed tab of another profile. Windows, Spaces and splits stay. False with
+// the flag off.
+bool HidesClosedEntryOf(const Profile* profile,
+                        const sessions::tab_restore::Entry& entry);
+
+// The profile whose recently closed list (TabRestoreService) holds
+// `profile`'s closed tabs: the host's for a Koan profile (#752, a closed tab
+// goes into its window's list), else `profile`. For the Mac's History menu.
+Profile* ClosedTabsProfileOf(Profile* profile);
+
+// chrome::RestoreTab() (Cmd+Shift+T in a window), first: reopens the most
+// recently closed entry of `service` (the window's list) that the profile
+// `window` shows lists (HidesRecentlyClosedEntry()) into `context`, and
+// returns true. False, for upstream to reopen the most recent entry, with the
+// flag off, when that is the most recent entry anyway, or when nothing of the
+// profile's is left (Cmd+Shift+T then reopens another profile's tab, in its
+// own profile, #781).
+bool RestoreActiveProfileTab(BrowserWindowInterface* window,
+                             sessions::TabRestoreService* service,
+                             sessions::LiveTabContext* context);
+
+// The Mac's menu bar (-[AppController setLastProfile:]): the profile whose
+// bookmarks and history its Bookmarks and History menus show for `profile`,
+// the profile of the last active window `window`: with real profiles, the
+// one that window shows (ActiveProfileWindowOf(), as its bookmarks bar);
+// else, or for another window, `profile`.
+Profile* MenuBarProfile(BrowserWindowInterface* window, Profile* profile);
+
+// Runs `callback` after any window starts showing another profile
+// (KoanActiveProfileController): the Mac's menu bar makes its Bookmarks and
+// History menus again if MenuBarProfile() changed.
+base::CallbackListSubscription AddShownProfileChangedCallback(
+    base::RepeatingClosure callback);
 
 }  // namespace koan
 

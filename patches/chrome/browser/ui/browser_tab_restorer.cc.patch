@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/ui/browser_tab_restorer.cc b/chrome/browser/ui/browser_tab_restorer.cc
+--- a/chrome/browser/ui/browser_tab_restorer.cc
++++ b/chrome/browser/ui/browser_tab_restorer.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "components/sessions/core/tab_restore_service.h"
+ #include "components/sessions/core/tab_restore_service_observer.h"
++#include "koan/browser/ui/views/koan_active_profile.h"
+ 
+ namespace chrome {
+ namespace {
+@@ -112,6 +113,11 @@
+     sessions::LiveTabContext* const live_tab_context =
+         BrowserLiveTabContext::From(browser);
+     CHECK(live_tab_context);
++    // Koan: the active Space's profile's last closed tab first
++    // (koan_active_profile.h).
++    if (koan::RestoreActiveProfileTab(browser, service, live_tab_context)) {
++      return;
++    }
+     service->RestoreMostRecentEntry(live_tab_context);
+     return;
+   }
