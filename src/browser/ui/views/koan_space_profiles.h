@@ -11,9 +11,11 @@
 #include <vector>
 
 #include "base/containers/flat_map.h"
+#include "base/files/file_path.h"
 #include "base/functional/callback_forward.h"
 #include "ui/color/color_id.h"
 
+class GURL;
 class Profile;
 
 namespace content {
@@ -47,6 +49,11 @@ struct SpaceProfileInfo {
   bool real = false;
   // The Spaces that use it, by name, each once, in sidebar order.
   std::vector<std::u16string> spaces;
+  // With kKoanRealProfiles, each of them by its id in a window
+  // (tab_groups::TabGroupId::ToString(), unique across windows), for
+  // MoveSpaceToProfile(): the first window's that has it, `first`'s if it
+  // has it (GetSpaceProfiles()). Agents' Spaces (#760) aren't listed.
+  std::vector<std::string> space_ids;
   // Its open tabs, in every window, Essentials too (not the Spaces' hidden
   // empty tabs; a synced Essential or pinned tab once, not each window's
   // copy).
@@ -76,8 +83,11 @@ struct SpaceProfileInfo {
   std::vector<OffExtension> extensions_off;
 };
 
-// The profiles, in the order they were made.
-std::vector<SpaceProfileInfo> GetSpaceProfiles(Profile* profile);
+// The profiles, in the order they were made. `first`: the window whose
+// Spaces are looked at first (the settings page's), or null.
+std::vector<SpaceProfileInfo> GetSpaceProfiles(
+    Profile* profile,
+    content::WebContents* first = nullptr);
 
 // The colours a profile can have, in Firefox's order, with Firefox's names
 // and the colour of their dot (as in the Set Profile menu).
@@ -123,7 +133,20 @@ bool ClearSpaceProfileData(Profile* profile,
                            const std::string& id,
                            base::OnceClosure done);
 
-// Delete profile...: in every window, the Spaces that use it go back to
+// Delete profile...
+//
+// With kKoanRealProfiles (#759), Arc's rule: Default can't be deleted (its
+// id isn't listed), nor a profile any Space uses (false, nothing done):
+// Settings lists those Spaces, and each moves to another profile first
+// (MoveSpaceToProfile()). Then its tabs left in Koan's windows (Essentials,
+// a tab in another profile's Space, an agent's) close without a Recently
+// Closed entry and without asking (the profile can't outlive them:
+// delete_profile_helper.cc closes only its own windows), its closed tabs
+// leave Recently Closed (#781's kTabProfileSessionKey), it leaves the list
+// and Chromium deletes it, folder and all: its cookies, history,
+// preferences, logins and extensions.
+//
+// With the flag off: in every window, the Spaces that use it go back to
 // Default (Zen's rule when a container is deleted; their empty tabs move into
 // Default at once), it leaves the list, its tabs close (Firefox's), its
 // Essentials and pinned tabs too, and the notifications it shows; its visits
@@ -135,6 +158,83 @@ bool ClearSpaceProfileData(Profile* profile,
 bool DeleteSpaceProfile(Profile* profile,
                         const std::string& id,
                         base::OnceClosure done);
+
+// --- Per-profile settings, with kKoanRealProfiles on (#759) ---
+//
+// Settings > Tab Management > Profiles shows each profile's own search
+// engine, downloads folder, extensions, passwords and addresses and cards,
+// Default's too (as kDefaultSpaceProfileId): Chromium keeps them per profile,
+// as Arc does. Koan's own settings stay the host's (koan_host_prefs.h).
+
+// The id Settings gives Default, the host profile: it is in no list and has
+// no name, colour or delete of Koan's.
+inline constexpr char kDefaultSpaceProfileId[] = "Default";
+
+// The profile `id` names in Settings: a listed, loaded real profile, or the
+// host for kDefaultSpaceProfileId. Null with the flag off, for any other id,
+// or when `profile` isn't the host.
+Profile* SpaceProfileOf(Profile* profile, const std::string& id);
+
+struct SpaceProfileSettings {
+  SpaceProfileSettings();
+  SpaceProfileSettings(const SpaceProfileSettings&);
+  SpaceProfileSettings& operator=(const SpaceProfileSettings&);
+  ~SpaceProfileSettings();
+
+  struct SearchEngine {
+    // TemplateURL::sync_guid().
+    std::string id;
+    std::u16string name;
+  };
+  // The engines Chromium's Settings offers as the default
+  // (TemplateURLService::ShowInDefaultList()), the default first. Empty
+  // until the profile's search engines have loaded.
+  std::vector<SearchEngine> search_engines;
+  // The default's id; empty for none.
+  std::string search_engine;
+  // Set by policy or an extension: not the user's to change here.
+  bool search_engine_managed = false;
+  // Where its downloads go (DownloadPrefs).
+  base::FilePath download_folder;
+  bool download_folder_managed = false;
+};
+std::optional<SpaceProfileSettings> GetSpaceProfileSettings(
+    Profile* profile,
+    const std::string& id);
+
+// Makes `engine` (a SearchEngine::id) the profile's default search engine,
+// as Chromium's Settings does. False for one it doesn't offer, or a default
+// that is managed.
+bool SetSpaceProfileSearchEngine(Profile* profile,
+                                 const std::string& id,
+                                 const std::string& engine);
+// Its downloads (and Save Page As) go to `folder`, as Chromium's Settings'
+// Change does. False when the folder is managed.
+bool SetSpaceProfileDownloadFolder(Profile* profile,
+                                   const std::string& id,
+                                   const base::FilePath& folder);
+
+// A profile's own page: chrome://extensions, its passwords
+// (chrome://password-manager) and its addresses and cards
+// (chrome://settings/autofill).
+enum class SpaceProfilePage { kExtensions, kPasswords, kAutofill };
+GURL SpaceProfilePageURL(SpaceProfilePage page);
+// Opens it as a tab of that profile, in a Space of it (#751's
+// OpenTabInProfileSpace()); Default's in a Default Space of the window of
+// `from` (the settings page). Returns the tab's page, or null.
+content::WebContents* ShowSpaceProfilePage(Profile* profile,
+                                           content::WebContents* from,
+                                           const std::string& id,
+                                           SpaceProfilePage page);
+
+// Delete's first step (Arc's rule): the Space `space` (a
+// SpaceProfileInfo::space_ids entry) uses `target` (a listed profile, or
+// kDefaultSpaceProfileId) instead, through the Space menu's Set Profile
+// (KoanWorkspaceController::ChangeSpaceProfile(): Arc's question, #756, and
+// its tabs reopen there). False for a Space or profile that isn't there.
+bool MoveSpaceToProfile(Profile* profile,
+                        const std::string& space,
+                        const std::string& target);
 
 }  // namespace koan
 

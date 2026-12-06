@@ -54,7 +54,7 @@ Profile* GetLoadedProfile(std::string_view dir);
 std::string DirOf(const Profile* profile);
 // The host, Default, whose windows hold every Koan profile's tabs, if it is
 // loaded. Its Spaces are the ones window sync lists (each with its profile),
-// and Koan's settings are its prefs until #759.
+// and Koan's settings are its prefs (koan::KoanPrefsOf(), #759).
 Profile* GetHostProfile();
 
 // New Profile: makes a profile through ProfileManager, named `name`, omitted
@@ -99,9 +99,9 @@ bool SetProfileColor(std::string_view dir, tab_groups::TabGroupColorId color);
 bool ClearProfileData(std::string_view dir, base::OnceClosure done);
 
 // Delete: out of the list, then Chromium deletes the profile, folder and all
-// (DeleteProfileHelper). The caller has closed the tabs of the profile in
-// Koan's windows and moved its Spaces to Default first. False (and nothing
-// done) for a profile the list doesn't have.
+// (DeleteProfileHelper). The caller has made sure no Space uses it (Arc's
+// rule, #759) and closed its tabs in Koan's windows first. False (and
+// nothing done) for a profile the list doesn't have, Default included.
 bool DeleteProfile(std::string_view dir);
 
 }  // namespace koan::real_profiles

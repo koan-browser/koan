@@ -968,6 +968,181 @@ function profileExtensions(profile) {
   return [h('span', {class: 'profile-detail-label'}, 'Extensions off'), value];
 }
 
+// A profile's own settings, with real profiles (#759): its search engine,
+// downloads folder, and its extensions, passwords and addresses and cards,
+// each opened as a tab of the profile. Chromium keeps them per profile.
+function profileSettings(profile) {
+  const settings = profile.settings;
+  if (!settings) {
+    return [];
+  }
+  const id = profile.id;
+  const engine = h('select', {
+    id: `profile-engine-${id}`,
+    'aria-label': `Search engine of “${profile.name}”`,
+    disabled: settings.searchEngineManaged || !settings.searchEngines.length,
+    onchange: async () => {
+      if (!await sendWithPromise('koanSetProfileSearchEngine', id,
+                                 engine.value)) {
+        sayInProfiles('That search engine can’t be set', true);
+      }
+    },
+  }, ...(settings.searchEngines.length ?
+             settings.searchEngines.map(e => h('option', {value: e.id},
+                                               e.name)) :
+             [h('option', {value: ''}, 'Loading…')]));
+  engine.value = settings.searchEngine;
+  const folder = h('span', {
+    class: 'profile-folder',
+    id: `profile-downloads-${id}`,
+    title: settings.downloadFolder,
+  }, settings.downloadFolder);
+  const change = h('button', {
+    class: 'profile-change',
+    id: `profile-downloads-change-${id}`,
+    disabled: settings.downloadFolderManaged,
+    'aria-label': `Change the downloads folder of “${profile.name}”`,
+    onclick: () => sendWithPromise('koanChooseProfileDownloadFolder', id),
+  }, 'Change…');
+  const page = (label, which) => [
+    h('span', {class: 'profile-detail-label'}, label),
+    h('span', {class: 'profile-detail-value'},
+      h('button', {
+        class: 'profile-change',
+        id: `profile-page-${id}-${which}`,
+        'aria-label': `${label} of “${profile.name}”`,
+        onclick: () => sendWithPromise('koanShowProfilePage', id, which),
+      }, 'Manage…')),
+  ];
+  return [h(
+      'div', {class: 'profile-details'},
+      h('span', {class: 'profile-detail-label'}, 'Search engine'),
+      h('span', {class: 'profile-detail-value'},
+        h('span', {class: 'select'}, engine)),
+      h('span', {class: 'profile-detail-label'}, 'Downloads'),
+      h('span', {class: 'profile-detail-value'}, folder, change),
+      ...page('Extensions', 'extensions'),
+      ...page('Passwords', 'passwords'),
+      ...page('Addresses and cards', 'autofill'))];
+}
+
+// Default, the host, with real profiles (#759): its own settings; it has no
+// name or colour of Koan's and can't be deleted.
+function renderDefaultProfile(profile) {
+  return h(
+      'div', {class: 'row profile profile-default'},
+      h('div', {class: 'profile-header'},
+        h('span', {class: 'profile-default-name'}, profile.name)),
+      h('p', {class: 'description', id: `profile-summary-${profile.id}`},
+        'The profile a Space uses unless you pick another. It can’t be ' +
+            'deleted.'),
+      ...profileSettings(profile));
+}
+
+// Delete Profile… with real profiles (#759): Arc's rule and wording. A
+// profile no Space uses is deleted with everything in it; while Spaces use
+// it, the dialog lists them, and each moves to another profile first (the
+// Space menu's Set Profile, which asks before its tabs reopen there). The
+// dialog stays open while the list changes, and follows it.
+let deleteDialog = null;
+let deleteDialogProfile = null;
+
+function deleteDialogContent(profile) {
+  const others = [
+    ...(profiles.defaultProfile ? [profiles.defaultProfile] : []),
+    ...profiles.profiles.filter(p => p.id !== profile.id),
+  ];
+  const content = [h('h2', {id: 'profile-delete-title'},
+                     `Delete “${profile.name}”?`)];
+  const used = profile.spaces.length > 0;
+  if (used) {
+    content.push(h(
+        'p', {class: 'description'},
+        `A Profile can’t be deleted while a Space uses it. Move ` +
+            `${profile.spaces.length === 1 ? 'this Space' : 'these Spaces'} ` +
+            'to another Profile first.'));
+    content.push(h(
+        'ul', {class: 'dialog-spaces'},
+        ...profile.spaces.map((name, i) => {
+          const target = h('select', {
+            'aria-label': `Profile for “${name}”`,
+            class: 'dialog-space-target',
+          }, ...others.map(p => h('option', {value: p.id}, p.name)));
+          const move = h('button', {
+            class: 'reset-button dialog-space-move',
+            onclick: async () => {
+              move.disabled = true;
+              if (!await sendWithPromise('koanMoveSpaceToProfile',
+                                         profile.spaceIds[i], target.value)) {
+                move.disabled = false;
+              }
+              // The list comes again once the Space has moved (or after
+              // Cancel in the question, not at all).
+            },
+          }, 'Move');
+          return h('li', {class: 'dialog-space'},
+                   h('span', {class: 'dialog-space-name'}, name),
+                   h('span', {class: 'select'}, target), move);
+        })));
+  } else {
+    content.push(h(
+        'p', {class: 'description'},
+        `Deleting “${profile.name}” will permanently remove any cookies, ` +
+            'history, preferences, and logins that belong to this Profile.'));
+    if (profile.openTabs) {
+      content.push(h('p', {class: 'description'},
+                     `Its ${tabsText(profile.openTabs)} will close.`));
+    }
+  }
+  const cancel = h('button', {
+    class: 'reset-button',
+    id: 'profile-delete-cancel',
+    onclick: () => deleteDialog.close(),
+  }, 'Cancel');
+  const remove = h('button', {
+    class: 'reset-button destructive',
+    id: 'profile-delete-confirm',
+    disabled: used,
+    onclick: async () => {
+      deleteDialog.close();
+      sayInProfiles('Deleting…');
+      const ok = await sendWithPromise('koanDeleteProfile', profile.id);
+      sayInProfiles(ok ? `Deleted “${profile.name}”.` : 'Something went wrong',
+                    !ok);
+      reloadProfileSizes();
+    },
+  }, 'Delete');
+  content.push(h('div', {class: 'dialog-actions'}, cancel, remove));
+  return content;
+}
+
+function updateDeleteDialog() {
+  if (!deleteDialog?.open) {
+    return;
+  }
+  const profile = profiles?.profiles.find(p => p.id === deleteDialogProfile);
+  if (!profile) {
+    deleteDialog.close();
+    return;
+  }
+  deleteDialog.replaceChildren(...deleteDialogContent(profile));
+}
+
+function showDeleteDialog(profile) {
+  if (!deleteDialog) {
+    // Outside the pane, which a list change draws again.
+    deleteDialog = h('dialog', {
+      class: 'koan-dialog',
+      id: 'profile-delete-dialog',
+      'aria-labelledby': 'profile-delete-title',
+    });
+    root.append(deleteDialog);
+  }
+  deleteDialogProfile = profile.id;
+  deleteDialog.replaceChildren(...deleteDialogContent(profile));
+  deleteDialog.showModal();
+}
+
 function renderProfile(profile) {
   const say = sayInProfiles;
   const name = h('input', {
@@ -1034,7 +1209,10 @@ function renderProfile(profile) {
   const remove = h('button', {
     class: 'reset-button destructive',
     onclick: () => {
-      if (confirm(deleteQuestion(profile))) {
+      if (profile.real) {
+        // Arc's rule and its question (#759).
+        showDeleteDialog(profile);
+      } else if (confirm(deleteQuestion(profile))) {
         run('koanDeleteProfile', `Deleted “${profile.name}”.`, 'Deleting…');
       }
     },
@@ -1053,8 +1231,8 @@ function renderProfile(profile) {
       h('p', {class: 'description', id: `profile-summary-${profile.id}`},
         profileSummary(profile)),
       // A container's proxy and extensions; a real profile (#749) has
-      // neither (its extensions are its own).
-      ...(profile.real ? [] :
+      // neither (its extensions are its own), but settings of its own (#759).
+      ...(profile.real ? profileSettings(profile) :
                          [h('div', {class: 'profile-details'},
                             ...profileProxy(profile),
                             ...profileExtensions(profile))]),
@@ -1115,7 +1293,8 @@ function renderProfiles(query) {
   if (!profiles ||
       (query && !matches(query, 'profiles', 'containers', 'cookies',
                          'site data', 'logins', 'delete profile',
-                         'extensions off',
+                         'extensions off', 'search engine', 'downloads',
+                         'passwords', 'addresses',
                          ...profiles.profiles.map(p => p.name),
                          ...settingRows.map(row => row.label)))) {
     return [];
@@ -1126,6 +1305,10 @@ function renderProfiles(query) {
   }, profilesStatus.text);
   const rows = profiles.profiles.map(renderProfile);
   const real = profiles.real;
+  // Default first, with real profiles (#759).
+  const defaultRow = profiles.defaultProfile ?
+      [renderDefaultProfile(profiles.defaultProfile)] :
+      [];
   return [h(
       'section', {class: 'group', id: 'group-profiles'},
       h('h2', {}, 'Profiles'),
@@ -1133,8 +1316,9 @@ function renderProfiles(query) {
         real ?
             // Real profiles (#749, kKoanRealProfiles).
             'Each profile keeps its own cookies, site data, history, ' +
-                'passwords, bookmarks and extensions. Pick one for a Space ' +
-                'in Create a Space, or with Set Profile in the Space’s menu.' :
+                'passwords, bookmarks, extensions, search engine and ' +
+                'downloads folder. Pick one for a Space in Create a Space, ' +
+                'or with Set Profile in the Space’s menu.' :
             'Profiles are used to separate cookies and site data between ' +
                 'spaces. Pick one for a Space in Create a Space, or with ' +
                 'Set Profile in the Space’s menu. Bookmarks and passwords ' +
@@ -1142,6 +1326,7 @@ function renderProfiles(query) {
                 'history apart for each profile, in Workspaces), and an ' +
                 'extension can be turned off in it (Extensions… in the ' +
                 'Space’s menu).'),
+      ...defaultRow,
       ...(rows.length ? rows :
                         [h('p', {class: 'description indent'},
                            real ? 'No profiles yet.' :
@@ -1281,6 +1466,7 @@ const ready = (async () => {
         !root?.activeElement?.classList.contains('profile-name')) {
       render();
     }
+    updateDeleteDialog();
     reloadProfileSizes();
   });
   // Spaces and tabs change in the windows: what uses a profile is fetched
@@ -1293,6 +1479,7 @@ const ready = (async () => {
             !root?.activeElement?.classList.contains('profile-name')) {
           render();
         }
+        updateDeleteDialog();
         reloadProfileSizes();
       });
     }

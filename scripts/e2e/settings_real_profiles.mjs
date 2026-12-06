@@ -10,8 +10,12 @@
 // - after a restart: one window (no Chromium profile picker), both folders
 //   still there, Local State lists them, the rows keep name and colour, the
 //   Space still uses its profile;
-// - Delete Profile… (confirmed) takes the other one out; its Space-less row
-//   goes;
+// - each row, and a Default row first, has its own search engine and
+//   downloads folder (#759): changing Day job's engine leaves Default's;
+// - Delete Profile… (#759, Arc's rule) opens a dialog: on Home, which no
+//   Space uses, Arc's wording and Delete take it out; on Day job, which
+//   Office uses, the dialog lists Office with Delete off; Move to Default
+//   takes Office off it, Delete comes on and takes Day job out;
 // - nothing fatal in the log.
 // Also the recorded walk-through of the PR: with PRTEST_STEPS set (the
 // pr-test prtest.sh), each step() is a caption and LOOK_MS (default 0) a
@@ -52,17 +56,22 @@ async function openProfiles() {
   return page;
 }
 
-// The rows: [{id, name, color (the checked dot's label), summary}].
+// The rows: [{id, name, color (the checked dot's label), summary}], not
+// Default's (#759).
 const rows = page => evalIn(page, `(() => {
   const group = koanSettingsRoot.getElementById('group-profiles');
-  return [...group.querySelectorAll('.row.profile:not(.profile-new)')].map(r => {
+  return [...group.querySelectorAll(
+      '.row.profile:not(.profile-new):not(.profile-default)')].map(r => {
     const summary = r.querySelector('[id^=profile-summary-]');
     return {
       id: summary?.id.slice('profile-summary-'.length),
       name: r.querySelector('input.profile-name')?.value,
       color: r.querySelector('button.profile-color[aria-checked=true]')?.title,
       summary: summary?.textContent,
-      details: !!r.querySelector('.profile-details'),
+      proxy: !!r.querySelector('[id^=profile-proxy-]'),
+      engine: r.querySelector('select[id^=profile-engine-]')?.value,
+      engines: r.querySelector('select[id^=profile-engine-]')?.options.length,
+      downloads: r.querySelector('[id^=profile-downloads-]')?.textContent,
     };
   });
 })()`);
@@ -124,8 +133,24 @@ let list = await waitFor(async () => {
 }, 8000) || await rows(settings);
 check('A row Work, the profile "Profile 1"', list.length === 1 && list[0].name === 'Work' &&
       list[0].id === 'Profile 1', JSON.stringify(list));
-check('...with no container proxy or extension rows', list[0] && !list[0].details,
+// (Its search engines load in the background; the row follows.)
+list = await waitFor(async () => {
+  const r = await rows(settings);
+  return r[0]?.engines > 1 && r;
+}, 8000) || list;
+check('...with no container proxy row, and its own search engine and downloads folder',
+      list[0] && !list[0].proxy && list[0].engines > 1 && !!list[0].downloads,
       JSON.stringify(list));
+const defaultRow = () => evalIn(settings, `(() => {
+  const r = koanSettingsRoot.querySelector('.row.profile-default');
+  return r && {name: r.querySelector('.profile-default-name')?.textContent,
+               engine: r.querySelector('select[id^=profile-engine-]')?.value,
+               remove: !!r.querySelector('button.destructive')};
+})()`);
+const defaults = await defaultRow();
+check('A Default row first, with its own settings and no Delete',
+      defaults?.name === 'Default' && !!defaults.engine && !defaults.remove,
+      JSON.stringify(defaults));
 check('Its folder "Profile 1" is made', await waitFor(() => folder('Profile 1'), 8000));
 await look();
 
@@ -152,6 +177,27 @@ list = await waitFor(async () => {
 }, 5000) || await rows(settings);
 check('Renamed to Day job and purple', list[0]?.name === 'Day job' && list[0]?.color === 'Purple',
       JSON.stringify(list));
+await look();
+
+// --- Per-profile search engine (#759).
+step('Day job\'s search engine: another one; Default\'s stays');
+const engineOf = id => `koanSettingsRoot.getElementById('profile-engine-${id}')`;
+const picked = await evalIn(settings, `(() => {
+  const select = ${engineOf('Profile 1')};
+  const other = [...select.options].find(o => o.value !== select.value);
+  select.value = other.value;
+  select.dispatchEvent(new Event('change'));
+  return other.value;
+})()`);
+list = await waitFor(async () => {
+  const r = await rows(settings);
+  return r[0]?.engine === picked && r;
+}, 5000) || await rows(settings);
+check('Day job\'s default search engine changed', list[0]?.engine === picked,
+      JSON.stringify(list));
+const defaultsAfter = await defaultRow();
+check('...and Default\'s did not', defaultsAfter?.engine === defaults?.engine,
+      JSON.stringify([defaults, defaultsAfter]));
 await look();
 
 // --- A Space's Set Profile.
@@ -262,33 +308,65 @@ check('The Space Office still stores "Profile 1"', after?.profile === 'Profile 1
       JSON.stringify(after));
 await look(LOOK_MS * 2);
 
-// --- Delete Home.
-step('Delete Profile… on Home, and confirm');
-const deleteHome = `koanSettingsRoot.getElementById('profile-summary-Profile 2')` +
-                   `.closest('.row').querySelector('button.destructive')`;
-if (process.env.RD) {
-  // The question shows; Return answers OK, with a real key.
-  await clickIn(settings, deleteHome).catch(() => {});
-  await sleep(1500);
-  execFileSync('python3', ['-I', process.env.RD, 'key:Shift_L', 'wait:0.5', 'key:Return',
-                           'wait:1'], { stdio: 'inherit' });
-} else {
-  // (A confirm() would block the page and the protocol's calls into it.)
-  await evalIn(settings, 'window.confirm = () => true');
-  await clickIn(settings, deleteHome);
-}
+// --- Delete (#759): Arc's rule and dialog.
+const DIALOG = `koanSettingsRoot.getElementById('profile-delete-dialog')`;
+const deleteOf = id => `koanSettingsRoot.getElementById('profile-summary-${id}')` +
+                       `.closest('.row').querySelector('button.destructive')`;
+const dialogState = () => evalIn(settings, `(() => {
+  const d = ${DIALOG};
+  return d && {open: d.open, text: d.textContent,
+               spaces: [...d.querySelectorAll('.dialog-space-name')].map(e => e.textContent),
+               remove: !d.querySelector('#profile-delete-confirm')?.disabled};
+})()`);
+
+step('Delete Profile… on Home, which no Space uses: Arc\'s question');
+await clickIn(settings, deleteOf('Profile 2'));
+let dialog = await waitFor(async () => (await dialogState())?.open && await dialogState(), 3000);
+check('The dialog asks, in Arc\'s words', dialog?.open &&
+      dialog.text.includes('will permanently remove any cookies, history, preferences, and ' +
+                           'logins that belong to this Profile') && dialog.remove,
+      JSON.stringify(dialog));
+await look(LOOK_MS * 2);
+await clickIn(settings, `koanSettingsRoot.getElementById('profile-delete-confirm')`);
 list = await waitFor(async () => {
   const r = await rows(settings).catch(() => null);
   return r?.length === 1 && r;
 }, 8000) || await rows(settings).catch(() => []);
 check('Only Day job is left', list?.length === 1 && list[0].name === 'Day job',
       JSON.stringify(list));
-const lastState = await waitFor(async () => {
-  const r = await readPref('koan.workspaces.list');
-  return r?.find(s => s.title === 'Office') && r;
-}, 3000);
-check('Office still uses Day job', lastState?.find(s => s.title === 'Office')?.profile === 'Profile 1',
-      JSON.stringify(lastState));
+await look();
+
+step('Delete Profile… on Day job, which Office uses: the dialog lists Office');
+await clickIn(settings, deleteOf('Profile 1'));
+dialog = await waitFor(async () => (await dialogState())?.open && await dialogState(), 3000);
+check('The dialog lists Office, and Delete is off', dialog?.open &&
+      JSON.stringify(dialog.spaces) === JSON.stringify(['Office']) && !dialog.remove,
+      JSON.stringify(dialog));
+await look(LOOK_MS * 2);
+
+step('Move Office to Default');
+await evalIn(settings, `${DIALOG}.querySelector('.dialog-space-target').value = 'Default'`);
+await clickIn(settings, `${DIALOG}.querySelector('.dialog-space-move')`);
+dialog = await waitFor(async () => {
+  const d = await dialogState();
+  return d?.open && d.remove && d;
+}, 8000) || await dialogState();
+check('Office moved: no Space left in the dialog, Delete is on',
+      dialog?.open && !dialog.spaces.length && dialog.remove, JSON.stringify(dialog));
+const moved = await waitFor(async () => ((await readPref('koan.workspaces.list')) ?? [])
+    .find(s => s.title === 'Office' && !s.profile), 8000);
+check('The Space Office stores no profile now (Default)', !!moved, JSON.stringify(moved));
+settings = await openProfiles();
+await look(LOOK_MS * 2);
+
+step('Delete');
+await clickIn(settings, `koanSettingsRoot.getElementById('profile-delete-confirm')`);
+list = await waitFor(async () => {
+  const r = await rows(settings).catch(() => null);
+  return r?.length === 0 && r;
+}, 8000) || await rows(settings).catch(() => null);
+check('No profile is left but Default', list?.length === 0, JSON.stringify(list));
+check('Profile 1\'s folder is deleted', !!await waitFor(() => !folder('Profile 1'), 15000));
 await look();
 
 check('Nothing fatal in the log', !fatalInLog(), fatalInLog());

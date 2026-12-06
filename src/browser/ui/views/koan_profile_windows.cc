@@ -112,6 +112,11 @@ base::FilePath& StartupProfilePath() {
 // Set while NavigateInHostWindow() runs its own Navigate().
 bool g_navigating = false;
 
+// Set while OpenTabInProfileSpace() opens a page that must be its profile's,
+// whatever it is: a profile's own Addresses and cards (chrome://settings/
+// autofill) from Settings > Profiles (#759).
+bool g_in_named_profile = false;
+
 // The Koan profile of a launch with --profile-directory, for a tab it opens
 // in `window`, a Koan window.
 Profile* StartupProfile(BrowserWindowInterface* window) {
@@ -402,6 +407,7 @@ content::WebContents* OpenTabInProfileSpace(Profile* profile,
     Navigate(&params);
     return params.navigated_or_inserted_contents;
   }
+  base::AutoReset<bool> named(&g_in_named_profile, true);
   NavigateInHostWindow(&params);
   return params.navigated_or_inserted_contents;
 }
@@ -464,12 +470,14 @@ std::optional<base::WeakPtr<content::NavigationHandle>> NavigateInHostWindow(
   if (!host || host == profile) {
     return std::nullopt;
   }
-  // The tab's own profile: the profile's, but chrome://settings stays the
-  // host's whatever Space it is in (its Koan sections are the host's
-  // settings until #759), as a Space's tab of it is (#750,
-  // koan_space_containers.h).
+  // The tab's own profile: the profile's, but chrome://settings opens in the
+  // host whatever Space it is in, as a Space's tab of it does (#750,
+  // koan_space_containers.h), unless OpenTabInProfileSpace() asks for the
+  // profile's own (#759: its Koan sections read the host's settings either
+  // way).
   Profile* const tab_profile =
-      settings::IsSettingsURL(params->url) ? host : profile;
+      settings::IsSettingsURL(params->url) && !g_in_named_profile ? host
+                                                                  : profile;
   // A page to put in, which must be the profile's.
   if (params->contents_to_insert &&
       params->contents_to_insert->GetBrowserContext() != profile) {

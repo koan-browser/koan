@@ -193,8 +193,9 @@ bool IsHostedProfile(Profile* profile, Profile* window_profile) {
 }
 
 // A page that stays in the window's profile whichever Space it opens in:
-// chrome://settings, whose Koan sections are the host's settings (#759 makes
-// them per profile).
+// chrome://settings (Koan's sections are the host's settings in any profile,
+// #759; a profile's own Chromium sections are opened from Settings >
+// Profiles).
 bool StaysInWindowProfile(const GURL& url) {
   return url.SchemeIs(content::kChromeUIScheme) &&
          url.host() == chrome::kChromeUISettingsHost;

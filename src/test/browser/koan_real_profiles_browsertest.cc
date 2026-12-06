@@ -281,9 +281,9 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfilesBrowserTest, ClearDataFinishes) {
   EXPECT_TRUE(real_profiles::GetLoadedProfile(dir));
 }
 
-// Delete: its Spaces go back to Default, its tabs in the host window close
-// first, it leaves the list and Chromium deletes it; the next start has
-// none of it.
+// Delete (Arc's rule, #759): refused while its Space uses it; once the Space
+// is Default's, its tabs left in the host window go first, it leaves the
+// list and Chromium deletes it; the next start has none of it.
 IN_PROC_BROWSER_TEST_F(KoanRealProfilesBrowserTest,
                        PRE_DeleteClosesItsTabsAndStaysGone) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
@@ -297,6 +297,13 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfilesBrowserTest,
   TabStripModel* tab_strip = browser()->GetTabStripModel();
   ASSERT_NE(TabStripModel::kNoTab, tab_strip->GetIndexOfWebContents(tab));
   EXPECT_EQ(1, GetSpaceProfiles(host())[0].open_tabs);
+
+  // Office uses it: refused.
+  EXPECT_FALSE(DeleteSpaceProfile(host(), dir, base::DoNothing()));
+  EXPECT_TRUE(real_profiles::FindProfile(dir));
+  ASSERT_TRUE(SpaceNamed(u"Office"));
+  spaces->SetSpaceProfile(SpaceNamed(u"Office")->id, std::string(),
+                          KoanWorkspaceController::SpaceTabs::kKeep);
 
   base::test::TestFuture<void> deleted;
   ASSERT_TRUE(DeleteSpaceProfile(host(), dir, deleted.GetCallback()));

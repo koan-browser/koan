@@ -19,10 +19,11 @@ is behind `features::kKoanRealProfiles` (off by default, chrome://flags
   returns its folder at once; the profile loads in the background.
 - **Rename / recolour:** Koan's list; a rename also sets Chromium's
   `SetLocalProfileName()`. Colours are the containers' palette.
-- **Delete:** the Spaces that use it go to Default, its tabs in Koan's windows
-  close (the audit's conditional crash: `DeleteProfileHelper` closes only the
-  profile's own windows, and it has none), it leaves the list, its keep-alive
-  goes, then `DeleteProfileHelper::MaybeScheduleProfileForDeletion()`.
+- **Delete:** since #759, Arc's rule ("Per-profile settings" below): refused
+  while a Space uses it; then its tabs in Koan's windows go (the audit's
+  conditional crash: `DeleteProfileHelper` closes only the profile's own
+  windows, and it has none), it leaves the list, its keep-alive goes, then
+  `DeleteProfileHelper::MaybeScheduleProfileForDeletion()`.
 - **Clear Data:** `BrowsingDataRemover` on the profile, site data and cache
   (`IMPORTANT_SITES_DATA_TYPES`).
 - **Startup:** a `ChromeBrowserMainExtraParts` omits every listed profile in
@@ -70,8 +71,9 @@ Spaces, its page's; else the window's. `chrome.tabs.create()` names no
 extension upstream, so `OpenTabHelper::OpenTab()` calls
 `PlaceExtensionTab()`, which moves the tab to the first Space of the calling
 extension's profile. A Space whose profile hasn't loaded yet (just made)
-gives the window's until it has. chrome://settings stays the host's until
-#759 (Koan's settings sections read the host's prefs).
+gives the window's until it has. chrome://settings stays the host's (#759:
+Koan's sections read the host's prefs from any profile, and a profile's own
+pages open from Settings > Profiles).
 
 **The Space's empty tab stays the host's.** A tab's per-tab session commands
 go to its own profile's `SessionService`, which tracks no window and drops
@@ -221,7 +223,8 @@ scope) finds no Koan window, so it opens a new one through `Browser::Create()`.
 A link's new window (`kNewWindow`) is Zen's New Blank Window while other windows
 are synced (`WillOpenWindowForNavigation()`, as upstream's path): it has no
 Spaces, so P's tab there has none. chrome://settings opened for P is the
-host's, in P's Space, as #750 keeps it until #759.
+host's, in P's Space, as #750 keeps it; Settings > Profiles opens P's own
+pages (#759).
 
 ## Step 4: the extensions UI follows the active tab (#753)
 
@@ -648,13 +651,60 @@ from `EssentialsProfileKey()` for a Space (`SpaceData::profile`) and
 | Restart | **reuse** #752 | an Essential is restored into its profile from its `koan.tab_profile`, so into its grid (`KoanRealProfileEssentialsBrowserTest.EssentialsComeBackInTheirProfile`) |
 | Chromium's pinned list (`PinnedTabCodec`, a start without session restore) | **override** (#808: new patches `pinned_tab_codec.cc`, 6 lines, and `startup_tab.h`, 5 lines; `startup_browser_creator_impl.cc` grows by 7) | each entry stores its Koan profile folder (`koan.tab_profile`, only for a Koan profile's tab, so the host's entries are stored as before) and `OpenTabsInBrowser()` opens it in that profile (`OpenStartupTabInProfile()` → `HostProfileTabsInScope()` → `NavigateInHostWindow()`), so in its grid. An entry of a profile gone since is left out, not opened in Default (as #752 drops such a tab). Off: the key is neither written nor read (`KoanRealProfileEssentialsBrowserTest.PinnedListEssentialsOpenInTheirProfile`). Since #811 the list is read only while window sync holds no Essential (or is off): window sync makes each Essential in its item's profile instead (`koan::WindowSyncRestoresEssentials()`, `KoanWindowSyncStartupRealBrowserTest.SameEssentialInTwoProfilesComesBackOnceEach`) |
 | The pinned URL's favicon (`FetchPinnedIcon()`) | Koan code | from the tab's profile's favicon database |
-| Close behaviour and Change Label (`CloseButtonUnloads()`, `RenameTabsEnabled()`) | Koan code | read from the window's (the host's) prefs, as the rest of Koan's settings until #759; they read the tab's profile's defaults before |
+| Close behaviour and Change Label (`CloseButtonUnloads()`, `RenameTabsEnabled()`) | Koan code | read from the host's prefs (`KoanPrefsOf()`, #759); they read the tab's profile's defaults before |
 | An agent's Space of a real profile (#760) | Koan code | shows the default grid and gives its profile none (`IsAgentSpace()`), as an agent container's Space does: it is the agent's, not the user's |
 | Import (#758) | Koan code | an imported Essential is made in its Koan profile, so its grid is that profile's, and Zen's 12 are counted per profile folder (`koan_space_import.cc`) |
 | Migration of container Essentials | **reuse** #757 | the migration restores a migrated container's Essentials into its new profile, so into that profile's grid (`KoanProfileMigrationAllBrowserTest`'s Essential) |
 
+## Per-profile settings and Arc's delete rule (#759)
+
+Arc keeps a profile's search engine, downloads location, extensions,
+logins and autofill per profile, and its app settings once
+(`profiles-arc.md`, 1.2). Chromium already keeps the first five per
+`Profile`; what was missing was a way to reach them for a profile with no
+window, and Koan's own settings being read through a tab of the profile
+(the audit's #759 table: every read got the profile's defaults).
+
+**Koan state is read from the host.** `koan::KoanPrefsOf(context)` /
+`KoanPrefsFor(prefs)` (`koan_host_prefs.h`, a tiny target with a function
+pointer set by `RealProfilesMainParts::PreProfileInit()`, so nothing below
+the views layer depends on `ProfileManager`): a listed profile's prefs map to
+the host's. Used by Glance (the renderer switch and its updates, the
+controller's and the pinned Glance's checks), close on back and Select
+recently used on close (`koan_tab_hooks.cc`), the sad tab's shortcut, the NTP
+choice (`GetNewTabPageURL()`, so `search.cc.patch` is unchanged), the
+throbber, Change Label, the pinned close behaviour and
+`kPinnedTabRestoreToPinnedUrl` (#781's finding). Settings' Koan handlers
+(`ExtendSettingsUI()`) are given the host for a settings page of a Koan
+profile; the page's Chromium sections stay its own profile's (Clear
+browsing data's "in every profile" strings and the sign-in rows read the
+page's profile).
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| `TemplateURLService` per profile | **reuse** | Settings > Profiles lists `ShowInDefaultList()` engines and sets `SetUserSelectedDefaultSearchProvider(..., kSearchSettings)`, as Chromium's search page; a managed default is read only |
+| `DownloadPrefs::SetDownloadPath()` + `ChromeSelectFilePolicy` folder dialog | **reuse** | as `settings::DownloadsHandler` (Save Page As follows) |
+| chrome://extensions, chrome://password-manager, chrome://settings/autofill of a profile | **reuse** | opened with `OpenTabInProfileSpace()` (#751) as a tab of the profile; chrome://settings normally opens in the host whatever Space it is in, so `NavigateInHostWindow()` keeps the named profile when `OpenTabInProfileSpace()` asks (`g_in_named_profile`); `MustReopenInSpaceProfile()` never reopens a chrome:// page, so it stays. Default's open in a Default Space of the settings window |
+| `DevToolsWindow::AllowDevToolsFor(profile(), ...)` (`browser_command_controller.cc:950, 975`) | **override** (grown patch) | the tab's profile's policy (`TabDataProfile()`) |
+| `chrome::ClearCache()` (`browser_commands.cc:2938`) | **override** (grown patch) | the active tab's profile's remover |
+| `DeleteProfileHelper` (`delete_profile_helper.cc:178`) | **reuse**, after Koan's step | Arc's rule: refused while a Space (not an agent's, #760) uses the profile; Settings' dialog lists the Spaces and moves each through `ChangeSpaceProfile()` (#756's question). Then the profile's tabs left in Koan's windows go with `DetachAndDeleteWebContentsAt()` (no beforeunload: no page may outlive the profile), its Recently Closed entries go (`DeleteNavigationEntries()` with the entries matched by address, which also takes them out of closed windows, groups and splits and rewrites the list on disk; `RemoveEntryById()` would not persist), then `MaybeScheduleProfileForDeletion()` |
+| `TabRestoreService::DeleteNavigationEntries()` needs a loaded list | **reuse** | the prune waits for `LoadTabsFromLastSession()` when it isn't |
+
+Flag off: Koan's settings are each profile's own as before, Profiles shows
+no per-profile rows, delete keeps the containers' behaviour and its
+`confirm()`. Tests: `KoanProfileSettingsBrowserTest.*`,
+`KoanProfileSettingsFlagOffBrowserTest.NothingChanges`, and the updated
+delete steps of `KoanRealProfilesBrowserTest.DeleteClosesItsTabsAndStaysGone`,
+`KoanRealProfileSessionBrowserTest.RecentlyClosedDropsADeletedProfilesTab`,
+`KoanActiveProfileBrowserTest.DeletingTheShownProfileGoesBackToTheHost`.
+
+Left out: the per-profile proxy (#795); an import started from a profile's
+settings page (Chromium's Import dialog there imports for that profile);
+the downloads folder changed in a profile's own chrome://settings shows in
+Profiles when the page is shown again (no pref observer on another
+profile's prefs, which go with it).
+
 ## Not in this step
 
-Per-profile
-settings (#759). `ForceEphemeralProfiles` doesn't apply to Koan's profiles
+`ForceEphemeralProfiles` doesn't apply to Koan's profiles
 (`UpdateIsEphemeralInStorage()` skips omitted entries).

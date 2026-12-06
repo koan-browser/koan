@@ -606,3 +606,74 @@ button.reset-button.destructive {
 .profile-new button.reset-button {
   flex: none;
 }
+
+/* A profile's own settings (#759): its downloads folder's path. */
+.profile-folder {
+  min-width: 0;
+  overflow: hidden;
+  font-family: ui-monospace, 'Geist Mono', monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-default-name {
+  font-weight: 600;
+}
+
+/* Delete Profile… with real profiles (#759): a modal dialog, shaped like
+ * shadcn's AlertDialog (the card's radius and colours). */
+dialog.koan-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--background);
+  color: var(--foreground);
+  font: 15px system-ui, sans-serif;
+}
+
+dialog.koan-dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+dialog.koan-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.dialog-spaces {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dialog-space {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dialog-space-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+dialog.koan-dialog button.reset-button {
+  margin: 0;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
