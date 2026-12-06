@@ -31,11 +31,12 @@ struct BrowserCommands {
 // events, once the shell says "koanShellReady" ("koan-new-tab",
 // "koan-toggle-bookmarks", "koan-search-engine" {name},
 // "koan-window-state" {maximized}, "koan-sidebar" {collapsed},
-// "koan-pinned-tabs" [{id, pinnedUrl, unloaded}]). Shell to core: the URL
+// "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}]). Shell to core: the URL
 // bar's commands, "koanCommandStates" (which of them are enabled now) and
 // "koanRunCommand" (run one by name), and "koanSetSidebarCollapsed"
 // [collapsed], "koanOpenBookmark" [id, disposition] from the bookmarks panel,
-// "koanClosePinnedTab" [id] and "koanResetPinnedTab" [id] (koan_pinned_tabs.h).
+// "koanClosePinnedTab" [id], "koanResetPinnedTab" [id] and
+// "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h).
 // Only the commands named in koan_shell_events.cc can be run this way.
 //
 // Compact mode (the sidebar hidden) is upstream's vertical tab strip collapse

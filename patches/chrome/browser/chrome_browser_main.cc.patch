@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index 41b28743dfe526afd45efe1dda643e3750b28a11..6c8a64b82b9853dcf6624a1d0f39cbeaf14b6f66 100644
+index 41b28743dfe526afd45efe1dda643e3750b28a11..2a94e25ede178b5baf73dbf8bfbee5712010bad0 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
 @@ -131,6 +131,7 @@
@@ -14,8 +14,8 @@ index 41b28743dfe526afd45efe1dda643e3750b28a11..6c8a64b82b9853dcf6624a1d0f39cbea
  #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
    offline_pages::OfflinePageInfoHandler::Register();
  #endif
-+  // Koan: pinned tabs keep their pinned URL in the session.
-+  koan::RegisterPinnedTabSessionData();
++  // Koan: pinned tabs and tiles, one list per profile (koan_pinned_tabs.h).
++  koan::StartPinnedTabs();
  
    PreBrowserStart();
  

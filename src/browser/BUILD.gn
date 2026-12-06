@@ -68,12 +68,15 @@ source_set("frameless_frame_view") {
   ]
 }
 
-# Pinned tabs' pinned URL and close behaviour (koan_pinned_tabs.h). The
-# header alone is what upstream's hooks include (ChromeBrowserMainParts,
-# chrome::CloseTab), so their targets need no Koan dependencies; the
-# definitions link through //chrome/browser/ui/webui_browser:impl.
+# Pinned tabs and tiles: one list per profile, every window in line with it,
+# close sends home (koan_pinned_tabs.h). The header alone is what upstream's
+# hooks include (ChromeBrowserMainParts, chrome::CloseTab, the profile's
+# RegisterProfilePrefs, the tab menu), so their targets need no Koan
+# dependencies; the definitions link through
+# //chrome/browser/ui/webui_browser:impl.
 source_set("pinned_tabs_hooks") {
   sources = [ "koan_pinned_tabs.h" ]
+  public_deps = [ "//base" ]
 }
 
 source_set("pinned_tabs") {
@@ -85,11 +88,15 @@ source_set("pinned_tabs") {
     "//chrome/browser/resource_coordinator",
     "//chrome/browser/resource_coordinator:mojo_bindings",
     "//chrome/browser/sessions",
+    "//chrome/browser/ui:browser_tabrestore",
+    "//chrome/browser/ui:tab_ui_helper",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/tabs:tab_strip",
+    "//components/prefs",
     "//components/sessions",
     "//components/tabs:public",
     "//content/public/browser",
+    "//services/network/public/cpp",
     "//ui/base",
     "//url",
   ]
@@ -175,6 +182,7 @@ source_set("menus") {
     "koan_menus.h",
   ]
   deps = [
+    ":pinned_tabs_hooks",
     "//chrome/app:command_ids",
     "//chrome/browser/ui/tabs:tab_strip",
     "//ui/menus",

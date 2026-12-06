@@ -92,9 +92,10 @@ constexpr auto kCommands = base::MakeFixedFlatMap<std::string_view, int>({
     {"zoom-reset", IDC_ZOOM_NORMAL},
 });
 
-// Not a browser command: back to the active pinned tab's pinned URL
-// (koan_pinned_tabs.h).
+// Not browser commands: back to the active pinned tab's pinned URL, and the
+// active tab in or out of the tiles (koan_pinned_tabs.h).
 constexpr char kResetPinnedTab[] = "reset-pinned-tab";
+constexpr char kToggleTile[] = "toggle-essential";
 
 // Where the bookmarks panel opens a bookmark, by the names the shell uses
 // (shell/src/bookmarks/bookmarks_panel.ts).
@@ -170,6 +171,10 @@ class ShellEventsHandler
         "koanResetPinnedTab",
         base::BindRepeating(&ShellEventsHandler::HandleResetPinnedTab,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanPlacePinnedTab",
+        base::BindRepeating(&ShellEventsHandler::HandlePlacePinnedTab,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptAllowed() override {
@@ -201,7 +206,6 @@ class ShellEventsHandler
     }
   }
   void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override {
-    koan::OnTabPinnedStateChanged(tab);
     SchedulePinnedTabs();
   }
 
@@ -280,6 +284,10 @@ class ShellEventsHandler
     if (model && !watching_tabs_) {
       model->AddObserver(this);
       watching_tabs_ = true;
+      // A tile turned on or off changes no tab strip state.
+      pinned_subscription_ =
+          koan::AddPinnedTabsChangedCallback(base::BindRepeating(
+              &ShellEventsHandler::SchedulePinnedTabs, base::Unretained(this)));
     }
     pinned_tabs_ = base::Value();  // The shell is new: send in full.
     SendPinnedTabs();
@@ -290,6 +298,7 @@ class ShellEventsHandler
       browser_->GetTabStripModel()->RemoveObserver(this);
     }
     watching_tabs_ = false;
+    pinned_subscription_ = {};
   }
 
   void SchedulePinnedTabs() {
@@ -302,9 +311,9 @@ class ShellEventsHandler
                                   weak_factory_.GetWeakPtr()));
   }
 
-  // "koan-pinned-tabs" [{id, pinnedUrl, unloaded}] for the window's pinned
-  // tabs, in order. `id` is the tab's handle, the first half of its tab strip
-  // API node id.
+  // "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}] for the window's
+  // pinned tabs, in order (tiles first). `id` is the tab's handle, the first
+  // half of its tab strip API node id.
   void SendPinnedTabs() {
     pinned_tabs_scheduled_ = false;
     TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
@@ -314,12 +323,12 @@ class ShellEventsHandler
     base::ListValue tabs;
     for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
       tabs::TabInterface* tab = model->GetTabAtIndex(i);
-      koan::EnsurePinnedTab(tab);
       tabs.Append(
           base::DictValue()
               .Set("id", base::NumberToString(tab->GetHandle().raw_value()))
               .Set("pinnedUrl", koan::GetPinnedUrl(tab).spec())
-              .Set("unloaded", koan::IsTabUnloaded(tab)));
+              .Set("unloaded", koan::IsTabUnloaded(tab))
+              .Set("tile", koan::IsPinnedTile(tab)));
     }
     base::Value value(std::move(tabs));
     if (value == pinned_tabs_) {
@@ -377,6 +386,30 @@ class ShellEventsHandler
     if (tab && tab->IsPinned()) {
       koan::ResetPinnedTab(tab);
     }
+  }
+
+  // [id, tile, index]: a drop on the tiles, or a tile's drop among the pinned
+  // rows (koan::PlacePinnedTab). The core's answer is the next
+  // "koan-pinned-tabs" and the tab strip's own events; a refused drop (the
+  // tiles are full) gets one anyway, so the shell puts the row back.
+  void HandlePlacePinnedTab(const base::ListValue& args) {
+    tabs::TabInterface* tab = args.size() < 3 ? nullptr : FindTab(args[0]);
+    if (!tab || !args[1].is_bool() || !args[2].is_int()) {
+      return;
+    }
+    koan::PlacePinnedTab(browser_, tab, args[1].GetBool(), args[2].GetInt());
+    pinned_tabs_ = base::Value();
+    SchedulePinnedTabs();
+  }
+
+  // The active tab, when the URL bar's "Add to / Remove from Essentials" can
+  // act on it: a tile, or a tab that can become one.
+  tabs::TabInterface* ActiveTabForTileToggle() {
+    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
+    tabs::TabInterface* tab = model ? model->GetActiveTab() : nullptr;
+    return tab && (koan::IsPinnedTile(tab) || koan::CanBePinnedTile(tab))
+               ? tab
+               : nullptr;
   }
 
   // Search engine -------------------------------------------------------------
@@ -489,6 +522,7 @@ class ShellEventsHandler
       states.Set(name, commands_.is_enabled.Run(id));
     }
     states.Set(kResetPinnedTab, !!ActivePinnedTabAwayFromHome());
+    states.Set(kToggleTile, !!ActiveTabForTileToggle());
     ResolveJavascriptCallback(args[0], states);
   }
 
@@ -500,6 +534,15 @@ class ShellEventsHandler
     if (args[0].GetString() == kResetPinnedTab) {
       if (tabs::TabInterface* tab = ActivePinnedTabAwayFromHome()) {
         koan::ResetPinnedTab(tab);
+      }
+      return;
+    }
+    if (args[0].GetString() == kToggleTile) {
+      if (tabs::TabInterface* tab = ActiveTabForTileToggle()) {
+        // Out of the tiles, it becomes the first pinned row.
+        koan::PlacePinnedTab(
+            browser_, tab, !koan::IsPinnedTile(tab),
+            koan::IsPinnedTile(tab) ? 0 : koan::kMaxPinnedTiles);
       }
       return;
     }
@@ -563,6 +606,7 @@ class ShellEventsHandler
   // The shell's contents, while it listens. Not owned.
   raw_ptr<content::WebContents> contents_ = nullptr;
   bool watching_tabs_ = false;
+  base::CallbackListSubscription pinned_subscription_;
   bool pinned_tabs_scheduled_ = false;
   // What the shell was last sent of pinned tabs.
   base::Value pinned_tabs_;

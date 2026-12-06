@@ -5,6 +5,14 @@
 #ifndef KOAN_BROWSER_KOAN_MENUS_H_
 #define KOAN_BROWSER_KOAN_MENUS_H_
 
+#include <optional>
+
+class BrowserWindowInterface;
+
+namespace tabs {
+class TabInterface;
+}
+
 namespace ui {
 class SimpleMenuModel;
 }
@@ -16,9 +24,22 @@ namespace koan {
 // their "Show tabs horizontally" switch.
 // Note: .agents/notes/features/sidebar-tabs.md
 
-// The tab right-click menu (TabMenuModel), once built. It also loses "Add tab
-// to reading list": Koan has no reading list surface.
-void AdjustTabMenu(ui::SimpleMenuModel& menu);
+// The tab right-click menu (TabMenuModel) for `tab`, once built. It also
+// loses "Add tab to reading list": Koan has no reading list surface. It gains
+// "Add to Essentials" / "Remove from Essentials" before Pin (pinned tiles,
+// koan_pinned_tabs.h; .agents/notes/features/pinned-tabs.md).
+void AdjustTabMenu(ui::SimpleMenuModel& menu, tabs::TabInterface* tab);
+
+// Whether Koan's own item `command_id` of the tab menu is enabled for `tab`;
+// nullopt when `command_id` isn't Koan's (the menu asks upstream then).
+std::optional<bool> IsTabMenuCommandEnabled(tabs::TabInterface* tab,
+                                            int command_id);
+
+// Runs Koan's own item `command_id` of the tab menu on `tab` in `browser`.
+// False when `command_id` isn't Koan's (the menu runs upstream's then).
+bool ExecuteTabMenuCommand(BrowserWindowInterface* browser,
+                           tabs::TabInterface* tab,
+                           int command_id);
 
 // The app menu (AppMenuModel), once built: the switch is in "More tools".
 void AdjustAppMenu(ui::SimpleMenuModel& menu);
