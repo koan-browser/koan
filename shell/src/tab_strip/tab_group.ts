@@ -52,6 +52,9 @@ export class TabGroupElement extends CrLitElement {
       collapsed: {type: Boolean, reflect: true},
       // An agent drives a tab in the group.
       agent: {type: Boolean, reflect: true},
+      // The header is the tab list's one Tab stop (roving tabindex,
+      // tab_strip.ts).
+      focusable: {type: Boolean},
     };
   }
 
@@ -64,6 +67,11 @@ export class TabGroupElement extends CrLitElement {
   accessor tabCount: number = 0;
   accessor collapsed: boolean = false;
   accessor agent: boolean = false;
+  accessor focusable: boolean = false;
+
+  override focus(options?: FocusOptions) {
+    this.shadowRoot.querySelector<HTMLElement>('#header')?.focus(options);
+  }
 
   // A click on the header collapses or expands the group.
   protected onClick_() {

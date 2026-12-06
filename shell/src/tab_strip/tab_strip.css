@@ -7,9 +7,14 @@
  * #scheme=relative
  * #css_wrapper_metadata_end */
 
+/* The strip scrolls itself, so it knows which rows are on screen. */
 :host {
   display: block;
   width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
 /* A vertical list of tab rows (Zen/Arc) under a grid of tiles: one grid,
@@ -19,6 +24,7 @@
  * stays a window-drag area; rows and buttons opt out. */
 #tabstrip {
   -webkit-app-region: drag;
+  position: relative;
   display: grid;
   grid-template-columns: repeat(var(--tile-columns, 1), minmax(0, 1fr));
   align-items: stretch;
@@ -45,6 +51,7 @@
 }
 
 #newTabButton,
+.spacer,
 .divider,
 webui-browser-tab,
 webui-browser-tab-group {

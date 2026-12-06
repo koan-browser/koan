@@ -9,6 +9,7 @@ import type {TabGroupElement} from './tab_group.js';
 export function getHtml(this: TabGroupElement) {
   return html`<!--_html_template_start_-->
 <button id="header" @click="${this.onClick_}"
+    tabindex="${this.focusable ? 0 : -1}"
     aria-expanded="${!this.groupData.isCollapsed}">
   <cr-icon id="chevron" icon="cr:chevron-right"></cr-icon>
   <span id="dot"></span>

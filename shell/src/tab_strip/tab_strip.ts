@@ -70,6 +70,22 @@ const TILE_GAP = 4;
 const TILE_MIN_WIDTH = 48;
 const TILE_MIN_SHARE = 0.237;
 
+// The grid's row gap (tab_strip.css, #tabstrip).
+const ROW_GAP = 2;
+
+// Scrolling draws rows in steps of this many.
+const SCROLL_STEP_ROWS = 3;
+
+// Rows of the list that aren't drawn stand in as one block of their height,
+// so the list scrolls and its scrollbar sizes as if they were there.
+export interface SpacerRow {
+  type: 'spacer';
+  id: string;
+  height: number;
+}
+
+export type DrawnRow = Row|SpacerRow;
+
 // A tab strip API node id is "<handle>:<type>"; Koan's core names tabs by
 // their handle.
 function tabHandle(id: string): string {
@@ -140,6 +156,10 @@ export class TabStripElement extends CrLitElement implements
         type: Number,
         state: true,
       },
+      focusRow_: {
+        type: String,
+        state: true,
+      },
     };
   }
 
@@ -185,6 +205,44 @@ export class TabStripElement extends CrLitElement implements
   private left_ = new Set<string>();
   // Each row's box before an update, for the FLIP animation.
   private firstRects_ = new Map<string, DOMRect>();
+  // Rows that just appeared in the list (a new tab, a group opened): they
+  // slide in. A row that only scrolls into view doesn't.
+  private entering_ = new Set<string>();
+  private enteringTimer_ = 0;
+
+  // The list is virtual (shell/AGENTS.md, "Work follows what changed"): the
+  // pinned section is always drawn; of the rest, only the rows within half
+  // a screen of the viewport, plus the active, focused and dragged rows, are
+  // in the DOM. Row heights are fixed per kind, so each row's place comes
+  // from the list, not from layout.
+  // Index in items_ of the first row below the pinned divider.
+  private listStart_ = 0;
+  // Top of each row from listStart_ on, from the first one's; one more entry
+  // for the end of the list.
+  private offsets_ = new Float64Array(1);
+  // Where the first row below the pinned divider sits in the scrolled
+  // content, measured after each render.
+  private listTop_ = 0;
+  private scrollTop_ = 0;
+  private viewport_ = 0;
+  private rowHeight_ = 32;
+  private groupHeight_ = 36;
+  // The unpinned rows drawn: [start, end) in items_.
+  private range_ = {start: 0, end: 0};
+  // Each row's index in items_, and each tab's place among the tabs (for
+  // aria-posinset).
+  private index_ = new Map<string, number>();
+  private ordinal_ = new Map<string, number>();
+  private tabCount_ = 0;
+  private tileCount_ = 0;
+  private pinnedCount_ = 0;
+  // A row to bring into view on the next render, and where to scroll for it.
+  private reveal_ = '';
+  private scrollTarget_: {top: number, smooth: boolean}|null = null;
+  // The row holding the keyboard focus (roving tabindex), and whether to
+  // move focus to it once it is drawn.
+  protected accessor focusRow_ = '';
+  private focusPending_ = false;
 
   constructor() {
     super();
@@ -204,7 +262,23 @@ export class TabStripElement extends CrLitElement implements
     this.agentListener_ = addWebUiListener(
         'koan-agent-tabs',
         (ids: AgentTabIds) => this.agentTabs_ = new Set(ids));
+    this.addEventListener('scroll', this.onScroll_, {passive: true});
   }
+
+  // Scrolling redraws when the rows to draw move by a few: each redraw then
+  // builds a few rows, not a screenful in one frame.
+  private onScroll_ = () => {
+    this.scrollTop_ = this.scrollTop;
+    const want = this.rangeAt_(this.scrollTop_);
+    const {start, end} = this.range_;
+    if (Math.abs(want.start - start) >= SCROLL_STEP_ROWS ||
+        Math.abs(want.end - end) >= SCROLL_STEP_ROWS ||
+        (want.start === this.listStart_ && start !== want.start) ||
+        (want.end === this.offsets_.length - 1 + this.listStart_ &&
+         end !== want.end)) {
+      this.requestUpdate();
+    }
+  };
 
   private async loadTabStripModel_(observation: TabStripObservation) {
     const tabSnapshot = await this.tabStripService_.getTabs();
@@ -244,6 +318,7 @@ export class TabStripElement extends CrLitElement implements
       removeWebUiListener(this.agentListener_);
       this.agentListener_ = null;
     }
+    this.removeEventListener('scroll', this.onScroll_);
     if (this.resizeObserver_) {
       this.resizeObserver_.disconnect();
       this.resizeObserver_ = null;
@@ -274,7 +349,7 @@ export class TabStripElement extends CrLitElement implements
   }
 
   override update(changedProperties: PropertyValues<this>) {
-    // First: where every row is now, before the DOM changes.
+    // First: where every drawn row is now, before the DOM changes.
     if (changedProperties.has('items_' as keyof TabStripElement)) {
       this.firstRects_.clear();
       for (const el of this.shadowRoot.querySelectorAll<HTMLElement>('[data-row]')) {
@@ -289,7 +364,30 @@ export class TabStripElement extends CrLitElement implements
     super.willUpdate(changedProperties);
 
     if (changedProperties.has('activeTab_' as keyof TabStripElement)) {
-      this.syncTabActiveStates_();
+      const previous =
+          changedProperties.get('activeTab_' as keyof TabStripElement) as
+          string | undefined;
+      this.syncActiveRows_(previous ?? '');
+      this.reveal_ = this.activeTab_;
+    }
+    // Which rows to draw: those near the viewport, or near where it is
+    // about to scroll to bring a row into view (the active tab, the focused
+    // one), so the row is there in the frame the scroll lands.
+    this.scrollTarget_ = null;
+    if (this.reveal_ && this.viewport_) {
+      this.scrollTarget_ = this.scrollFor_(this.reveal_);
+      this.reveal_ = '';
+    }
+    // A glide passes over the rows between; a jump doesn't.
+    const there = this.scrollTarget_ && this.rangeAt_(this.scrollTarget_.top);
+    this.range_ = there && !this.scrollTarget_!.smooth ?
+        there :
+        this.rangeAt_(this.scrollTop_);
+    if (there) {
+      this.range_ = {
+        start: Math.min(this.range_.start, there.start),
+        end: Math.max(this.range_.end, there.end),
+      };
     }
   }
 
@@ -300,9 +398,29 @@ export class TabStripElement extends CrLitElement implements
 
   // Last, Invert, Play: rows and tiles that moved slide from where they
   // were, and one that turned from a row into a tile (or back) grows or
-  // shrinks from its old box, on the compositor (transform only).
+  // shrinks from its old box, on the compositor (transform only). Only
+  // drawn rows take part; a row that comes into view by scrolling has no
+  // "before" and doesn't move.
   override updated(changedProperties: PropertyValues<this>) {
     super.updated(changedProperties);
+    this.measureList_();
+    this.playMoves_();
+    if (this.scrollTarget_) {
+      const {top, smooth} = this.scrollTarget_;
+      this.scrollTarget_ = null;
+      this.scrollTo({
+        top,
+        behavior: smooth && this.motionDuration_() ? 'smooth' : 'instant',
+      });
+      this.scrollTop_ = this.scrollTop;
+    }
+    if (this.focusPending_) {
+      this.focusPending_ = false;
+      this.getRowElementForDrag(this.focusRow_)?.focus({preventScroll: true});
+    }
+  }
+
+  private playMoves_() {
     if (this.firstRects_.size === 0) {
       return;
     }
@@ -346,6 +464,324 @@ export class TabStripElement extends CrLitElement implements
     this.firstRects_.clear();
   }
 
+  // Virtual list -------------------------------------------------------------
+
+  // Where the list below the pinned divider starts, and the height of a row
+  // and a group header, from the drawn DOM. Changes only with the pinned
+  // section or the theme's sizes; then the rows are placed again.
+  private measureList_() {
+    const divider = this.shadowRoot.querySelector<HTMLElement>('#pinnedDivider');
+    // The first row (or spacer) after the divider; the New Tab button when
+    // the list is empty, which starts where the first row would. offsetTop
+    // ignores the rows' FLIP transforms.
+    const first = divider?.nextElementSibling as HTMLElement | null;
+    const listTop = first?.offsetTop ?? 0;
+    const row = this.shadowRoot.querySelector<HTMLElement>(
+        'webui-browser-tab:not([tile])');
+    const group = this.shadowRoot.querySelector<HTMLElement>(
+        'webui-browser-tab-group');
+    const rowHeight = row?.offsetHeight || this.rowHeight_;
+    const groupHeight = group?.offsetHeight || this.groupHeight_;
+    if (listTop === this.listTop_ && rowHeight === this.rowHeight_ &&
+        groupHeight === this.groupHeight_) {
+      return;
+    }
+    this.listTop_ = listTop;
+    if (rowHeight !== this.rowHeight_ || groupHeight !== this.groupHeight_) {
+      this.rowHeight_ = rowHeight;
+      this.groupHeight_ = groupHeight;
+      this.indexItems_(this.items_);
+    }
+    this.requestUpdate();
+  }
+
+  // The index of the row at `y` (from the list's top), clamped to the list.
+  private rowAt_(y: number): number {
+    const offsets = this.offsets_;
+    let lo = 0;
+    let hi = offsets.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (offsets[mid]! <= y) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return Math.max(0, lo);
+  }
+
+  // The rows to draw with the list scrolled to `scrollTop`: half a screen
+  // above the viewport, the viewport and half a screen below.
+  private rangeAt_(scrollTop: number): {start: number, end: number} {
+    const count = this.offsets_.length - 1;
+    if (count <= 0) {
+      return {start: this.listStart_, end: this.listStart_};
+    }
+    const view = this.viewport_ || window.innerHeight;
+    const top = scrollTop - this.listTop_;
+    return {
+      start: this.listStart_ + this.rowAt_(top - view / 2),
+      end: this.listStart_ +
+          Math.min(count, this.rowAt_(top + view + view / 2) + 1),
+    };
+  }
+
+  // Where to scroll so row `id` is in full view, or null when it already is.
+  // Near (within a screen) it glides there; further it jumps.
+  private scrollFor_(id: string): {top: number, smooth: boolean}|null {
+    const i = this.index_.get(id);
+    if (i === undefined) {
+      return null;
+    }
+    let top: number;
+    let height: number;
+    if (i >= this.listStart_) {
+      const k = i - this.listStart_;
+      top = this.listTop_ + this.offsets_[k]!;
+      height = this.offsets_[k + 1]! - this.offsets_[k]! - ROW_GAP;
+    } else {
+      // The pinned section is always drawn and short.
+      const el = this.getRowElementForDrag(id);
+      if (!el) {
+        return null;
+      }
+      top = el.offsetTop;
+      height = el.offsetHeight;
+    }
+    const view = this.viewport_;
+    const now = this.scrollTop_;
+    // Some room around it, so the row isn't flush with the edge.
+    const margin = this.rowHeight_ / 2;
+    let target: number;
+    if (top < now) {
+      target = top - margin;
+    } else if (top + height > now + view) {
+      target = top + height - view + margin;
+    } else {
+      return null;
+    }
+    target = Math.max(0, Math.round(target));
+    return {top: target, smooth: Math.abs(target - now) < view};
+  }
+
+  // What the template draws: the pinned section, then the rows in range and
+  // the active, focused and dragged rows, with a spacer for each run of rows
+  // not drawn.
+  protected drawnRows_(): DrawnRow[] {
+    const items = this.items_;
+    const listStart = this.listStart_;
+    const {start, end} = this.range_;
+    const rows: DrawnRow[] = items.slice(0, listStart);
+    const extra = new Set<number>();
+    for (const id
+             of [this.activeTab_, this.focusRow_,
+                 this.dragDelegate_.draggedTabId ?? '']) {
+      const i = this.index_.get(id);
+      if (i !== undefined && i >= listStart && (i < start || i >= end)) {
+        extra.add(i);
+      }
+    }
+    const runs: Array<[number, number]> = [[start, end]];
+    for (const i of extra) {
+      runs.push([i, i + 1]);
+    }
+    runs.sort((a, b) => a[0] - b[0]);
+    let cursor = listStart;
+    let spacers = 0;
+    const spacer = (to: number) => {
+      const height = this.offsets_[to - listStart]! -
+          this.offsets_[cursor - listStart]! - ROW_GAP;
+      rows.push({type: 'spacer', id: `spacer-${spacers++}`, height});
+    };
+    for (const [from, to] of runs) {
+      if (from >= to) {
+        continue;
+      }
+      if (from > cursor) {
+        spacer(from);
+      }
+      for (let i = from; i < to; ++i) {
+        rows.push(items[i]!);
+      }
+      cursor = to;
+    }
+    if (cursor < items.length) {
+      spacer(items.length);
+    }
+    return rows;
+  }
+
+  // Indexes `items` (each row's place, each tab's number, the counts the
+  // template needs, the rows' tops), and makes the active tab's row the
+  // only active one, so a pending selection shows whatever the core sent.
+  private indexItems_(items: Row[]) {
+    this.index_.clear();
+    this.ordinal_.clear();
+    let listStart = items.length;
+    let tabs = 0;
+    let tiles = 0;
+    let pinned = 0;
+    for (let i = 0; i < items.length; ++i) {
+      const row = items[i]!;
+      this.index_.set(row.id, i);
+      if (row.id === DIVIDER_ID) {
+        listStart = i + 1;
+      }
+      if (row.type !== 'tab') {
+        continue;
+      }
+      this.ordinal_.set(row.id, ++tabs);
+      tiles += row.tile ? 1 : 0;
+      pinned += row.pinned ? 1 : 0;
+      const active = row.id === this.activeTab_;
+      if (row.tabData.isActive !== active) {
+        items[i] = {...row, tabData: {...row.tabData, isActive: active}};
+      }
+    }
+    this.listStart_ = listStart;
+    this.tabCount_ = tabs;
+    this.tileCount_ = tiles;
+    this.pinnedCount_ = pinned;
+    const count = items.length - listStart;
+    const offsets = new Float64Array(count + 1);
+    for (let k = 0; k < count; ++k) {
+      const row = items[listStart + k]!;
+      offsets[k + 1] = offsets[k]! +
+          (row.type === 'group' ? this.groupHeight_ : this.rowHeight_) +
+          ROW_GAP;
+    }
+    this.offsets_ = offsets;
+  }
+
+  // The rows of the tab that was active and the one that is now, redrawn
+  // alone.
+  private syncActiveRows_(previous: string) {
+    let items: Row[]|null = null;
+    for (const id of [previous, this.activeTab_]) {
+      const i = this.index_.get(id);
+      const row = i === undefined ? undefined : this.items_[i];
+      const active = id === this.activeTab_;
+      if (row?.type !== 'tab' || row.tabData.isActive === active) {
+        continue;
+      }
+      items ??= [...this.items_];
+      items[i!] = {...row, tabData: {...row.tabData, isActive: active}};
+    }
+    if (items) {
+      this.items_ = items;
+    }
+  }
+
+  // Keyboard (roving tabindex): the list is one stop, on the focused row or
+  // else the active tab; arrows, Home and End move along it, Enter or Space
+  // selects, Delete closes. A group header is a button: Enter or Space
+  // folds it.
+  protected tabIndexFor_(id: string): number {
+    return (this.focusRow_ || this.activeTab_) === id ? 0 : -1;
+  }
+
+  protected tabNumber_(id: string): number {
+    return this.ordinal_.get(id) ?? 0;
+  }
+
+  protected tabTotal_(): number {
+    return this.tabCount_;
+  }
+
+  private rowIdIn_(e: Event): string {
+    for (const el of e.composedPath()) {
+      if (el instanceof HTMLElement && el.dataset['row'] &&
+          el.parentElement === this.$.tabstrip) {
+        return el.dataset['row'];
+      }
+    }
+    return '';
+  }
+
+  protected onTabstripFocusin_(e: FocusEvent) {
+    const id = this.rowIdIn_(e);
+    if (id) {
+      this.focusRow_ = id;
+    }
+  }
+
+  protected onTabstripFocusout_(e: FocusEvent) {
+    // A key moved the focus far: the row it left is no longer drawn.
+    if (this.focusPending_) {
+      return;
+    }
+    const to = e.relatedTarget;
+    if (!(to instanceof Node) || !this.shadowRoot.contains(to)) {
+      this.focusRow_ = '';
+    }
+  }
+
+  // The next row a key can land on from index `from`, going `step`.
+  private focusableFrom_(from: number, step: number): string {
+    for (let i = from + step; i >= 0 && i < this.items_.length; i += step) {
+      const row = this.items_[i]!;
+      if ((row.type === 'tab' || row.type === 'group') &&
+          !this.leaving_.has(row.id)) {
+        return row.id;
+      }
+    }
+    return '';
+  }
+
+  protected onTabstripKeydown_(e: KeyboardEvent) {
+    if (e.altKey || e.ctrlKey || e.metaKey) {
+      return;
+    }
+    const id = this.rowIdIn_(e);
+    const i = this.index_.get(id);
+    if (i === undefined) {
+      return;
+    }
+    const row = this.items_[i]!;
+    let next = '';
+    switch (e.key) {
+      case 'ArrowDown':
+        next = this.focusableFrom_(i, 1);
+        break;
+      case 'ArrowUp':
+        next = this.focusableFrom_(i, -1);
+        break;
+      case 'Home':
+        next = this.focusableFrom_(-1, 1);
+        break;
+      case 'End':
+        next = this.focusableFrom_(this.items_.length, -1);
+        break;
+      case 'Enter':
+      case ' ':
+        if (row.type !== 'tab') {
+          return;  // The group header's own button.
+        }
+        e.preventDefault();
+        this.activateTab(id);
+        return;
+      case 'Delete':
+        if (row.type !== 'tab') {
+          return;
+        }
+        e.preventDefault();
+        // Focus stays in the list, on the row that takes its place.
+        next = this.focusableFrom_(i, 1) || this.focusableFrom_(i, -1);
+        this.closeTab_(id);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    if (next) {
+      this.focusRow_ = next;
+      this.reveal_ = next;
+      this.focusPending_ = true;
+      this.requestUpdate();
+    }
+  }
+
   private async registerDropTarget_() {
     this.dropTargetReceiver_ = new DropTargetReceiver(this);
     const pendingRemote = this.dropTargetReceiver_.$.associateAndPassRemote();
@@ -361,6 +797,10 @@ export class TabStripElement extends CrLitElement implements
 
   private setupResizeObserver_() {
     this.resizeObserver_ = new ResizeObserver(() => {
+      if (this.clientHeight !== this.viewport_) {
+        this.viewport_ = this.clientHeight;
+        this.requestUpdate();
+      }
       if (!this.dropTargetRegistration_) {
         return;
       }
@@ -383,29 +823,6 @@ export class TabStripElement extends CrLitElement implements
     });
     this.resizeObserver_.observe(this);
     this.resizeObserver_.observe(this.$.tabstrip);
-  }
-
-  private syncTabActiveStates_() {
-    let hasChanges = false;
-    const updatedItems = [...this.items_];
-    for (let i = 0; i < updatedItems.length; ++i) {
-      const item = updatedItems[i]!;
-      const shouldBeActive = item.id === this.activeTab_;
-
-      if (item.type !== 'tab' || item.tabData.isActive === shouldBeActive) {
-        continue;
-      }
-
-      updatedItems[i] = {
-        ...item,
-        tabData: {...item.tabData, isActive: shouldBeActive},
-      };
-      hasChanges = true;
-    }
-
-    if (hasChanges) {
-      this.setItems_(updatedItems);
-    }
   }
 
   /* TODO(webium): get this working.
@@ -461,7 +878,10 @@ export class TabStripElement extends CrLitElement implements
   // A pinned tab isn't closed: the core sends it back to its pinned URL and
   // unloads it (koan_pinned_tabs.h). It dims at once; the core confirms.
   protected onTabCloseClick(e: CustomEvent<{id: string}>) {
-    const id = e.detail.id;
+    this.closeTab_(e.detail.id);
+  }
+
+  private closeTab_(id: string) {
     if (!this.isPinned_(id)) {
       this.tabStripService_.closeNodes([id]);
       return;
@@ -490,7 +910,8 @@ export class TabStripElement extends CrLitElement implements
   }
 
   private isPinned_(id: string): boolean {
-    return this.items_.some(r => r.id === id && r.type === 'tab' && r.pinned);
+    const row = this.items_[this.index_.get(id) ?? -1];
+    return row?.type === 'tab' && row.pinned;
   }
 
   // An agent drives this tab (the core says which).
@@ -527,11 +948,11 @@ export class TabStripElement extends CrLitElement implements
   }
 
   protected hasPinned_(): boolean {
-    return this.items_.some(r => r.type === 'tab' && r.pinned);
+    return this.pinnedCount_ > 0;
   }
 
   protected hasTiles_(): boolean {
-    return this.items_.some(r => r.type === 'tab' && r.tile);
+    return this.tileCount_ > 0;
   }
 
   private isTile_(id: string): boolean {
@@ -542,7 +963,7 @@ export class TabStripElement extends CrLitElement implements
 
   // As many columns as fit (Zen's rule), never more than there are tiles.
   protected tileColumns_(): number {
-    const tiles = this.items_.filter(r => r.type === 'tab' && r.tile).length;
+    const tiles = this.tileCount_;
     const width = this.stripWidth_;
     const fit = Math.floor(
         (width + TILE_GAP) /
@@ -604,7 +1025,20 @@ export class TabStripElement extends CrLitElement implements
     const updated = !!old;
     const tab: Tab = old && mask ? mergeMasked(old, change, mask) : change;
     this.tree_?.updateTab(tab);
-    this.refresh_();
+    // A tab's own change (title, icon, loading) redraws its row alone. Only
+    // a change of which tab is active can show or hide a row: a collapsed
+    // group shows its active tab.
+    const i = this.index_.get(tab.id);
+    const row = i === undefined ? undefined : this.items_[i];
+    const activeChanged = !!old && old.isActive !== tab.isActive;
+    if (row?.type === 'tab' && !(activeChanged && row.groupId)) {
+      const items = [...this.items_];
+      const isActive = tab.id === this.activeTab_;
+      items[i!] = {...row, tabData: {...tab, isActive}};
+      this.items_ = items;
+    } else if (row || activeChanged) {
+      this.refresh_();
+    }
 
     if (updated) {
       if (tab.isActive) {
@@ -671,7 +1105,28 @@ export class TabStripElement extends CrLitElement implements
         rows.splice(Math.min(index, rows.length), 0, row);
       }
     }
+    // Rows new to the list slide in (not those of the first snapshot).
+    if (duration > 0 && this.items_.length) {
+      let entered = false;
+      for (const row of rows) {
+        if (!this.index_.has(row.id) && row.type !== 'divider') {
+          this.entering_.add(row.id);
+          entered = true;
+        }
+      }
+      if (entered) {
+        clearTimeout(this.enteringTimer_);
+        this.enteringTimer_ = setTimeout(() => {
+          this.entering_.clear();
+          this.requestUpdate();
+        }, 2 * duration);
+      }
+    }
     this.setItems_(rows);
+  }
+
+  protected isEntering_(id: string): boolean {
+    return this.entering_.has(id);
   }
 
   protected isLeaving_(id: string): boolean {
@@ -727,6 +1182,7 @@ export class TabStripElement extends CrLitElement implements
   }
 
   protected setItems_(items: Row[]) {
+    this.indexItems_(items);
     this.items_ = items;
   }
 

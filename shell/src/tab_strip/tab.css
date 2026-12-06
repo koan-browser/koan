@@ -25,11 +25,16 @@
   align-items: center;
   gap: 10px;
   position: relative;
+  /* The chip below stays behind the row's content. */
+  isolation: isolate;
   font-size: var(--koan-font-row);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
-      box-shadow var(--koan-dur-base) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
-  /* A new tab slides in from the left. */
+}
+
+/* A new tab slides in from the left; a row that only scrolls into view
+ * doesn't (the list draws rows as they near the viewport). */
+:host([entering]) .tab {
   animation: koan-tab-in var(--koan-dur-slow) var(--koan-ease-out) both;
 }
 
@@ -48,11 +53,37 @@
   transform: scale(0.985);
 }
 
-/* The active tab is a chip raised on the sidebar, like the page itself. */
-:host([active]) .tab {
-  color: var(--color-tab-foreground-active-frame-active);
+/* The list is one Tab stop; arrows move along it (tab_strip.ts). */
+:host(:focus) {
+  outline: none;
+}
+
+:host(:focus-visible) .tab {
+  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+  outline-offset: -2px;
+}
+
+/* The active tab is a chip raised on the sidebar, like the page itself. It
+ * fades in and out on the compositor (opacity), so a switch paints the rows
+ * once instead of every frame of a colour and shadow transition. */
+#chip {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background-color: color-mix(in srgb, var(--color-toolbar) 85%, transparent);
   box-shadow: var(--koan-raised);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([active]) #chip {
+  opacity: 1;
+}
+
+:host([active]) .tab {
+  color: var(--color-tab-foreground-active-frame-active);
 }
 
 :host([inactive-frame]) .tab {
@@ -119,24 +150,40 @@
 
 /* The close button shows on hover and on the active tab. */
 .close {
-  border: none;
+  display: flex;
   flex: none;
-  --cr-icon-button-icon-size: 14px;
-  --cr-icon-button-size: 24px;
-  --cr-icon-button-margin-end: 0px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
   border-radius: 6px;
+  background: transparent;
+  color: inherit;
   opacity: 0;
-  transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.close:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.close:active {
+  transform: scale(0.9);
+}
+
+.close svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
 }
 
 .tab:hover .close,
 :host([active]) .close {
   opacity: 1;
-}
-
-cr-icon {
-  --iron-icon-width: 16px;
-  --iron-icon-height: 16px;
 }
 
 /* A tab in a group sits under its header, marked by the group's colour. */
@@ -223,7 +270,7 @@ cr-icon {
   background-color: color-mix(in srgb, currentColor 11%, transparent);
 }
 
-:host([active][tile]) .tab {
+:host([tile]) #chip {
   background-color: var(--color-toolbar);
 }
 
@@ -281,13 +328,10 @@ cr-icon {
       background-color var(--koan-dur-fast) var(--koan-ease-out);
 }
 
-.reset[hidden] {
-  display: none;
-}
-
-.reset cr-icon {
-  --iron-icon-width: 14px;
-  --iron-icon-height: 14px;
+.reset svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
 }
 
 #faviconContainer:hover .reset,
@@ -338,9 +382,4 @@ cr-icon {
     opacity: 0;
     transform: translateX(-16px) scale(0.97);
   }
-}
-
-/* Horizontal tabs' curved bottom corners have no place in a list. */
-#bottomCorners {
-  display: none;
 }

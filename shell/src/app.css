@@ -475,9 +475,7 @@ koan-bookmarks-panel {
 }
 
 .tabstripDiv {
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
 
 koan-bookmarks-panel {
