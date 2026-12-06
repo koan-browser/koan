@@ -17,9 +17,8 @@ namespace koan {
 // SplitTabCollection in the tab tree), so session restore, extensions
 // (splitViewId) and the tab strip API see the same split; the shell draws
 // it (shell/src/content_region.ts). These are the commands Chromium has no
-// command id for. Zen's keys: Ctrl+Alt+V side by side, Ctrl+Alt+H stacked,
-// Ctrl+Alt+U unsplit (Cmd+Opt on macOS); Chromium's own "new split with a
-// tab picker" (IDC_NEW_SPLIT_TAB) keeps its key.
+// command id for; their keys are in koan_accelerators.cc. Chromium's own
+// "new split with a tab picker" (IDC_NEW_SPLIT_TAB) keeps its key.
 // Note: .agents/notes/features/split-view.md
 inline constexpr int kSplitSideBySideCommand = 61100;
 inline constexpr int kSplitStackedCommand = 61101;

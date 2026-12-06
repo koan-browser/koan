@@ -27,6 +27,11 @@ connected as the model. Cloud agents run 24/7 and hand off to the device (early 
 - **Memory:** local Markdown files the user can read and edit; optional summaries of browsing ("context
   awareness").
 - Side panel on Cmd/Ctrl+E carries the current page into a task.
+- **Keys** (`docs.aside.com/help/browser-basics`, 2026-12-06): Cmd/Ctrl+S sidebar, Cmd/Ctrl+E Ask Aside,
+  Cmd/Ctrl+Shift+E new task, Cmd/Ctrl+Shift+C copy URL, Cmd/Ctrl+Shift+\ split tab, Cmd/Ctrl+Shift+- split tab
+  "alternate", Cmd/Ctrl+Shift+T reopen tab; Ctrl+1-9 switches profile on the Mac. No unsplit or Inspect key
+  documented. Users can rebind Aside's keys; a key a website also uses runs on the second press. Koan took the split
+  keys for the Mac ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)).
 
 ## Against Koan
 

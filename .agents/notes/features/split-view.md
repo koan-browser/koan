@@ -26,9 +26,9 @@ view. It is Chromium's split tabs, drawn by the shell: Koan adds keys and the dr
 
 | Action | macOS | Linux |
 |---|---|---|
-| Split the active tab with the next one (or the other selected tab), side by side; on a split tab: side by side | ⌘⌥V | Ctrl+Alt+V |
-| Same, stacked | ⌘⌥H | Ctrl+Alt+H |
-| Unsplit | ⌘⌥U | Ctrl+Alt+U |
+| Split the active tab with the next one (or the other selected tab), side by side; on a split tab: side by side | `⇧⌘\` (Aside) | Ctrl+Alt+V |
+| Same, stacked | ⇧⌘- (Aside) | Ctrl+Alt+H |
+| Unsplit | ⌃⇧- (Arc) | Ctrl+Alt+U |
 | New split with a tab you pick (Chromium's picker page) | ⌘⌥N (Chromium's) | Alt+Shift+N (Chromium's) |
 | Resize | drag the divider; focus it (click) and use arrows, Home, End | same |
 
@@ -58,6 +58,8 @@ view. It is Chromium's split tabs, drawn by the shell: Koan adds keys and the dr
 
 - 2026-12-06: upstream's split model drawn by the shell; Zen's keys; two rows in a well, not one; Glance deferred
   ([decision](../decisions/2026-12-06-split-view-upstream-glance-deferred.md), agent decision, owner to review).
+- 2026-12-06, owner: Mac split keys are Aside's and Arc's, not Zen's ⌥⌘V/H/U, which took macOS's Hide Others and
+  Chrome's View Source ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)).
 
 ## Open questions
 

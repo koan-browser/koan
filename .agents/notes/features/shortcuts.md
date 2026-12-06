@@ -26,9 +26,10 @@ options. Koan has it so a Zen user's hands work unchanged in a Chromium browser.
 | Ctrl+S; Cmd+S | Compact mode ([compact-mode](compact-mode.md)), per window | `zen-compact-mode-toggle` | Save Page | a site that takes Ctrl+S keeps it (see below) |
 | Ctrl+Alt+Shift+S; Cmd+Opt+Shift+S | Save Page | Firefox's `key_savePage`, moved by Zen | - | |
 | Ctrl+Shift+C; Cmd+Shift+C | Copy the page's URL (`IDC_COPY_URL`); the shell shows "Copied" | `zen-copy-url` | Inspect element (Linux) | |
-| Ctrl+Shift+L; Cmd+Opt+L | Inspect element (`IDC_DEV_TOOLS_INSPECT`) | Firefox's inspector key, moved C → L by Zen | compact mode (Koan, until today) | macOS: Chrome's ⌥⌘L is Downloads in the menu bar; unbuilt |
+| Ctrl+Shift+L; Cmd+Opt+C (Chrome's) | Inspect element (`IDC_DEV_TOOLS_INSPECT`) | Firefox's inspector key, moved C → L by Zen | compact mode (Koan, until today) | macOS keeps Chrome's ⌥⌘C: ⌥⌘L is Chrome's Downloads there ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)) |
 | Ctrl+Shift+D; Cmd+Shift+D | Pin or unpin the active tab | `zen-toggle-pin-tab` | Bookmark all tabs | |
 | Ctrl+Shift+B; Cmd+Shift+B | Bookmarks panel, open or close ([bookmarks](bookmarks.md)) | none (owner's pick; Zen keeps Firefox's bookmarks toolbar key here) | Show bookmarks bar | |
+| Ctrl+Alt+V / H / U; Cmd+Shift+\\ / Cmd+Shift+- / Ctrl+Shift+- | Split side by side / stacked / unsplit ([split-view](split-view.md)) | `zen-split-view-vertical` / `-horizontal` / `-unsplit` (Ctrl+Alt; Cmd+Opt on Zen's Mac) | - | macOS: Aside's and Arc's keys, not Zen's: ⌥⌘H is Hide Others, ⌥⌘U View Source ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)) |
 | Ctrl+T | Opens the floating URL bar (`webui_browser_window.cc` hook) | Firefox's, `replace-newtab` | new tab | |
 
 Every other key is Chromium's, unchanged: Ctrl+N/W/Shift+W/Shift+T/Shift+N, Ctrl+L/K, Ctrl+Tab, Ctrl+1-9,
@@ -39,8 +40,7 @@ checks on this base: Ctrl+H/J open History/Downloads in a tab, Ctrl+Shift+N rend
 the page card's top ([window-chrome](window-chrome.md)).
 
 Zen keys with no Koan feature behind them, so not bound: Spaces (Alt+1-0, Ctrl+Alt+←/→), Close unpinned tabs
-(Ctrl+Shift+K), split view's grid and empty split (Ctrl+Alt+G, Ctrl+Shift+*; Ctrl+Alt+V/H/U are bound,
-[split-view](split-view.md)), Glance (Ctrl+O, so
+(Ctrl+Shift+K), split view's grid and empty split (Ctrl+Alt+G, Ctrl+Shift+*), Glance (Ctrl+O, so
 Chrome's Open File stays), Library (Alt+Shift+L), the compact sidebar pin (Ctrl+Alt+S), Little window (Alt+L), Copy
 URL as Markdown (Ctrl+Alt+Shift+C).
 
@@ -85,10 +85,18 @@ shell sees them, and a key a page leaves goes back to the menu bar through the M
 that made Cmd+T open a tab and, with a page focused, Cmd+S run Save Page As (Chrome's menu keys won). Koan's patch on
 `webui_browser_window_mac.mm` runs the shell's commands first in `ExecuteCommand()` (key and menu bar) and Koan's table
 first in `HandleKeyboardEvent()` (REBASE "Koan's keys on macOS"). The menu bar still shows Chrome's keys for moved
-commands, and Cmd+Opt+H/L/U take macOS's Hide Others, Chrome's hidden Downloads key and View Source: open, in
-[findings/mac-static-review-2026-12-06](../findings/mac-static-review-2026-12-06.md).
+commands: open, in [findings/mac-static-review-2026-12-06](../findings/mac-static-review-2026-12-06.md). Zen's
+Cmd+Opt+H/L/U took macOS's Hide Others, Chrome's Downloads and View Source; since 2026-12-06 the Mac uses Aside's
+split keys (⇧⌘\\, ⇧⌘-), Arc's close split (⌃⇧-) and Chrome's own Inspect (⌥⌘C), so all three go back to macOS and
+Chrome ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)).
 Ctrl+K / Ctrl+E from the page focus the URL bar since 2026-12-06 (Koan's `FocusSearch()` in the stub location bar patch). Broken: F6 from the page. CDP keys need
 `nativeVirtualKeyCode` or the core ignores them.
+
+Owner decisions:
+
+- **2026-12-06: Mac keys that clash get Aside's** ("fix. see what aside does";
+  [decision](../decisions/2026-12-06-mac-keys-after-aside.md)): split ⇧⌘\\ side by side, ⇧⌘- stacked (Aside), ⌃⇧-
+  unsplit (Arc's close split; Aside documents none), Inspect on Chrome's ⌥⌘C. Linux keys unchanged.
 
 Agent decisions, owner to review (2026-12-06):
 

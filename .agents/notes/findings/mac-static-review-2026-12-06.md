@@ -30,15 +30,16 @@ Every arg in `build/koan-mac.gn` is declared at M159. Every script, file and art
   Mac `HandleKeyboardEvent()`, so with a page focused Cmd+S ran Save Page As, Cmd+Shift+B the bookmarks bar, Cmd+Shift+D
   Bookmark All Tabs, Cmd+Shift+C Inspect, Cmd+Opt+U View Source. New patch `webui_browser_window_mac.mm`: Koan's table
   first in `HandleKeyboardEvent()`, the shell's commands first in `ExecuteCommand()` (REBASE "Koan's keys on macOS").
-- **Shell label:** View page source showed ⌥⌘U on the Mac, which is Koan's Unsplit there; now no Mac key
-  (`shell/src/omnibox_commands.ts`).
+- **Shell label:** View page source showed ⌥⌘U on the Mac, which was Koan's Unsplit there; removed, then restored
+  when unsplit moved off ⌥⌘U (item 3).
 - **Importer:** a Mac test for the browser table (`DetectsMacBrowsers`); checked on Linux by forcing the Mac branch.
 
 ## Check on the first Mac build
 
 1. **Keys** (`src/browser/koan_accelerators.cc`, the new patch): Cmd+T from page and URL bar, File > New Tab, Cmd+S,
-   Cmd+Shift+B/D/C, Cmd+Opt+V/H/U, Cmd+Opt+L, Cmd+Opt+Shift+S, each with a page focused and with the shell focused; a
-   page that `preventDefault()`s Cmd+S keeps it; Esc on a loading page stops it once, not twice.
+   Cmd+Shift+B/D/C, Cmd+Shift+\\ and Cmd+Shift+- (split), Ctrl+Shift+- (unsplit), Cmd+Opt+C
+   (Inspect), Cmd+Opt+H/L/U back to macOS and Chrome, Cmd+Opt+Shift+S, each with a page focused and with the shell
+   focused; a page that `preventDefault()`s Cmd+S keeps it; Esc on a loading page stops it once, not twice.
 2. **Menu bar shows Chrome's keys** for commands Koan moved: Save Page As ⌘S, Bookmark All Tabs ⇧⌘D, Always Show
    Bookmarks Bar ⇧⌘B, View Source ⌥⌘U, Collapse Tabs ⇧⌘L (`accelerators_cocoa.mm`, `main_menu_builder.mm`). Keys
    work (Koan's run first) but the labels lie. Fixing it needs a patch on the Cocoa key table or the menu builder;
@@ -46,7 +47,8 @@ Every arg in `build/koan-mac.gn` is declared at M159. Every script, file and art
    vertical switch is undone by `KeepTabsVertical()`, `koan_shell_events.cc:804`).
 3. **Owner decision: Zen's keys against macOS's.** Cmd+Opt+H (split stacked, `koan_accelerators.cc:57`) takes macOS's
    "Hide Others"; Cmd+Opt+L (Inspect, `koan_accelerators.cc:45`) takes Chrome's hidden Downloads key; Cmd+Opt+U
-   (unsplit) takes View Source. Keep Zen's keys or give the Mac others.
+   (unsplit) takes View Source. **Fixed 2026-12-06** (owner: "see what aside does"): `⇧⌘\` / ⇧⌘- / ⌃⇧- for split and
+   unsplit, Chrome's ⌥⌘C for Inspect ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)).
 4. **Traffic lights** (`webui_browser_window_mac.mm`: transparent 40 px title bar, full-size content view): the
    sidebar header pads left by `getTabStripInset()` (76/82 px; `shell/src/app.html.ts:15`). In compact mode
    (`shell/src/app.css:592`) the sidebar slides away and the lights sit over the page card, and the 16 px left hot

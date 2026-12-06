@@ -39,11 +39,10 @@ constexpr AcceleratorMapping kKoanKeys[] = {
     // Copy the page's URL (Chrome: Inspect element, which moves to Zen's
     // inspector key below).
     {ui::VKEY_C, kAccel | ui::EF_SHIFT_DOWN, IDC_COPY_URL},
-// DevTools' element picker: Zen moves Firefox's inspector key from C to
-// L (devtools key-shortcuts-ftl.patch).
-#if BUILDFLAG(IS_MAC)
-    {ui::VKEY_L, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN, IDC_DEV_TOOLS_INSPECT},
-#else
+#if !BUILDFLAG(IS_MAC)
+    // DevTools' element picker: Zen moves Firefox's inspector key from C to
+    // L (devtools key-shortcuts-ftl.patch). macOS keeps Chrome's Cmd+Opt+C
+    // (its menu key): Cmd+Opt+L is Chrome's Downloads there.
     {ui::VKEY_L, ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN,
      IDC_DEV_TOOLS_INSPECT},
 #endif
@@ -52,10 +51,23 @@ constexpr AcceleratorMapping kKoanKeys[] = {
     // The sidebar's bookmarks panel (owner's pick; Chrome: the bookmarks
     // bar, which Koan doesn't have). The shell answers it.
     {ui::VKEY_B, kAccel | ui::EF_SHIFT_DOWN, IDC_SHOW_BOOKMARK_SIDE_PANEL},
-    // Split view (koan_split_view.h): side by side, stacked, unsplit.
-    {ui::VKEY_V, kAccel | ui::EF_ALT_DOWN, kSplitSideBySideCommand},
-    {ui::VKEY_H, kAccel | ui::EF_ALT_DOWN, kSplitStackedCommand},
-    {ui::VKEY_U, kAccel | ui::EF_ALT_DOWN, kUnsplitCommand},
+// Split view (koan_split_view.h): side by side, stacked, unsplit.
+#if BUILDFLAG(IS_MAC)
+    // Zen's Cmd+Opt+H/U are macOS's Hide Others and Chrome's View Source:
+    // Aside's split keys (Cmd+Shift+\, Cmd+Shift+-) and Arc's close split
+    // (Ctrl+Shift+-) instead.
+    {ui::VKEY_OEM_5, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
+     kSplitSideBySideCommand},
+    {ui::VKEY_OEM_MINUS, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
+     kSplitStackedCommand},
+    {ui::VKEY_OEM_MINUS, ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN,
+     kUnsplitCommand},
+#else
+    {ui::VKEY_V, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN,
+     kSplitSideBySideCommand},
+    {ui::VKEY_H, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN, kSplitStackedCommand},
+    {ui::VKEY_U, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN, kUnsplitCommand},
+#endif
 };
 
 // Commands whose upstream keys Koan drops, so each has only Zen's key.
@@ -63,7 +75,9 @@ constexpr int kMovedCommands[] = {
     IDC_TOGGLE_VERTICAL_TABS_COLLAPSE,
     IDC_SAVE_PAGE,
     IDC_SHOW_BOOKMARK_SIDE_PANEL,
+#if !BUILDFLAG(IS_MAC)
     IDC_DEV_TOOLS_INSPECT,
+#endif
 };
 
 bool SameKey(const AcceleratorMapping& a, const AcceleratorMapping& b) {

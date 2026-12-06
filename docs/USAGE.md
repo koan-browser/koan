@@ -25,7 +25,7 @@ flatpak run dev.koan.Koan
 ## Installing the macOS build
 
 Not yet. The Mac build of the new base hasn't been built or tried on a Mac. Where this page
-says Ctrl, the Mac build will use Cmd.
+says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts table gives a Mac key of their own.
 
 ## Layout
 
@@ -51,7 +51,8 @@ says Ctrl, the Mac build will use Cmd.
 - **Bookmarks panel** (Ctrl+Shift+B, or the footer's bookmark button) replaces the tab list with your bookmarks as
   one list, with folders and search. Ctrl+D bookmarks the page and opens a small editor under the star. Esc goes
   back to the tabs. Chrome's bookmark manager (`chrome://bookmarks`) handles big reorganisations.
-- **Split view**: two tabs side by side (Ctrl+Alt+V) or stacked (Ctrl+Alt+H) in one card; Ctrl+Alt+U unsplits.
+- **Split view**: two tabs side by side (Ctrl+Alt+V; macOS `⇧⌘\`) or stacked (Ctrl+Alt+H; macOS ⇧⌘-) in one card;
+  Ctrl+Alt+U (macOS ⌃⇧-) unsplits.
   Drag the divider to resize, double click it to reset. Splits come back after a restart.
 - **Downloads button** in the footer shows up when there's a download from the last 24 hours, with a progress ring
   while anything downloads. Click it for the list (pause, resume, open, show in folder). Ctrl+J opens all downloads.
@@ -66,26 +67,26 @@ says Ctrl, the Mac build will use Cmd.
 Koan uses Zen's keys where it has the feature, and Chrome's everywhere else. A page that handles a key itself
 (Ctrl+S in a document editor, say) keeps it; Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Tab and quitting always go to the browser.
 
-| Key (Linux) | Does |
-|---|---|
-| Ctrl+S | Compact mode on or off |
-| Ctrl+Alt+Shift+S | Save page |
-| Ctrl+Shift+C | Copy the page's address |
-| Ctrl+Shift+L | Inspect element (DevTools) |
-| Ctrl+Shift+D | Pin or unpin the tab |
-| Ctrl+Shift+B | Bookmarks panel |
-| Ctrl+Alt+V / Ctrl+Alt+H / Ctrl+Alt+U | Split side by side / stacked / unsplit |
-| Ctrl+T | URL bar for a new tab |
-| Ctrl+L | URL bar (Alt+D too) |
-| Ctrl+D | Bookmark this page |
-| Ctrl+W, Ctrl+Shift+T | Close tab, reopen closed tab |
-| Ctrl+N, Ctrl+Shift+N | New window, new Incognito window |
-| Ctrl+Tab, Ctrl+1-8, Ctrl+9 | Next tab, tab by position (Essentials count first), last tab |
-| Ctrl+F, Ctrl+P, Ctrl+R | Find, print, reload |
-| Ctrl+H, Ctrl+J | History, downloads |
-| Ctrl+Shift+Delete | Clear browsing data |
-| F11, F12 | Full screen, DevTools |
-| Ctrl+Q | Quit |
+| Key (Linux) | macOS | Does |
+|---|---|---|
+| Ctrl+S | ⌘S | Compact mode on or off |
+| Ctrl+Alt+Shift+S | ⌥⇧⌘S | Save page |
+| Ctrl+Shift+C | ⇧⌘C | Copy the page's address |
+| Ctrl+Shift+L | ⌥⌘C | Inspect element (DevTools) |
+| Ctrl+Shift+D | ⇧⌘D | Pin or unpin the tab |
+| Ctrl+Shift+B | ⇧⌘B | Bookmarks panel |
+| Ctrl+Alt+V / Ctrl+Alt+H / Ctrl+Alt+U | `⇧⌘\` / ⇧⌘- / ⌃⇧- | Split side by side / stacked / unsplit |
+| Ctrl+T | ⌘T | URL bar for a new tab |
+| Ctrl+L | ⌘L | URL bar (Alt+D too) |
+| Ctrl+D | ⌘D | Bookmark this page |
+| Ctrl+W, Ctrl+Shift+T | ⌘W, ⇧⌘T | Close tab, reopen closed tab |
+| Ctrl+N, Ctrl+Shift+N | ⌘N, ⇧⌘N | New window, new Incognito window |
+| Ctrl+Tab, Ctrl+1-8, Ctrl+9 | ⌃Tab, ⌘1-8, ⌘9 | Next tab, tab by position (Essentials count first), last tab |
+| Ctrl+F, Ctrl+P, Ctrl+R | ⌘F, ⌘P, ⌘R | Find, print, reload |
+| Ctrl+H, Ctrl+J | ⌘Y, ⇧⌘J | History, downloads |
+| Ctrl+Shift+Delete | ⇧⌘⌫ | Clear browsing data |
+| F11, F12 | ⌃⌘F, ⌥⌘I | Full screen, DevTools |
+| Ctrl+Q | ⌘Q | Quit |
 
 Keys are not configurable yet.
 
