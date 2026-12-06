@@ -1,10 +1,59 @@
 # Media and notifications
 
-> Status: built (page dialogs partial; media audit fixes MD1-MD9 not done) · Platforms: macOS, Linux · Updated: 2026-12-05
-> Code: `src/browser/ui/views/koan_{media_controller,zen_media,toast,page_notifications,sidebar_notification,download_animation,zen_download_animation,status_bubble,loading_bar,loading_indicator,dialogs,emoji_picker}.*`, `koan_zen_toasts.h`, `koan_zen_sidebar_notification.h`, `src/browser/koan_sad_tab*.{h,cc}`; patches in Tech
-> Related: [sidebar-tabs](sidebar-tabs.md), [compact-mode](compact-mode.md), [library](library.md), [space-profiles](../upstream/space-containers.md), [spaces](spaces.md), [updates](updates.md), [themes-look](themes-look.md), [shortcuts](shortcuts.md), [upstream audit §4 media](../upstream/split-glance-library-media.md), [space-containers: Notifications](../upstream/space-containers.md)
-> **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
-> The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+> Status: new base: permission prompts, page info, page dialogs and tab sound/capture indicators work in the shell; media card, toasts, download animation not ported · Platforms: Linux verified, macOS unbuilt · Updated: 2026-12-06
+> Code (new base): `patches/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc.patch` (`IsDrawn`), `src/browser/koan_shell_events.cc` (`koanSetTabMuted`), `shell/src/tab_strip/tab.{ts,html.ts,css}` (speaker, capture icons)
+> Related: [decision 2026-12-06](../decisions/2026-12-06-permissions-media-indicators.md), [sidebar-tabs](sidebar-tabs.md), [library](library.md), [url-bar](url-bar.md), [upstream audit §4 media](../upstream/split-glance-library-media.md)
+
+## New base (rethink, 2026-12-06)
+
+What it is for: a site asks for something (notifications, location, camera, clipboard, several downloads) and the
+user must see the question, answer it, find the answer again and change it; and the user must see which tab makes
+sound or uses the camera, mic or screen, and silence it. Chrome does all of this; in the Webium window its location
+bar chips and tab strip indicators don't exist, so the work is to get Chrome's UI on screen, not to build new UI.
+
+Checked on Linux (Wayland) against a local page served on `http://localhost` (a secure context) with a button per
+request; native bubbles read through AT-SPI (CDP screenshots don't show native windows). Scratch helpers in
+`.tmp/s4-perms/` (not committed): `www/index.html` test page, `server.py` (basic auth at `/auth/`, user `u`/`p`),
+`pg.mjs` (click a page button with a real gesture), `at.py`/`press2.py`/`ext.py`/`toggles.py` (AT-SPI dump, press,
+extents, page-info toggle states).
+
+| Request | Before | Now |
+|---|---|---|
+| Notifications, geolocation, camera+mic, clipboard read, multiple downloads | Never shown: Chrome chose its location-bar chip, which nothing draws; the request hung | Chrome's prompt bubble, anchored under the URL pill's site-info button (AT-SPI extents: 4,72 in the window, under the 28 px button at 10,48). Allow / Block / Allow this time / Never allow all answer it; the page gets the answer |
+| Answer kept, changed later | n/a | Site-info button opens Chrome's page info: each permission with a toggle, "Reset permissions", "Site settings". Flipping Location there took effect for the next request |
+| Pop-up without a gesture | Blocked silently | Same: `window.open` returns null. **No "pop-up blocked" indicator** (Chrome's is a location-bar content-setting icon) |
+| JS alert / confirm / prompt, beforeunload | Worked | Page-modal Views dialogs over the page card (`koan::TabModalDialogPosition`); "Leave site?" Cancel/Leave work |
+| HTTP basic auth | Worked | "Sign in" dialog over the page card; Cancel works. Typing into it not verified (AT-SPI can't set Views text here) |
+| Screen share picker | n/a | Chrome's "Choose what to share" dialog shows; sharing not completed in the test (Share needs a row picked) |
+| Sound in a tab | Not shown | Speaker on the row while it plays or is muted; click mutes/unmutes without selecting the tab; URL bar "mute site" from the keyboard |
+| Camera / mic / screen in use | Not shown | Camera, mic, screen icons on the row in the theme's error colour (kMediaRecording seen with a fake camera) |
+
+How (Tech):
+- `WebUIStubLocationBar::IsDrawn()` returns false (Koan patch). Chrome's `permission_prompt_factory.cc` then never
+  picks `PermissionPromptChip`; `PermissionPromptBubble` anchors through `bubble_anchor_util_views.cc` to the stub's
+  `GetChipAnchor()`, the shell's tracked `#locationIconButton` (`kLocationIconElementId`, `app.ts`). Same anchor as
+  page info. REBASE.md row "Site permission prompts as bubbles".
+- Tab rows read `tabData.alertStates` (Chrome's `TabAlertController`, sent by the tab strip API on every tab
+  change). Speaker for `kAudioPlaying`/`kAudioMuting`; camera for `kVideoRecording`/`kMediaRecording`; mic for
+  `kAudioRecording`/`kMediaRecording`; screen for `kDesktopCapturing`/`kTabCapturing`. The speaker fires
+  `tab-mute-click`; `tab_strip.ts` sends `koanSetTabMuted` [id, muted]; the core calls `SetTabAudioMuted(...,
+  kAudioIndicator)`. The row shows the clicked state until the next `tabData` (shell principle: input never waits).
+- Test gotcha: `--use-fake-ui-for-media-stream` bypasses Chrome's capture indicator, so no recording alert state
+  shows; use `--use-fake-device-for-media-stream` alone and answer the prompt.
+
+Gaps (not built; open):
+- No pop-up blocked / automatic downloads blocked indicator, and no "reload to apply" infobar after a page info
+  change. Both are Chrome location-bar or infobar UI the Webium window lacks.
+- Geolocation has no in-use icon (not a tab alert state in M159), and geolocation itself fails without a Google API
+  key ("Failed to query location from network service"): a build/keys question for the owner.
+- Tiles (Essentials) hide the speaker and capture icons; a tile playing sound shows nothing.
+- Clipboard read after "Allow" failed with NotAllowedError in the CDP test, probably because the page wasn't
+  focused (CDP input on an unfocused window); not checked by hand.
+- Light mode not looked at: the icons use `currentColor` and `--color-sys-error` from Chrome's colour pipeline,
+  forcing `browser.theme.color_scheme2` in Preferences didn't switch the shell in the test run.
+- macOS unbuilt (the patch and shell code are shared).
+
+## Before the rethink (old build on `develop`)
 
 Zen's small feedback surfaces, ported to native Views: the sidebar media card, the toast, the sidebar notification
 card, the download fly-to-Library animation, the styled status panel, the page-load bar, page dialog layout and the

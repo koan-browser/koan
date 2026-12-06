@@ -107,6 +107,7 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-06 | [The sidebar's tab list is virtual: only rows near the viewport are in the DOM](2026-12-06-virtual-tab-list.md) | agent decision, owner to review |
 | 2026-12-06 | [History and downloads: Chrome's pages, plus a footer downloads button from Chrome's bubble model](2026-12-06-library-downloads-history.md) | agent decision, owner to review |
 | 2026-12-06 | [Split view is Chromium's split tabs drawn by the shell; Glance is deferred](2026-12-06-split-view-upstream-glance-deferred.md) | agent decision, owner to review |
+| 2026-12-06 | [Site permissions are Chrome's bubbles under the site-info button; tab rows show sound and capture](2026-12-06-permissions-media-indicators.md) | agent decision, owner to review |
 | 2026-12-06 | [Settings: Chrome's page with the rows Koan's shell doesn't back hidden; no Koan settings](2026-12-06-settings-new-base.md) | agent decision, owner to review |
 | 2026-12-06 | [Import and first run: Chrome's importer and a calm first window; a Chromium-profile importer is next](2026-12-06-import-and-first-run.md) | agent decision, owner to review |
 | 2026-12-06 | [Import from Chromium-based browsers: bookmarks and history as sources in Chrome's import dialog](2026-12-06-chromium-import.md) | agent decision, owner to review |

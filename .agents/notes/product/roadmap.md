@@ -102,7 +102,10 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 - [x] Library: history, downloads: Chrome's pages and keys for history, downloads and clearing data; a footer
   downloads button and list from Chrome's bubble model; closing with downloads asks ([note](../features/library.md),
   [decision](../decisions/2026-12-06-library-downloads-history.md))
-- [ ] Media controls, toasts, notifications ([current](../features/media-notifications.md))
+- [x] Media controls, toasts, notifications: site permission prompts show as Chrome's bubbles under the site-info
+  button and page info changes them; tab rows show sound (click to mute) and camera/mic/screen in use; the old media
+  card, toasts and download animation are not ported; pop-up blocked indicator, geolocation key and tile icons open
+  ([note](../features/media-notifications.md), [decision](../decisions/2026-12-06-permissions-media-indicators.md))
 - [x] Session restore, tab auto-close, unload: upstream restore and loading policy, the shell no longer loads every
   restored tab or shows discarded tabs dead, auto-close dropped for now ([note](../features/session-restore.md),
   [decision](../decisions/2026-12-06-session-restore-unload.md), [finding](../findings/session-restore-2026-12-06.md));
