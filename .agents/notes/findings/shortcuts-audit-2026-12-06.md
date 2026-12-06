@@ -40,7 +40,7 @@ Script: not committed (scratch `.tmp/keys-audit/audit.mjs`).
 | Ctrl+1, Ctrl+2, Ctrl+9 | tab 1, 2, last | OK | OK |
 | Ctrl+Shift+PgDn / PgUp | move tab | OK (PgDn on last tab: no-op, correct) | OK |
 | Ctrl+L, Alt+D | focus URL bar | OK | OK (already there) |
-| **Ctrl+K, Ctrl+E** | focus URL bar for search | **nothing** | n/a (already there) |
+| **Ctrl+K, Ctrl+E** | focus URL bar for search | **nothing** (fixed the same day: floats the URL bar, checked) | n/a (already there) |
 | **F6** | next pane (Chrome: URL bar from page) | **nothing** | n/a |
 | Ctrl+H / Ctrl+J / Ctrl+Shift+O | history / downloads / bookmark manager tab | OK | OK |
 | Ctrl+Shift+Delete | clear browsing data | OK | OK |
