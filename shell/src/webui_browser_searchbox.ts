@@ -394,14 +394,17 @@ export class WebuiBrowserSearchboxElement extends
   // (the synchronous pass, then history and suggestions), and drawing each
   // cost a frame's worth of work (#740). The first result after a quiet frame
   // is drawn at once, so typing shows its result without waiting; one that
-  // comes in the same frame waits for the next, and a newer one replaces it.
-  // Results the input has moved past are dropped when drawn, as upstream
-  // does.
+  // comes in the same frame waits, and a newer one replaces it. It is drawn
+  // in a task of its own after the frame, not inside the frame's
+  // requestAnimationFrame, so the frame's own work and the drawing don't add
+  // up to one long task. Results the input has moved past are dropped when
+  // drawn, as upstream does.
   override async onAutocompleteResultChanged(result: AutocompleteResult) {
     if (this.drewResultThisFrame_) {
       this.pendingResult_ = result;
       return;
     }
+    this.pendingResult_ = null;
     return this.drawResult_(result);
   }
 
@@ -412,10 +415,14 @@ export class WebuiBrowserSearchboxElement extends
     this.drewResultThisFrame_ = true;
     requestAnimationFrame(() => {
       this.drewResultThisFrame_ = false;
-      const pending = this.pendingResult_;
-      this.pendingResult_ = null;
-      if (pending) {
-        this.drawResult_(pending);
+      if (this.pendingResult_) {
+        setTimeout(() => {
+          const pending = this.pendingResult_;
+          if (pending && !this.drewResultThisFrame_) {
+            this.pendingResult_ = null;
+            this.drawResult_(pending);
+          }
+        });
       }
     });
     return super.onAutocompleteResultChanged(result);
