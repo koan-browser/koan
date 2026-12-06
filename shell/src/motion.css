@@ -15,14 +15,31 @@ html {
   --koan-dur-base: 200ms;
   --koan-dur-slow: 320ms;
 
-  --koan-radius-card: 10px;
-  --koan-radius-row: 8px;
-  --koan-gutter: 8px;
+  /* Shape and depth, after Aside's browser (aside.com, read 2026-12-06,
+   * research/aside-browser.md): soft rows, a selected row raised as a chip
+   * on a hairline, tiles and the URL pill as recessed wells, the page as a
+   * card on a hairline with a soft glow. */
+  --koan-radius-card: 16px;
+  --koan-radius-row: 14px;
+  --koan-gutter: 6px;
   --koan-sidebar-width: 248px;
-  --koan-row-height: 36px;
-  /* A pinned tile (Essentials): Zen's 46 px tile inside its 50 px cell. */
-  --koan-tile-height: 46px;
-  --koan-radius-tile: 12px;
+  --koan-row-height: 32px;
+  /* A pinned tile (Essentials). */
+  --koan-tile-height: 40px;
+  --koan-radius-tile: 11px;
+  --koan-font-row: 14px;
+  /* A hairline in the theme's text colour, so it reads in light and dark. */
+  --koan-hairline: color-mix(in srgb, var(--color-toolbar-text) 12%,
+      transparent);
+  --koan-hairline-strong: color-mix(in srgb, var(--color-toolbar-text) 20%,
+      transparent);
+  /* Raised: a hairline, a lit top edge (reads on dark) and a small shadow
+   * (reads on light). */
+  --koan-raised: 0 0 0 0.5px var(--koan-hairline),
+      inset 0 0.5px 0 rgb(255 255 255 / 8%), 0 1px 2px rgb(0 0 0 / 8%);
+  --koan-recessed: inset 0 1px 3px rgb(0 0 0 / 8%);
+  --koan-card-shadow: 0 0 0 0.5px var(--koan-hairline-strong),
+      0 0 8px rgb(0 0 0 / 8%);
 
   /* Tab group colours: Chrome's own, so they follow its theme (light, dark,
    * custom) exactly as its tab strip does. */

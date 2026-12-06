@@ -10,6 +10,10 @@ How Koan looks: two browser-wide looks (shadcn/ui, the default, and Zen's), Zen'
 picker (Zen look only), the system accent, Geist, and Zen's icon vocabulary drawn in Lucide. Exists so that every
 surface, Chromium's own included, reads as one product instead of "typical Chrome" (#48).
 
+**New shell (2026-12-06):** the Lit shell's shape and depth follow Aside's browser, by the owner's call: soft 32 px
+rows, the selected row a raised chip, tiles and the URL pill as recessed wells, the page card on a hairline
+([decision](../decisions/2026-12-06-shell-look-after-aside.md)). Tokens in `shell/src/motion.css`.
+
 ## Product
 
 - **Two looks, one behaviour.** Look changes colours, radii and font only; layout, behaviour and shortcuts stay Zen's

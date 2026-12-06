@@ -25,7 +25,7 @@
   align-items: center;
   gap: 10px;
   position: relative;
-  font-size: 13px;
+  font-size: var(--koan-font-row);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       box-shadow var(--koan-dur-base) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
@@ -48,11 +48,11 @@
   transform: scale(0.985);
 }
 
-/* The active tab is a small card on the sidebar, like the page itself. */
+/* The active tab is a chip raised on the sidebar, like the page itself. */
 :host([active]) .tab {
   color: var(--color-tab-foreground-active-frame-active);
-  background-color: var(--color-toolbar);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 3px rgb(0 0 0 / 12%);
+  background-color: color-mix(in srgb, var(--color-toolbar) 85%, transparent);
+  box-shadow: var(--koan-raised);
 }
 
 :host([inactive-frame]) .tab {
@@ -214,7 +214,9 @@ cr-icon {
   gap: 0;
   justify-content: center;
   border-radius: var(--koan-radius-tile);
+  /* A well: pressed into the sidebar until selected. */
   background-color: color-mix(in srgb, currentColor 6%, transparent);
+  box-shadow: var(--koan-recessed);
 }
 
 :host([tile]:not([drag-in-progress]):not([active])) .tab:hover {
