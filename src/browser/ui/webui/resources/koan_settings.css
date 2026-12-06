@@ -671,6 +671,17 @@ dialog.koan-dialog button.reset-button {
   margin: 0;
 }
 
+/* Delete while a Space still uses the profile, Move while its question is
+ * open. */
+dialog.koan-dialog button.reset-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+dialog.koan-dialog button.reset-button:disabled:hover {
+  background: var(--secondary);
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
