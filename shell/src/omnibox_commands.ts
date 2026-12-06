@@ -113,6 +113,11 @@ export const COMMANDS: OmniboxCommand[] = [
    shortcut: ['⌥⌘B', 'Ctrl+Shift+O']},
   {id: 'settings', label: 'Settings', keywords: ['preferences', 'options'],
    icon: 'cr:settings-filled', shortcut: ['⌘,', '']},
+  // Chrome's import dialog (.agents/notes/features/importer.md).
+  {id: 'import-data', label: 'Import browser data',
+   keywords: ['import from another browser', 'import bookmarks', 'passwords',
+              'firefox', 'chrome', 'switch', 'migrate'],
+   icon: 'cr:download'},
   {id: 'extensions', label: 'Extensions', keywords: ['add-ons'],
    icon: 'cr:chrome-extension-filled'},
   {id: 'clear-browsing-data', label: 'Clear browsing data',

@@ -83,6 +83,7 @@ constexpr auto kCommands = base::MakeFixedFlatMap<std::string_view, int>({
     {"group-tab", IDC_WINDOW_GROUP_TAB},
     {"hard-reload", IDC_RELOAD_BYPASSING_CACHE},
     {"history", IDC_SHOW_HISTORY},
+    {"import-data", IDC_IMPORT_SETTINGS},
     {"move-tab-to-new-window", IDC_MOVE_TAB_TO_NEW_WINDOW},
     {"mute-site", IDC_WINDOW_MUTE_SITE},
     {"new-incognito-window", IDC_NEW_INCOGNITO_WINDOW},
