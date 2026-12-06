@@ -234,6 +234,26 @@ TEST_F(KoanChromiumReaderFilesTest, DetectsLinuxBrowsers) {
   firefox.source_path = home_.GetPath();
   EXPECT_FALSE(IsChromiumSource(firefox));
 }
+#else
+TEST_F(KoanChromiumReaderFilesTest, DetectsMacBrowsers) {
+  Write("Library/Application Support/Google/Chrome/Default/Bookmarks",
+        kBookmarks);
+  MakeHistory(
+      "Library/Application Support/BraveSoftware/Brave-Browser/Default/"
+      "History");
+  // A Linux folder means nothing on the Mac.
+  Write(".config/chromium/Default/Bookmarks", kBookmarks);
+
+  const auto sources = DetectChromiumSources(home_.GetPath());
+  ASSERT_EQ(2u, sources.size());
+  EXPECT_EQ(u"Google Chrome", sources[0].importer_name);
+  EXPECT_EQ(home_.GetPath().AppendASCII(
+                "Library/Application Support/Google/Chrome/Default"),
+            sources[0].source_path);
+  EXPECT_EQ(user_data_importer::FAVORITES, sources[0].services_supported);
+  EXPECT_EQ(u"Brave", sources[1].importer_name);
+  EXPECT_EQ(user_data_importer::HISTORY, sources[1].services_supported);
+}
 #endif
 
 TEST_F(KoanChromiumReaderFilesTest, ReadsOnlyTheItemsAsked) {

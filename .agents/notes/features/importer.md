@@ -7,7 +7,8 @@
 > `patches/chrome/browser/importer/` (`importer_list.cc`, `external_process_importer_host.cc`, `BUILD.gn`);
 > `shell/src/omnibox_commands.ts` (`import-data`), `src/browser/koan_shell_events.cc` (`kCommands`); otherwise
 > upstream (`chrome/browser/importer/`, `chrome/utility/importer/`, `chrome://settings/importData`)
-> Tests: `koan_chromium_import_unittests` (`autoninja -C out/Koan koan/browser/importer:koan_chromium_import_unittests`),
+> Tests: `koan_chromium_import_unittests` (`autoninja -C out/Koan koan/browser/importer:koan_chromium_import_unittests`;
+> `DetectsMacBrowsers` runs on the Mac only),
 > `scripts/tests/test_flatpak_import_paths.py`
 > Related: [decision: Chromium import](../decisions/2026-12-06-chromium-import.md), [decision: import and first
 > run](../decisions/2026-12-06-import-and-first-run.md) (both agent decisions, owner to review),
