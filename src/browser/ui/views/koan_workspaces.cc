@@ -1188,11 +1188,6 @@ void KoanWorkspaceController::WriteSpace(const tab_groups::TabGroupId& space,
     return;
   }
   base::AutoReset<bool> writing(&writing_space_, true);
-  // A Space is never collapsed (NormalizeSpaces()).
-  tab_strip_model()->ChangeTabGroupVisuals(
-      space, tab_groups::TabGroupVisualData(JoinTitle(data.icon, data.name),
-                                            kSpaceGroupColor,
-                                            /*is_collapsed=*/false));
   const std::string theme =
       data.theme.is_default() ? kDefaultThemeData : data.theme.stored;
   const std::string normalized = NormalizeSpaceContainer(data.container);
@@ -1226,6 +1221,13 @@ void KoanWorkspaceController::WriteSpace(const tab_groups::TabGroupId& space,
       container_changed = true;
     }
   }
+  // A Space is never collapsed (NormalizeSpaces()). After its tabs have its
+  // profile: a new Space's tabGroups.onCreated is sent here, to its
+  // profile's extensions (koan_profile_extension_tabs.h, #796).
+  tab_strip_model()->ChangeTabGroupVisuals(
+      space, tab_groups::TabGroupVisualData(JoinTitle(data.icon, data.name),
+                                            kSpaceGroupColor,
+                                            /*is_collapsed=*/false));
   // The Space's empty tab moves into the new container.
   if (container_changed) {
     ScheduleUpdate();

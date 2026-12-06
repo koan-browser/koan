@@ -206,6 +206,12 @@ class KoanWorkspaceController : public TabStripModelObserver,
   // (kShownSpaceSessionKey's): called before its tabs are added.
   void OnSessionShownRestoring(const std::string& data);
   std::optional<SpaceInfo> GetSpace(const tab_groups::TabGroupId& space) const;
+  // Whether Koan is making a Space's group (upstream reports it before Koan
+  // has written the Space), and writing a Space (its visuals change after
+  // its tabs carry its profile): the tabGroups events of a new Space wait
+  // for its profile (koan_profile_extension_tabs.h, #796).
+  bool IsCreatingSpace() const { return creating_space_; }
+  bool IsWritingSpace() const { return writing_space_; }
   // A Space's id in the stored Spaces (prefs::kWorkspaceList's "id"), made
   // the first time it's asked for and kept while the window is open. A fresh
   // start gives each Space it recreates its stored id back, so what other

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
-index de78a21..2db1fd4 100644
+index de78a21..9ef1477 100644
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
 @@ -68,6 +68,9 @@
@@ -39,7 +39,20 @@ index de78a21..2db1fd4 100644
  
    // Note that the current browser is allowed to be null: you can still query
    // the tabs in this case.
-@@ -645,6 +661,18 @@ base::ListValue TabsQueryFunction::BuildTabList(
+@@ -637,14 +653,30 @@ base::ListValue TabsQueryFunction::BuildTabList(
+     }
+ 
+     TabListInterface* tab_list = TabListInterface::From(browser);
++    // Koan: the index is among the tabs the extension sees
++    // (koan_profile_extension_tabs.h).
++    const int koan_tab_index = koan::ModelTabIndex(
++        browser_context(), extension(), *tab_list, tab_index);
+     for (int i = 0; i < tab_list->GetTabCount(); ++i) {
+-      if (tab_index > -1 && i != tab_index) {
++      if (tab_index > -1 && i != koan_tab_index) {
+         continue;
+       }
+ 
        ::tabs::TabInterface* tab = tab_list->GetTab(i);
        CHECK(tab);
  
@@ -58,7 +71,7 @@ index de78a21..2db1fd4 100644
        if (!MatchesTab(tab, url_patterns)) {
          continue;
        }
-@@ -666,6 +694,11 @@ bool TabsQueryFunction::MatchesWindow(
+@@ -666,6 +698,11 @@ bool TabsQueryFunction::MatchesWindow(
    // First, check if the profile matches.
    Profile* candidate_profile = candidate_browser->GetProfile();
    Profile* profile = Profile::FromBrowserContext(browser_context());
@@ -70,7 +83,23 @@ index de78a21..2db1fd4 100644
    if (!profile->IsSameOrParent(candidate_profile)) {
      return false;
    }
-@@ -1327,6 +1360,12 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
+@@ -1317,6 +1354,15 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
+     active_tab_index = tab_index;
+   }
+ 
++  // Koan: the indices are among the tabs the extension sees
++  // (koan_profile_extension_tabs.h).
++  if (const std::optional<int> koan_missing = koan::ToModelTabIndices(
++          browser_context(), extension(), *tab_list, tab_indices,
++          active_tab_index)) {
++    return RespondNow(Error(ErrorUtils::FormatErrorMessage(
++        kTabIndexNotFoundError, base::NumberToString(*koan_missing))));
++  }
++
+   std::set<::tabs::TabHandle> tabs;
+   for (int index : tab_indices) {
+     // Make sure the index is in range.
+@@ -1327,6 +1373,12 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
  
      ::tabs::TabInterface* tab = tab_list->GetTab(index);
      CHECK(tab);
@@ -83,7 +112,7 @@ index de78a21..2db1fd4 100644
      tabs.insert(tab->GetHandle());
  
      // Extend selection for any split tabs.
-@@ -1533,6 +1572,12 @@ bool TabsUpdateFunction::ComputeDefaultTabId(int& tab_id,
+@@ -1533,6 +1585,12 @@ bool TabsUpdateFunction::ComputeDefaultTabId(int& tab_id,
      return false;
    }
    contents = window_controller->GetActiveTab();
@@ -96,7 +125,65 @@ index de78a21..2db1fd4 100644
    if (!contents) {
      error = tabs_constants::kNoSelectedTabError;
      return false;
-@@ -1955,6 +2000,12 @@ ExtensionFunction::ResponseAction TabsReloadFunction::Run() {
+@@ -1866,12 +1924,24 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+ 
+     BrowserWindowInterface* target_browser =
+         target_controller->GetBrowserWindowInterface();
++    // Koan: the index is among the tabs the extension sees there, and the
++    // tab goes into a Space of its profile (koan_profile_extension_tabs.h).
++    const int koan_index = *new_index;
++    if (!koan::PrepareTabMoveToWindow(browser_context(), extension(), contents,
++                                      target_browser, *new_index, error)) {
++      return false;
++    }
+     int inserted_index =
+         tabs_util::MoveTabToWindow(this, tab_id, target_browser, *new_index,
+                                    /*allow_other_window_types=*/false, error);
+     if (inserted_index < 0) {
+       return false;
+     }
++    if (koan::MapsTabIndexes(browser_context(), extension())) {
++      inserted_index = koan::MoveTabForExtension(
++          browser_context(), extension(), target_browser, inserted_index,
++          koan_index);
++    }
+ 
+     *new_index = inserted_index;
+ 
+@@ -1885,6 +1955,9 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+                             .ToValue());
+     }
+ 
++    // Koan: back to the extension's index.
++    *new_index = koan::ExtensionTabIndexFor(
++        extension(), TabListInterface::From(target_browser), *new_index);
+     // Insert the tabs one after another.
+     *new_index += 1;
+ 
+@@ -1916,6 +1989,12 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+   ::tabs::TabInterface* tab = source_tab_list->GetTab(tab_index);
+   // We retrieved the tab index for the tab above, so it should always be valid.
+   CHECK(tab);
++  // Koan: the index is among the tabs the extension sees, and the tab stays
++  // in its profile's Spaces (koan_profile_extension_tabs.h): moved there
++  // already, so the move below does nothing.
++  *new_index = koan::MoveTabForExtension(
++      browser_context(), extension(),
++      source_window->GetBrowserWindowInterface(), tab_index, *new_index);
+ 
+   if (*new_index != tab_index) {
+     source_tab_list->MoveTab(tab->GetHandle(), *new_index);
+@@ -1932,6 +2011,9 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+             .ToValue());
+   }
+ 
++  // Koan: back to the extension's index.
++  *new_index =
++      koan::ExtensionTabIndexFor(extension(), source_tab_list, *new_index);
+   // Insert the tabs one after another.
+   *new_index += 1;
+ 
+@@ -1955,6 +2037,12 @@ ExtensionFunction::ResponseAction TabsReloadFunction::Run() {
      if (WindowController* window_controller =
              ChromeExtensionFunctionDetails(this).GetCurrentWindowController()) {
        web_contents = window_controller->GetActiveTab();
@@ -109,7 +196,7 @@ index de78a21..2db1fd4 100644
        if (!web_contents) {
          return RespondNow(Error(tabs_constants::kNoSelectedTabError));
        }
-@@ -2480,6 +2531,12 @@ ExtensionFunction::ResponseAction TabsDetectLanguageFunction::Run() {
+@@ -2480,6 +2568,12 @@ ExtensionFunction::ResponseAction TabsDetectLanguageFunction::Run() {
        return RespondNow(Error(ExtensionTabUtil::kTabStripNotEditableError));
      }
      contents = window_controller->GetActiveTab();
@@ -122,7 +209,7 @@ index de78a21..2db1fd4 100644
      if (!contents) {
        return RespondNow(Error(tabs_constants::kNoSelectedTabError));
      }
-@@ -2613,6 +2670,16 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2613,6 +2707,16 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
    }
    content::WebContents* contents = tab->GetContents();
  

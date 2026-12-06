@@ -9,13 +9,19 @@
 // it; the host's extension sees the same window with only the host's tabs.
 // Each lists, addresses and hears about its own profile's tabs only, a tab id
 // of the other profile fails as a missing tab does, and tabs.create and
-// windows.create from Work's background land in a Space of Work. Both
-// profiles have the same extension installed (one id, two installs).
+// windows.create from Work's background land in a Space of Work. A tab's
+// index is its place among the extension's profile's tabs, tabs.move by
+// index keeps a tab in its profile's Spaces, a new Space's tabGroups.onCreated
+// reaches its profile's extension, and chrome.sessions lists and restores
+// the extension's profile's own closed tabs (#796). Both profiles have the
+// same extension installed (one id, two installs).
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "base/run_loop.h"
@@ -89,6 +95,13 @@ constexpr char kBackground[] = R"(
   self.groupsRemoved = [];
   chrome.tabGroups.onRemoved.addListener(
       (group) => { self.groupsRemoved.push(group.id); });
+  self.groupsCreated = [];
+  chrome.tabGroups.onCreated.addListener(
+      (group) => { self.groupsCreated.push(group.id); });
+  self.moved = [];
+  chrome.tabs.onMoved.addListener((id, info) => {
+    self.moved.push(id + ':' + info.fromIndex + '>' + info.toIndex);
+  });
   chrome.test.sendMessage('ready');
 )";
 
@@ -261,6 +274,37 @@ class KoanProfileExtensionTabsBrowserTest : public InProcessBrowserTest {
   std::string WindowId() {
     return base::NumberToString(
         extensions::ExtensionTabUtil::GetWindowId(browser()));
+  }
+
+  // The tabs `profile`'s extension lists in the Koan window, in order, each
+  // by its page's query ("-" for none), after "gaps " when their indexes
+  // aren't 0, 1, 2...
+  std::string Listed(Profile* profile) {
+    return Call(profile, "chrome.tabs.query({windowId: " + WindowId() + "})",
+                "(tabs) => (tabs.every((t, i) => t.index === i) ? '' : "
+                "'gaps ') + tabs.map((t) => (t.url || t.pendingUrl)"
+                ".split('?')[1] || '-').join(',')");
+  }
+
+  // A new Space of `profile_dir` (empty: the host's) after the active one,
+  // shown.
+  tab_groups::TabGroupId NewSpace(const std::u16string& name,
+                                  const std::string& profile_dir) {
+    const size_t count = spaces_->GetSpaces().size();
+    spaces_->CreateSpace(name, u"", {}, std::string(), profile_dir);
+    EXPECT_TRUE(WaitForSpaceCount(browser(), count + 1));
+    return *spaces_->GetActiveSpace();
+  }
+
+  // What tabs.move(`contents`, `properties`) from `profile`'s extension
+  // gives: the moved tab's index, or the error.
+  std::string Move(Profile* profile,
+                   content::WebContents* contents,
+                   const std::string& properties) {
+    return Call(profile,
+                "chrome.tabs.move(" + base::NumberToString(TabIdOf(contents)) +
+                    ", " + properties + ")",
+                "(t) => String(t.index)");
   }
 
   raw_ptr<KoanWorkspaceController> spaces_ = nullptr;
@@ -579,10 +623,211 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
   }
 }
 
+// A tab's index is its place among the tabs its profile's extension sees:
+// no gaps for the other profile's tabs (nor Zen's hidden empty tabs), in
+// tabs.query, tabs.get and the windows API; an index the extension passes
+// (tabs.query({index}), tabs.highlight) is read the same way.
+IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
+                       IndexesAreAmongItsProfilesTabs) {
+  spaces_->SwitchTo(default_space_);
+  content::WebContents* h1 = OpenInActiveSpace("/title2.html?h1");
+  spaces_->SwitchTo(office_);
+  content::WebContents* w1 = OpenInActiveSpace("/title2.html?w1");
+  content::WebContents* w2 = OpenInActiveSpace("/title2.html?w2");
+  NewSpace(u"Home", std::string());
+  content::WebContents* h2 = OpenInActiveSpace("/title2.html?h2");
+  NewSpace(u"Studio", work_dir_);
+  content::WebContents* w3 = OpenInActiveSpace("/title2.html?w3");
+  ASSERT_TRUE(h1 && w1 && w2 && h2 && w3);
+  // In the window: h1 (Default), w1 w2 (Office), h2 (Home), w3 (Studio).
+  ASSERT_LT(tabs()->GetIndexOfWebContents(h1),
+            tabs()->GetIndexOfWebContents(w1));
+  ASSERT_LT(tabs()->GetIndexOfWebContents(h2),
+            tabs()->GetIndexOfWebContents(w3));
+
+  EXPECT_EQ("w1,w2,w3", Listed(work()));
+  const std::string from_host = Listed(host());
+  EXPECT_FALSE(from_host.starts_with("gaps")) << from_host;
+  EXPECT_LT(from_host.find("h1"), from_host.find("h2")) << from_host;
+  const std::string host_h2 =
+      Call(host(), "chrome.tabs.get(" + base::NumberToString(TabIdOf(h2)) + ")",
+           "(t) => String(t.index)");
+
+  // tabs.get, windows.get({populate}).
+  EXPECT_EQ(
+      "2",
+      Call(work(), "chrome.tabs.get(" + base::NumberToString(TabIdOf(w3)) + ")",
+           "(t) => String(t.index)"));
+  EXPECT_EQ(
+      "0,1,2",
+      Call(work(), "chrome.windows.get(" + WindowId() + ", {populate: true})",
+           "(w) => w.tabs.map((t) => t.index).join(',')"));
+
+  // tabs.query({index}).
+  EXPECT_EQ("w2", Call(work(), "chrome.tabs.query({index: 1})",
+                       "(tabs) => tabs.map((t) => (t.url || t.pendingUrl)"
+                       ".split('?')[1]).join(',')"));
+  EXPECT_EQ("", Call(work(), "chrome.tabs.query({index: 3})",
+                     "(tabs) => tabs.map((t) => t.url).join(',')"));
+  EXPECT_EQ("h2", Call(host(), "chrome.tabs.query({index: " + host_h2 + "})",
+                       "(tabs) => tabs.map((t) => (t.url || t.pendingUrl)"
+                       ".split('?')[1]).join(',')"));
+
+  // tabs.highlight: Work's index 1 is w2, 3 is none.
+  EXPECT_EQ(
+      "highlighted",
+      Call(work(),
+           "chrome.tabs.highlight({windowId: " + WindowId() + ", tabs: [1]})",
+           "() => 'highlighted'"));
+  EXPECT_EQ(w2, tabs()->GetActiveWebContents());
+  EXPECT_EQ(
+      "error: No tab at index: 3.",
+      Call(work(),
+           "chrome.tabs.highlight({windowId: " + WindowId() + ", tabs: [3]})",
+           "() => 'highlighted'"));
+  EXPECT_EQ(w2, tabs()->GetActiveWebContents());
+}
+
+// tabs.move by index never takes a tab into another profile's Space (#789
+// would then reopen it there, as a new tab): it goes right before the tab of
+// its profile at that index, into that tab's Space, or after its last one.
+// onMoved gives the indexes among the profile's tabs. Across windows, into
+// a Space of its profile there, or refused when there is none.
+IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
+                       MoveByIndexStaysInItsProfile) {
+  spaces_->SwitchTo(default_space_);
+  content::WebContents* h1 = OpenInActiveSpace("/title2.html?h1");
+  spaces_->SwitchTo(office_);
+  content::WebContents* w1 = OpenInActiveSpace("/title2.html?w1");
+  content::WebContents* w2 = OpenInActiveSpace("/title2.html?w2");
+  const tab_groups::TabGroupId home = NewSpace(u"Home", std::string());
+  content::WebContents* h2 = OpenInActiveSpace("/title2.html?h2");
+  const tab_groups::TabGroupId studio = NewSpace(u"Studio", work_dir_);
+  content::WebContents* w3 = OpenInActiveSpace("/title2.html?w3");
+  ASSERT_TRUE(h1 && w1 && w2 && h2 && w3);
+  const int w1_id = TabIdOf(w1);
+  ASSERT_EQ("w1,w2,w3", Listed(work()));
+
+  // After Work's last tab: into Studio, past the host's Home.
+  EXPECT_EQ("2", Move(work(), w1, "{index: 2}"));
+  EXPECT_EQ(studio, SpaceOf(w1));
+  EXPECT_EQ("w2,w3,w1", Listed(work()));
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    return Heard(work(), "moved", "'" + base::NumberToString(w1_id) + ":0>2'");
+  }));
+  // Before Work's first tab: into Office.
+  EXPECT_EQ("0", Move(work(), w1, "{index: 0}"));
+  EXPECT_EQ(office_, SpaceOf(w1));
+  EXPECT_EQ("w1,w2,w3", Listed(work()));
+  // Before w2, from Studio: into Office.
+  EXPECT_EQ("1", Move(work(), w3, "{index: 1}"));
+  EXPECT_EQ(office_, SpaceOf(w3));
+  EXPECT_EQ("w1,w3,w2", Listed(work()));
+  // Past the end: after Work's last tab.
+  EXPECT_EQ("2", Move(work(), w1, "{index: 50}"));
+  EXPECT_EQ(office_, SpaceOf(w1));
+  EXPECT_EQ("w3,w2,w1", Listed(work()));
+
+  // The host's tab to its last place: into Home, never into Office.
+  Move(host(), h1, "{index: -1}");
+  EXPECT_EQ(home, SpaceOf(h1));
+
+  // None of them was reopened in another profile: the same tabs, ids and
+  // profiles, and no move was heard by the other profile's extension.
+  base::RunLoop().RunUntilIdle();
+  for (content::WebContents* contents : {w1, w2, w3}) {
+    EXPECT_NE(TabStripModel::kNoTab, tabs()->GetIndexOfWebContents(contents));
+    EXPECT_EQ(work(), ProfileOf(contents));
+    EXPECT_EQ(work_dir_, SpaceProfileOf(contents));
+    // (Only the host's own ids: none of Work's tabs, by id.)
+    EXPECT_FALSE(Run(host(),
+                     "chrome.test.sendScriptResult(self.moved.some((m) => "
+                     "m.startsWith('" +
+                         base::NumberToString(TabIdOf(contents)) + ":')));")
+                     .GetIfBool()
+                     .value_or(true));
+  }
+  for (content::WebContents* contents : {h1, h2}) {
+    EXPECT_EQ(host(), ProfileOf(contents));
+    EXPECT_EQ(std::string(), SpaceProfileOf(contents));
+  }
+  EXPECT_EQ(w1_id, TabIdOf(w1));
+
+  // To another Koan window (Work's windows.create() makes one with a Space
+  // of Work): before Work's first tab there, in its Space.
+  const std::string new_window_id =
+      Call(work(),
+           "chrome.windows.create({url: '" +
+               embedded_test_server()->GetURL("/title2.html?w4").spec() + "'})",
+           "(w) => String(w.id)");
+  ASSERT_TRUE(base::test::RunUntil([&] { return Windows().size() == 2u; }));
+  BrowserWindowInterface* other = Windows(browser())[0];
+  TabStripModel* other_tabs = other->GetTabStripModel();
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    for (int i = 0; i < other_tabs->count(); ++i) {
+      if (other_tabs->GetWebContentsAt(i)->GetVisibleURL().query() == "w4" &&
+          SpaceProfileOf(other_tabs->GetWebContentsAt(i)) == work_dir_) {
+        return true;
+      }
+    }
+    return false;
+  }));
+  EXPECT_EQ("0",
+            Move(work(), w2, "{windowId: " + new_window_id + ", index: 0}"));
+  EXPECT_EQ(other_tabs, tabs::TabInterface::GetFromContents(w2)
+                            ->GetBrowserWindowInterface()
+                            ->GetTabStripModel());
+  EXPECT_EQ(work(), ProfileOf(w2));
+  EXPECT_EQ(work_dir_, SpaceProfileOf(w2));
+  // The host's tab: into a Space of the host there, or refused.
+  KoanWorkspaceController* other_spaces = GetSpaces(other);
+  ASSERT_TRUE(other_spaces);
+  const bool has_host_space =
+      std::ranges::any_of(other_spaces->GetSpaces(),
+                          [](const KoanWorkspaceController::SpaceInfo& space) {
+                            return space.profile.empty();
+                          });
+  const std::string moved_h2 =
+      Move(host(), h2, "{windowId: " + new_window_id + ", index: 0}");
+  if (has_host_space) {
+    EXPECT_EQ(std::string(), SpaceProfileOf(h2)) << moved_h2;
+  } else {
+    EXPECT_EQ("error: " + std::string(kNoProfileSpaceError), moved_h2);
+    EXPECT_EQ(home, SpaceOf(h2));
+  }
+  EXPECT_EQ(host(), ProfileOf(h2));
+}
+
+// A new Space's tabGroups.onCreated reaches the extension of the Space's
+// profile only: upstream reports the group before Koan has written its
+// profile (#796).
+IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
+                       NewSpaceOnCreatedReachesItsProfile) {
+  const tab_groups::TabGroupId studio = NewSpace(u"Studio", work_dir_);
+  const std::string studio_id =
+      base::NumberToString(extensions::ExtensionTabUtil::GetGroupId(studio));
+  EXPECT_TRUE(base::test::RunUntil(
+      [&] { return Heard(work(), "groupsCreated", studio_id); }));
+  const tab_groups::TabGroupId home = NewSpace(u"Home", std::string());
+  const std::string home_id =
+      base::NumberToString(extensions::ExtensionTabUtil::GetGroupId(home));
+  EXPECT_TRUE(base::test::RunUntil(
+      [&] { return Heard(host(), "groupsCreated", home_id); }));
+  base::RunLoop().RunUntilIdle();
+  EXPECT_FALSE(Heard(host(), "groupsCreated", studio_id));
+  EXPECT_FALSE(Heard(work(), "groupsCreated", home_id));
+  // Each sees its Space by id.
+  EXPECT_EQ(studio_id, Call(work(), "chrome.tabGroups.get(" + studio_id + ")",
+                            "(g) => String(g.id)"));
+  EXPECT_EQ(home_id, Call(host(), "chrome.tabGroups.get(" + home_id + ")",
+                          "(g) => String(g.id)"));
+}
+
 // chrome.sessions: the host's Recently Closed holds every profile's closed
-// tabs (#752 records each one's profile); the host's extension lists only
-// the host's, and Work's never lists the host's. (Work's own closed tabs are
-// in the host's list, which Work's extension doesn't read yet.)
+// tabs (#752 records each one's profile); each extension lists and restores
+// only its own profile's (#796: Work's reads the host's list), restore()
+// with no id gives its profile's most recent, back in its profile, and a
+// closed tab of the other profile can't be restored by its id.
 IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
                        RecentlyClosedListsOnlyItsProfilesTabs) {
   ASSERT_NO_FATAL_FAILURE(OpenTabsInBothSpaces());
@@ -602,7 +847,36 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
   })) << from_host;
   EXPECT_EQ(std::string::npos, from_host.find("work-tab")) << from_host;
   const std::string from_work = TabUrls(work(), closed);
+  EXPECT_NE(std::string::npos, from_work.find("work-tab")) << from_work;
   EXPECT_EQ(std::string::npos, from_work.find("host-tab")) << from_work;
+
+  // The host's closed tab, by its id, from Work's extension: refused.
+  const std::string host_closed_id = Call(
+      host(), "chrome.sessions.getRecentlyClosed({})",
+      "(items) => items.find((i) => i.tab && i.tab.url.includes('host-tab'))"
+      ".tab.sessionId");
+  EXPECT_EQ(0u,
+            Call(work(), "chrome.sessions.restore('" + host_closed_id + "')")
+                .find("error: "));
+
+  // restore() from Work: Work's tab (the host's is the most recent), Work's,
+  // in a Space of Work.
+  for (const auto& [profile, marker] :
+       {std::pair(work(), std::string("work-tab")),
+        std::pair(host(), std::string("host-tab"))}) {
+    SCOPED_TRACE(marker);
+    ui_test_utils::TabAddedWaiter added(browser());
+    const std::string restored = Call(profile, "chrome.sessions.restore()",
+                                      "(s) => s.tab.url || s.tab.pendingUrl");
+    EXPECT_NE(std::string::npos, restored.find(marker)) << restored;
+    content::WebContents* contents = added.Wait();
+    ASSERT_TRUE(contents);
+    EXPECT_EQ(profile, ProfileOf(contents));
+    EXPECT_TRUE(base::test::RunUntil([&] {
+      return SpaceProfileOf(contents) ==
+             (profile == work() ? work_dir_ : std::string());
+    }));
+  }
 }
 
 // tabGroups: each extension sees the Spaces of its own profile only.
@@ -640,6 +914,126 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
   EXPECT_TRUE(base::test::RunUntil(
       [&] { return Heard(work(), "groupsRemoved", studio_id); }));
   EXPECT_FALSE(Heard(host(), "groupsRemoved", studio_id));
+}
+
+// With features::kKoanRealProfiles off nothing changes: a tab's index is its
+// place in the window, tabs.move and tabs.query({index}) take the window's
+// indexes, and a new Space's tabGroups.onCreated reaches the extension.
+class KoanProfileExtensionTabsFlagOffBrowserTest : public InProcessBrowserTest {
+ public:
+  KoanProfileExtensionTabsFlagOffBrowserTest() {
+    features_.InitAndDisableFeature(features::kKoanRealProfiles);
+  }
+
+  void SetUpOnMainThread() override {
+    InProcessBrowserTest::SetUpOnMainThread();
+    ASSERT_TRUE(embedded_test_server()->Start());
+    ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+    dir_.WriteManifest(kManifest);
+    dir_.WriteFile(FILE_PATH_LITERAL("background.js"), kBackground);
+    dir_.WriteFile(FILE_PATH_LITERAL("popup.html"), "<title>Popup</title>");
+    ExtensionTestMessageListener ready("ready");
+    scoped_refptr<const extensions::Extension> extension =
+        extensions::ChromeTestExtensionLoader(browser()->GetProfile())
+            .LoadExtension(dir_.UnpackedPath());
+    ASSERT_TRUE(extension);
+    extension_id_ = extension->id();
+    ASSERT_TRUE(ready.WaitUntilSatisfied());
+  }
+
+ protected:
+  std::string Call(const std::string& call, const std::string& then) {
+    base::Value result = extensions::BackgroundScriptExecutor::ExecuteScript(
+        browser()->GetProfile(), extension_id_,
+        base::StrCat({"(", call, ").then(", then,
+                      ").then((r) => chrome.test.sendScriptResult(String(r)),"
+                      " (e) => chrome.test.sendScriptResult('error: ' + "
+                      "e.message));"}),
+        extensions::BackgroundScriptExecutor::ResultCapture::kSendScriptResult);
+    return result.is_string() ? result.GetString() : "no result";
+  }
+
+  content::WebContents* Open(const std::string& path) {
+    NavigateParams params(browser(), embedded_test_server()->GetURL(path),
+                          ui::PAGE_TRANSITION_TYPED);
+    params.disposition = WindowOpenDisposition::kNewForegroundTab;
+    ui_test_utils::NavigateToURL(&params);
+    return params.navigated_or_inserted_contents;
+  }
+
+ private:
+  base::test::ScopedFeatureList features_;
+  extensions::TestExtensionDir dir_;
+  std::string extension_id_;
+};
+
+IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsFlagOffBrowserTest,
+                       IndexesAreTheWindows) {
+  KoanWorkspaceController* spaces = GetSpaces(browser());
+  ASSERT_TRUE(spaces);
+  TabStripModel* model = browser()->GetTabStripModel();
+  content::WebContents* a = Open("/title2.html?a");
+  spaces->CreateSpace(u"Two", u"", {}, std::string(), std::string());
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  const tab_groups::TabGroupId two = *spaces->GetActiveSpace();
+  content::WebContents* b = Open("/title2.html?b");
+  content::WebContents* c = Open("/title2.html?c");
+  ASSERT_TRUE(a && b && c);
+
+  // tabs.get and tabs.query({index}): the window's indexes.
+  for (content::WebContents* contents : {a, b, c}) {
+    const std::string index =
+        base::NumberToString(model->GetIndexOfWebContents(contents));
+    EXPECT_EQ(index, Call("chrome.tabs.get(" +
+                              base::NumberToString(TabIdOf(contents)) + ")",
+                          "(t) => String(t.index)"));
+    EXPECT_EQ(
+        base::NumberToString(TabIdOf(contents)),
+        Call("chrome.tabs.query({windowId: " +
+                 base::NumberToString(
+                     extensions::ExtensionTabUtil::GetWindowId(browser())) +
+                 ", index: " + index + "})",
+             "(tabs) => tabs.map((t) => t.id).join(',')"));
+  }
+  // tabs.move to the window's index of b: c goes there, as upstream.
+  const int b_index = model->GetIndexOfWebContents(b);
+  EXPECT_EQ(base::NumberToString(b_index),
+            Call("chrome.tabs.move(" + base::NumberToString(TabIdOf(c)) +
+                     ", {index: " + base::NumberToString(b_index) + "})",
+                 "(t) => String(t.index)"));
+  EXPECT_EQ(b_index, model->GetIndexOfWebContents(c));
+
+  // To another window, at its end (-1): the window's index there.
+  const std::string other_id =
+      Call("chrome.windows.create({url: 'about:blank'})", "(w) => w.id");
+  BrowserWindowInterface* other = nullptr;
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+        [&](BrowserWindowInterface* window) {
+          if (base::NumberToString(extensions::ExtensionTabUtil::GetWindowId(
+                  window)) == other_id) {
+            other = window;
+          }
+          return true;
+        });
+    return other != nullptr;
+  }));
+  const std::string moved =
+      Call("chrome.tabs.move(" + base::NumberToString(TabIdOf(a)) +
+               ", {windowId: " + other_id + ", index: -1})",
+           "(t) => t.index + ' ' + t.windowId");
+  EXPECT_EQ(base::NumberToString(
+                other->GetTabStripModel()->GetIndexOfWebContents(a)) +
+                " " + other_id,
+            moved);
+
+  // The new Space's onCreated reached the extension.
+  const std::string two_id =
+      base::NumberToString(extensions::ExtensionTabUtil::GetGroupId(two));
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    return Call("Promise.resolve(self.groupsCreated)",
+                "(ids) => ids.includes(" + two_id + ")") == "true";
+  }));
 }
 
 }  // namespace koan

@@ -902,7 +902,12 @@ belongs to a Space, and new tabs open in the active one.
   `chrome.webNavigation` list, change and report only their own profile's
   tabs, another profile's tab id fails as a closed tab's does, and an
   extension can't close a Koan window; Default's extensions likewise see
-  only Default's tabs. An agent may work in one of these profiles only if
+  only Default's tabs. A tab's index is its place among the profile's
+  tabs (no gaps for other profiles' tabs), `chrome.tabs.move` by index keeps
+  a tab in its profile's Spaces (and refuses a move to a window with no
+  Space of its profile), a new Space's `tabGroups.onCreated` reaches only
+  its profile's extensions, and `chrome.sessions` lists and restores the
+  profile's own closed tabs, back into the profile (#796). An agent may work in one of these profiles only if
   you tick it for that agent under Settings > Agent Control > Saved
   containers ("Work (your profile)") and it asks for it by name (`koan open
   --saved Work`), with Your logins on and Strict off (#760): its tabs are

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/extensions/extension_tab_util.cc b/chrome/browser/extensions/extension_tab_util.cc
-index aeb80f6..5902493 100644
+index aeb80f6..0ee9811 100644
 --- a/chrome/browser/extensions/extension_tab_util.cc
 +++ b/chrome/browser/extensions/extension_tab_util.cc
 @@ -54,6 +54,10 @@
@@ -26,7 +26,17 @@ index aeb80f6..5902493 100644
    return GetControllerInProfileWithId(
        Profile::FromBrowserContext(details.function()->browser_context()),
        window_id, details.function()->include_incognito_information(), error);
-@@ -484,6 +494,14 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+@@ -364,7 +374,8 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+   }
+   api::tabs::Tab tab_object;
+   tab_object.id = GetTabIdForExtensions(*contents);
+-  tab_object.index = tab_index;
++  // Koan: among the tabs the extension sees (koan_profile_extension_tabs.h).
++  tab_object.index = koan::ExtensionTabIndexFor(extension, tab_list, tab_index);
+   tab_object.window_id = GetWindowIdOfTab(contents);
+   tab_object.status = GetLoadingStatus(contents);
+   tab_object.last_accessed =
+@@ -484,6 +495,14 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
      const Extension* extension,
      mojom::ContextType context,
      content::WebContents* contents) {
@@ -41,7 +51,7 @@ index aeb80f6..5902493 100644
    int tab_id = GetTabId(contents);
    ScrubTabBehavior behavior;
    behavior.committed_info = GetScrubTabBehaviorImpl(
-@@ -651,6 +669,10 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
+@@ -651,6 +670,10 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
                      !window->GetBrowserWindowInterface()->IsDeleteScheduled();
      bool profile_matches =
          window->profile() == profile || window->profile() == incognito_profile;
@@ -52,7 +62,7 @@ index aeb80f6..5902493 100644
      if (!is_alive || !profile_matches) {
        continue;
      }
-@@ -658,6 +680,18 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
+@@ -658,6 +681,18 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
        WebContents* target_contents = window->GetWebContentsAt(i);
        if (sessions::SessionTabHelper::IdForTab(target_contents).id() ==
            tab_id) {
@@ -71,7 +81,7 @@ index aeb80f6..5902493 100644
          if (out_window) {
            *out_window = window;
          }
-@@ -783,7 +817,8 @@ bool ExtensionTabUtil::GetGroupById(
+@@ -783,7 +818,8 @@ bool ExtensionTabUtil::GetGroupById(
            : nullptr;
    for (WindowController* target_window : *WindowControllerList::GetInstance()) {
      if (target_window->profile() != profile &&
@@ -81,7 +91,7 @@ index aeb80f6..5902493 100644
        continue;
      }
      BrowserWindowInterface* target_browser =
-@@ -799,6 +834,11 @@ bool ExtensionTabUtil::GetGroupById(
+@@ -799,6 +835,11 @@ bool ExtensionTabUtil::GetGroupById(
        continue;
      }
      for (tab_groups::TabGroupId target_group : tab_list->ListTabGroups()) {
