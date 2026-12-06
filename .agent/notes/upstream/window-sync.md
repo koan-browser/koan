@@ -210,6 +210,20 @@ groups new ids, so the window's group-to-id map (`koan.window_sync.spaces`)
 keeps only groups it has, and its Spaces take their ids back by name. Which window has a page is not
 saved.
 
+A start that doesn't restore the session (On startup: the New Tab page or
+pages) would also open Chromium's pinned-tab list (`PinnedTabCodec`,
+`prefs::kPinnedTabs`) in the first window: each Essential twice, the list's
+live page and the sync's placeholder, and more at every such start (the list
+stores every window's pinned tabs, placeholders included). Window sync owns
+the Essentials (#811): while it is on and its state has an Essential,
+`PinnedTabCodec::ReadPinnedTabs()` returns nothing
+(`koan::WindowSyncRestoresEssentials()`), and the first window gets a
+placeholder per Essential, in its item's profile and container, which loads
+when shown, like Zen's unloaded pinned tabs. Adopting the list's tabs
+instead was rejected: the list knows only the last URL (not the pinned
+URL), one entry per window, so matching them to items is guesswork. With
+window sync off, or no synced Essential, the list opens as before (#808).
+
 ### Blank windows across restarts
 
 A blank window marks its session entry (window session data

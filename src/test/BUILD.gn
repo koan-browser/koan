@@ -228,6 +228,7 @@ source_set("browsertests_impl") {
     "browser/koan_toolbar_browsertest.cc",
     "browser/koan_top_edge_hit_test_browsertest.cc",
     "browser/koan_window_sync_browsertest.cc",
+    "browser/koan_window_sync_startup_browsertest.cc",
   ]
   deps = [
     "//base",

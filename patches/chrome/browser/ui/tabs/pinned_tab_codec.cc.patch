@@ -1,15 +1,16 @@
 diff --git a/chrome/browser/ui/tabs/pinned_tab_codec.cc b/chrome/browser/ui/tabs/pinned_tab_codec.cc
 --- a/chrome/browser/ui/tabs/pinned_tab_codec.cc
 +++ b/chrome/browser/ui/tabs/pinned_tab_codec.cc
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/navigation_entry.h"
  #include "content/public/browser/web_contents.h"
 +#include "koan/browser/ui/views/koan_profile_windows.h"
++#include "koan/browser/ui/views/koan_window_sync_hooks.h"
  
  using content::NavigationEntry;
  
-@@ -48,7 +49,9 @@
+@@ -48,7 +50,9 @@
      NavigationEntry* entry =
          web_contents->GetController().GetLastCommittedEntry();
      if (entry) {
@@ -20,7 +21,18 @@ diff --git a/chrome/browser/ui/tabs/pinned_tab_codec.cc b/chrome/browser/ui/tabs
      }
    }
  }
-@@ -120,6 +123,7 @@
+@@ -111,6 +115,10 @@
+   if (!prefs) {
+     return {};
+   }
++  // Koan: window sync makes the Essentials (koan_window_sync_hooks.h).
++  if (koan::WindowSyncRestoresEssentials(profile)) {
++    return {};
++  }
+ 
+   StartupTabs results;
+ 
+@@ -120,6 +128,7 @@
      }
      std::optional<StartupTab> tab = DecodeTab(serialized_tab.GetDict());
      if (tab.has_value()) {

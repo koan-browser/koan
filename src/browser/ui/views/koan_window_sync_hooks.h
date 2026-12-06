@@ -41,6 +41,15 @@ void OnWindowClosing(BrowserWindowInterface* browser);
     Profile* profile,
     const std::map<std::string, std::string>& extra_data);
 
+// PinnedTabCodec::ReadPinnedTabs(), which a start without session restore
+// opens in the first window (#811): true while window sync holds Essentials
+// for `profile` (Zen's window sync on, with Spaces). That window then makes
+// them itself, each with its id, profile, container, label and icon
+// (KoanWindowSyncClient::ApplyItems()), so Chromium's list, which knows only
+// URLs (and every synced window's copy of each), is not opened, or each
+// Essential would come back twice.
+bool WindowSyncRestoresEssentials(Profile* profile);
+
 }  // namespace koan
 
 #endif  // KOAN_BROWSER_UI_VIEWS_KOAN_WINDOW_SYNC_HOOKS_H_
