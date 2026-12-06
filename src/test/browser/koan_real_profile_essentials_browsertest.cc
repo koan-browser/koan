@@ -22,6 +22,7 @@
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/path_service.h"
+#include "base/strings/strcat.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/test_future.h"
@@ -74,6 +75,20 @@ namespace {
 Profile* ProfileOf(content::WebContents* contents) {
   return contents ? Profile::FromBrowserContext(contents->GetBrowserContext())
                   : nullptr;
+}
+
+// Every tab of `window`: pinned or not, its visible URL and its profile's
+// folder, for a failure's message.
+std::string TabsText(BrowserWindowInterface* window) {
+  TabStripModel* model = window->GetTabStripModel();
+  std::string text;
+  for (int i = 0; i < model->count(); ++i) {
+    content::WebContents* each = model->GetWebContentsAt(i);
+    text += base::StrCat({model->IsTabPinned(i) ? "[pinned] " : "",
+                          each->GetVisibleURL().spec(), " (",
+                          real_profiles::DirOf(ProfileOf(each)), ")\n"});
+  }
+  return text;
 }
 
 // The window sync item id of a synced tab (koan_window_sync_items.cc).
@@ -599,14 +614,15 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
       [&] { return tabs()->IndexOfFirstNonPinnedTab() == 2; }));
   tabs::TabInterface* news = nullptr;
   tabs::TabInterface* mail = nullptr;
-  // By path: the test server's port is another one after the restart.
+  // By path: the test server's port is another one after the restart, so
+  // the pages at the old one may not have committed yet (the visible URL).
   for (int i = 0; i < 2; ++i) {
     tabs::TabInterface* each = tabs()->GetTabAtIndex(i);
-    (CurrentTabUrl(each->GetContents()).path() == "/title2.html" ? mail
-                                                                 : news) = each;
+    (each->GetContents()->GetVisibleURL().path() == "/title2.html" ? mail
+                                                                   : news) =
+        each;
   }
-  ASSERT_TRUE(news && mail) << CurrentTabUrl(tabs()->GetWebContentsAt(0)) << " "
-                            << CurrentTabUrl(tabs()->GetWebContentsAt(1));
+  ASSERT_TRUE(news && mail) << TabsText(browser());
   EXPECT_EQ(host(), ProfileOf(news->GetContents()));
   EXPECT_EQ(work, ProfileOf(mail->GetContents()));
   EXPECT_EQ("", EssentialsProfileOf(news->GetContents()));
@@ -674,9 +690,14 @@ class KoanPinnedListBrowserTest : public InProcessBrowserTest {
     std::vector<std::pair<std::string, Profile*>> pinned;
     for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
       content::WebContents* each = model->GetWebContentsAt(i);
-      pinned.emplace_back(CurrentTabUrl(each).spec(), ProfileOf(each));
+      pinned.emplace_back(each->GetVisibleURL().spec(), ProfileOf(each));
     }
     return pinned;
+  }
+
+  // Waits for `count` pinned tabs.
+  [[nodiscard]] bool WaitForPinned(size_t count) {
+    return base::test::RunUntil([&] { return Pinned().size() == count; });
   }
 };
 
@@ -697,7 +718,8 @@ IN_PROC_BROWSER_TEST_F(KoanPinnedListRealBrowserTest,
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
   const std::vector<std::pair<std::string, Profile*>> expected = {
       {kOwn, browser()->GetProfile()}};
-  EXPECT_EQ(expected, Pinned());
+  ASSERT_TRUE(WaitForPinned(expected.size())) << TabsText(browser());
+  EXPECT_EQ(expected, Pinned()) << TabsText(browser());
 }
 
 class KoanPinnedListOffBrowserTest : public KoanPinnedListBrowserTest {
@@ -717,7 +739,8 @@ IN_PROC_BROWSER_TEST_F(KoanPinnedListOffBrowserTest,
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
   const std::vector<std::pair<std::string, Profile*>> expected = {
       {kGone, browser()->GetProfile()}, {kOwn, browser()->GetProfile()}};
-  EXPECT_EQ(expected, Pinned());
+  ASSERT_TRUE(WaitForPinned(expected.size())) << TabsText(browser());
+  EXPECT_EQ(expected, Pinned()) << TabsText(browser());
 }
 
 // Off: the grids are the containers', and a real profile's folder means
