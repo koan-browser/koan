@@ -175,6 +175,7 @@ source_set("browsertests_impl") {
     "browser/koan_active_profile_data_browsertest.cc",
     "browser/koan_agent_autofill_browsertest.cc",
     "browser/koan_agent_capture_browsertest.cc",
+    "browser/koan_agent_indicator_browsertest.cc",
     "browser/koan_agent_pause_watch_browsertest.cc",
     "browser/koan_agent_profile_browsertest.cc",
     "browser/koan_agent_secret_lock_browsertest.cc",
