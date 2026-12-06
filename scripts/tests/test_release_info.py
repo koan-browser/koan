@@ -426,12 +426,19 @@ class ReleaseWorkflowTest(unittest.TestCase):
     # Only what releases/latest serves: not a draft, not an older branch.
     self.assertIn(
         "if: needs.prepare.outputs.latest == 'true' && !inputs.draft", job)
-    self.assertIn('uses: ./.github/workflows/flatpak-pages.yml', job)
-    for permission in ('contents: read', 'pages: write', 'id-token: write'):
+    # A workflow_dispatch run of its own, started and waited for (#814):
+    # called as a reusable workflow, deploy-pages failed every time.
+    self.assertIn('run: scripts/ci/dispatch_flatpak_pages.sh "$REF"', job)
+    self.assertIn('REF: ${{ github.ref_name }}', job)
+    self.assertNotIn('uses: ./.github/workflows/flatpak-pages.yml', job)
+    for permission in ('contents: read', 'actions: write'):
       self.assertIn(permission, job)
     self.assertNotIn('secrets', job)
     pages = (WORKFLOW.parent / 'flatpak-pages.yml').read_text()
-    self.assertIn('workflow_call:', pages)
+    self.assertIn('workflow_dispatch:', pages)
+    self.assertNotIn('workflow_call:', pages)
+    for permission in ('pages: write', 'id-token: write'):
+      self.assertIn(permission, pages)
     self.assertNotIn('schedule:', pages)
     self.assertNotIn('secrets.', pages)
     self.assertIn('name: github-pages', pages)
