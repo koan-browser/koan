@@ -71,6 +71,7 @@ After, every row of the table is flat from 1000 to 5000 tabs; before, they grew 
   above the header (`commitDrag` anchors on the tab row above, skipping the header). Pre-existing.
 - Upstream Wayland: `chrome.windows.update(id, {state: 'normal', focused: true})` on a minimized window crashed the
   browser (`wayland_toplevel_window.cc:359 Check failed: xdg_toplevel_` in `WaylandToplevelWindow::Restore`).
-- Quitting with 5000 tabs takes over a minute, and exits through the known dangling `raw_ptr` report at exit.
+- Quitting with 5000 tabs takes over a minute, and exited through the dangling `raw_ptr` report at exit (fixed
+  2026-12-06: [finding](exit-dangling-ptr-2026-12-06.md)).
 - Selecting a tab with Enter or Space from the keyboard moves focus to the page (the content region focuses the
   webview on every switch); arrows then no longer move in the list.

@@ -66,8 +66,9 @@ processes; discarding them all: 2.3 GB, 11 processes.
 - Upstream Webium: quitting while a tab drag session is open (a CDP press whose release never reaches Aura) crashes in
   `AuraInputAdapter::ReleaseInputCapture` from `~TabDragSession` (`IsPointeeAlive`). Same family as the drag CHECK in
   the [shell crash finding](shell-reload-crash-2026-12-05.md).
-- Upstream Webium: `tabs_api::DropTarget` keeps a dangling `raw_ptr` to `TabDragServiceImpl` when a window closes;
-  fatal only with dangling-pointer checks (DCHECK builds: once on closing a window, once at exit).
+- ~~Upstream Webium: `tabs_api::DropTarget` keeps a dangling `raw_ptr`~~ Wrong guess: the fatal dangling-pointer
+  check at exit was Koan's pinned tabs controller, fixed 2026-12-06 ([finding](exit-dangling-ptr-2026-12-06.md));
+  a window close alone printed none.
 - A discarded tab selected in a window that isn't the last-active one stayed blank (Chromium reloads from
   `TabLifecycleUnit::SetFocused`); seen only under CDP, where focus doesn't follow.
 - Settings > Performance > "Inactive tabs appearance" promises a dotted ring the shell doesn't draw.

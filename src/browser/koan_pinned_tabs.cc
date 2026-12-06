@@ -26,7 +26,10 @@
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "base/values.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/profiles/profile_manager_observer.h"
 #include "chrome/browser/resource_coordinator/lifecycle_unit_state.mojom.h"
 #include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
 #include "chrome/browser/sessions/session_restore.h"
@@ -476,7 +479,8 @@ bool IsNormalWindow(BrowserWindowInterface* browser) {
 // window, in a posted task. Reconciling never reads a window's state back
 // into the list, except to take in a pinned tab that has no entry at all.
 class PinnedTabsController : public BrowserCollectionObserver,
-                             public TabStripModelObserver {
+                             public TabStripModelObserver,
+                             public ProfileManagerObserver {
  public:
   static PinnedTabsController& Get() {
     static base::NoDestructor<PinnedTabsController> controller;
@@ -486,6 +490,9 @@ class PinnedTabsController : public BrowserCollectionObserver,
   void Start() {
     GlobalBrowserCollection* browsers = GlobalBrowserCollection::GetInstance();
     browsers_.Observe(browsers);
+    if (ProfileManager* profiles = g_browser_process->profile_manager()) {
+      profiles_.Observe(profiles);
+    }
     browsers->ForEach([this](BrowserWindowInterface* browser) {
       OnBrowserCreated(browser);
       return true;
@@ -522,6 +529,15 @@ class PinnedTabsController : public BrowserCollectionObserver,
 
   void OnBrowserClosed(BrowserWindowInterface* browser) override {
     reopened_windows_.erase(browser);
+  }
+
+  // ProfileManagerObserver: teardown destroys the profile manager (every
+  // window is gone by then) before GlobalFeatures, which owns the browser
+  // collection. This controller is never destroyed, so an observation left
+  // on the collection would dangle (fatal with dangling-pointer checks).
+  void OnProfileManagerDestroying() override {
+    browsers_.Reset();
+    profiles_.Reset();
   }
 
   // TabStripModelObserver:
@@ -832,6 +848,8 @@ class PinnedTabsController : public BrowserCollectionObserver,
 
   base::ScopedObservation<GlobalBrowserCollection, BrowserCollectionObserver>
       browsers_{this};
+  base::ScopedObservation<ProfileManager, ProfileManagerObserver> profiles_{
+      this};
   base::CallbackListSubscription restored_subscription_;
   // Windows created while Recently closed was reopening something.
   std::set<raw_ptr<BrowserWindowInterface>> reopened_windows_;

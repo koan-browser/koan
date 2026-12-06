@@ -105,6 +105,9 @@ normal tab). Incognito has its own list in memory, shared by that session's inco
     `chrome::AddRestoredTab(select=false, pin=true)` plus `TabUIHelper::SetPendingNavigationState()` for title and
     history favicon. The controller's own changes run under `applying_` so they aren't read as the user's.
     `AddPinnedTabsChangedCallback` fires after each pass (the shell handler resends pinned info).
+    The controller is a `NoDestructor` singleton, so it drops its observations in `OnProfileManagerDestroying()`;
+    one left on `GlobalBrowserCollection` dangled and aborted every quit of DCHECK builds
+    ([finding](../findings/exit-dangling-ptr-2026-12-06.md)).
   - `PinnedTabHelper` (WebContentsUserData on every pinned tab): copies the id onto each new committed entry and
     re-saves it (`SessionService::UpdateTabNavigation`); clears the pending title/icon on the first commit; unloads a
     reset tab on `DidStopLoading` unless it was selected meanwhile.
