@@ -182,6 +182,33 @@ source_set("agent_scope") {
   ]
 }
 
+# The shell's downloads button and list, fed by Chrome's download bubble
+# model, and Chrome's "Download is in progress" dialog when a window with
+# downloads closes (koan_downloads.h). Used by :shell_events and called from
+# WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads().
+source_set("downloads") {
+  sources = [
+    "koan_downloads.cc",
+    "koan_downloads.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/gfx",
+  ]
+  deps = [
+    "//chrome/app:generated_resources",
+    "//chrome/browser/download",
+    "//chrome/browser/download/bubble",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/download",
+    "//components/download/content/public",
+    "//components/download/public/common:public",
+    "//content/public/browser",
+    "//net",
+    "//ui/base",
+  ]
+}
+
 source_set("shell_events") {
   sources = [
     "koan_shell_events.cc",
@@ -197,6 +224,7 @@ source_set("shell_events") {
     ":agent_scope",
     ":agent_tabs",
     ":command_ranking",
+    ":downloads",
     ":pinned_tabs",
     "//chrome/app:command_ids",
     "//chrome/app:generated_resources",

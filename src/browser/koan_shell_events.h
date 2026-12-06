@@ -35,13 +35,15 @@ struct BrowserCommands {
 // "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}], "koan-agent-tabs"
 // [id] (koan_agent_tabs.h), "koan-tab-pages" {loaded: [id], unloaded: [id]}
 // (which tabs hold a page; the shell gives only those and the active tab a
-// webview), "koan-command-ranking" {id: score} (koan_command_ranking.h)). Shell to core: the URL
+// webview), "koan-command-ranking" {id: score} (koan_command_ranking.h),
+// "koan-downloads" (koan_downloads.h)). Shell to core: the URL
 // bar's commands, "koanCommandStates" (which of them are enabled now),
 // "koanRunCommand" (run one by name) and "koanRecordCommandUse" [used,
 // [passedOver]] (one engagement, for the ranking), and
 // "koanSetSidebarCollapsed" [collapsed], "koanOpenBookmark" [id, disposition]
 // from the bookmarks panel, "koanClosePinnedTab" [id], "koanResetPinnedTab"
-// [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h). Only
+// [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h),
+// "koanDownloadCommand" [id, command] (koan_downloads.h). Only
 // the commands named in koan_shell_events.cc can be run this way.
 //
 // Compact mode (the sidebar hidden) is upstream's vertical tab strip collapse

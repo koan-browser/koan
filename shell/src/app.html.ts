@@ -100,6 +100,9 @@ export function getHtml(this: WebuiBrowserAppElement) {
       <webui-browser-extensions-bar id="extensionsBar">
       </webui-browser-extensions-bar>
       <div class="spacer"></div>
+      <koan-downloads-button id="downloadsButton"
+          .downloads="${this.downloads_}">
+      </koan-downloads-button>
       <cr-icon-button id="bookmarksButton"
           iron-icon="webui-browser:bookmark-filled" title="Bookmarks"
           aria-pressed="${this.bookmarksShown_}"

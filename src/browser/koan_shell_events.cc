@@ -51,6 +51,7 @@
 #include "koan/browser/koan_agent_tabs.h"
 #include "koan/browser/koan_command_ranking.h"
 #include "koan/browser/koan_command_ranking_logic.h"
+#include "koan/browser/koan_downloads.h"
 #include "koan/browser/koan_pinned_tabs.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/geometry/size.h"
@@ -162,6 +163,7 @@ class ShellEventsHandler
     zoom_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
+    downloads_.reset();
     Forget();
   }
 
@@ -191,6 +193,10 @@ class ShellEventsHandler
         base::BindRepeating(&ShellEventsHandler::HandleOpenBookmark,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "koanDownloadCommand",
+        base::BindRepeating(&ShellEventsHandler::HandleDownloadCommand,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "koanClosePinnedTab",
         base::BindRepeating(&ShellEventsHandler::HandleClosePinnedTab,
                             base::Unretained(this)));
@@ -216,6 +222,7 @@ class ShellEventsHandler
     zoom_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
+    downloads_.reset();
     Forget();
   }
 
@@ -321,6 +328,7 @@ class ShellEventsHandler
     WatchSearchEngine();
     WatchZoom();
     WatchCommandRanking();
+    WatchDownloads();
     views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
         web_ui()->GetWebContents()->GetNativeView());
     if (!widget) {
@@ -859,6 +867,36 @@ class ShellEventsHandler
   // rank it as one. `id` is the node's model id as a string (the bookmarks
   // API's `legacy.id`: its UUIDs are its own, not the model's). A folder
   // opens nothing.
+  // Downloads ----------------------------------------------------------------
+
+  // The footer's downloads button and its list (koan_downloads.h): a fresh
+  // shell gets the list in full, then changes.
+  void WatchDownloads() {
+    if (!browser_) {
+      return;
+    }
+    downloads_.reset();
+    downloads_ = koan::WatchDownloads(
+        browser_->GetProfile(),
+        base::BindRepeating(&ShellEventsHandler::SendDownloads,
+                            weak_factory_.GetWeakPtr()));
+  }
+
+  void SendDownloads(base::Value downloads) {
+    if (IsJavascriptAllowed()) {
+      FireWebUIListener("koan-downloads", downloads);
+    }
+  }
+
+  // "koanDownloadCommand" [id, command] from the downloads list.
+  void HandleDownloadCommand(const base::ListValue& args) {
+    if (args.size() < 2 || !args[0].is_string() || !args[1].is_string() ||
+        !downloads_) {
+      return;
+    }
+    downloads_->RunCommand(args[0].GetString(), args[1].GetString());
+  }
+
   void HandleOpenBookmark(const base::ListValue& args) {
     int64_t id = 0;
     if (args.size() < 2 || !args[0].is_string() || !args[1].is_string() ||
@@ -924,6 +962,7 @@ class ShellEventsHandler
   // changes not sent yet.
   base::flat_map<int32_t, bool> loaded_;
   base::flat_map<int32_t, bool> load_changes_;
+  std::unique_ptr<DownloadsWatcher> downloads_;
   base::WeakPtrFactory<ShellEventsHandler> weak_factory_{this};
 };
 

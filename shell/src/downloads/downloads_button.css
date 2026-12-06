@@ -1,0 +1,405 @@
+/* Copyright 2026 The Koan Authors
+ * Use of this source code is governed by the MIT license that can be found in
+ * the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+:host {
+  --dim: color-mix(in srgb, currentColor 58%, transparent);
+  --focus-ring: var(--color-sys-state-focus-ring);
+  --warn: var(--color-sys-error);
+  display: contents;
+}
+
+/* The footer button: the same size and press as its neighbours. It comes
+ * in with a small rise the first time a download shows. */
+#button {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background: transparent;
+  color: var(--color-toolbar-button-icon);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out),
+      opacity var(--koan-dur-base) var(--koan-ease-out);
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: currentColor;
+}
+
+@starting-style {
+  #button {
+    opacity: 0;
+    transform: translateY(6px) scale(0.8);
+  }
+}
+
+#button[hidden] {
+  display: none;
+}
+
+#button:hover,
+#button[aria-expanded='true'] {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#button:active {
+  transform: scale(0.92);
+}
+
+#button:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+#glyph,
+#ring {
+  grid-area: 1 / 1;
+}
+
+/* The ring: a track and a fill, only while something downloads. The fill
+ * changes per progress event (no transition: nothing runs between events);
+ * an unknown size spins a short arc, on the compositor. */
+#ring {
+  width: 26px;
+  height: 26px;
+  transform: rotate(-90deg);
+  opacity: 0;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([active]) #ring {
+  opacity: 1;
+}
+
+#ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+.track {
+  stroke: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.fill {
+  stroke: var(--color-sys-primary);
+  stroke-linecap: round;
+}
+
+:host([uncertain]) .fill {
+  stroke-dasharray: 0.25 1;
+}
+
+:host([uncertain]) #ring {
+  animation: koan-spin 1s linear infinite;
+  /* Paused while the sidebar is away (compact mode): set by app.css. */
+  animation-play-state: var(--koan-downloads-play, running);
+}
+
+@keyframes koan-spin {
+  from {
+    transform: rotate(-90deg);
+  }
+
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host([uncertain]) #ring {
+    animation: none;
+  }
+}
+
+/* A download held back for a decision: a dot in the warning colour. */
+#badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--warn);
+  box-shadow: 0 0 0 1.5px var(--color-toolbar);
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+:host([warning]) #badge {
+  opacity: 1;
+  transform: none;
+}
+
+/* The list: a card above the button, as the bookmark editor is under the
+ * star; it grows from the button's corner. */
+#card {
+  position: fixed;
+  inset: auto;
+  width: 320px;
+  max-height: min(440px, 70vh);
+  margin: 0;
+  padding: 8px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: calc(var(--koan-radius-card) + 2px);
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 28%), 0 0 0 1px rgb(0 0 0 / 8%);
+  font-size: 13px;
+}
+
+#card:popover-open {
+  display: flex;
+  flex-direction: column;
+  transform-origin: bottom left;
+  animation: koan-card-in var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+@keyframes koan-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(4px);
+  }
+}
+
+#header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 8px 8px;
+}
+
+#heading {
+  font-weight: 600;
+}
+
+#showAll {
+  height: 26px;
+  padding-inline: 10px;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background: transparent;
+  color: var(--color-sys-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#showAll:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+#showAll:focus-visible,
+.row:focus-visible,
+.action:focus-visible,
+.primary:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+#list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-color: color-mix(in srgb, currentColor 24%, transparent)
+      transparent;
+  scrollbar-width: thin;
+}
+
+/* A soft row; it lifts on hover when a click does something. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+  --iron-icon-width: 20px;
+  --iron-icon-height: 20px;
+}
+
+.row:hover,
+.row:focus-within {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.row[data-clickable] {
+  cursor: default;
+}
+
+.row[data-clickable]:active {
+  background-color: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+.file {
+  flex: none;
+  --iron-icon-fill-color: var(--dim);
+}
+
+.row[data-state='progress'] .file {
+  --iron-icon-fill-color: var(--color-sys-primary);
+}
+
+.row[data-warning] .file,
+.row[data-state='failed'] .file {
+  --iron-icon-fill-color: var(--warn);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name,
+.status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.row[data-state='cancelled'] .name {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.status {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.row[data-warning] .status,
+.row[data-state='failed'] .status {
+  color: var(--warn);
+}
+
+/* A thin recessed well; the fill scales on the compositor. */
+.bar {
+  position: relative;
+  height: 3px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.barFill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--color-sys-primary);
+  transform-origin: left;
+  transition: transform var(--koan-dur-slow) var(--koan-ease-out);
+}
+
+.bar[data-paused] .barFill {
+  background-color: var(--dim);
+}
+
+.bar[data-uncertain] .barFill {
+  width: 30%;
+  transform: none !important;
+  animation: koan-slide 1.2s var(--koan-ease-out) infinite;
+}
+
+@keyframes koan-slide {
+  from {
+    translate: -100% 0;
+  }
+
+  to {
+    translate: 340% 0;
+  }
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Quick actions show on hover or focus, as on a tab row's close button. */
+.action {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: currentColor;
+}
+
+.row:hover .action,
+.row:focus-within .action {
+  opacity: 1;
+}
+
+.action:hover {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.action:active,
+.primary:active {
+  scale: 0.92;
+}
+
+/* The row's main button (Retry, Resume, Delete, Keep, Review): a raised chip. */
+.primary {
+  height: 26px;
+  padding-inline: 10px;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: var(--koan-raised);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.primary:hover {
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar[data-uncertain] .barFill {
+    animation: none;
+  }
+}

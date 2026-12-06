@@ -4,6 +4,7 @@
 
 import './bookmarks/bookmark_editor.js';
 import './bookmarks/bookmarks_panel.js';
+import './downloads/downloads_button.js';
 import './content_region.js';
 import './extensions_bar.js';
 import './icons.html.js';
@@ -35,6 +36,8 @@ import type {BookmarksPanelElement} from './bookmarks/bookmarks_panel.js';
 import {bookmarksStore} from './bookmarks/bookmarks_store.js';
 import {browserProxyFactory, FullscreenContext, SecurityIcon} from './browser.mojom-webui.js';
 import type {ContentRegionElement} from './content_region.js';
+import {NO_DOWNLOADS} from './downloads/downloads_button.js';
+import type {Downloads} from './downloads/downloads_button.js';
 import type {SidePanelElement} from './side_panel.js';
 import type {TabAdded, TabClosed, TabUpdated} from './tab_strip/events.js';
 import {TabStripElement} from './tab_strip/tab_strip.js';
@@ -108,6 +111,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
       copiedShown_: {state: true, type: Boolean},
       // An Incognito window: the profile button says so.
       incognito_: {type: Boolean, reflect: true, attribute: 'incognito'},
+      // The window's downloads, from the core ("koan-downloads"): the
+      // footer's downloads button and its list.
+      downloads_: {state: true, type: Object},
     };
   }
 
@@ -136,6 +142,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor zoomPercent_: number = 100;
   protected accessor zoomChipHidden_: boolean = true;
   protected accessor copiedShown_: boolean = false;
+  protected accessor downloads_: Downloads = NO_DOWNLOADS;
   protected accessor incognito_: boolean =
       loadTimeData.valueExists('koanIncognito') &&
       loadTimeData.getBoolean('koanIncognito');
@@ -545,6 +552,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
         (zoom: {percent: number, isDefault: boolean, changed: boolean}) =>
             this.onZoom_(zoom.percent, zoom.isDefault, zoom.changed));
     addWebUiListener('koan-url-copied', () => this.showCopied_());
+    addWebUiListener(
+        'koan-downloads', (downloads: Downloads) => this.downloads_ = downloads);
     addWebUiListener(
         'koan-bookmark-editor',
         (event: {url: string, alreadyBookmarked: boolean}) =>

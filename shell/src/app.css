@@ -521,6 +521,12 @@ koan-bookmarks-panel,
 }
 
 
+/* Nothing spins where nobody sees it: the downloads ring stops while the
+ * sidebar is away. */
+:host([compact]:not([peek])) koan-downloads-button {
+  --koan-downloads-play: paused;
+}
+
 /* The footer's bookmarks button reads as on while the panel shows. */
 #bookmarksButton[aria-pressed='true'] {
   background-color: color-mix(in srgb, currentColor 12%, transparent);
