@@ -1075,9 +1075,14 @@ function deleteDialogContent(profile) {
               if (!await sendWithPromise('koanMoveSpaceToProfile',
                                          profile.spaceIds[i], target.value)) {
                 move.disabled = false;
+                return;
               }
-              // The list comes again once the Space has moved (or after
-              // Cancel in the question, not at all).
+              // The list comes again once the Space has moved. Cancel in the
+              // question changes nothing: Move works again once the page has
+              // the focus back from it.
+              window.addEventListener('focus', () => {
+                move.disabled = false;
+              }, {once: true});
             },
           }, 'Move');
           return h('li', {class: 'dialog-space'},

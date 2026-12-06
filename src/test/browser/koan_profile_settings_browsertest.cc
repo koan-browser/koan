@@ -273,6 +273,7 @@ IN_PROC_BROWSER_TEST_F(KoanProfileSettingsBrowserTest,
   sessions::TabRestoreService* closed =
       TabRestoreServiceFactory::GetForProfile(host());
   TabRestoreServiceLoadWaiter waiter(closed);
+  closed->LoadTabsFromLastSession();
   waiter.Wait();
 
   // A closed tab of Work, and one of Default.
@@ -468,11 +469,10 @@ IN_PROC_BROWSER_TEST_F(KoanProfileSettingsBrowserTest,
   std::string dir;
   Profile* work = Create(u"Work", &dir);
   ASSERT_TRUE(work);
+  // (Made and deleted on this thread.)
+  base::ScopedAllowBlockingForTesting allow_blocking;
   base::ScopedTempDir folder;
-  {
-    base::ScopedAllowBlockingForTesting allow_blocking;
-    ASSERT_TRUE(folder.CreateUniqueTempDir());
-  }
+  ASSERT_TRUE(folder.CreateUniqueTempDir());
   const base::FilePath host_folder =
       DownloadPrefs::FromBrowserContext(host())->DownloadPath();
   ASSERT_NE(host_folder, folder.GetPath());

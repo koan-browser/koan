@@ -269,8 +269,17 @@ PrefService* HostPrefsFor(const PrefService& prefs) {
   }
   for (const KoanProfile& listed : GetProfiles()) {
     Profile* profile = manager->GetProfileByPath(PathOf(listed.dir));
-    if (profile && profile->GetPrefs() == &prefs) {
+    if (!profile) {
+      continue;
+    }
+    if (profile->GetPrefs() == &prefs) {
       return host->GetPrefs();
+    }
+    // (Its off-the-record profiles read the host's too.)
+    for (Profile* otr : profile->GetAllOffTheRecordProfiles()) {
+      if (otr->GetPrefs() == &prefs) {
+        return host->GetPrefs();
+      }
     }
   }
   return nullptr;

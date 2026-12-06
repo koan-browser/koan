@@ -1510,7 +1510,7 @@ bool KoanPinnedTabController::HandleCloseShortcut(tabs::TabInterface* tab) {
     return false;
   }
   const std::string_view behavior =
-      CloseBehavior(*browser_view_->GetProfile()->GetPrefs());
+      CloseBehavior(KoanPrefsOf(browser_view_->GetProfile()));
   // The active one last, so switching away doesn't skip the others.
   std::ranges::stable_partition(
       pinned, [](tabs::TabInterface* each) { return !each->IsActivated(); });
@@ -1529,7 +1529,7 @@ bool KoanPinnedTabController::HandleCloseRequest(tabs::TabInterface* tab) {
     return false;
   }
   RunCloseBehaviour(tab,
-                    CloseBehavior(*browser_view_->GetProfile()->GetPrefs()));
+                    CloseBehavior(KoanPrefsOf(browser_view_->GetProfile())));
   return true;
 }
 
