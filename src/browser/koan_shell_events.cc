@@ -53,6 +53,7 @@
 #include "koan/browser/koan_command_ranking_logic.h"
 #include "koan/browser/koan_downloads.h"
 #include "koan/browser/koan_pinned_tabs.h"
+#include "koan/browser/koan_split_view.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/views/widget/widget.h"
@@ -116,6 +117,12 @@ constexpr char kToggleTile[] = "toggle-essential";
 constexpr char kStopAgent[] = "stop-agent";
 constexpr char kStopAllAgents[] = "stop-all-agents";
 constexpr char kLendTab[] = "lend-tab";
+
+// Split view (koan_split_view.h): the active tab with the next one, side by
+// side or stacked; the active split back to two tabs.
+constexpr char kSplitTabs[] = "split-tabs";
+constexpr char kSplitStacked[] = "split-stacked";
+constexpr char kUnsplit[] = "unsplit";
 
 // Forgets what the URL bar learned of command use (koan_command_ranking.h).
 constexpr char kResetCommandRanking[] = "reset-command-ranking";
@@ -203,6 +210,10 @@ class ShellEventsHandler
     web_ui()->RegisterMessageCallback(
         "koanResetPinnedTab",
         base::BindRepeating(&ShellEventsHandler::HandleResetPinnedTab,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanSetSplitRatio",
+        base::BindRepeating(&ShellEventsHandler::HandleSetSplitRatio,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
         "koanPlacePinnedTab",
@@ -564,6 +575,39 @@ class ShellEventsHandler
     }
   }
 
+  // [id, ratio]: the split's divider let go; `ratio` is its first pane's
+  // share.
+  void HandleSetSplitRatio(const base::ListValue& args) {
+    tabs::TabInterface* tab = args.size() < 2 ? nullptr : FindTab(args[0]);
+    std::optional<double> ratio =
+        args.size() < 2 ? std::nullopt : args[1].GetIfDouble();
+    if (tab && ratio) {
+      koan::SetSplitRatio(browser_, tab, *ratio);
+    }
+  }
+
+  // Split view's commands, from the URL bar or Zen's keys.
+ public:
+  bool RunSplitCommand(int command_id) {
+    switch (command_id) {
+      case kSplitSideBySideCommand:
+      case kSplitStackedCommand:
+        // Nothing to pair with: Chromium's new split, with its tab picker.
+        if (!koan::SplitActiveTab(browser_,
+                                  command_id == kSplitStackedCommand) &&
+            commands_.is_enabled.Run(IDC_NEW_SPLIT_TAB)) {
+          commands_.execute.Run(IDC_NEW_SPLIT_TAB);
+        }
+        return true;
+      case kUnsplitCommand:
+        koan::UnsplitActiveTab(browser_);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+ private:
   // [id, tile, index]: a drop on the tiles, or a tile's drop among the pinned
   // rows (koan::PlacePinnedTab). The core's answer is the next
   // "koan-pinned-tabs" and the tab strip's own events; a refused drop (the
@@ -799,6 +843,11 @@ class ShellEventsHandler
     }
     states.Set(kResetPinnedTab, !!ActivePinnedTabAwayFromHome());
     states.Set(kToggleTile, !!ActiveTabForTileToggle());
+    const bool split = browser_ && browser_->GetActiveTabInterface() &&
+                       browser_->GetActiveTabInterface()->IsSplit();
+    states.Set(kSplitTabs, !!browser_);
+    states.Set(kSplitStacked, !!browser_);
+    states.Set(kUnsplit, split);
     content::WebContents* active = ActiveContents();
     states.Set(kStopAgent, koan::IsHeldByAgent(active));
     states.Set(kStopAllAgents, koan::AnyAgentTabs());
@@ -829,6 +878,18 @@ class ShellEventsHandler
             browser_, tab, !koan::IsPinnedTile(tab),
             koan::IsPinnedTile(tab) ? 0 : koan::kMaxPinnedTiles);
       }
+      return;
+    }
+    if (args[0].GetString() == kSplitTabs) {
+      RunSplitCommand(kSplitSideBySideCommand);
+      return;
+    }
+    if (args[0].GetString() == kSplitStacked) {
+      RunSplitCommand(kSplitStackedCommand);
+      return;
+    }
+    if (args[0].GetString() == kUnsplit) {
+      RunSplitCommand(kUnsplitCommand);
       return;
     }
     if (args[0].GetString() == kResetCommandRanking) {
@@ -999,6 +1060,11 @@ bool OpenUrlBarForNewTab(content::WebContents* shell_contents) {
   }
   it->second->Fire("koan-new-tab");
   return true;
+}
+
+bool RunSplitCommand(content::WebContents* shell_contents, int command_id) {
+  auto it = Handlers().find(shell_contents);
+  return it != Handlers().end() && it->second->RunSplitCommand(command_id);
 }
 
 bool ToggleBookmarksPanel(content::WebContents* shell_contents) {

@@ -35,6 +35,7 @@ export function getHtml(this: TabStripElement) {
         ?closable="${this.isClosable_(row)}" ?agent="${this.isAgent_(row)}"
         ?in-group="${!!row.groupId}" ?leaving="${this.isLeaving_(row.id)}"
         ?entering="${this.isEntering_(row.id)}"
+        split="${row.split ?? nothing}"
         group-color="${row.groupId ? groupColorName(row.groupColor!) : nothing}"
         @tab-close-click="${this.onTabCloseClick}"
         @tab-reset-click="${this.onTabResetClick_}">

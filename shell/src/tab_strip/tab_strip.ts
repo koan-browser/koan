@@ -34,7 +34,7 @@ import type {TabStripItem} from './items.js';
 import type {TabElement} from './tab.js';
 import {TabDragDelegate} from './tab_drag_delegate.js';
 import {DIVIDER_ID, TILE_DIVIDER_ID, TabTree} from './tab_tree.js';
-import type {GroupRow, Row, TabRow} from './tab_tree.js';
+import type {GroupRow, Row, Split, TabRow} from './tab_tree.js';
 import type {TabDragHost} from './tab_drag_host.js';
 import {getCss} from './tab_strip.css.js';
 import {getHtml} from './tab_strip.html.js';
@@ -166,6 +166,8 @@ export class TabStripElement extends CrLitElement implements
   // The rows drawn, top to bottom, including rows still animating out.
   protected accessor items_: Row[] = [];
   protected accessor activeTab_: string = '';
+  // The splits the page card was last told of ("splits-changed"), as JSON.
+  private splits_ = '[]';
   protected accessor dragInProgress_ = false;
   protected accessor inactiveFrame = false;
   // From the core: each pinned tab's pinned URL and whether it is unloaded,
@@ -841,8 +843,12 @@ export class TabStripElement extends CrLitElement implements
       case OnDataChangedEventFieldTags.TAB_GROUP:
         this.updateTabGroup(onDataChangedEvent.tabGroup!.data);
         break;
-      case OnDataChangedEventFieldTags.SPLIT_TAB:
-        throw new Error('unimplemented type: splitTab');
+      case OnDataChangedEventFieldTags.SPLIT_TAB: {
+        const split = onDataChangedEvent.splitTab!.data;
+        this.tree_?.updateSplit(split.id, split.data);
+        this.refresh_();
+        break;
+      }
       default:
         assertNotReachedCase(
             tag, `Received unknown OnDataChangedEvent tag: ${tag}`);
@@ -971,7 +977,7 @@ export class TabStripElement extends CrLitElement implements
     return Math.max(1, Math.min(tiles, fit || 1));
   }
 
-  protected activateTab(tabId: NodeId) {
+  activateTab(tabId: NodeId) {
     // The row turns active now, as pending; the core's event confirms it
     // (setActiveTab_()). If the core never does, the strip goes back to the
     // tab it last reported, so the UI can't stay out of step with the
@@ -1060,10 +1066,22 @@ export class TabStripElement extends CrLitElement implements
   // Rows from the tree, plus rows that just disappeared (a closed tab, the
   // tabs of a group that collapsed): those stay drawn for one animation,
   // fading out, while the rows around them slide into place.
+  // The page card shows both tabs of a split (content_region.ts); it hears
+  // of the window's splits only when they change.
+  private fireSplits_() {
+    const splits = this.tree_!.splits();
+    const json = JSON.stringify(splits);
+    if (json !== this.splits_) {
+      this.splits_ = json;
+      this.fire<Split[]>('splits-changed', splits);
+    }
+  }
+
   private refresh_() {
     if (!this.tree_) {
       return;
     }
+    this.fireSplits_();
     // Pinned tabs come first; of them the tiles, then the tiles' divider,
     // the pinned rows, the pinned divider, the rest.
     const tree: Row[] = this.tree_.rows().map(

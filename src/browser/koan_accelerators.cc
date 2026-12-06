@@ -15,6 +15,7 @@
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "koan/browser/koan_shell_events.h"
+#include "koan/browser/koan_split_view.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/base/accelerators/accelerator_manager.h"
 #include "ui/content_accelerators/accelerator_util.h"
@@ -51,6 +52,10 @@ constexpr AcceleratorMapping kKoanKeys[] = {
     // The sidebar's bookmarks panel (owner's pick; Chrome: the bookmarks
     // bar, which Koan doesn't have). The shell answers it.
     {ui::VKEY_B, kAccel | ui::EF_SHIFT_DOWN, IDC_SHOW_BOOKMARK_SIDE_PANEL},
+    // Split view (koan_split_view.h): side by side, stacked, unsplit.
+    {ui::VKEY_V, kAccel | ui::EF_ALT_DOWN, kSplitSideBySideCommand},
+    {ui::VKEY_H, kAccel | ui::EF_ALT_DOWN, kSplitStackedCommand},
+    {ui::VKEY_U, kAccel | ui::EF_ALT_DOWN, kUnsplitCommand},
 };
 
 // Commands whose upstream keys Koan drops, so each has only Zen's key.
@@ -87,6 +92,10 @@ bool RunShellAccelerator(content::WebContents* shell_contents, int command_id) {
       return ToggleBookmarksPanel(shell_contents);
     case IDC_COPY_URL:
       return CopyUrl(shell_contents);
+    case kSplitSideBySideCommand:
+    case kSplitStackedCommand:
+    case kUnsplitCommand:
+      return RunSplitCommand(shell_contents, command_id);
     default:
       return false;
   }

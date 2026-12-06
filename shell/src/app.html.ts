@@ -86,7 +86,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
         <webui-browser-tab-strip id="tabstrip"
             ?inactive-frame="${this.inactive_}" @tab-added="${this.onTabAdded_}"
             @tab-closed="${this.onTabClosed_}"
-            @tab-updated="${this.onTabUpdated_}">
+            @tab-updated="${this.onTabUpdated_}"
+            @splits-changed="${this.onSplitsChanged_}">
         </webui-browser-tab-strip>
       </div>
       ${this.bookmarksCreated_ ? html`
@@ -127,7 +128,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
   </div>
   <div id="main">
     <content-region id="contentRegion"
-        ?showing-side-panel="${this.showingSidePanel_}">
+        ?showing-side-panel="${this.showingSidePanel_}"
+        @koan-pane-focus="${this.onKoanPaneFocus_}">
     </content-region>
     <side-panel id="sidePanel" @side-panel-closed="${this.onSidePanelClosed_}">
     </side-panel>

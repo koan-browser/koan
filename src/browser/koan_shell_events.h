@@ -43,7 +43,8 @@ struct BrowserCommands {
 // "koanSetSidebarCollapsed" [collapsed], "koanOpenBookmark" [id, disposition]
 // from the bookmarks panel, "koanClosePinnedTab" [id], "koanResetPinnedTab"
 // [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h),
-// "koanDownloadCommand" [id, command] (koan_downloads.h). Only
+// "koanDownloadCommand" [id, command] (koan_downloads.h),
+// "koanSetSplitRatio" [id, ratio] (koan_split_view.h). Only
 // the commands named in koan_shell_events.cc can be run this way.
 //
 // Compact mode (the sidebar hidden) is upstream's vertical tab strip collapse
@@ -64,6 +65,12 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
 // tab ("koan-new-tab"); the tab is created only when something is picked.
 // False when no shell listens there (Chromium then opens a tab as usual).
 bool OpenUrlBarForNewTab(content::WebContents* shell_contents);
+
+// Zen's split keys (koan_split_view.h's command ids): runs one in the window
+// of the shell in `shell_contents`. False when `command_id` isn't one or no
+// shell listens there.
+// Note: .agents/notes/features/split-view.md
+bool RunSplitCommand(content::WebContents* shell_contents, int command_id);
 
 // Ctrl+Shift+B: asks the shell in `shell_contents` to open its bookmarks
 // panel, or close it when open ("koan-toggle-bookmarks"). False when no

@@ -209,6 +209,23 @@ source_set("downloads") {
   ]
 }
 
+# Split view's commands on upstream's split tabs (koan_split_view.h): Zen's
+# keys and the URL bar's commands, and the divider's ratio. Used by
+# :shell_events and :accelerators.
+source_set("split_view") {
+  sources = [
+    "koan_split_view.cc",
+    "koan_split_view.h",
+  ]
+  deps = [
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//components/split_tabs",
+    "//components/tabs:public",
+  ]
+}
+
 source_set("shell_events") {
   sources = [
     "koan_shell_events.cc",
@@ -226,6 +243,7 @@ source_set("shell_events") {
     ":command_ranking",
     ":downloads",
     ":pinned_tabs",
+    ":split_view",
     "//chrome/app:command_ids",
     "//chrome/app:generated_resources",
     "//chrome/browser/bookmarks",
@@ -263,6 +281,7 @@ source_set("accelerators") {
   public_deps = [ "//chrome/browser/ui:accelerator_table" ]
   deps = [
     ":shell_events",
+    ":split_view",
     "//chrome/app:command_ids",
     "//chrome/browser/ui:browser_command_controller",
     "//chrome/browser/ui/browser_window",

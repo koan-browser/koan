@@ -40,6 +40,7 @@ import {NO_DOWNLOADS} from './downloads/downloads_button.js';
 import type {Downloads} from './downloads/downloads_button.js';
 import type {SidePanelElement} from './side_panel.js';
 import type {TabAdded, TabClosed, TabUpdated} from './tab_strip/events.js';
+import type {Split} from './tab_strip/tab_tree.js';
 import {TabStripElement} from './tab_strip/tab_strip.js';
 import type {WebuiBrowserSearchboxElement} from './webui_browser_searchbox.js';
 
@@ -455,6 +456,15 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected onTabClosed_(event: CustomEvent<TabClosed>) {
     this.$.contentRegion.removeTab(event.detail);
     this.refreshLayout();
+  }
+
+  protected onSplitsChanged_(event: CustomEvent<Split[]>) {
+    this.$.contentRegion.setSplits(event.detail);
+  }
+
+  // A click in a split's other pane: its tab becomes the active one.
+  protected onKoanPaneFocus_(event: CustomEvent<string>) {
+    this.$.tabstrip.activateTab(event.detail);
   }
 
   protected onTabUpdated_(event: CustomEvent<TabUpdated>) {

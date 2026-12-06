@@ -627,6 +627,12 @@ content-region {
   box-shadow: var(--koan-card-shadow);
 }
 
+/* Split view: each page is a card of its own (content_region.css). */
+content-region[split] {
+  background-color: transparent;
+  box-shadow: none;
+}
+
 content-region[showing-side-panel] {
   border-radius: var(--koan-radius-card) 0 0 var(--koan-radius-card);
 }

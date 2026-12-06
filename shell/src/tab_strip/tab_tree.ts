@@ -7,7 +7,8 @@
 // into the rows the sidebar draws. The core owns the truth; this only follows
 // it (shell/AGENTS.md, "The shell is a view").
 
-import type {Container, Tab, TabGroupVisualData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
+import type {Container, SplitTabVisualData, Tab, TabGroupVisualData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
+import {SplitTabVisualData_Layout} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
 import type {Position} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
 
 type Kind = 'tab'|'group'|'pinned'|'unpinned'|'split'|'collection';
@@ -17,7 +18,17 @@ interface Node {
   kind: Kind;
   tab?: Tab;
   group?: TabGroupVisualData;
+  split?: SplitTabVisualData;
   children: Node[];
+}
+
+// Two tabs shown together (Chromium's split tabs): the first fills the start
+// (or top) `ratio` of the page card. Note: .agents/notes/features/split-view.md
+export interface Split {
+  id: string;
+  tabIds: string[];
+  stacked: boolean;
+  ratio: number;
 }
 
 export interface TabRow {
@@ -31,6 +42,9 @@ export interface TabRow {
   // Set when the tab is in a tab group.
   groupId?: string;
   groupColor?: number;
+  // Set when the tab is in a split: its first or second tab, drawn as one
+  // unit.
+  split?: 'start'|'end';
 }
 
 export interface GroupRow {
@@ -71,7 +85,12 @@ function nodeFromContainer(container: Container): Node {
   } else if (data.unpinnedTabs) {
     node = {id: data.unpinnedTabs.id, kind: 'unpinned', children: []};
   } else if (data.splitTab) {
-    node = {id: data.splitTab.id, kind: 'split', children: []};
+    node = {
+      id: data.splitTab.id,
+      kind: 'split',
+      split: data.splitTab.data,
+      children: [],
+    };
   } else {
     const id = data.tabStrip?.id ?? data.window?.id ?? '';
     node = {id, kind: 'collection', children: []};
@@ -135,7 +154,31 @@ export class TabTree {
     }
   }
 
+  updateSplit(id: string, data: SplitTabVisualData) {
+    const node = this.nodes_.get(id);
+    if (node) {
+      node.split = data;
+    }
+  }
+
   // Queries -------------------------------------------------------------------
+
+  // Every split of the window, in tab order.
+  splits(): Split[] {
+    const splits: Split[] = [];
+    for (const node of this.nodes_.values()) {
+      if (node.kind !== 'split' || !node.split) {
+        continue;
+      }
+      splits.push({
+        id: node.id,
+        tabIds: node.children.filter(c => c.kind === 'tab').map(c => c.id),
+        stacked: node.split.layout === SplitTabVisualData_Layout.kStacked,
+        ratio: node.split.splitRatio,
+      });
+    }
+    return splits;
+  }
 
   tab(id: string): Tab|undefined {
     return this.nodes_.get(id)?.tab;
@@ -196,7 +239,7 @@ export class TabTree {
   // and hides its tabs, except the active one (as Chrome does).
   rows(): Row[] {
     const rows: Row[] = [];
-    const walk = (node: Node, pinned: boolean, group?: Node) => {
+    const walk = (node: Node, pinned: boolean, group?: Node, split?: Node) => {
       switch (node.kind) {
         case 'tab':
           if (group?.group?.isCollapsed && !node.tab!.isActive) {
@@ -210,6 +253,8 @@ export class TabTree {
             tile: false,
             groupId: group?.id,
             groupColor: group?.group?.color,
+            split: split ? (split.children[0] === node ? 'start' : 'end') :
+                           undefined,
           });
           return;
         case 'group':
@@ -220,6 +265,9 @@ export class TabTree {
             tabCount: countTabs(node),
           });
           node.children.forEach(child => walk(child, pinned, node));
+          return;
+        case 'split':
+          node.children.forEach(child => walk(child, pinned, group, node));
           return;
         default:
           node.children.forEach(

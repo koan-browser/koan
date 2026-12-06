@@ -239,6 +239,29 @@
   opacity: 0.7;
 }
 
+/* A split's two tabs (Chromium's split tabs, shown side by side in the page
+ * card) sit in one recessed well, joined across the 2px row gap, so the
+ * pair reads as one unit; the active one is raised in it as usual. Note:
+ * .agents/notes/features/split-view.md */
+:host([split]) .tab::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  box-shadow: var(--koan-recessed);
+  pointer-events: none;
+}
+
+:host([split='start']) .tab::after {
+  bottom: -2px;
+  border-radius: var(--koan-radius-row) var(--koan-radius-row) 0 0;
+}
+
+:host([split='end']) .tab::after {
+  border-radius: 0 0 var(--koan-radius-row) var(--koan-radius-row);
+}
+
 /* Pinned tabs are rows like the rest, above the divider. Unloaded, a pinned
  * tab fades back; the selected one never does. */
 /* Unloaded (closed, or not opened in this window yet): greyed out. */
