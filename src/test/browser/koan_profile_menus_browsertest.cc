@@ -76,7 +76,7 @@ bookmarks::BookmarkModel* Bookmarks(Profile* profile) {
 // end in " bookmark" (from its own store's source, the BookmarksService the
 // page is bound to), sorted, joined with ",".
 std::string ManagerTitles(content::WebContents* contents) {
-  return content::EvalJs(contents, R"JS(
+  const content::EvalJsResult result = content::EvalJs(contents, R"JS(
       (async () => {
         const {BookmarksApiProxyImpl} =
             await import('chrome://bookmarks/bookmarks.js');
@@ -86,8 +86,8 @@ std::string ManagerTitles(content::WebContents* contents) {
             .filter(title => title.endsWith(' bookmark'))
             .sort()
             .join(',');
-      })())JS")
-      .ExtractString();
+      })())JS");
+  return result.is_string() ? result.ExtractString() : "(no list)";
 }
 
 // Accepts the next dialog shown (the Bookmark All Tabs editor) as its OK
@@ -252,13 +252,13 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMenusBrowserTest,
   Bookmarks(work())->AddURL(Bookmarks(work())->bookmark_bar_node(), 1,
                             u"Second bookmark", PageOn("second.example"));
   EXPECT_TRUE(base::test::RunUntil([&] {
-    return content::EvalJs(work_tab, R"JS(
+    const content::EvalJsResult shown = content::EvalJs(work_tab, R"JS(
         (async () => {
           const {Store} = await import('chrome://bookmarks/bookmarks.js');
           return Object.values(Store.getInstance().data.nodes)
               .some(node => node.title === 'Second bookmark');
-        })())JS")
-        .ExtractBool();
+        })())JS");
+    return shown.is_bool() && shown.ExtractBool();
   }));
 
   ShowSpace(default_space_, host());
@@ -284,6 +284,8 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMenusBrowserTest,
   ShowSpace(office_, work());
 
   EXPECT_EQ(work(), BookmarkAllTabsProfile(browser()));
+  EXPECT_EQ(2, BookmarkAllTabsCount(browser()));
+  EXPECT_TRUE(chrome::CanBookmarkAllTabs(browser()));
   EXPECT_TRUE(LeavesOutOfBookmarkAllTabs(browser(), TabOf(home_page)));
   EXPECT_FALSE(LeavesOutOfBookmarkAllTabs(browser(), TabOf(work_page)));
   ASSERT_TRUE(AcceptNextDialog(

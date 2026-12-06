@@ -129,6 +129,9 @@ BookmarksServiceFeature* BookmarksServiceFeatureFor(
 Profile* BookmarkAllTabsProfile(BrowserWindowInterface* window);
 bool LeavesOutOfBookmarkAllTabs(BrowserWindowInterface* window,
                                 content::WebContents* contents);
+// chrome::CanBookmarkAllTabs(): how many tabs of `window` it saves (all of
+// them with the flag off); the command wants more than one.
+int BookmarkAllTabsCount(BrowserWindowInterface* window);
 
 // Whether `entry` of the host's recently closed list, which holds every
 // profile's closed tabs (#752), is left out of a list of `profile`'s: a

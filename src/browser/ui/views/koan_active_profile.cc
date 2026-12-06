@@ -23,6 +23,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "components/sessions/core/tab_restore_service.h"
@@ -171,6 +172,17 @@ bool LeavesOutOfBookmarkAllTabs(BrowserWindowInterface* window,
   return real_profiles::IsEnabled() && contents &&
          Profile::FromBrowserContext(contents->GetBrowserContext()) !=
              BookmarkAllTabsProfile(window);
+}
+
+int BookmarkAllTabsCount(BrowserWindowInterface* window) {
+  TabStripModel* tabs = window->GetTabStripModel();
+  int count = 0;
+  for (int i = 0; i < tabs->count(); ++i) {
+    if (!LeavesOutOfBookmarkAllTabs(window, tabs->GetWebContentsAt(i))) {
+      ++count;
+    }
+  }
+  return count;
 }
 
 bool HidesClosedEntryOf(const Profile* profile,

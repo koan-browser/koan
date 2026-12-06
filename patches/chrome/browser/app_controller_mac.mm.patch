@@ -138,7 +138,7 @@ diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controlle
    BOOL hidden = bookmarkItem.hidden;
 +  // Koan: the bridge told that _lastProfile goes is its own, though the menu
 +  // may show another profile's (koan::MenuBarProfile()).
-+  if (!profile && _lastProfile && _bookmarkMenuBridge &&
++  if (!profile && !_isShuttingDown && _lastProfile && _bookmarkMenuBridge &&
 +      _bookmarkMenuBridge->GetProfile() != _lastProfile->GetOriginalProfile()) {
 +    auto own = _profileBookmarkMenuBridgeMap.find(_lastProfile->GetPath());
 +    _bookmarkMenuBridge = own != _profileBookmarkMenuBridgeMap.end() &&
