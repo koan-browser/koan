@@ -56,6 +56,51 @@ carries on from the last good job. Retention (after the #70 review): source
 also keeps out-final 14 days), out slices 2 days, logs 7 days, .dmg 7 days
 (the `nightly` release keeps the latest). So a failed job can be re-run for 2 days.
 
+## New base (2026-12-06)
+
+On `rethink/v1` the chain builds the new base (clean M159, Koan's patches, the Lit shell compiled into
+`resources.pak` through `//koan/shell`) with `build/koan-mac.gn`, mirroring the Linux chain
+([linux-ci](linux-ci.md), "New base alpha"; [decision](../decisions/2026-12-06-mac-new-base-ci.md), agent decision,
+owner to review). The fetch, slices, archives and packaging keep their shape. What changed:
+
+- `build/koan-mac.gn` and `koan-mac-official.gn` drop `enable_cdm_host_verification`: its signing action runs
+  Google's internal `signature_generator.py`, absent from the public tree, and the old placeholder patch is gone.
+  Widevine itself stays on (component-updated CDM); VMP-only content won't play
+  ([#483](https://github.com/koan-browser/koan/issues/483)).
+- `KOAN_CI_UPDATE_TEST_HOOKS` is always `0` (no updater); `mac_package.sh` no longer checks `KoanVersion` in
+  Info.plist (no `//koan/version`) or signs `Resources/bin` tools (no `koan` CLI or update helper).
+- `mac_build_slice.sh` already built `chrome` only; nothing else to drop.
+- `develop` pins 158, `rethink/v1` 159: `find_base.sh` still finds develop's base, `incremental.sh` downloads its
+  source, sees `CHROMIUM_VERSION` changed and falls back to a full fetch, so the first run is a full ~16 h chain.
+- **Starting it:** `gh workflow run macos.yml --ref rethink/v1`. Untrusted (not develop): no base kept, no nightly
+  release; the `.dmg` is an artifact of the run for 7 days.
+
+Checked statically for the Mac (no Mac here; the first CI build is the real check):
+
+- Upstream Webium has its Mac path at M159: `webui_browser_window_mac.mm` (its own `NativeWidgetMac`, a titled
+  full-size-content `NSWindow` with transparent title bar, so the traffic lights stay), and
+  `WebUIBrowserPageHandler::GetTabStripInsetWidth()` (76 / 82 px) which the shell's `#sidebarHeader` pads by.
+  The shell's own window buttons are `<if expr="not is_macosx">`.
+- Koan's C++: the frameless frame view and `remove_standard_frame` are `IS_LINUX` only; the Aura capture release in
+  `koan_shell_recovery.cc` is `USE_AURA` only (its dep is under `use_aura`); `koan_accelerators.cc` uses
+  `EF_PLATFORM_ACCELERATOR` and a Mac inspector key; `HandleKeyPageLeft` is unused on the Mac (upstream's `.mm`
+  redispatches to the menu). No Linux-only includes or deps elsewhere; every Koan dep in upstream BUILD files sits
+  outside platform blocks. `chrome_paths_mac.mm` names the profile folder `Koan`.
+- `gn gen` for `target_os = "mac"` can't run on Linux (`build_overrides/build.gni` asserts `host_os == "mac"` with
+  the system Xcode, and the hermetic Xcode is Google-internal), so build files are first checked by the fetch job.
+
+Likely broken on the Mac, by reading (check on the first build; each fix is a patch on Mac-only upstream code):
+
+- **Koan's keys lose to the Mac main menu.** On the Mac, reserved commands run through
+  `WebUIBrowserNativeWidgetMac::ExecuteCommand` before the page, and keys the page leaves are redispatched to the
+  `NSMenu`, so `WebUIBrowserWindow::AcceleratorPressed` (where `koan::RunShellAccelerator` hooks) is skipped:
+  Cmd+T likely opens a tab without the shell's URL bar, Cmd+S runs the menu's Save Page rather than compact mode,
+  Cmd+Shift+B the menu's bookmarks bar rather than the panel.
+- **Tab drag after a shell crash:** the capture release is Aura-only; on the Mac a drag the shell started may not
+  be cancelled when the shell renderer dies.
+- **Widevine VMP:** none (above). `mac_package.sh` still runs `widevine_vmp_sign.sh --if-configured`, which adds a
+  `.sig` nothing reads without host verification; harmless.
+
 ## Incremental builds
 
 A full build is ~16 h, but most nightlies change a few files. Runs of

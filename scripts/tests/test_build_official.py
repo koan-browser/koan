@@ -222,8 +222,7 @@ class ArgsFileTest(unittest.TestCase):
   def test_widevine_matches_the_everyday_build(self):
     a = self.args()
     everyday = (ROOT / 'build' / 'koan-mac.gn').read_text()
-    for name in ('enable_widevine', 'enable_cdm_host_verification',
-                 'proprietary_codecs', 'ffmpeg_branding',
+    for name in ('enable_widevine', 'proprietary_codecs', 'ffmpeg_branding',
                  'disable_fieldtrial_testing_config'):
       self.assertIn(f'{name} = {a[name]}', everyday, name)
 

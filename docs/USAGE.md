@@ -1441,9 +1441,11 @@ it on or off; it is on by default, and works in Incognito windows too.
 
 **Netflix needs more:** on macOS, Netflix (and some other services) only
 licenses video to a browser whose framework carries a Widevine **VMP**
-(Verified Media Path) signature. Koan's builds can carry one
-(`Koan Framework.framework/.../Resources/Koan Framework.sig`), but don't
-yet: without it the CDM still plays content that doesn't require VMP
+(Verified Media Path) signature. The old build could carry one
+(`Koan Framework.framework/.../Resources/Koan Framework.sig`); the new base's
+Mac build doesn't check its host for one yet (no CDM host verification),
+and neither has a signature: without it the CDM still plays content that
+doesn't require VMP
 (for example Bitmovin's DRM demo), and Netflix shows an error (M7121 or
 similar). See "VMP signing" below for where that stands.
 

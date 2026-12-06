@@ -54,10 +54,16 @@ class VmpSignWithoutLoginTest(unittest.TestCase):
 
 class MacArgsTest(unittest.TestCase):
 
-  def test_mac_build_enables_widevine_and_host_verification(self):
-    args = (ROOT / 'build/koan-mac.gn').read_text().splitlines()
-    self.assertIn('enable_widevine = true', args)
-    self.assertIn('enable_cdm_host_verification = true', args)
+  def test_mac_builds_enable_widevine_without_host_verification(self):
+    # Host verification signs the framework with Google's internal
+    # signature_generator.py, which the public tree lacks: on, the build
+    # fails at that action (decisions/2026-12-06-mac-new-base-ci.md).
+    for name in ('koan-mac.gn', 'koan-mac-official.gn'):
+      args = (ROOT / 'build' / name).read_text().splitlines()
+      self.assertIn('enable_widevine = true', args, name)
+      self.assertFalse(
+          [a for a in args if a.startswith('enable_cdm_host_verification')],
+          name)
 
 
 class LinuxArgsTest(unittest.TestCase):

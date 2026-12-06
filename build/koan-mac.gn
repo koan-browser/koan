@@ -31,8 +31,11 @@ disable_fieldtrial_testing_config = true
 choice_screen_in_chrome = false
 # Widevine DRM (issue #315). The CDM itself is Google's: Chromium can't bundle
 # it unbranded, so the component updater downloads it into the profile's
-# WidevineCdm/ on first run (chrome://components). Host verification makes
-# the CDM read Koan Framework.sig, the VMP signature that
-# scripts/mac/widevine_vmp_sign.sh writes (docs/USAGE.md, "DRM video").
+# WidevineCdm/ on first run (chrome://components). No CDM host verification
+# on the new base: it signs the framework with Google's internal
+# signature_generator.py, which the public tree doesn't have, and the old
+# build's placeholder signer is gone. Without it the CDM gets no VMP host
+# files, so VMP-only content (Netflix) won't play, as it didn't before
+# (#483). Agent decision, owner to review:
+# .agents/notes/decisions/2026-12-06-mac-new-base-ci.md
 enable_widevine = true
-enable_cdm_host_verification = true

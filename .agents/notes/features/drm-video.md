@@ -1,7 +1,7 @@
 # DRM video (Widevine)
 
-> Status: new base: works on Linux (dev build and Flatpak checked 2026-12-06); Mac not built yet · Platforms: macOS, Linux (Flatpak) · Updated: 2026-12-06
-> Code (new base): `build/koan.gn`, `build/koan-release.gn` (`enable_widevine = true`), `src/browser/koan_component_filter.cc` (must not cut the CDM), `flatpak/cobalt.ini`, `scripts/tests/test_widevine.py`
+> Status: new base: works on Linux (dev build and Flatpak checked 2026-12-06); Mac in its first CI build, without host verification · Platforms: macOS, Linux (Flatpak) · Updated: 2026-12-06
+> Code (new base): `build/koan.gn`, `build/koan-release.gn`, `build/koan-mac.gn` (`enable_widevine = true`), `src/browser/koan_component_filter.cc` (must not cut the CDM), `flatpak/cobalt.ini`, `scripts/tests/test_widevine.py`
 > Related: [updates](updates.md), [settings](settings.md), [Linux CI](../architecture/linux-ci.md), [Linux alpha decision](../decisions/2026-12-06-linux-alpha-new-base.md)
 
 ## New base (2026-12-06)
@@ -30,11 +30,11 @@
   (`koan_flatpak_widevine`, patch on `chrome_content_browser_client.cc`,
   [#617](https://github.com/koan-browser/koan/issues/617)) is not on the new base: another profile folder downloads
   its CDM but can't load it in the sandbox ([decision](../decisions/2026-12-06-linux-alpha-new-base.md)).
-- **Mac, not done:** `build/koan-mac.gn` still sets `enable_cdm_host_verification = true`, but the new base has
-  neither the `widevine.gni` patch nor `src/build/widevine_signature_placeholder.py`, and
-  `third_party/widevine/scripts/signature_generator.py` isn't in the public tree: the Mac build will fail at the
-  signing action until one of the two comes back (or host verification goes). Netflix still needs VMP
-  ([#483](https://github.com/koan-browser/koan/issues/483)).
+- **Mac:** no CDM host verification on the new base (`build/koan-mac.gn`, `koan-mac-official.gn`): its signing
+  action needs Google's internal `third_party/widevine/scripts/signature_generator.py`, and the old placeholder
+  patch is gone. Widevine stays on through the component updater; VMP-only content (Netflix) doesn't play, as before
+  ([#483](https://github.com/koan-browser/koan/issues/483);
+  [decision](../decisions/2026-12-06-mac-new-base-ci.md), agent decision, owner to review). Not built or played yet.
 
 ## Old build
 

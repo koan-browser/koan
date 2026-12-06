@@ -7,9 +7,8 @@
 # or Koan-<version>-arm64.dmg with KOAN_RELEASE=1 (release.yml).
 # <version> is Koan's VERSION file when there is one, otherwise the Chromium
 # version (CHROMIUM_VERSION, line 1); <sha> is the Koan commit (KOAN_SHA, or
-# HEAD), 7 characters. With VERSION, the app's Info.plist must carry it
-# (KoanVersion, CFBundleShortVersionString: //koan/version), or nothing is
-# packed.
+# HEAD), 7 characters. The new base doesn't write VERSION into the app's
+# Info.plist (the old build's //koan/version is gone), so nothing checks it.
 #
 # The app is signed ad hoc (codesign -s -) unless KOAN_CODESIGN_IDENTITY
 # names an identity (a SHA-1 or a name; KOAN_CODESIGN_KEYCHAIN, the keychain
@@ -22,12 +21,12 @@
 #
 # Two ways to pack a bundle that isn't the build's:
 #   KOAN_CI_APP=<app>       a dummy app (the fetch job checks the packaging
-#                           that way): no Info.plist check, no VMP step.
+#                           that way): no VMP step.
 #   KOAN_PACKAGE_APP=<app>  a real Koan.app, e.g. the one in the build's ad
 #                           hoc .dmg, re-signed by release.yml's publish job,
 #                           which has no chromium/ checkout: the product name
-#                           is the bundle's name, the Info.plist check and the
-#                           Widevine VMP step still run.
+#                           is the bundle's name, the Widevine VMP step still
+#                           runs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -61,22 +60,6 @@ else
   dmg="$name-$version-${sha:0:7}-arm64.dmg"
 fi
 
-# The version the app reports is the one being released (the build's
-# Info.plist step, koan/version/version.gni, ran).
-if [[ -z ${KOAN_CI_APP:-} && -f VERSION ]]; then
-  plist="$app/Contents/Info.plist"
-  want_short="$(python3 -I src/version/koan_version.py show short)"
-  got="$(plutil -extract KoanVersion raw -o - "$plist" 2>/dev/null || true)"
-  got_short="$(plutil -extract CFBundleShortVersionString raw -o - "$plist")"
-  if [[ $got != "$version" || $got_short != "$want_short" ]]; then
-    echo "$plist says KoanVersion '${got}', CFBundleShortVersionString" \
-      "'$got_short'; VERSION wants '$version', '$want_short'" >&2
-    exit 1
-  fi
-  echo "Info.plist: Koan $got ($got_short, CFBundleVersion" \
-    "$(plutil -extract CFBundleVersion raw -o - "$plist"))"
-fi
-
 # Widevine's VMP signature goes into the framework's Resources, which the
 # code signature below seals, so it comes first. Without the EVS secrets
 # (EVS_ACCOUNT_NAME, EVS_PASSWD) the app stays without VMP.
@@ -103,15 +86,6 @@ if [[ $identity == - ]]; then
 else
   echo "==> Signing $app with $identity"
 fi
-# The agent's `koan` and `koan-relay`, and the updater's helper (#550), sit in
-# Resources/bin, where --deep does not look for code: each is signed on its
-# own first, so the pairing dialog can name it, and so the helper that swaps
-# an update in carries the release certificate too.
-for tool in koan koan-relay koan-update-helper; do
-  if [[ -f $app/Contents/Resources/bin/$tool ]]; then
-    "${sign[@]}" "$app/Contents/Resources/bin/$tool"
-  fi
-done
 "${sign[@]}" --deep "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 # Who signed it, and the requirement a later update must meet (for a

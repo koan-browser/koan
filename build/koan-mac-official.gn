@@ -68,10 +68,6 @@ disable_fieldtrial_testing_config = true
 # screen (EEA) would ask again on first start. Android's setting.
 choice_screen_in_chrome = false
 
-# Widevine, as in build/koan-mac.gn (issue #315). Official builds fail when
-# Google's signing cert is missing unless this is set; Koan's placeholder
-# signer (//koan/build/widevine_signature_placeholder.py) ignores it anyway,
-# and Chromium's own public mac builders set it the same way.
+# Widevine, as in build/koan-mac.gn (issue #315): no CDM host verification
+# on the new base (koan-mac.gn says why).
 enable_widevine = true
-enable_cdm_host_verification = true
-ignore_missing_widevine_signing_cert = true
