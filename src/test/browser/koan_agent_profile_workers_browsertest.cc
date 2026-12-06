@@ -486,6 +486,17 @@ class KoanAgentProfileWorkersFlagOffBrowserTest : public InProcessBrowserTest {
     features_.InitAndDisableFeature(features::kKoanRealProfiles);
   }
 
+  void SetUpOnMainThread() override {
+    InProcessBrowserTest::SetUpOnMainThread();
+    host_resolver()->AddRule("*", "127.0.0.1");
+    https_.SetSSLConfig(net::EmbeddedTestServer::CERT_TEST_NAMES);
+    https_.RegisterRequestHandler(base::BindRepeating(&ServeSite));
+    ASSERT_TRUE(https_.Start());
+  }
+
+ protected:
+  net::EmbeddedTestServer https_{net::EmbeddedTestServer::TYPE_HTTPS};
+
  private:
   base::test::ScopedFeatureList features_;
 };
@@ -494,11 +505,6 @@ class KoanAgentProfileWorkersFlagOffBrowserTest : public InProcessBrowserTest {
 // shares the user's processes and uses service workers as before.
 IN_PROC_BROWSER_TEST_F(KoanAgentProfileWorkersFlagOffBrowserTest,
                        NothingChanges) {
-  host_resolver()->AddRule("*", "127.0.0.1");
-  net::EmbeddedTestServer https(net::EmbeddedTestServer::TYPE_HTTPS);
-  https.SetSSLConfig(net::EmbeddedTestServer::CERT_TEST_NAMES);
-  https.RegisterRequestHandler(base::BindRepeating(&ServeSite));
-  ASSERT_TRUE(https.Start());
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
   Profile* profile = browser()->GetProfile();
   profile->GetPrefs()->SetBoolean(
@@ -509,9 +515,9 @@ IN_PROC_BROWSER_TEST_F(KoanAgentProfileWorkersFlagOffBrowserTest,
       profile, {.mode = containers::AgentMode::kUserPartition},
       started.GetCallback());
   ASSERT_TRUE(started.Get().has_value());
-  content::WebContents* tab =
-      containers::OpenAgentTab(profile, started.Get()->id,
-                               https.GetURL("a.test", "/koan/page.html?agent"));
+  content::WebContents* tab = containers::OpenAgentTab(
+      profile, started.Get()->id,
+      https_.GetURL("a.test", "/koan/page.html?agent"));
   ASSERT_TRUE(tab);
   ASSERT_TRUE(content::WaitForLoadStop(tab));
   EXPECT_FALSE(containers::HasAgentProcesses(tab));
