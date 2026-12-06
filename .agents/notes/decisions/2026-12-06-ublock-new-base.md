@@ -15,7 +15,8 @@
   for its own uBO, what the user's "Keep" would write. Why: the off-store warning always fires for an extension with
   no store update URL; the acknowledgement silences only that level, so malware and policy verdicts still show.
 - **Mac packaging without a `chrome/BUILD.gn` patch:** the `bundle_data` hangs off `//koan/browser/ublock`, so the
-  framework bundle collects it (`Resources/koan_ublock`). Unbuilt on Mac.
+  framework bundle collects it (`Resources/koan_ublock`). Unbuilt on Mac. Superseded by
+  [framework only](2026-12-06-ublock-mac-framework-only.md): it reached every bundle.
 - **Dropped:** the two kill-switch features, the browser tests (no test target on the new base), the importer IDs.
 
 Why not an upstream mechanism: see the [upstream audit](../upstream/manifest-v2-ublock.md), "M159 options".

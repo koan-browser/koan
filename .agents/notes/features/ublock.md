@@ -1,7 +1,7 @@
 # Ad blocking: built-in uBlock Origin and Manifest V2
 
 > Status: new base: built and run on Linux (Mac unbuilt) · Platforms: macOS, Linux · Updated: 2026-12-06
-> Code (new base): `src/browser/ublock/`, `src/third_party/ublock/`; hooks in `patches/chrome/browser/chrome_browser_main.cc.patch`, `patches/chrome/browser/profiles/pref_service_builder_utils.cc.patch` (+ BUILD.gn deps); MV2: ungoogled's `extensions-manifestv2` (four patches, `docs/REBASE.md`)
+> Code (new base): `src/browser/ublock/`, `src/third_party/ublock/`; hooks in `patches/chrome/browser/chrome_browser_main.cc.patch`, `patches/chrome/browser/profiles/pref_service_builder_utils.cc.patch` (+ BUILD.gn deps), Mac bundle in `patches/chrome/BUILD.gn.patch`; MV2: ungoogled's `extensions-manifestv2` (four patches, `docs/REBASE.md`)
 > Related: [importer](importer.md), [updates](updates.md), [upstream audit](../upstream/manifest-v2-ublock.md), [decision](../decisions/2026-12-06-ublock-new-base.md)
 > The "New base" section is what exists now. Everything after it is the **current (old) build, before the
 > 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec**. Zen parity was dropped on
@@ -43,10 +43,13 @@ build did, but enters through upstream extension points instead of a patch in `E
   `fe5c6ed9c6edfaf0dce1cff875b2629f647be40b8ac571c1a5f8fece8d22e5c4`, still gorhill's Latest on 2026-12-06), zip not
   in git, `fetch_ublock.py` from `scripts/build.sh` before `gn gen`, `:verify_zip` in the build. Linux:
   `koan_ublock/` next to the binary (`ublock_files`, data dep of `//koan/browser/ublock`), required by
-  `scripts/ci/linux_package.sh`. macOS: `bundle_data` depended on by `//koan/browser/ublock`, so the framework bundle
-  collects it into its `Resources/koan_ublock` (no `chrome/BUILD.gn` patch; **unbuilt**).
+  `scripts/ci/linux_package.sh`. macOS: `ublock_bundle_data` in `chrome_framework`'s `bundle_deps`
+  (`patches/chrome/BUILD.gn.patch`, one line), so only the framework gets `Resources/koan_ublock`; as a dep of
+  `//koan/browser/ublock` it went into the app and all four helpers too (~30 MB). **Unbuilt** on Mac.
+- **Owner, 2026-12-06:** smaller Mac app over one patch fewer: the zip goes into the framework only
+  ([decision](../decisions/2026-12-06-ublock-mac-framework-only.md)).
 - **Dropped from the old build:** the kill-switch features (`kKoanBuiltInUBlockOrigin`, `kKoanManifestV2Extensions`),
-  the `ExtensionService::Init()` and `extension_safety_check_utils.cc` patches, the Mac `chrome/BUILD.gn` patch, the
+  the `ExtensionService::Init()` and `extension_safety_check_utils.cc` patches, the
   importer IDs (no importer on the new base yet), the browser tests (no browser test target on the new base).
 - **Tests:** `koan_ublock_unittests` (`autoninja -C out/Koan koan/browser/ublock:koan_ublock_unittests`, 6 pass;
   not built by CI, which builds `chrome` only); `scripts/tests/test_ublock_bundle.py`.

@@ -55,8 +55,9 @@ Every arg in `build/koan-mac.gn` is declared at M159. Every script, file and art
 5. **uBlock reaches every bundle.** `//koan/third_party/ublock:ublock_bundle_data` (`src/browser/ublock/BUILD.gn:55`)
    is collected by the framework (where `koan_ublock.cc` looks), but `chrome_framework+link_nested` also pulls it into
    `Koan.app/Contents/Resources` and the four "Aperitif" helper apps: 6 MB × 6 copies (`toolchain.ninja` in a Mac gen).
-   Works; costs ~30 MB. One-line fix: move the dep to `chrome_framework`'s `bundle_deps` in `chrome/BUILD.gn` (a new
-   patch). Owner decision: size against one more patch.
+   Works; costs ~30 MB. **Fixed 2026-12-06** (owner: smaller app): the dep moved to `chrome_framework`'s `bundle_deps`
+   (`patches/chrome/BUILD.gn.patch`, [decision](../decisions/2026-12-06-ublock-mac-framework-only.md)); a Mac gn gen
+   copies it into the framework only. Check on the first Mac build.
 6. **Shell crash during a tab drag** (`src/browser/koan_shell_recovery.cc:69`): mouse capture is released only under
    Aura. Check on the Mac that a shell crash mid-drag doesn't leave the window stuck.
 7. **Agent tabs in a hidden window** (`src/browser/koan_shell_events.cc:502`, capturer count): the comment is about

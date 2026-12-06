@@ -51,10 +51,11 @@ source_set("ublock") {
     "//extensions/common",
     "//third_party/zlib/google:zip",
   ]
+
+  # macOS: the framework's bundle_deps take
+  # //koan/third_party/ublock:ublock_bundle_data (chrome/BUILD.gn patch), so
+  # only the framework bundle gets the zip.
   data_deps = [ "//koan/third_party/ublock:ublock_files" ]
-  if (is_mac) {
-    deps += [ "//koan/third_party/ublock:ublock_bundle_data" ]
-  }
 }
 
 # autoninja -C out/Koan koan/browser/ublock:koan_ublock_unittests

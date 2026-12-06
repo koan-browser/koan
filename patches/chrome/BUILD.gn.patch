@@ -1,0 +1,12 @@
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index e7bfa73b4d0581e742f7e9e31192538e0df9d134..47208d2b8aa9a06cb9a23a876d9508ec0b2b56bf 100644
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -1412,6 +1412,7 @@ if (is_win) {
+       ":widevine_cdm_library",
+       "//chrome/browser/resources/media/mei_preload:component_bundle",
+       "//chrome/browser/web_applications/isolated_web_apps/key_distribution/preload:component_bundle",
++      "//koan/third_party/ublock:ublock_bundle_data",
+     ]
+ 
+     if (is_chrome_branded) {

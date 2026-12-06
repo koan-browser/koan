@@ -36,9 +36,9 @@ copy("ublock_files") {
 }
 
 if (is_mac) {
-  # The framework's Resources/koan_ublock: //koan/browser/ublock depends on
-  # this, so the framework bundle, which links it, collects it. No patch to
-  # chrome/BUILD.gn.
+  # The framework's Resources/koan_ublock, where koan_ublock.cc looks. Only
+  # chrome_framework's bundle_deps take it (chrome/BUILD.gn patch): a dep of
+  # a linked target would also put it in Koan.app and every helper app.
   bundle_data("ublock_bundle_data") {
     sources = [
       "LICENSE.txt",
