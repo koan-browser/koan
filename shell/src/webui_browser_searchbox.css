@@ -154,7 +154,7 @@ cr-searchbox-input::part(icon) {
   background-color: var(--color-searchbox-lens-voice-icon-background);
 }
 
-cr-searchbox-dropdown::part(dropdown-content) {
+koan-searchbox-dropdown::part(dropdown-content) {
   background-color: unset;
   border-radius: unset;
   box-shadow: unset;
@@ -231,7 +231,7 @@ cr-searchbox-input {
   --color-searchbox-results-background-selected: transparent;
 }
 
-/* Same geometry as a result row (cr-searchbox-match): 32px tall, a 32px icon
+/* Same geometry as a result row (koan-searchbox-match): 32px tall, a 32px icon
  * box after 12px, the text 8px after it. */
 .command {
   display: flex;

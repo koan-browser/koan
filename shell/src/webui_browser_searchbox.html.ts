@@ -44,7 +44,7 @@ export function getHtml(this: WebuiBrowserSearchboxElement) {
     ` : ''}
   </cr-searchbox-input>
   <div class="dropdownContainer">
-    <cr-searchbox-dropdown id="matches" part="searchbox-dropdown"
+    <koan-searchbox-dropdown id="matches" part="searchbox-dropdown"
         exportparts="dropdown-content" role="listbox" .result="${this.result}"
         .selection="${this.selection}"
         @selection-changed="${this.onSelectionChanged}"
@@ -53,7 +53,7 @@ export function getHtml(this: WebuiBrowserSearchboxElement) {
         @match-focusin="${this.onMatchFocusin}"
         @match-click="${this.onMatchClick}"
         ?hidden="${!this.dropdownIsVisible}">
-    </cr-searchbox-dropdown>
+    </koan-searchbox-dropdown>
   </div>
   <div id="commands" role="listbox" aria-label="Commands"
       ?hidden="${!this.commands_.length}">

@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import '//resources/cr_components/searchbox/searchbox_dropdown.js';
+import './searchbox_dropdown.js';
 import '//resources/cr_components/searchbox/searchbox_input.js';
 
 import {SearchboxBrowserProxy} from '//resources/cr_components/searchbox/searchbox_browser_proxy.js';
@@ -27,7 +27,6 @@ import {sendWithPromise} from '//resources/js/cr.js';
 
 import type {ScoredCommand} from './omnibox_commands.js';
 import {isCommandsMode, matchCommands} from './omnibox_commands.js';
-import {styleSearchboxRows} from './searchbox_rows.js';
 import {getCss} from './webui_browser_searchbox.css.js';
 import {getHtml} from './webui_browser_searchbox.html.js';
 
@@ -167,6 +166,10 @@ export class WebuiBrowserSearchboxElement extends
   // The core's last word on which commands are enabled, asked for each time
   // the bar is focused; rows never wait for it.
   private commandStates_: Record<string, boolean> = {};
+  // A result waiting for the next frame, and whether this frame drew one
+  // (onAutocompleteResultChanged).
+  private pendingResult_: AutocompleteResult|null = null;
+  private drewResultThisFrame_: boolean = false;
   protected isMac_: boolean = isMac();
 
   private pageHandler_: PageHandlerInterface;
@@ -247,7 +250,6 @@ export class WebuiBrowserSearchboxElement extends
   override firstUpdated(changedProperties: PropertyValues<this>) {
     super.firstUpdated(changedProperties);
     this.initialInputScrollHeight = this.$.input.scrollHeight;
-    styleSearchboxRows(this.$.matches);
   }
 
   override updated(changedProperties: PropertyValues<this>) {
@@ -387,10 +389,35 @@ export class WebuiBrowserSearchboxElement extends
 
   // In commands mode the bar is Koan's: a result still on its way (from the
   // text before ">") must not rewrite the input or the selection.
+  //
+  // At most one result is drawn per frame: a key brings two or three results
+  // (the synchronous pass, then history and suggestions), and drawing each
+  // cost a frame's worth of work (#740). The first result after a quiet frame
+  // is drawn at once, so typing shows its result without waiting; one that
+  // comes in the same frame waits for the next, and a newer one replaces it.
+  // Results the input has moved past are dropped when drawn, as upstream
+  // does.
   override async onAutocompleteResultChanged(result: AutocompleteResult) {
+    if (this.drewResultThisFrame_) {
+      this.pendingResult_ = result;
+      return;
+    }
+    return this.drawResult_(result);
+  }
+
+  private drawResult_(result: AutocompleteResult) {
     if (this.commandsMode_) {
       return;
     }
+    this.drewResultThisFrame_ = true;
+    requestAnimationFrame(() => {
+      this.drewResultThisFrame_ = false;
+      const pending = this.pendingResult_;
+      this.pendingResult_ = null;
+      if (pending) {
+        this.drawResult_(pending);
+      }
+    });
     return super.onAutocompleteResultChanged(result);
   }
 
