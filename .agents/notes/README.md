@@ -50,7 +50,7 @@ Code wins. When a note and the code disagree, fix the note in the same change.
 | [glance](features/glance.md)                         | Glance link previews                                                    |
 | [split-view](features/split-view.md)                 | Split view                                                              |
 | [themes-look](features/themes-look.md)               | Theme picker, Space themes, Zen and shadcn looks, accent, fonts, icons  |
-| [settings](features/settings.md)                     | chrome://koan-settings                                                  |
+| [settings](features/settings.md)                     | Chrome's chrome://settings, dead rows hidden, no Koan settings          |
 | [welcome](features/welcome.md)                       | Onboarding, chrome://koan-welcome                                       |
 | [library](features/library.md)                       | Library: history, downloads, Spaces                                     |
 | [media-notifications](features/media-notifications.md) | Media controller, toasts, notifications, downloads animation          |
