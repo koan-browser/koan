@@ -68,9 +68,12 @@ Open on the new base:
   `ExtensionUpdater`) or policy (`ExtensionSettings` update URL override, which shows "managed"); owner decision.
 - chrome://extensions shows upstream's orange "not from the Chrome Web Store" badge on its icon (upstream's source
   indicator for any non-store extension).
-- **Remove in chrome://extensions: its confirmation dialog didn't appear in the shell's screenshot** and the
-  extension stayed; it may be a separate native window CDP can't capture. Unchecked by eye; affects every extension,
-  not uBO's. Removal itself works (`uninstallSelf`).
+- Remove in chrome://extensions works (checked 2026-12-06): Chrome's Views dialog ('Remove "uBlock Origin"?',
+  Cancel / Remove, Remove focused) opens over the window and Remove uninstalls. It is a native window, so a CDP
+  screenshot of the shell never shows it (seen through AT-SPI instead), and it needs a real user gesture:
+  `chrome.management.uninstall` with `showConfirmDialog` refuses a script `click()` ("user gesture required"),
+  which is how it looked broken. Not checked: the install prompt for a CRX (needs a drag or a store), Load
+  unpacked's folder chooser (xdg portal).
 - Mac: unbuilt; check that `Koan Framework.framework/Resources/koan_ublock/` exists in the bundle and the install runs.
 
 Every Koan profile gets uBlock Origin (gorhill's full MV2 release, unmodified), on from the first start, and
