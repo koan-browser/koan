@@ -21,13 +21,13 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "components/prefs/pref_service.h"
-#include "components/user_prefs/user_prefs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/referrer.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_host_prefs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_glance.h"
@@ -43,8 +43,9 @@ namespace koan {
 namespace {
 
 const PrefService* PrefsFor(content::WebContents* contents) {
-  // Incognito's prefs read through to the regular profile's.
-  return user_prefs::UserPrefs::Get(contents->GetBrowserContext());
+  // Incognito's prefs read through to the regular profile's, and a tab of
+  // one of Koan's real profiles reads the host's (#759).
+  return &KoanPrefsOf(contents->GetBrowserContext());
 }
 
 // The Glance of the normal window whose active tab is `contents`, or null:

@@ -24,6 +24,7 @@
 #include "content/public/browser/web_ui_data_source.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/color/koan_look.h"
 #include "koan/browser/ui/color/koan_tokens.h"
 #include "koan/browser/ui/fonts/koan_fonts.h"
@@ -240,8 +241,19 @@ void ExtendSettingsUI(content::WebUI& web_ui,
     source.AddString(base::StrCat({"koanPane", id}), pane.title);
   }
   // Koan's settings are the regular profile's (chrome://settings never opens
-  // in an incognito one).
-  Profile* profile = Profile::FromWebUI(&web_ui)->GetOriginalProfile();
+  // in an incognito one), and the host's for a settings page of one of Koan's
+  // real profiles (#759: its Addresses and cards, opened from its row in
+  // Profiles, or chrome://settings typed in its tab). The rest of such a
+  // page, Chromium's sections, is the profile's own.
+  Profile* const page_profile =
+      Profile::FromWebUI(&web_ui)->GetOriginalProfile();
+  Profile* profile = page_profile;
+  if (real_profiles::IsEnabled() &&
+      !real_profiles::DirOf(page_profile).empty()) {
+    if (Profile* host = real_profiles::GetHostProfile()) {
+      profile = host;
+    }
+  }
   // Koan has no Google account (browser sign-in is off by default,
   // koan_prefs.cc): the People section and its menu item are the profile's,
   // not "You and Google" (IDS_SETTINGS_PEOPLE, which this replaces: the
@@ -253,7 +265,7 @@ void ExtendSettingsUI(content::WebUI& web_ui,
   // (On desktop the People row already goes to Chromium's own Google services
   // subpage, #google-services at /googleServices: Chromium 158 always
   // replaces the sync promos there. The sync strings cover /syncSetup.)
-  if (!profile->GetPrefs()->GetBoolean(::prefs::kSigninAllowed)) {
+  if (!page_profile->GetPrefs()->GetBoolean(::prefs::kSigninAllowed)) {
     source.AddString("peoplePageTitle", "Profile");
     source.AddBoolean("signinAvailable", false);
     source.AddString("syncAndNonPersonalizedServices", "Google services");
@@ -306,8 +318,10 @@ void ExtendSettingsUI(content::WebUI& web_ui,
                    "that keep you signed in with their stored data may ask "
                    "you to sign in again there.");
   // Clear browsing data clears the Spaces' profiles too (#477,
-  // koan::containers::RemoveUserContainersData()): the dialog says so.
-  if (!profile->GetPrefs()->GetList(prefs::kUserContainers).empty()) {
+  // koan::containers::RemoveUserContainersData()): the dialog says so. (A
+  // real profile's page clears that profile only.)
+  if (page_profile == profile &&
+      !profile->GetPrefs()->GetList(prefs::kUserContainers).empty()) {
     source.AddString("clearCookies",
                      "Cookies and other site data, in every profile");
     source.AddString("clearCache", "Cached images and files, in every profile");

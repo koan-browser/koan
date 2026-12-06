@@ -10,10 +10,10 @@
 #include "base/time/time.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
-#include "components/user_prefs/user_prefs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_host_prefs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/views/koan_pinned.h"
 
@@ -33,9 +33,10 @@ constexpr char kLeftKey[] = "koan_tab_left";
 struct Left : public base::SupportsUserData::Data {};
 
 // Incognito's PrefService reads Koan's prefs through to the regular profile
-// (Koan never writes them there; see koan_prefs.h).
+// (Koan never writes them there; see koan_prefs.h), and a tab of one of
+// Koan's real profiles reads the host's (#759).
 bool GetBoolean(content::BrowserContext* context, const char* pref) {
-  return user_prefs::UserPrefs::Get(context)->GetBoolean(pref);
+  return KoanPrefsOf(context).GetBoolean(pref);
 }
 
 }  // namespace

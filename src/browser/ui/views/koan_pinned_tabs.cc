@@ -68,6 +68,7 @@
 #include "koan/browser/agent/koan_agent_lease.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_host_prefs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_tab_hooks.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
@@ -212,9 +213,9 @@ bool IsPending(content::WebContents* contents) {
   return contents->WasDiscarded() || contents->GetController().NeedsReload();
 }
 
-std::string_view CloseBehavior(const Profile* profile) {
+std::string_view CloseBehavior(const PrefService& prefs) {
   const std::string& behavior =
-      profile->GetPrefs()->GetString(prefs::kPinnedTabCloseShortcutBehavior);
+      prefs.GetString(prefs::kPinnedTabCloseShortcutBehavior);
   for (std::string_view known : kCloseBehaviors) {
     if (behavior == known) {
       return known;
@@ -490,13 +491,9 @@ bool CloseButtonUnloads(const tabs::TabInterface* tab) {
       IsPending(tab->GetContents())) {
     return false;
   }
-  // The window's setting, as the close itself reads (a tab of a Space's real
-  // profile, #780, is in a window of the host, whose settings Koan's are
-  // until #759).
-  const BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
-  return CloseBehavior(window ? window->GetProfile()
-                              : Profile::FromBrowserContext(
-                                    tab->GetContents()->GetBrowserContext())) !=
+  // Koan's setting, as the close itself reads it: the host's for a tab of
+  // one of Koan's real profiles (#780, #759).
+  return CloseBehavior(KoanPrefsOf(tab->GetContents()->GetBrowserContext())) !=
          "close";
 }
 
@@ -1512,7 +1509,8 @@ bool KoanPinnedTabController::HandleCloseShortcut(tabs::TabInterface* tab) {
   if (pinned.empty()) {
     return false;
   }
-  const std::string_view behavior = CloseBehavior(browser_view_->GetProfile());
+  const std::string_view behavior =
+      CloseBehavior(*browser_view_->GetProfile()->GetPrefs());
   // The active one last, so switching away doesn't skip the others.
   std::ranges::stable_partition(
       pinned, [](tabs::TabInterface* each) { return !each->IsActivated(); });
@@ -1530,7 +1528,8 @@ bool KoanPinnedTabController::HandleCloseRequest(tabs::TabInterface* tab) {
       (!tab->IsPinned() && IsPending(tab->GetContents()))) {
     return false;
   }
-  RunCloseBehaviour(tab, CloseBehavior(browser_view_->GetProfile()));
+  RunCloseBehaviour(tab,
+                    CloseBehavior(*browser_view_->GetProfile()->GetPrefs()));
   return true;
 }
 
@@ -2072,9 +2071,11 @@ void OnRestoringPinnedTab(
       static_cast<size_t>(selected_navigation) < entries.size() &&
       entries[selected_navigation]->GetURL() == state.pinned_url;
   Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+  // Koan's setting: the host's for a tab of one of Koan's real profiles
+  // (#781 found it read from the tab's own, #759).
   const bool restore_to_pinned_url =
       from_session_restore &&
-      profile->GetPrefs()->GetBoolean(prefs::kPinnedTabRestoreToPinnedUrl);
+      KoanPrefsOf(profile).GetBoolean(prefs::kPinnedTabRestoreToPinnedUrl);
   // (At the pinned URL already: still only that entry, as after Zen's reset.)
   if (state.pinned_url.is_valid() && (!at_pinned_url || entries.size() > 1) &&
       (state.reset_pending || restore_to_pinned_url)) {

@@ -45,6 +45,7 @@
 #include "koan/browser/importer/koan_imported_extensions.h"
 #include "koan/browser/importer/koan_install_tabs.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_host_prefs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/profiles/koan_profile_migration.h"
 #include "koan/browser/profiles/koan_real_profiles_main_parts.h"
@@ -253,6 +254,28 @@ const PrefService* AgentAccessPrefs(content::BrowserContext* context) {
   return profile->GetPrefs();
 }
 
+// koan::KoanPrefsOf(): Koan's settings for a tab, renderer or page of one of
+// Koan's profiles are the host's (#759), which Settings shows; null for any
+// other profile's prefs, which read their own.
+PrefService* HostPrefsFor(const PrefService& prefs) {
+  ProfileManager* manager =
+      g_browser_process ? g_browser_process->profile_manager() : nullptr;
+  if (!IsEnabled() || !manager || !LocalState()) {
+    return nullptr;
+  }
+  Profile* host = GetHostProfile();
+  if (!host || host->GetPrefs() == &prefs) {
+    return nullptr;
+  }
+  for (const KoanProfile& listed : GetProfiles()) {
+    Profile* profile = manager->GetProfileByPath(PathOf(listed.dir));
+    if (profile && profile->GetPrefs() == &prefs) {
+      return host->GetPrefs();
+    }
+  }
+  return nullptr;
+}
+
 class RealProfilesMainParts : public ChromeBrowserMainExtraParts {
  public:
   RealProfilesMainParts() = default;
@@ -263,6 +286,7 @@ class RealProfilesMainParts : public ChromeBrowserMainExtraParts {
   // ChromeBrowserMainExtraParts:
   void PreProfileInit() override {
     containers::SetAgentAccessPrefsSource(&AgentAccessPrefs);
+    SetHostPrefsSource(&HostPrefsFor);
     if (IsEnabled()) {
       // First, so the containers it makes profiles of are omitted too.
       MigrateContainersBeforeProfilesLoad();
