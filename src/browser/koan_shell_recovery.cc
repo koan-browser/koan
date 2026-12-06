@@ -10,11 +10,20 @@
 #include "base/process/kill.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
+#include "chrome/common/webui_url_constants.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/page_navigator.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
+#include "content/public/browser/web_ui.h"
+#include "content/public/browser/web_ui_controller.h"
+#include "content/public/common/bindings_policy.h"
+#include "content/public/common/url_constants.h"
+#include "ui/base/window_open_disposition.h"
+#include "url/gurl.h"
 
 #if defined(USE_AURA)
 #include "ui/aura/window.h"
@@ -96,6 +105,31 @@ WEB_CONTENTS_USER_DATA_KEY_IMPL(ShellRecovery);
 
 void ReloadShellAfterCrash(content::WebContents* shell_contents) {
   ShellRecovery::CreateForWebContents(shell_contents);
+}
+
+content::WebContents* OpenShellURLInShell(
+    content::WebContents* shell_contents,
+    const content::OpenURLParams& params,
+    base::OnceCallback<void(content::NavigationHandle&)>&
+        navigation_handle_callback) {
+  if (!params.url.SchemeIs(content::kChromeUIScheme) ||
+      params.url.host() != chrome::kChromeUIWebuiBrowserHost ||
+      params.disposition != WindowOpenDisposition::kCurrentTab) {
+    return nullptr;
+  }
+  base::WeakPtr<content::NavigationHandle> handle =
+      shell_contents->GetController().LoadURLWithParams(
+          content::NavigationController::LoadURLParams(params));
+  if (handle && navigation_handle_callback) {
+    std::move(navigation_handle_callback).Run(*handle);
+  }
+  return shell_contents;
+}
+
+std::unique_ptr<content::WebUIController> CreateInertShellController(
+    content::WebUI* web_ui) {
+  web_ui->SetBindings(content::BindingsPolicySet());
+  return std::make_unique<content::WebUIController>(web_ui);
 }
 
 }  // namespace koan

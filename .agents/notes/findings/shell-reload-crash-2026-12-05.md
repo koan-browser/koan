@@ -10,12 +10,19 @@ Native Linux, Wayland, clean M159 base, shell from `--koan-shell-source`. Driven
 | Case | Before | Now |
 | --- | --- | --- |
 | Reload the shell (`Page.reload`, twice in a row) | Works: tabs, active page and tab switching come back. The container's "a reload crashes the browser" did not reproduce | Same |
+| `location.reload()` in the shell's own document (Ctrl+R in its DevTools), 2026-12-06 | Segfault in `WebUIBrowserUI`'s constructor: the load reaches `WebUIBrowserWebContentsDelegate::OpenURLFromTab`, which hands it to `Browser::OpenURL`, which loads chrome://webui-browser in the active *tab*, whose WebContents has no window | Shell reloads in place, tabs come back |
+| chrome://webui-browser typed in a tab (or `Page.navigate` there), 2026-12-06 | Same segfault | Blank tab, browser alive |
 | Shell renderer killed (`kill -9`, as the OOM killer would) | Window stays blank: nothing reloads the shell. Then the browser crashes as tabs detach (below) | Shell reloads within a second, all tabs and the active page come back; three kills in a row each recovered |
 
 - Recovery: `src/browser/koan_shell_recovery.cc`, a `WebContentsObserver` on the shell, attached from
   `WebUIBrowserUI`'s constructor (existing patch, 2 lines). On an abnormal `PrimaryMainFrameRenderProcessGone` it
   reloads the shell in a posted task. More than 3 crashes in 30 s and it stops, so a shell that crashes on load
   doesn't spin. It relies on the shell being a view of the core's state (`shell/AGENTS.md`).
+- Self-reload and the tab case (2026-12-06): `koan::OpenShellURLInShell()` loads a current-tab chrome://webui-browser
+  URL from the shell into the shell; `WebUIBrowserUIConfig::CreateWebUIController` gives any WebContents that isn't a
+  window's shell `koan::CreateInertShellController()` (no chrome.send, no Mojo), so the page is blank instead of a
+  null `WebUIBrowserWindow` crashing the browser. Both in `koan_shell_recovery.cc`; REBASE row "The shell reloading
+  itself". Evidence: `.tmp/fixes2/bug3-before.log` (stack), `bug3-after-reload.png`.
 - Upstream bug 1: when the shell (the Surface Embed embedder) dies, its tabs detach, and
   `PerformanceManagerTabHelper::OnFrameVisibilityChanged` sets viewport intersection on a main frame that no longer
   has an embedder in the graph; `FrameNodeImpl` answers with `mojo::ReportBadMessage` outside any Mojo message, a
