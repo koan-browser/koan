@@ -198,6 +198,12 @@ export class TabStripElement extends CrLitElement implements
       }
       this.fire<TabAdded>('tab-added', {id: tab.id, isActive: tab.isActive});
     }
+    // The URL bar shows the active tab's address now, not on its next change
+    // (a shell reload finds the page already loaded).
+    const active = this.tree_.tab(this.activeTab_);
+    if (active) {
+      this.fire<TabUpdated>('tab-updated', active);
+    }
 
     // Now initial state is processed, start listening to events.
     observation.bind(tabSnapshot.stream.handle);
