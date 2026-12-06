@@ -17,6 +17,24 @@ short name, which the core sends at load (`koanSearchEngine`) and on every chang
 `TemplateURLServiceObserver` in `koan_shell_events.cc`); no engine, no text, as upstream. Upstream's searchbox string
 named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-tabs](sidebar-tabs.md)).
 
+**New shell, 2026-12-06 (zoom, reload):**
+
+- **Zoom chip.** While the active page's zoom isn't the default, the pill shows its percentage left of the star's
+  place ("110%"); a click resets it (`zoom-reset`), as Chrome's zoom page action does. A zoom the user just made gives
+  the chip a small spring nudge (Web Animations, `transform` only, skipped under reduced motion); a tab switch
+  doesn't. The address ends before the chip (`padding-inline-end` on the searchbox's `searchbox-input` part), not
+  under it. Core: `koan_shell_events.cc` subscribes to upstream's `BrowserWindowZoomObserver` (zoom changes on the
+  active tab and active tab switches, the same source as Chrome's zoom bubble) and sends "koan-zoom" {percent,
+  isDefault, changed} on each and when the shell connects; no patch. Chrome's zoom bubble still doesn't show
+  (Webium has no zoom page action). Agent decision, owner to review: a chip in the pill, no bubble over the page.
+- **The pill shows the active tab's address on shell load.** After a shell reload it showed the placeholder until the
+  tab navigated: the tab strip sent `tab-added` only. It now also fires `tab-updated` for the active tab from the
+  first snapshot (`tab_strip.ts` `loadTabStripModel_`).
+
+Verified (Linux, CDP, light and dark): Ctrl+= / Ctrl+- / Ctrl+0 show 110%, 90%, nothing; the chip follows tab
+switches and comes back after a shell reload; a click resets to 100% (chip goes at once). The pill showed the
+placeholder after a shell reload without the fix and the page's URL with it.
+
 Zen's URL bar on top of Chromium's real omnibox: the address is edited over the sidebar's URL pill or in a floating
 card centred on the window; ⌘T opens the bar instead of a tab; the empty bar lists open tabs and top sites with no
 search-engine request; a new tab page is an empty card. Koan has it because the single-toolbar layout hides Chromium's

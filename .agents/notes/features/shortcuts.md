@@ -23,9 +23,9 @@ options. Koan has it so a Zen user's hands work unchanged in a Chromium browser.
 
 | Key (Linux; macOS) | Koan | Zen's binding | Chrome had | Cost |
 | --- | --- | --- | --- | --- |
-| Ctrl+S; Cmd+S | Compact mode ([compact-mode](compact-mode.md)), per window | `zen-compact-mode-toggle` | Save Page | no site can use Ctrl+S (see below) |
+| Ctrl+S; Cmd+S | Compact mode ([compact-mode](compact-mode.md)), per window | `zen-compact-mode-toggle` | Save Page | a site that takes Ctrl+S keeps it (see below) |
 | Ctrl+Alt+Shift+S; Cmd+Opt+Shift+S | Save Page | Firefox's `key_savePage`, moved by Zen | - | |
-| Ctrl+Shift+C; Cmd+Shift+C | Copy the page's URL (`IDC_COPY_URL`) | `zen-copy-url` | Inspect element (Linux) | no "Copied" toast yet: Webium has no toast surface |
+| Ctrl+Shift+C; Cmd+Shift+C | Copy the page's URL (`IDC_COPY_URL`); the shell shows "Copied" | `zen-copy-url` | Inspect element (Linux) | |
 | Ctrl+Shift+L; Cmd+Opt+L | Inspect element (`IDC_DEV_TOOLS_INSPECT`) | Firefox's inspector key, moved C → L by Zen | compact mode (Koan, until today) | macOS: Chrome's ⌥⌘L is Downloads in the menu bar; unbuilt |
 | Ctrl+Shift+D; Cmd+Shift+D | Pin or unpin the active tab | `zen-toggle-pin-tab` | Bookmark all tabs | |
 | Ctrl+Shift+B; Cmd+Shift+B | Bookmarks panel, open or close ([bookmarks](bookmarks.md)) | none (owner's pick; Zen keeps Firefox's bookmarks toolbar key here) | Show bookmarks bar | |
@@ -34,9 +34,9 @@ options. Koan has it so a Zen user's hands work unchanged in a Chromium browser.
 Every other key is Chromium's, unchanged: Ctrl+N/W/Shift+W/Shift+T/Shift+N, Ctrl+L/K, Ctrl+Tab, Ctrl+1-9,
 Ctrl+H/J, Ctrl+D, Ctrl+F/G, Ctrl+P, Ctrl+R, zoom, F11, F12, Ctrl+Shift+I/J, Ctrl+U, Esc (closes Find, else stops
 loading). Earlier
-checks on this base: Ctrl+H/J open History/Downloads in a tab, Ctrl+Shift+N renders an Incognito window (no marker
-yet), Ctrl+F's bar sits at the page's top right, zoom works without an indicator, print preview opens at the
-window's top edge.
+checks on this base: Ctrl+H/J open History/Downloads in a tab, Ctrl+Shift+N renders an Incognito window (marked since
+2026-12-06), Ctrl+F's bar sits at the page's top right, zoom shows a chip in the URL pill, print preview hangs from
+the page card's top ([window-chrome](window-chrome.md)).
 
 Zen keys with no Koan feature behind them, so not bound: Spaces (Alt+1-0, Ctrl+Alt+←/→), Close unpinned tabs
 (Ctrl+Shift+K), split view (Ctrl+Alt+G/V/H/U, Ctrl+Shift+*: the shell can't show a split yet), Glance (Ctrl+O, so
@@ -50,13 +50,23 @@ key Koan takes and every upstream key of a command Koan moves, and adds Koan's; 
 shows Save Page on its new key. The URL bar's command rows show keys from a copy in `shell/src/omnibox_commands.ts`;
 keep the two in step.
 
-**Webium runs every table key before the page.** `WebUIBrowserWindow::PreHandleKeyboardEvent()` processes any key in
-the table at once (its TODO), where Chrome's `BrowserView` does that only for reserved keys (Ctrl+W, Ctrl+T, ...)
-and lets the page take the rest (Ctrl+S in Figma or VS Code web, Ctrl+F in Docs). Measured: a page's keydown
-listener saw none of Ctrl+S, Ctrl+Shift+C/D/B/L; it saw keys outside the table. Good for "a busy shell can't swallow
-them", but it means no site can claim Ctrl+S, which makes Zen's Ctrl+S cost more here than in Zen (Firefox lets a
-page take non-reserved keys). Fix (open question): page-first for non-reserved keys in the tab's contents, as
-`BrowserView`, keeping core-first for the shell.
+**The page goes first, as in Chrome** (fixed 2026-12-06). Webium ran every table key before the page
+(`PreHandleKeyboardEvent()`, its TODO), so no site could claim Ctrl+S, Ctrl+F or Ctrl+Shift+C. Now, as Chrome's
+`BrowserView`: with a tab's page focused, a key that isn't reserved goes to the page first (`NOT_HANDLED_IS_SHORTCUT`)
+and runs in `HandleKeyboardEvent()` only if the page doesn't `preventDefault()` it; reserved keys (Chrome's
+`BrowserCommandController::IsReservedCommandOrKey()`: Ctrl+W/T/N/Shift+N/Shift+T, Ctrl+Tab and Ctrl+PgUp/PgDn, Ctrl+Q;
+in fullscreen only F11 and quit) never reach the page. Keys typed in the shell (URL bar, sidebar) stay core-first, so a
+busy shell can't swallow them. Code: `koan::PageGetsKeyFirst()` / `koan::HandleKeyPageLeft()`
+(`koan_accelerators.cc`), called from `WebUIBrowserWindow` (patch; REBASE keys row). The Copy URL key and the URL bar's
+Copy URL command run through `koan::CopyUrl()` (`koan_shell_events.cc`), which tells the shell ("koan-url-copied"): a
+"Copied" chip fades in over the top of the page for 1.6 s (`app.ts` `showCopied_()`, opacity and transform; a hidden
+live text announces it). Verified 2026-12-06 (Linux, CDP keys with native key codes to the page and the shell): a page
+that claims Ctrl+S and Ctrl+F keeps them (compact mode doesn't toggle; no find bar); a plain page sees Ctrl+S and then
+compact mode toggles; Ctrl+T reaches the URL bar and never the page; F11 enters fullscreen after the page sees it, and
+in fullscreen it is reserved; zoom keys and Ctrl+Shift+C reach the page and then run; the shell's Ctrl+S toggles
+compact mode core-first. Not verified: macOS (its `HandleKeyboardEvent()` redispatches to the menu bar, which should
+give the same result; unbuilt); that Ctrl+F's find bar opens on a plain page (a native widget, invisible to CDP and to
+AT-SPI here; same path as Ctrl+S, which was seen).
 
 Verified 2026-12-06 (Linux, Wayland, CDP key events with native key codes, sent to the page target and to the shell
 target with focus on a shell button): Ctrl+S toggles compact mode, Ctrl+Shift+L opens DevTools and no longer
@@ -76,8 +86,7 @@ Agent decisions, owner to review (2026-12-06):
   URL.
 - **Ctrl+Shift+N stays Incognito.** Zen's Ctrl+Shift+N is a "new unsynced window", a window outside Zen's window
   sync, which Koan doesn't have (every Koan window is already separate; Ctrl+N). Giving the key a plain new window
-  would make Chrome users who press it for privacy browse in a normal window without noticing (Incognito has no
-  marker yet).
+  would make Chrome users who press it for privacy browse in a normal window without noticing.
 - **Esc still stops loading.** Zen unbinds it (Glance and its URL bar use Esc); Koan has neither conflict, and
   keeping it costs no patch.
 - **Bookmarks panel on Ctrl+Shift+B, not Zen's Ctrl+B** (see [bookmarks](bookmarks.md)).

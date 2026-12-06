@@ -62,6 +62,12 @@ export function getHtml(this: WebuiBrowserAppElement) {
         <cr-icon id="locationIcon" icon="webui-browser:${this.locationIcon_}">
         </cr-icon>
       </cr-button>
+      <button id="zoomChip" type="button"
+          title="Zoom ${this.zoomPercent_}%. Reset to default"
+          aria-label="Zoom ${this.zoomPercent_}%. Reset to default"
+          ?hidden="${this.zoomChipHidden_}" @click="${this.onZoomChipClick_}">
+        ${this.zoomPercent_}%
+      </button>
       <button id="starButton" type="button"
           title="${this.starred_ ? 'Edit bookmark' : 'Bookmark this page'}"
           aria-label="${this.starred_ ? 'Edit bookmark' : 'Bookmark this page'}"
@@ -99,10 +105,18 @@ export function getHtml(this: WebuiBrowserAppElement) {
           aria-pressed="${this.bookmarksShown_}"
           @click="${this.onBookmarksClick_}">
       </cr-icon-button>
-      <cr-icon-button id="avatarButton" iron-icon="cr:person-filled"
-          title="Profile"
-          @click="${this.onAvatarClick_}">
-      </cr-icon-button>
+      ${this.incognito_ ? html`
+        <button id="avatarButton" class="incognito-chip" type="button"
+            title="Incognito" @click="${this.onAvatarClick_}">
+          <cr-icon icon="koan:incognito"></cr-icon>
+          <span>Incognito</span>
+        </button>
+      ` : html`
+        <cr-icon-button id="avatarButton" iron-icon="cr:person-filled"
+            title="Profile"
+            @click="${this.onAvatarClick_}">
+        </cr-icon-button>
+      `}
       <cr-icon-button id="appMenuButton" iron-icon="cr:more-vert"
           title="$i18n{appMenuTooltip}" @click="${this.onAppMenuClick_}">
       </cr-icon-button>
@@ -114,6 +128,11 @@ export function getHtml(this: WebuiBrowserAppElement) {
     </content-region>
     <side-panel id="sidePanel" @side-panel-closed="${this.onSidePanelClosed_}">
     </side-panel>
+    <div id="copiedToast" role="status" ?shown="${this.copiedShown_}">
+      <cr-icon icon="koan:check"></cr-icon>
+      <span aria-hidden="true">Copied</span>
+      <span class="announce">${this.copiedShown_ ? html`Copied` : html``}</span>
+    </div>
   </div>
 </div>
 

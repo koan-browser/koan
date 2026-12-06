@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui_browser/BUILD.gn b/chrome/browser/ui/webui_browser/BUILD.gn
-index f8228e14d2d63f5c748d5322e5c9b1694789cd26..c974e62a0b2c9e452be7b2e50e3b28fc432091f1 100644
+index f8228e14d2d63f5c748d5322e5c9b1694789cd26..3e82227579303ba3fe54a826b29303ae4c4c51e8 100644
 --- a/chrome/browser/ui/webui_browser/BUILD.gn
 +++ b/chrome/browser/ui/webui_browser/BUILD.gn
 @@ -93,7 +93,8 @@ source_set("impl") {
@@ -12,7 +12,7 @@ index f8228e14d2d63f5c748d5322e5c9b1694789cd26..c974e62a0b2c9e452be7b2e50e3b28fc
      "//chrome/browser/resources/webui_toolbar_shared:resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui:accelerator_table",
-@@ -146,6 +147,14 @@ source_set("impl") {
+@@ -146,6 +147,15 @@ source_set("impl") {
      "//components/surface_embed/browser",
      "//components/surface_embed/common",
      "//content/public/browser",
@@ -20,6 +20,7 @@ index f8228e14d2d63f5c748d5322e5c9b1694789cd26..c974e62a0b2c9e452be7b2e50e3b28fc
 +    "//koan/browser:find_bar",
 +    "//koan/browser:frameless_frame_view",
 +    "//koan/browser:menus",
++    "//koan/browser:modal_dialogs",
 +    "//koan/browser:pinned_tabs",
 +    "//koan/browser:searchbox_handler",
 +    "//koan/browser:shell_events",

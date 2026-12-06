@@ -38,21 +38,20 @@ Reachability: History, Downloads, Extensions and Settings are in the app menu (â
 [shortcuts](../features/shortcuts.md) (New shell). Fixed: compact mode state and key, the tab menu, the app menu's
 More tools switch, the find bar's place (it covered the sidebar's tabs).
 
-Still open, upstream Webium stubs or Koan work not done here:
+Still open after the first follow-up; second follow-up, 2026-12-06 (fixed unless noted):
 
-- Zoom has no indicator. `ZoomBubbleManagerWebUIBrowser` anchors to the location bar element, but
-  `ZoomViewController::UpdatePageActionIconAndBubbleVisibility()` (from `WebUIBrowserWindow::ZoomChangedForActiveTab`)
-  needs a zoom page action Webium doesn't have, so nothing shows. Needs a zoom chip in the shell's URL pill fed by
-  the core (zoom level per tab), or the bubble wired without a page action.
-- Print preview's dialog is placed with its top at the window's top edge (over the sidebar's window buttons row),
-  not the page's top: `WebUIBrowserModalDialogHost` (`webui_browser_modal_dialog_host.cc`) positions modals against
-  the widget, not the content region. Same fix shape as the find bar (position from `kContentsContainerViewElementId`).
-- F11: the shell keeps its window buttons (minimize, maximize, close) in browser fullscreen, where they mean little;
-  hide them on `fullscreen-mode="browser"` in `app.css`. After leaving fullscreen, the "To exit full screen, press and
-  hold Esc" notice was still painted in one screenshot several seconds later; not confirmed whether it is stuck or a
-  stale capture (`ExclusiveAccessBubble` in `WebUIBrowserExclusiveAccessContext`).
-- Incognito windows render the shell but nothing marks them as Incognito in the sidebar.
-- Settings > Appearance > "Tab strip position" (Top / Side) is meaningless in Koan ([compact-mode](../features/compact-mode.md)).
+- Zoom indicator: fixed, a zoom chip in the URL pill fed by upstream's `BrowserWindowZoomObserver`; Chrome's zoom
+  bubble still doesn't show ([url-bar](../features/url-bar.md)).
+- Print preview's place: fixed, tab-modal dialogs hang from the page card's top
+  ([window-chrome](../features/window-chrome.md)).
+- F11: fixed, window buttons hide and the sidebar peeks from the edge; the Esc notice's widget is gone after leaving
+  fullscreen, so the screenshot was stale ([window-chrome](../features/window-chrome.md)).
+- Incognito marker: fixed, an "Incognito" chip in place of the profile button
+  ([window-chrome](../features/window-chrome.md)).
+- Pages couldn't claim browser keys: fixed, page first for non-reserved keys ([shortcuts](../features/shortcuts.md)).
+- Ctrl+Shift+C confirmation: fixed, "Copied" over the page ([shortcuts](../features/shortcuts.md)).
+- URL pill empty after a shell reload: fixed ([url-bar](../features/url-bar.md)).
+- Settings > Appearance > "Tab strip position": hidden (dd56fd2).
 - Verified only on Linux; macOS's Cmd+Shift+L path (`accelerators_cocoa.mm`) is unbuilt here.
 
 Testing note: CDP `Input.dispatchKeyEvent` reaches browser accelerators only with `nativeVirtualKeyCode` set (else

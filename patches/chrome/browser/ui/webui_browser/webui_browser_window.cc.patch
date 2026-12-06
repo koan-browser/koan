@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_window.cc b/chrome/browser/ui/webui_browser/webui_browser_window.cc
-index f62a8f30e551dc4fb94c5cfa252053c1c7467137..481d0de43ec62e74f2989306531ee27dafbf1d27 100644
+index f62a8f30e551dc4fb94c5cfa252053c1c7467137..b0811ab8cebd38dedaf0d8c1acc96c8660e4ef74 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_window.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_window.cc
 @@ -10,6 +10,9 @@
@@ -70,7 +70,30 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..481d0de43ec62e74f2989306531ee27d
    NOTIMPLEMENTED_LOG_ONCE();
  }
  
-@@ -1312,6 +1334,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
+@@ -1068,6 +1090,12 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+     return content::KeyboardEventProcessingResult::NOT_HANDLED;
+   }
+ 
++  // Koan: as BrowserView, the page gets non-reserved keys first; the browser
++  // runs them in HandleKeyboardEvent() if the page doesn't take them.
++  if (koan::PageGetsKeyFirst(browser_, command_id, event)) {
++    return content::KeyboardEventProcessingResult::NOT_HANDLED_IS_SHORTCUT;
++  }
++
+   // TODO(webium): Handle shortcuts that are registered in the FocusManager.
+   // We handle only browser window shortcuts here. Secondary UIs can
+   // registered their own shortcuts (e.g. Ctrl+Enter closes the Find Bar) via
+@@ -1090,7 +1118,8 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+ #if !BUILDFLAG(IS_MAC)
+ bool WebUIBrowserWindow::HandleKeyboardEvent(
+     const input::NativeWebKeyboardEvent& event) {
+-  return false;
++  // Koan: a browser key the page had first and left (koan_accelerators.h).
++  return koan::HandleKeyPageLeft(event, accelerator_manager_);
+ }
+ 
+ views::NativeWidget* WebUIBrowserWindow::CreateNativeWidget() {
+@@ -1312,6 +1341,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
                                      TransferOwnershipOfContentsView());
  }
  

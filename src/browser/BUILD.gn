@@ -128,9 +128,11 @@ source_set("shell_events") {
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/tabs",
     "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/zoom:browser_window_zoom_observer",
     "//components/bookmarks/browser",
     "//components/search_engines",
     "//components/tabs:public",
+    "//components/zoom",
     "//ui/base",
     "//ui/views",
     "//url",
@@ -140,9 +142,10 @@ source_set("shell_events") {
   }
 }
 
-# Koan's keys (Zen's defaults) over Chromium's accelerator table, and the keys
-# the shell answers. Called from WebUIBrowserWindow's LoadAccelerators() and
-# AcceleratorPressed().
+# Koan's keys (Zen's defaults) over Chromium's accelerator table, the keys the
+# shell answers, and which keys a page gets first. Called from
+# WebUIBrowserWindow's LoadAccelerators(), AcceleratorPressed(),
+# PreHandleKeyboardEvent() and HandleKeyboardEvent().
 source_set("accelerators") {
   sources = [
     "koan_accelerators.cc",
@@ -152,6 +155,13 @@ source_set("accelerators") {
   deps = [
     ":shell_events",
     "//chrome/app:command_ids",
+    "//chrome/browser/ui:browser_command_controller",
+    "//chrome/browser/ui/browser_window",
+    "//components/input",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//ui/base",
+    "//ui/content_accelerators",
     "//ui/events:event_constants",
     "//ui/events:events_base",
   ]
@@ -195,6 +205,19 @@ source_set("find_bar") {
   sources = [
     "koan_find_bar.cc",
     "koan_find_bar.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+# Where tab-modal dialogs go (over the page card, not the window's top edge).
+# Called from WebUIBrowserModalDialogHost::GetDialogPosition().
+source_set("modal_dialogs") {
+  sources = [
+    "koan_modal_dialogs.cc",
+    "koan_modal_dialogs.h",
   ]
   public_deps = [
     "//base",

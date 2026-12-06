@@ -29,6 +29,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+#include "chrome/browser/ui/zoom/browser_window_zoom_observer.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
@@ -37,6 +38,7 @@
 #include "components/search_engines/template_url_service.h"
 #include "components/search_engines/template_url_service_observer.h"
 #include "components/tabs/public/tab_interface.h"
+#include "components/zoom/zoom_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
@@ -137,6 +139,7 @@ class ShellEventsHandler
       : browser_(browser), commands_(std::move(commands)) {}
   ~ShellEventsHandler() override {
     engine_observation_.Reset();
+    zoom_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
     Forget();
@@ -185,6 +188,7 @@ class ShellEventsHandler
   void OnJavascriptDisallowed() override {
     widget_observation_.Reset();
     engine_observation_.Reset();
+    zoom_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
     Forget();
@@ -251,6 +255,17 @@ class ShellEventsHandler
 
   void Fire(const char* event) { FireWebUIListener(event, base::Value()); }
 
+  // Copies the active page's URL and tells the shell, which confirms it.
+  // False when there is nothing to copy.
+  bool CopyUrl() {
+    if (!commands_.is_enabled.Run(IDC_COPY_URL)) {
+      return false;
+    }
+    commands_.execute.Run(IDC_COPY_URL);
+    Fire("koan-url-copied");
+    return true;
+  }
+
   void ShowBookmarkEditor(const GURL& url, bool already_bookmarked) {
     FireWebUIListener(
         "koan-bookmark-editor",
@@ -265,6 +280,7 @@ class ShellEventsHandler
     DriveSidebar();
     WatchTabs();
     WatchSearchEngine();
+    WatchZoom();
     views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
         web_ui()->GetWebContents()->GetNativeView());
     if (!widget) {
@@ -440,6 +456,39 @@ class ShellEventsHandler
                       base::Value(base::DictValue().Set("name", name)));
   }
 
+  // Zoom ----------------------------------------------------------------------
+
+  // The active tab's zoom, now and whenever it or the active tab changes:
+  // upstream's per-window zoom observer, which also drives Chrome's zoom page
+  // action and bubble.
+  void WatchZoom() {
+    if (auto* observer =
+            browser_ ? BrowserWindowZoomObserver::From(browser_) : nullptr) {
+      zoom_subscription_ =
+          observer->RegisterZoomChangedCallback(base::BindRepeating(
+              &ShellEventsHandler::SendZoom, base::Unretained(this)));
+    }
+    SendZoom(/*can_show_bubble=*/false);
+  }
+
+  // "koan-zoom" {percent, isDefault, changed}: `changed` is a zoom the user
+  // just made on this tab (Chrome would show its bubble), not a tab switch.
+  void SendZoom(bool can_show_bubble) {
+    tabs::TabInterface* tab = browser_ && IsJavascriptAllowed()
+                                  ? browser_->GetActiveTabInterface()
+                                  : nullptr;
+    auto* zoom = tab ? zoom::ZoomController::FromWebContents(tab->GetContents())
+                     : nullptr;
+    if (!zoom) {
+      return;
+    }
+    FireWebUIListener("koan-zoom",
+                      base::Value(base::DictValue()
+                                      .Set("percent", zoom->GetZoomPercent())
+                                      .Set("isDefault", zoom->IsAtDefaultZoom())
+                                      .Set("changed", can_show_bubble)));
+  }
+
   // Drives the window's sidebar state and sends it now and on every change.
   void DriveSidebar() {
     if (!sidebar_ && browser_) {
@@ -547,7 +596,9 @@ class ShellEventsHandler
       return;
     }
     auto it = kCommands.find(args[0].GetString());
-    if (it != kCommands.end() && commands_.is_enabled.Run(it->second)) {
+    if (it != kCommands.end() && it->second == IDC_COPY_URL) {
+      CopyUrl();
+    } else if (it != kCommands.end() && commands_.is_enabled.Run(it->second)) {
       commands_.execute.Run(it->second);
     }
   }
@@ -596,6 +647,7 @@ class ShellEventsHandler
   base::RepeatingCallback<void(bool)> set_collapsed_;
   base::CallbackListSubscription collapse_subscription_;
   base::CallbackListSubscription mode_subscription_;
+  base::CallbackListSubscription zoom_subscription_;
   bool maximized_ = false;
   base::ScopedObservation<views::Widget, views::WidgetObserver>
       widget_observation_{this};
@@ -627,6 +679,9 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
   source->AddLocalizedString("koanSearchBoxHint", IDS_OMNIBOX_PLACEHOLDER_TEXT);
   source->AddString("koanSearchEngine",
                     SearchEngineName(browser->GetProfile()));
+  // An Incognito window: the shell marks it.
+  source->AddBoolean("koanIncognito",
+                     browser->GetProfile()->IsIncognitoProfile());
   return std::make_unique<ShellEventsHandler>(browser, std::move(commands));
 }
 
@@ -646,6 +701,11 @@ bool ToggleBookmarksPanel(content::WebContents* shell_contents) {
   }
   it->second->Fire("koan-toggle-bookmarks");
   return true;
+}
+
+bool CopyUrl(content::WebContents* shell_contents) {
+  auto it = Handlers().find(shell_contents);
+  return it != Handlers().end() && it->second->CopyUrl();
 }
 
 bool ShowBookmarkEditor(content::WebContents* shell_contents,

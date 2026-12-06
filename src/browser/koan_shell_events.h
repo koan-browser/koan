@@ -31,6 +31,7 @@ struct BrowserCommands {
 // events, once the shell says "koanShellReady" ("koan-new-tab",
 // "koan-toggle-bookmarks", "koan-search-engine" {name},
 // "koan-window-state" {maximized}, "koan-sidebar" {collapsed},
+// "koan-zoom" {percent, isDefault, changed}, "koan-url-copied",
 // "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}]). Shell to core: the URL
 // bar's commands, "koanCommandStates" (which of them are enabled now) and
 // "koanRunCommand" (run one by name), and "koanSetSidebarCollapsed"
@@ -63,6 +64,11 @@ bool OpenUrlBarForNewTab(content::WebContents* shell_contents);
 // shell listens there.
 // Note: .agents/notes/features/bookmarks.md
 bool ToggleBookmarksPanel(content::WebContents* shell_contents);
+
+// Ctrl+Shift+C: copies the active page's URL and asks the shell in
+// `shell_contents` to confirm it ("koan-url-copied"). False when no shell
+// listens there or there is nothing to copy.
+bool CopyUrl(content::WebContents* shell_contents);
 
 // Ctrl+D and the URL bar's star, after the core has bookmarked the page:
 // asks the shell in `shell_contents` to show its bookmark editor for `url`

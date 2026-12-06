@@ -1,10 +1,33 @@
 # Window chrome
 
-> Status: partial · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: partial · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_traffic_lights*`, `koan_lights_geometry.*`, `koan_window_{controls,corners,corners_geometry,edges,drag,glass,glass_mac}.*`, `koan_zen_window_drag.h`, `koan_native_window_move_mac.mm`, `koan_glass_{state,tint}.*`, `koan_haptics*`, `koan_swipe_{input,tracker,edge_actions}.*`, `koan_scroll_{capture,direction}*`, `src/browser/ui/cocoa/koan_swipe.h`; patches listed under Tech
 > Related: [compact-mode](compact-mode.md), [sidebar-tabs](sidebar-tabs.md), [themes-look](themes-look.md), [spaces](spaces.md), [library](library.md), [quick-window](quick-window.md), [settings](settings.md), [glass design](../design/zen-glass.md), [glass audit](../upstream/themes-glass-ntp.md) §2, [macOS fullscreen audit](../upstream/tab-groups-omnibox-fullscreen.md) §3, [Linux fullscreen audit](../upstream/linux-fullscreen.md), [Zen overrides](../upstream/zen-firefox-overrides.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
 > The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+
+**New shell, 2026-12-06 (fullscreen, Incognito, dialogs):**
+
+- **Browser fullscreen (F11)**: the page card fills the screen edge to edge, the sidebar leaves and peeks from the
+  left edge as in compact mode (same hot zone and slide), and the window buttons hide (`app.css`,
+  `fullscreen-mode="browser"`; `app.ts` `sidebarAway_()`). Agent decision, owner to review: F11 hides the sidebar
+  like Chrome hides its toolbar and Zen its sidebar, rather than only the buttons. The "press and hold Esc" bubble is
+  upstream's `ExclusiveAccessBubbleViews`; its widget exists while fullscreen and is gone right after leaving it
+  (read through AT-SPI), so the earlier "still painted" screenshot was a stale capture.
+- **Incognito marker**: in an Incognito window the profile button is a labelled chip (Chrome's Incognito icon and
+  "Incognito"), in the footer where the profile button sits, like Chrome's Incognito avatar button. Colours are
+  Chrome's Incognito theme already (`--color-*`), so the window is dark even in light mode. Core: load-time
+  `koanIncognito` (`koan_shell_events.cc`). Agent decision, owner to review: chip in the footer, no extra tint.
+- **Tab-modal dialogs** (print preview, auth and permission prompts) hang from the page card's top edge, centred on
+  the card: `koan::TabModalDialogPosition()` (`koan_modal_dialogs.cc`) from
+  `WebUIBrowserModalDialogHost::GetDialogPosition()` (patch; REBASE "Tab-modal dialogs over the page card").
+  Upstream lifted them 10 px above the contents, which put print preview's top at the window's edge.
+
+Verified (Linux, CDP, AT-SPI): F11 full bleed, no window buttons, edge peek; leaving fullscreen restores everything;
+Incognito chip in dark and light; print preview's position logged at the card's top (card at 252,8, dialog 764 wide
+centred there; before: 10 px higher, clipped at the window edge). Not verified: the Incognito chip's click opening
+Chrome's Incognito menu (bubbles don't show in AT-SPI or CDP screenshots), print preview seen on screen after the fix
+(no desktop screenshot tool here without cua-driver), macOS.
 
 Everything that makes the OS window feel like Zen's: window buttons that live in the sidebar instead of a title bar,
 rounded corners, a translucent (blurred desktop) window on macOS, dragging the window from the top of a page,

@@ -9,7 +9,15 @@
 
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/ui/browser_command_controller.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "components/input/native_web_keyboard_event.h"
+#include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/web_contents.h"
 #include "koan/browser/koan_shell_events.h"
+#include "third_party/blink/public/common/input/web_input_event.h"
+#include "ui/base/accelerators/accelerator_manager.h"
+#include "ui/content_accelerators/accelerator_util.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 
@@ -77,9 +85,35 @@ bool RunShellAccelerator(content::WebContents* shell_contents, int command_id) {
       return OpenUrlBarForNewTab(shell_contents);
     case IDC_SHOW_BOOKMARK_SIDE_PANEL:
       return ToggleBookmarksPanel(shell_contents);
+    case IDC_COPY_URL:
+      return CopyUrl(shell_contents);
     default:
       return false;
   }
+}
+
+bool PageGetsKeyFirst(BrowserWindowInterface* browser,
+                      int command_id,
+                      const input::NativeWebKeyboardEvent& event) {
+  tabs::TabInterface* tab = browser->GetActiveTabInterface();
+  if (!tab || !tab->GetContents() ||
+      !tab->GetContents()->ContainsOrIsFocusedWebContents()) {
+    return false;
+  }
+  auto* controller = chrome::BrowserCommandController::From(browser);
+  return controller && !controller->IsReservedCommandOrKey(command_id, event);
+}
+
+bool HandleKeyPageLeft(const input::NativeWebKeyboardEvent& event,
+                       ui::AcceleratorManager& accelerators) {
+  // As views::UnhandledKeyboardEventHandler: DevTools marks its synthetic
+  // keys to skip the browser, and accelerators fire on key down.
+  if (event.skip_if_unhandled ||
+      event.GetType() != blink::WebInputEvent::Type::kRawKeyDown) {
+    return false;
+  }
+  return accelerators.Process(
+      ui::GetAcceleratorFromNativeWebKeyboardEvent(event));
 }
 
 }  // namespace koan

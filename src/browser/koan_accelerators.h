@@ -9,9 +9,19 @@
 
 #include "chrome/browser/ui/accelerator_table.h"
 
+class BrowserWindowInterface;
+
 namespace content {
 class WebContents;
 }  // namespace content
+
+namespace input {
+struct NativeWebKeyboardEvent;
+}  // namespace input
+
+namespace ui {
+class AcceleratorManager;
+}  // namespace ui
 
 namespace koan {
 
@@ -25,10 +35,26 @@ std::vector<AcceleratorMapping> Accelerators(
     std::vector<AcceleratorMapping> upstream);
 
 // A key the shell answers (Ctrl+T opens the URL bar for a new tab,
-// Ctrl+Shift+B the bookmarks panel): tells the shell in `shell_contents` and
+// Ctrl+Shift+B the bookmarks panel, Ctrl+Shift+C copies the URL and the shell
+// confirms it): tells the shell in `shell_contents` and
 // returns true; false when `command_id` isn't one of those or no shell
 // listens (Chromium then runs the command as usual).
 bool RunShellAccelerator(content::WebContents* shell_contents, int command_id);
+
+// Whether the page gets a browser key (`command_id`, from `event`) before the
+// browser, as Chrome's BrowserView decides: yes when a tab's page has focus
+// and the key isn't reserved (Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab, ...: Chrome's
+// BrowserCommandController::IsReservedCommandOrKey()), so a site can claim
+// Ctrl+S or Ctrl+F. Keys typed in the shell stay core-first, so a busy shell
+// can't swallow them.
+bool PageGetsKeyFirst(BrowserWindowInterface* browser,
+                      int command_id,
+                      const input::NativeWebKeyboardEvent& event);
+
+// A key the page had first and didn't take (no preventDefault): runs its
+// browser command through `accelerators`. Returns whether one ran.
+bool HandleKeyPageLeft(const input::NativeWebKeyboardEvent& event,
+                       ui::AcceleratorManager& accelerators);
 
 }  // namespace koan
 

@@ -44,7 +44,6 @@ export interface WebuiBrowserAppElement {
   $: {
     address: WebuiBrowserSearchboxElement,
     appMenuButton: HTMLElement,
-    avatarButton: HTMLElement,
     bookmarkEditor: BookmarkEditorElement,
     bookmarksButton: HTMLElement,
     backButton: HTMLElement,
@@ -100,6 +99,14 @@ export class WebuiBrowserAppElement extends CrLitElement {
       bookmarksCreated_: {state: true, type: Boolean},
       // The active page is bookmarked: the URL bar's star is filled.
       starred_: {state: true, type: Boolean},
+      // The active tab's zoom, from the core ("koan-zoom"): a chip in the URL
+      // pill while it isn't the default; a click resets it.
+      zoomPercent_: {state: true, type: Number},
+      zoomChipHidden_: {state: true, type: Boolean},
+      // "Copied" after Ctrl+Shift+C or the URL bar's Copy URL.
+      copiedShown_: {state: true, type: Boolean},
+      // An Incognito window: the profile button says so.
+      incognito_: {type: Boolean, reflect: true, attribute: 'incognito'},
     };
   }
 
@@ -125,6 +132,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor bookmarksShown_: boolean = false;
   protected accessor bookmarksCreated_: boolean = false;
   protected accessor starred_: boolean = false;
+  protected accessor zoomPercent_: number = 100;
+  protected accessor zoomChipHidden_: boolean = true;
+  protected accessor copiedShown_: boolean = false;
+  protected accessor incognito_: boolean =
+      loadTimeData.valueExists('koanIncognito') &&
+      loadTimeData.getBoolean('koanIncognito');
+  private copiedTimer_: number = 0;
   // A star click is waiting for the core; the star shows filled meanwhile.
   private starTimer_: number = 0;
   // Where focus goes when the bookmark editor closes.
@@ -158,8 +172,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
         this.$.address, 'kLocationBarElementId');
     this.trackedElementManager_.startTracking(
         this.$.appMenuButton, 'kToolbarAppMenuButtonElementId');
+    // The profile button, or the Incognito chip in its place.
     this.trackedElementManager_.startTracking(
-        this.$.avatarButton, 'kToolbarAvatarButtonElementId');
+        this.shadowRoot.querySelector<HTMLElement>('#avatarButton')!,
+        'kToolbarAvatarButtonElementId');
     this.trackedElementManager_.startTracking(
         this.$.backButton, 'kToolbarBackButtonElementId');
     this.trackedElementManager_.startTracking(
@@ -224,7 +240,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // mode the sidebar comes out with it and stays while the panel has focus.
   private onBookmarksKey_() {
     const show = !this.bookmarksShown_;
-    if (this.compact_) {
+    if (this.sidebarAway_()) {
       clearTimeout(this.peekTimer_);
       this.peek_ = show;
     }
@@ -238,7 +254,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected onBookmarksPanelClose_() {
     this.showBookmarks_(false);
     // Brought out by the key: back away unless the pointer is on it.
-    if (this.compact_ && !this.$.sidebar.matches(':hover')) {
+    if (this.sidebarAway_() && !this.$.sidebar.matches(':hover')) {
       this.peek_ = false;
     }
   }
@@ -274,7 +290,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
     const rect = star?.getBoundingClientRect();
     // Under the pill, unless the sidebar is out of view (compact mode).
     const visible = !!rect && rect.width > 0 && rect.right > 0 &&
-        (!this.compact_ || this.peek_);
+        (!this.sidebarAway_() || this.peek_);
     const slot = this.shadowRoot.querySelector<HTMLElement>('#addressSlot')!
                      .getBoundingClientRect();
     const title = this.activeTab_?.url === url ? this.activeTab_.title : '';
@@ -291,6 +307,48 @@ export class WebuiBrowserAppElement extends CrLitElement {
     } else {
       this.$.contentRegion.activeWebview?.setActive(true);
     }
+  }
+
+  // Zoom ------------------------------------------------------------------
+
+  private onZoom_(percent: number, isDefault: boolean, changed: boolean) {
+    this.zoomPercent_ = percent;
+    this.zoomChipHidden_ = isDefault;
+    if (changed && !isDefault) {
+      this.popZoomChip_();
+    }
+  }
+
+  // A zoom the user just made: the chip gives a small nudge, so the change is
+  // seen without a bubble over the page.
+  private async popZoomChip_() {
+    await this.updateComplete;
+    const chip = this.shadowRoot.querySelector<HTMLElement>('#zoomChip');
+    if (!chip || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    chip.animate(
+        [{transform: 'scale(0.86)'}, {transform: 'none'}],
+        {duration: 320, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)'});
+  }
+
+  // Back to the default zoom; the chip goes at once, the core confirms.
+  protected onZoomChipClick_() {
+    this.zoomChipHidden_ = true;
+    // eslint-disable-next-line no-restricted-properties
+    chrome.send('koanRunCommand', ['zoom-reset']);
+  }
+
+  // Copied ----------------------------------------------------------------
+
+  // The core copied the page's URL: "Copied" fades in over the top of the
+  // page and goes after a moment. Shell state, like an open menu.
+  private showCopied_() {
+    this.copiedShown_ = true;
+    clearTimeout(this.copiedTimer_);
+    this.copiedTimer_ = setTimeout(() => {
+      this.copiedShown_ = false;
+    }, 1600);
   }
 
   protected onAvatarClick_(_: Event) {
@@ -486,6 +544,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
     addWebUiListener(
         'koan-toggle-bookmarks', () => this.onBookmarksKey_());
     addWebUiListener(
+        'koan-zoom',
+        (zoom: {percent: number, isDefault: boolean, changed: boolean}) =>
+            this.onZoom_(zoom.percent, zoom.isDefault, zoom.changed));
+    addWebUiListener('koan-url-copied', () => this.showCopied_());
+    addWebUiListener(
         'koan-bookmark-editor',
         (event: {url: string, alreadyBookmarked: boolean}) =>
             this.showBookmarkEditor_(event.url, event.alreadyBookmarked));
@@ -590,6 +653,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.peek_ = false;
   }
 
+  // The sidebar is off screen and peeks from the left edge: compact mode, or
+  // the window in browser fullscreen (F11).
+  private sidebarAway_(): boolean {
+    return this.compact_ || this.fullscreenMode_ === 'browser';
+  }
+
   protected onHotZoneMouseenter_() {
     clearTimeout(this.peekTimer_);
     this.peek_ = true;
@@ -603,7 +672,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // past its edge.
   protected onSidebarMouseleave_() {
     // Stay out while the URL bar or the bookmarks panel is being used.
-    if (!this.compact_ || this.$.address.matches(':focus-within') ||
+    if (!this.sidebarAway_() || this.$.address.matches(':focus-within') ||
         this.bookmarksPanel_?.matches(':focus-within')) {
       return;
     }
@@ -664,6 +733,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   protected onFullscreenModeChanged_(
       isFullscreen: boolean, context: FullscreenContext|null) {
+    this.peek_ = false;
     if (!isFullscreen) {
       this.fullscreenMode_ = '';
     } else {
