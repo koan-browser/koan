@@ -1,0 +1,26 @@
+diff --git a/chrome/browser/importer/external_process_importer_host.cc b/chrome/browser/importer/external_process_importer_host.cc
+index 051ffd1259dd1373470c56e8a49dd21ad8e57170..36fb2490699460307a3b493c23b3db501fc096f6 100644
+--- a/chrome/browser/importer/external_process_importer_host.cc
++++ b/chrome/browser/importer/external_process_importer_host.cc
+@@ -18,6 +18,7 @@
+ #include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "content/public/browser/browser_thread.h"
++#include "koan/browser/importer/koan_chromium_import.h"
+ 
+ using bookmarks::BookmarkModel;
+ using content::BrowserThread;
+@@ -97,6 +98,13 @@ void ExternalProcessImporterHost::LaunchImportIfReady() {
+     return;
+   }
+ 
++  // Koan: a Chromium-based browser's profile is read in this process.
++  if (koan::importer::MaybeStartChromiumImport(
++          source_profile_, items_, profile_, writer_.get(),
++          weak_ptr_factory_.GetWeakPtr())) {
++    return;
++  }
++
+   // This is the in-process half of the bridge, which catches data from the IPC
+   // pipe and feeds it to the ProfileWriter. The external process half of the
+   // bridge lives in the external process (see ProfileImportThread).

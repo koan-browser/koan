@@ -1,0 +1,59 @@
+# Copyright 2026 The Koan Authors
+# Use of this source code is governed by the MIT license that can be found in
+# the LICENSE file.
+
+import("//testing/test.gni")
+
+# Import from Chromium-based browsers through Chrome's import dialog
+# (koan_chromium_import.h). Upstream's importer target depends on this:
+# chrome/browser/importer/BUILD.gn (impl).
+
+# Reads another Chromium browser's profile (koan_chromium_reader.h). Blocking
+# file IO, otherwise pure.
+source_set("reader") {
+  sources = [
+    "koan_chromium_reader.cc",
+    "koan_chromium_reader.h",
+  ]
+  public_deps = [
+    "//base",
+    "//components/user_data_importer/common",
+  ]
+  deps = [
+    "//sql",
+    "//url",
+  ]
+}
+
+# The hooks in ImporterList and ExternalProcessImporterHost.
+source_set("importer") {
+  sources = [
+    "koan_chromium_import.cc",
+    "koan_chromium_import.h",
+  ]
+  public_deps = [
+    "//base",
+    "//components/user_data_importer/common",
+  ]
+  deps = [
+    ":reader",
+    "//chrome/browser/bookmarks",
+    "//chrome/browser/importer",
+    "//chrome/browser/profiles:profile",
+    "//components/bookmarks/browser",
+  ]
+}
+
+# autoninja -C out/Koan koan/browser/importer:koan_chromium_import_unittests
+test("koan_chromium_import_unittests") {
+  sources = [ "koan_chromium_reader_unittest.cc" ]
+  deps = [
+    ":reader",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//sql",
+    "//testing/gtest",
+    "//url",
+  ]
+}

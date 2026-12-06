@@ -59,6 +59,20 @@ finish-args:
   - --filesystem=~/.mozilla/firefox:ro
   - --filesystem=~/snap/firefox/common/.mozilla/firefox:ro
   - --filesystem=~/.var/app/org.mozilla.firefox/.mozilla/firefox:ro
+  # Koan's import from Chromium-based browsers reads their "User Data"
+  # folders (src/browser/importer/koan_chromium_reader.cc, kBrowsers);
+  # read-only, and only Bookmarks, History and Local State are opened.
+  - --filesystem=~/.config/google-chrome:ro
+  - --filesystem=~/.var/app/com.google.Chrome/config/google-chrome:ro
+  - --filesystem=~/.config/chromium:ro
+  - --filesystem=~/.var/app/org.chromium.Chromium/config/chromium:ro
+  - --filesystem=~/.config/BraveSoftware/Brave-Browser:ro
+  - --filesystem=~/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser:ro
+  - --filesystem=~/.config/net.imput.helium:ro
+  - --filesystem=~/.config/vivaldi:ro
+  - --filesystem=~/.var/app/com.vivaldi.Vivaldi/config/vivaldi:ro
+  - --filesystem=~/.config/microsoft-edge:ro
+  - --filesystem=~/.var/app/com.microsoft.Edge/config/microsoft-edge:ro
 modules:
   # Same version as com.google.Chrome on Flathub.
   - name: zypak
