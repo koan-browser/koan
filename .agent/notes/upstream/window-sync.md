@@ -167,7 +167,10 @@ agent leases keeps its page where it is while leased.
 
 With no live page anywhere (its window closed without a rescue, after a
 crash, after a restart that restored it nowhere), the placeholder loads the
-item's URL in place and becomes live.
+item's URL in place and becomes live. A placeholder made with no page has
+only content's initial `NavigationEntry` (empty URL), so `LoadPage()` reloads
+only a copied history (`!IsInitialEntry()`), else loads the URL: counting
+entries reloaded that empty entry and left the tab blank (found with #811).
 
 ### Teardown
 
@@ -209,6 +212,20 @@ Spaces are its session's (see Joining); session restore gives their tab
 groups new ids, so the window's group-to-id map (`koan.window_sync.spaces`)
 keeps only groups it has, and its Spaces take their ids back by name. Which window has a page is not
 saved.
+
+A start that doesn't restore the session (On startup: the New Tab page or
+pages) would also open Chromium's pinned-tab list (`PinnedTabCodec`,
+`prefs::kPinnedTabs`) in the first window: each Essential twice, the list's
+live page and the sync's placeholder, and more at every such start (the list
+stores every window's pinned tabs, placeholders included). Window sync owns
+the Essentials (#811): while it is on and its state has an Essential,
+`PinnedTabCodec::ReadPinnedTabs()` returns nothing
+(`koan::WindowSyncRestoresEssentials()`), and the first window gets a
+placeholder per Essential, in its item's profile and container, which loads
+when shown, like Zen's unloaded pinned tabs. Adopting the list's tabs
+instead was rejected: the list knows only the last URL (not the pinned
+URL), one entry per window, so matching them to items is guesswork. With
+window sync off, or no synced Essential, the list opens as before (#808).
 
 ### Blank windows across restarts
 

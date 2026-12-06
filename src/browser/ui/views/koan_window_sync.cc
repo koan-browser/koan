@@ -481,6 +481,20 @@ base::ScopedClosureRunner WillRestoreWindow(
       base::BindOnce([] { g_blank_window_profile = nullptr; }));
 }
 
+bool WindowSyncRestoresEssentials(Profile* profile) {
+  if (!profile || profile->IsOffTheRecord() ||
+      !features::IsWorkspacesEnabled() ||
+      !profile->GetPrefs()->GetBoolean(prefs::kWindowSyncEnabled)) {
+    return false;
+  }
+  KoanWindowSync* sync = KoanWindowSync::ForProfile(profile);
+  return sync &&
+         std::ranges::any_of(
+             sync->model().items(), [](const window_sync::ItemRecord& item) {
+               return item.kind == window_sync::ItemRecord::Kind::kEssential;
+             });
+}
+
 void OnWindowClosing(BrowserWindowInterface* browser) {
   KoanWindowSyncClient* client = KoanWindowSyncClient::ForBrowser(browser);
   if (KoanWindowSync* sync = client ? client->sync() : nullptr) {

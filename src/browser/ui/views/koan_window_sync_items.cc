@@ -35,6 +35,7 @@
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/invalidate_type.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "koan/browser/containers/koan_container_partition.h"
@@ -479,14 +480,17 @@ void KoanWindowSyncClient::LoadPage(const window_sync::ItemRecord& item) {
     return;
   }
   contents->RemoveUserData(Placeholder::UserDataKey());
-  // Its copied history, else Zen's pinned URL.
-  if (contents->GetController().GetEntryCount() > 0) {
-    contents->GetController().Reload(content::ReloadType::NORMAL,
-                                     /*check_for_repost=*/false);
+  // Its copied history, else Zen's pinned URL. (A placeholder made with no
+  // page, after a start without session restore or of a real profile, #811,
+  // has only the initial entry: a reload would load nothing.)
+  content::NavigationController& controller = contents->GetController();
+  const content::NavigationEntry* last = controller.GetLastCommittedEntry();
+  if (last && !last->IsInitialEntry()) {
+    controller.Reload(content::ReloadType::NORMAL,
+                      /*check_for_repost=*/false);
   } else if (GURL url(item.url); url.is_valid()) {
-    contents->GetController().LoadURL(url, content::Referrer(),
-                                      ui::PAGE_TRANSITION_AUTO_BOOKMARK,
-                                      std::string());
+    controller.LoadURL(url, content::Referrer(),
+                       ui::PAGE_TRANSITION_AUTO_BOOKMARK, std::string());
   }
 }
 

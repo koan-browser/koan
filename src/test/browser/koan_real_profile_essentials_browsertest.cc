@@ -9,8 +9,9 @@
 // it, and so their logins), window sync keeps a synced Essential in its
 // profile's grid, and an Essential comes back in its profile after a
 // restart (#752), also from Chromium's pinned-tab list on a start that
-// doesn't restore the session (#808). Off, the grids are the containers' as
-// before (koan_essentials_profiles_browsertest.cc).
+// doesn't restore the session (#808; with window sync off, #811). Off, the
+// grids are the containers' as before
+// (koan_essentials_profiles_browsertest.cc).
 
 #include <optional>
 #include <string>
@@ -542,9 +543,12 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
 // A start that doesn't restore the session (On startup: the New Tab page)
 // opens Chromium's pinned-tab list (PinnedTabCodec, #808): each Essential
 // stored there comes back in its profile, with its logins, and in its grid,
-// whichever Space was shown when Koan quit (Work's here).
+// whichever Space was shown when Koan quit (Work's here). Only with window
+// sync off: on, window sync brings the Essentials back instead (#811,
+// koan_window_sync_startup_browsertest.cc).
 IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
                        PRE_PinnedListEssentialsOpenInTheirProfile) {
+  host()->GetPrefs()->SetBoolean(prefs::kWindowSyncEnabled, false);
   SessionStartupPref::SetStartupPref(
       host(), SessionStartupPref(SessionStartupPref::DEFAULT));
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
