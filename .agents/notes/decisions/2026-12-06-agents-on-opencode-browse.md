@@ -33,6 +33,9 @@ agents, the skill and the installer. The old build's gateway cost dozens of hook
 ([agent-control](../features/agent-control.md)). Everything Koan adds here is a call to public content API in Koan's
 own code; the patch layer does not grow.
 
+Later: the second slice moved scope, stop and restore into the browser and added hook patches
+([trust controls](2026-12-06-agent-trust-controls.md)); "the patch layer does not grow" held for this slice only.
+
 Consequence / code: `src/browser/koan_agent_tabs.{h,cc}`, `src/browser/koan_shell_events.cc` (`koan-agent-tabs`, the
 capturer), `shell/src/tab_strip/` (dots). Feature note: [agents](../features/agents.md). Open trust gaps (agent tabs
 restored as user tabs after a restart, `eval` reads password fields, relay-only tab scope, no Koan stop button) are in

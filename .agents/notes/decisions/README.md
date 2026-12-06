@@ -99,3 +99,4 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-06 | [Pins and tiles are one list per profile; every window has an unloaded tab for each](2026-12-06-pinned-set-per-profile.md) | agent decision, owner to review |
 | 2026-12-06 | [The new base's first Linux alpha is a separate pre-release, not a tagged release; Widevine in every Linux build](2026-12-06-linux-alpha-new-base.md) | agent decision, owner to review |
 | 2026-12-06 | [Agents drive Koan through OpenCode Browse unchanged; Koan adds only what a browser can](2026-12-06-agents-on-opencode-browse.md) | proposed (agent decision, owner to review) |
+| 2026-12-06 | [Koan enforces agent scope, stop and restore in the browser; passwords wait for a renderer fix](2026-12-06-agent-trust-controls.md) | proposed (agent decision, owner to review) |

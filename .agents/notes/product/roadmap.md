@@ -46,7 +46,9 @@ feature gets designed again from what it is for, and the current build is only e
    - [ ] Agents: start from OpenCode Browse ([research](../research/opencode-browse.md)). First slice on Linux: browse's
      CLI and extension unchanged drive Koan tabs, a dot on agent tabs, screenshots with the window minimized
      ([note](../features/agents.md), [decision](../decisions/2026-12-06-agents-on-opencode-browse.md), agent decision,
-     owner to review); next: how the extension ships, agent tabs after a restart, a stop control
+     owner to review). Second slice: browser-enforced scope (opened or lent tabs), stop, lend, agent tabs not
+     restored ([decision](../decisions/2026-12-06-agent-trust-controls.md), agent decision, owner to review); next:
+     how the extension ships (owner), passwords in Blink, per-agent approval
    - [ ] Installable Linux alpha (Flatpak) of the new base: CI and packaging switched on `rethink/v1`; cut as the
      `alpha-linux` pre-release ([linux-ci](../architecture/linux-ci.md), "New base alpha";
      [decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to review)
