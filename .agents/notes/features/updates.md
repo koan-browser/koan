@@ -1,6 +1,6 @@
 # Updates
 
-> Status: built · Platforms: macOS (arm64), Linux (Flatpak x86_64; other Linux builds notify only) · Updated: 2026-12-05
+> Status: not on the new base; old build only (no updater yet), see develop history · Platforms: macOS (arm64), Linux (Flatpak x86_64; other Linux builds notify only) · Updated: 2026-12-06
 > Code: `src/browser/updates/`, `src/browser/ui/views/koan_updates.*`, `koan_update_installer.*`, `koan_flatpak_installer.*`, `koan_version_updater.cc`, `koan_update_hooks.h`, `src/version/`, `patches/chrome/browser/upgrade_detector/upgrade_detector_impl.cc.patch`, `patches/chrome/browser/ui/webui/help/BUILD.gn.patch`, `patches/chrome/browser/ui/webui/settings/browser_lifetime_handler.cc.patch`
 > Related: [settings](settings.md), [agent-control](agent-control.md), [koan-cli](koan-cli.md), [session-restore](session-restore.md), [drm-video](drm-video.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

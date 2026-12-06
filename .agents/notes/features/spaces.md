@@ -1,6 +1,6 @@
 # Spaces
 
-> Status: built · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: not on the new base; old build only, see develop history · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_workspaces.*`, `koan_workspaces_mac.mm`, `koan_spaces.h`, `koan_space_{bar,header,menu,creation,drag_logic,swipe,add_swipe,navigation}.*`, `koan_move_to_space.cc`, `koan_stored_{space,tab}.*`, `src/browser/koan_space_title.*`, `patches/chrome/browser/ui/tabs/tab_strip_model.cc.patch` (and the rest under Tech)
 > Related: [space-profiles](../upstream/space-containers.md), [remote-spaces](../upstream/remote-spaces.md), [window-sync](window-sync.md), [pinned-essentials](pinned-essentials.md), [folders](folders.md), [themes-look](themes-look.md), [session-restore](session-restore.md), [sidebar-tabs](sidebar-tabs.md), [library](library.md), [upstream audit](../upstream/tab-groups-omnibox-fullscreen.md) §1, [agent Space lifetime](../upstream/agent-space-lifetime.md), [Zen behaviour](../research/zen/behaviour/spaces.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

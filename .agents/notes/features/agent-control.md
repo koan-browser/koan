@@ -1,6 +1,6 @@
 # Agent control
 
-> Status: built (gaps vs the design under Tech > Not built) · Platforms: macOS, Linux (kernel 6.5+; Flatpak approves per process) · Updated: 2026-12-05
+> Status: not on the new base; old build only, see develop history; new base: [agents](agents.md) · Platforms: macOS, Linux (kernel 6.5+; Flatpak approves per process) · Updated: 2026-12-06
 > Code: `src/browser/agent/`, `src/browser/containers/koan_agent_*`, `src/browser/ui/views/koan_agent_indicator.*`, `src/browser/ui/webui/koan_agent_{containers,setup}_handler.*`, `scripts/agent/`, hook patches below
 > Related: [koan-cli](koan-cli.md), [spaces](spaces.md), [space-profiles](../upstream/space-containers.md), [remote-spaces](../upstream/remote-spaces.md), [settings](settings.md), [design](../design/agent-control.md), [upstream audit](../upstream/agent-control.md), [containers audit](../upstream/containers.md), [agent Space lifetime](../upstream/agent-space-lifetime.md), [ego(lite) research](../research/ego-lite-public-research.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

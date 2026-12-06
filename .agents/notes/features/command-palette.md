@@ -1,6 +1,6 @@
 # Command palette
 
-> Status: built · Platforms: macOS, Linux · Updated: 2026-12-06
+> Status: partly on the new base: commands as URL-bar rows with learned ranking yes (`shell/src/omnibox_commands.ts`, [url-bar](url-bar.md)); this Views palette and command policy no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_command_palette.*`, `koan_command_registry.*`, `koan_commands.*`, `koan_command_policy.*`, `src/browser/koan_fuzzy_score.*`, `patches/components/omnibox/browser/autocomplete_controller.cc.patch`, `patches/chrome/browser/ui/browser_command_controller.cc.patch`, `patches/chrome/browser/ui/views/frame/browser_native_widget_mac.mm.patch`
 > Related: [url-bar](url-bar.md), [shortcuts](shortcuts.md), [spaces](spaces.md), [folders](folders.md), [glance](glance.md), [upstream audit: command policy](../upstream/tab-groups-omnibox-fullscreen.md), [Zen overrides](../upstream/zen-firefox-overrides.md), [behaviour guards](../upstream/behaviour-guards.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

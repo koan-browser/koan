@@ -1,6 +1,6 @@
 # Compact mode and layouts
 
-> Status: built · Platforms: macOS, Linux · Updated: 2026-12-06
+> Status: partly on the new base: compact mode (upstream vertical-tab collapse, Ctrl+S, edge peek) yes; layouts, toolbar hiding, content card controller no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_compact_mode_controller.*`, `koan_compact_mode.h`, `koan_content_card.*`,
 > `koan_content_radius.h`, `koan_outside_window_tracker.*`; prefs in `src/browser/koan_prefs.{h,cc}`
 > Related: [sidebar-tabs](sidebar-tabs.md), [window-chrome](window-chrome.md), [url-bar](url-bar.md),

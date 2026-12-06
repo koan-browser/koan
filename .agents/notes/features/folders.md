@@ -1,6 +1,6 @@
 # Folders
 
-> Status: built · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: not on the new base; old build only, see develop history (new shell shows Chromium tab groups, [sidebar-tabs](sidebar-tabs.md)) · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_folder_controller.*`, `koan_folder_views.*`, `koan_folders.h`, `koan_folder_zen_assets.*`, `src/browser/koan_folder_tree.*`, `patches/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc.patch` (shared)
 > Related: [spaces](spaces.md), [pinned-essentials](pinned-essentials.md), [sidebar-tabs](sidebar-tabs.md), [window-sync](window-sync.md), [session-restore](session-restore.md), [importer](importer.md), [Zen folders research](../research/zen/behaviour/folders.md), [window-sync audit](../upstream/window-sync.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

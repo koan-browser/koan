@@ -1,6 +1,6 @@
 # Window sync
 
-> Status: partial · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: not on the new base; old build only (new base shares only pinned tabs across windows, [pinned-tabs](pinned-tabs.md)) · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/window_sync/`, `src/browser/ui/views/koan_window_sync*.{h,cc}`, `patches/chrome/browser/ui/unload_controller.cc.patch`
 > Related: [spaces](spaces.md), [pinned-essentials](pinned-essentials.md), [folders](folders.md), [session-restore](session-restore.md), [space-profiles](../upstream/space-containers.md), [split-view](split-view.md), [quick-window](quick-window.md), [upstream audit](../upstream/window-sync.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

@@ -1,6 +1,6 @@
 # Quick window
 
-> Status: built · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: not on the new base; old build only, see develop history · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_quick_window*.{h,cc}`, `patches/chrome/browser/ui/startup/startup_browser_creator_impl.cc.patch`, `patches/chrome/browser/ui/navigator/browser_navigator.cc.patch`
 > Related: [spaces](spaces.md), [space-profiles](../upstream/space-containers.md), [url-bar](url-bar.md), [window-chrome](window-chrome.md), [glance](glance.md), [window-sync](window-sync.md), [upstream audit](../upstream/quick-window.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

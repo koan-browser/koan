@@ -1,6 +1,6 @@
 # Themes and Look
 
-> Status: built (Mac font partial, #523) · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: partly on the new base: Aside-style shell look and tokens (`shell/src/motion.css`) yes; shadcn/Zen looks, Space themes, picker, accent, Geist no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/color/`, `src/browser/ui/fonts/`, `src/browser/ui/vector_icons/`, `src/browser/ui/views/koan_{theme_controller,theme_picker,theme_platform,space_theme,space_background,look_controller,look_hooks,system_accent*,color_scheme_sync,system_theme_lock_linux,widget_color_key,window_background}.*`
 > Related: [spaces](spaces.md), [settings](settings.md), [welcome](welcome.md), [window-chrome](window-chrome.md), [url-bar](url-bar.md), [upstream audit](../upstream/themes-glass-ntp.md), [shadcn plan](../design/shadcn-look-plan.md), [glass](../design/zen-glass.md), [icons](../design/koan-icons.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

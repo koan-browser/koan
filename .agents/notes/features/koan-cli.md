@@ -1,6 +1,6 @@
 # The `koan` CLI and relay
 
-> Status: built · Platforms: macOS, Linux (native and Flatpak) · Updated: 2026-12-05
+> Status: not on the new base; old build only, see develop history · Platforms: macOS, Linux (native and Flatpak) · Updated: 2026-12-06
 > Code: `src/cli/`, `skills/koan-browser/SKILL.md`, `src/browser/agent/koan_agent_setup.*` (entry skill text), `patches/chrome/BUILD.gn.patch`, `scripts/ci/{mac,linux}_package.sh`
 > Related: [agent-control](agent-control.md), [updates](updates.md), [design §11-§12, §20](../design/agent-control.md), [upstream audit Part D (agent-browser)](../upstream/agent-control.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

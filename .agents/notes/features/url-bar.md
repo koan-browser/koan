@@ -1,6 +1,6 @@
 # URL bar and new tab page
 
-> Status: built (several rows still "pending the Mac pass" in ZEN_PARITY) · Platforms: macOS, Linux · Updated: 2026-12-06
+> Status: partly on the new base: shell URL bar, Brave default, blank new tab, commands with ranking yes (Linux); old Views bar, pill looks, Koan NTP no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_url_bar*`, `koan_url_pill_buttons.h`, `koan_omnibox_*`, `koan_zero_suggest.*`, `koan_history_matches.*`, `koan_blank_page.*`, `src/browser/omnibox/koan_omnibox_hooks.h`, `src/browser/koan_new_tab_page.*`, `src/browser/ui/webui/koan_new_tab_ui.*`
 > Related: [command-palette](command-palette.md), [shortcuts](shortcuts.md), [sidebar-tabs](sidebar-tabs.md), [compact-mode](compact-mode.md), [glance](glance.md), [split-view](split-view.md), [quick-window](quick-window.md), [space-profiles](../upstream/space-containers.md), [themes-look](themes-look.md), [settings](settings.md), [upstream audit §2](../upstream/tab-groups-omnibox-fullscreen.md), [omnibox lockdown](../upstream/omnibox-lockdown.md), [trailing space](../upstream/omnibox-trailing-space.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

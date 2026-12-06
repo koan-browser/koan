@@ -1,6 +1,6 @@
 # Window chrome
 
-> Status: partial · Platforms: macOS, Linux · Updated: 2026-12-06
+> Status: partly on the new base: frameless shell window, fullscreen, Incognito chip, tab-modal placement yes (Linux); traffic lights, glass, swipes, haptics no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_traffic_lights*`, `koan_lights_geometry.*`, `koan_window_{controls,corners,corners_geometry,edges,drag,glass,glass_mac}.*`, `koan_zen_window_drag.h`, `koan_native_window_move_mac.mm`, `koan_glass_{state,tint}.*`, `koan_haptics*`, `koan_swipe_{input,tracker,edge_actions}.*`, `koan_scroll_{capture,direction}*`, `src/browser/ui/cocoa/koan_swipe.h`; patches listed under Tech
 > Related: [compact-mode](compact-mode.md), [sidebar-tabs](sidebar-tabs.md), [themes-look](themes-look.md), [spaces](spaces.md), [library](library.md), [quick-window](quick-window.md), [settings](settings.md), [glass design](../design/zen-glass.md), [glass audit](../upstream/themes-glass-ntp.md) §2, [macOS fullscreen audit](../upstream/tab-groups-omnibox-fullscreen.md) §3, [Linux fullscreen audit](../upstream/linux-fullscreen.md), [Zen overrides](../upstream/zen-firefox-overrides.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**

@@ -1,6 +1,6 @@
 # Pinned tabs and Essentials
 
-> Status: built · Platforms: macOS, Linux (drag features "pending the Mac pass" in ZEN_PARITY) · Updated: 2026-12-05
+> Status: not on the new base; old build only, see develop history; new base: [pinned-tabs](pinned-tabs.md) · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_pinned*`, `src/browser/ui/views/koan_essentials*`, `src/browser/ui/views/koan_stored_tab.*`, hook patches below
 > Related: [sidebar-tabs](sidebar-tabs.md), [spaces](spaces.md), [space-profiles](../upstream/space-containers.md), [folders](folders.md), [glance](glance.md), [split-view](split-view.md), [window-sync](window-sync.md), [session-restore](session-restore.md), [url-bar](url-bar.md), [upstream audit §5](../upstream/split-glance-library-media.md), [Zen behaviour](../research/zen/behaviour/essentials-and-pinned.md), [phase 2 research](../research/phase2-workspaces-essentials.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
