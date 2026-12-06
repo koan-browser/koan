@@ -1,5 +1,4 @@
-# The macOS (Apple Silicon) build chain, shared by the nightly (macos.yml)
-# and releases (release.yml): fetch Chromium and apply Koan, then up to 16
+# The macOS (Apple Silicon) build chain of the nightly (macos.yml): fetch Chromium and apply Koan, then up to 16
 # chained build jobs (macos-build.yml), each building for ~5 h and handing
 # out/Koan on to the next; the job that finishes makes the .dmg, which stays
 # an artifact of the run under the name in the "dmg" output. See
@@ -100,9 +99,6 @@ jobs:
       - name: Fetch Chromium, apply patches and branding, gn gen
         id: fetch
         env:
-          # No test-only update hooks: the new base has no updater
-          # (scripts/ci/mac_env.sh).
-          KOAN_CI_UPDATE_TEST_HOOKS: '0'
           KOAN_BASE_RUN: ${{ steps.base.outputs.base_run }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -128,8 +124,9 @@ jobs:
           plutil -insert CFBundleIdentifier -string dev.koan.Koan.ci-check "$app/Contents/Info.plist"
           plutil -insert CFBundlePackageType -string APPL "$app/Contents/Info.plist"
           KOAN_CI_APP="$app" scripts/ci/mac_package.sh "$RUNNER_TEMP/dummy/dmg"
-          # Releases sign with a certificate in a temporary keychain
-          # (release.yml); check that part with a made-up one.
+          # A release would sign with a certificate in a temporary keychain
+          # (mac_codesign.sh; no Mac release on the new base yet); check that
+          # part with a made-up one.
           trap 'scripts/ci/mac_codesign.sh teardown' EXIT
           out="$(scripts/ci/mac_codesign.sh setup --throwaway)"
           KOAN_CODESIGN_IDENTITY="$(printf '%s\n' "$out" | sed -n 's/^identity=//p')" \

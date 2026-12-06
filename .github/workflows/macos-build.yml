@@ -20,7 +20,7 @@ on:
         required: true
         type: string
       release:
-        description: Name the .dmg Koan-<version>-arm64.dmg (release.yml)
+        description: Name the .dmg Koan-<version>-arm64.dmg (no commit; for a release)
         required: false
         default: false
         type: boolean
@@ -196,12 +196,6 @@ jobs:
           overwrite: true
           retention-days: 14
           if-no-files-found: error
-
-      # What gets published (a release, or the nightly from a base run) must
-      # trust only the real update key and URL.
-      - name: Check that the update test hooks are not built in
-        if: steps.build.outputs.status == 'finished' && (inputs.release || inputs.keep_base)
-        run: scripts/ci/check_update_test_hooks.sh chromium/src/out/Koan chromium/src/out/Koan/Koan.app
 
       - name: Make the disk image
         id: package

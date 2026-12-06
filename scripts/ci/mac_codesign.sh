@@ -21,7 +21,7 @@
 #   KOAN_CODESIGN_KEYCHAIN.
 # setup --throwaway: the same with a certificate made on the spot (RSA 3072,
 #   code signing only) and no fingerprint check: for the checks that have no
-#   secrets (mac-signing-check.yml, the packaging check of macos-chain.yml).
+#   secrets (the packaging check of macos-chain.yml).
 # teardown: puts the search list back and deletes the keychain (and the trust
 #   setup added, see below). Safe when setup failed or never ran.
 #
@@ -36,7 +36,7 @@
 # certificate for code signing (security add-trusted-cert -p codeSign: in the
 # admin domain through `sudo -n`, which CI runners allow and which needs no
 # dialog; without sudo it fails rather than wait on a dialog), and probes
-# again. GitHub's runners sign without it (mac-signing-check.yml). teardown removes that
+# again. GitHub's runners signed without it (the old build's signing check). teardown removes that
 # trust. A signed app verifies (codesign --verify --strict) without any
 # trust: that only checks the seal.
 #

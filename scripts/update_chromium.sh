@@ -76,16 +76,6 @@ echo "==> Chromium $old -> $version ($commit)"
   exit 1
 }
 
-# Agent control's method policy against the new protocol, also before anything
-# changes: a new method, parameter or event in what an agent can reach is a
-# review (docs/REBASE.md, "Agent control: the method policy"), done on a branch.
-"$ROOT/scripts/ci/check_agent_policy.sh" "$commit" || {
-  echo "The agent policy needs review for $version. Update" >&2
-  echo "src/browser/agent/koan_agent_policy.cc and scripts/agent/policy_baseline.json" >&2
-  echo "on a branch (docs/REBASE.md), then run this again." >&2
-  exit 1
-}
-
 "$ROOT/scripts/apply_branding.sh" --revert
 # Un-patch. What is applied in the checkout may be an older patch set than
 # this branch's patches/ (the usual case on a rebase: the hooks were just
@@ -131,16 +121,6 @@ fi
 # Pin the new revision for CI (scripts/ci/check_patches.sh), the Mac build
 # (scripts/bootstrap.sh) and reviewers.
 printf '%s\n%s\n' "$version" "$commit" > "$ROOT/CHROMIUM_VERSION"
-
-# The per-profile services agent containers share with the user's tabs
-# (docs/REBASE.md, "Agent containers: every per-profile service"), at the new
-# version: a new one fails scripts/agent/check_agent_services.py (and CI) until
-# it gets a row in src/browser/containers/koan_agent_service_policy.cc.
-python3 -I "$ROOT/scripts/agent/list_keyed_services.py" --chromium-src "$SRC" --write
-if ! python3 -I "$ROOT/scripts/agent/check_agent_services.py"; then
-  echo "Decide the new per-profile services for agent containers (above)," >&2
-  echo "then continue." >&2
-fi
 
 if ! "$ROOT/scripts/apply_patches.sh" apply; then
   echo

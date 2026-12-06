@@ -257,170 +257,6 @@ window's folders and each tab's folder are session data under
 patches, adding their entries in `src/` instead. Their menu ids move into
 their `TabMenuFeatureId` range.
 
-## Agent control: the method policy
-
-Agent control (`.agents/notes/design/agent-control.md`, issue #180) lets a local agent drive tabs over a filtered DevTools
-protocol. What it may call is a per-method table, **unlisted = deny**, in `src/browser/agent/koan_agent_policy.cc`, with a
-`ParamFilter` column naming the parameter filter a forwarded method needs. A roll must not make anything reachable by
-inheriting it, so the check below fails on any change to what an agent can reach:
-
-```sh
-scripts/ci/check_agent_policy.sh [version]        # fetches the PDL files of a revision (the pin by default)
-scripts/agent/check_policy_coverage.py            # against chromium/src, or --chromium-src DIR
-scripts/agent/check_policy_coverage.py --list     # kDeny rows for the new methods of listed domains
-scripts/agent/check_policy_coverage.py --update-baseline   # after a review
-```
-
-It runs in CI against `CHROMIUM_VERSION`, and `scripts/update_chromium.sh` runs it against the new tag before it
-touches the checkout. It fails when:
-
-- a domain is neither fully listed nor in the denied domains, a listed domain has a method without a rule (new methods
-  start as `kDeny`; allowing one is a review decision), or a rule names a method that no longer exists;
-- the **parameters or results of a forwarded method** changed (`scripts/agent/policy_baseline.json` holds a schema hash
-  of each; comments in the PDL do not count). A new parameter on `Page.createIsolatedWorld` (like
-  `grantUniveralAccess`) or `Input.dispatchKeyEvent` (like `commands`) is exactly what this catches: decide whether the
-  method's `ParamFilter` covers it;
-- a listed domain gained or lost an **event** (a new `Network` event could carry cookies: the event allowlist and the
-  scrubber decide);
-- the **schema of an allowlisted event, or of a type it reaches**, changed (the baseline holds one hash per event over the
-  event and every type it refers to, and the list of fields left in the Network events after the scrubber); or an event
-  delivered unscrubbed reaches a field named like a secret, a header map or an execution context;
-- an event in the **event allowlist** (`src/browser/agent/koan_agent_events.cc`) no longer exists, is unsorted, is in a denied
-  domain, or a Network event is not marked for the scrubber (the allowlist is explicit: an event that is not listed is dropped,
-  so a new event is never delivered until it is added on purpose);
-- a row between the markers did not parse.
-
-Things the policy relies on upstream doing, which the code cannot check and a roll can change; re-read them in the new
-source when the gate fires or the milestone moves: `Network.enable`'s `maxPostDataSize` unset means bodies are not inlined
-into `requestWillBeSent`; the DevTools protocol dispatcher ignores unknown parameters and matches names case-sensitively
-(so `Commands` is not `commands`); `Input.dispatchKeyEvent`'s `commands` is the only route from a key event to the clipboard
-(Blink's editing behaviour has no Copy/Paste key entries); `Page.captureScreenshot` sizes its bitmap from `clip`, and from
-the whole page (up to 128K a side) with `captureBeyondViewport`; `Page.createIsolatedWorld`'s `grantUniveralAccess` is the
-only way a world gets universal access; a header map is always an object named `*headers` and raw header text is always
-`*headersText`, and `Runtime.enable` reports every world of a tab's frames, extension content-script worlds included.
-
-The `koan` tool's `snapshot` and `act` (`src/cli/koan_cli_snapshot.*`, `koan_cli_actions.*`, issue #340) add no patch but
-read upstream output whose shape a roll can change: `Accessibility.getFullAXTree` names roles as ARIA does where it can and
-by Blink's internal names otherwise (`StaticText`, `InlineTextBox`, `LineBreak`, `LabelText`, `ListMarker`, `MenuListPopup`,
-`RootWebArea`), names its states as `properties` (`checked`, `pressed`, `selected`, `expanded`, `disabled`, `required`,
-`readonly`, `invalid`, `focused`, `modal`, `level`, `focusable`, `editable`), and gives a `StaticText` the text as rendered,
-spaces kept (the compact outline joins runs as they are); `Page.getFrameTree`'s main-frame `loaderId` is new for every
-document, and backend DOM node ids are numbered per renderer process (why a ref is checked against the document it came
-from); `MapError()` matches DOM and Runtime error texts ("No node with given id found", "Node does not have a layout
-object", ...), and an unmatched one still comes out as `Koan.pageError` with the text. Guards: koan_cli_unittests
-`KoanCliSnapshotTest.*` and `KoanCliActionsTest.*` (the shapes Koan expects), and `scripts/e2e/agent_cli.mjs` (the form,
-stale-ref and compact-snapshot checks, against the real tree).
-
-The gateway (`src/browser/agent/koan_agent_gateway.*`, `koan_agent_socket.*`, `koan_agent_peer.*`) adds no patch but relies on
-upstream behaviour that the code cannot check; re-read these when `net/` or the Security-facing code moves:
-`net::UnixDomainServerSocket::AcceptSocketDescriptor` accepts the next connection by itself when its auth callback says
-no (`AuthenticateAndGetStreamSocket`, a refused peer never reaches the gateway; `GatewayOptions::kernel_uid_for_testing`
-has a test for it), hands back a descriptor whose close-on-exec state is not relied on (the gateway sets it), and reports running out of
-descriptors as `ERR_INSUFFICIENT_RESOURCES` (the accept loop backs off for a second only on that);
-`net::SocketPosix::AdoptConnectedSocket` makes the descriptor non-blocking, `ReadIfReady` returns 0 at end of stream
-and `Close()` cancels a pending read or write; `getsockopt(LOCAL_PEERTOKEN)` is the connector's audit token, fixed at
-connect time; `SecCodeCopyGuestWithAttributes` with an audit token finds nothing once the process has exec'd or the pid
-was reused; `kSecCSBasicValidateOnly` skips the resources of a bundle; `proc_pidinfo(PROC_PIDTBSDINFO)` has a start
-time (`pbi_start_tvsec`, `pbi_start_tvusec`) and a parent pid (`pbi_ppid`) in public headers, and `proc_pidpath` follows an exec; `confstr(_CS_DARWIN_USER_TEMP_DIR)` is a
-0700 per-user directory. On Linux (issue #489) it relies on the kernel, not on Chromium: `SO_PEERPIDFD` (6.5),
-`openat2()` with `RESOLVE_NO_XDEV | RESOLVE_NO_MAGICLINKS | RESOLVE_BENEATH` (5.6), `STATX_ATTR_MOUNT_ROOT` (5.8) and
-a pidfd's `fdinfo` naming its pid in the namespace of the procfs it is read through; and on Chromium only for
-`base::UnixDomainSocket::RecvMsg`/`SendMsg` and the sysroot's headers (`linux/openat2.h`). Guards:
-`koan_agent_unittests` `KoanAgentPeerTest.*`, `AProcWithMountsInItIsRefused` among them. Agent tabs' "fewer awake tabs
-in power saver mode" on Linux (`IsLowPowerModeEnabled()` in `koan_agent_lease.cc`) relies on
-`components/power_monitor/power_monitor_device_source_linux.cc` reporting `kBatteryPower` only while the XDG portal's
-`power-saver-enabled` is true (158: its UPower `OnBattery` is a TODO). If a roll makes it report the battery as well, the
-setting starts to mean "on battery or in power saver mode": re-word its Linux label (`koan_settings_rows.cc`) or read
-the portal in Koan. The traffic annotation `koan_agent_gateway` is defined in the gateway; Koan does not run
-Chromium's annotation auditor, so a change to the fields `net::DefineNetworkTrafficAnnotation` requires shows up as a
-compile error, not as a failed audit; re-check it then.
-
-The wiring (`src/browser/agent/koan_agent_service.cc`, `koan_agent_approval_dialog.cc`, the indicator in
-`src/browser/ui/views/koan_agent_indicator.cc`) adds no patch either: the first `KoanBrowserViewController` creates the
-service. It uses upstream symbols, so a rename breaks the compile: `prefs::kDevToolsRemoteDebuggingAllowed` (local state;
-policy `RemoteDebuggingAllowed=false` keeps the gateway off, T-ready-5), `browser_shutdown::AddAppTerminatingCallback`,
-`GetLastActiveBrowserWindowInterfaceWithAnyProfile`, `chrome::ShowBrowserModal`, `content::GetIOThreadTaskRunner` (the
-gateway needs a `MessagePumpForIO` thread, which the browser IO thread is). Behaviour it relies on: `chrome::DIR_USER_DATA`
-is set before local state is registered (the Agent ready default is computed then, T-ready-3); a browser-modal dialog's
-close callback runs for Esc and for closing the window (both deny, T-ready-4).
-
-"Close tabs I haven't used for" (`src/browser/koan_tab_auto_close.*`, `src/browser/ui/views/koan_tab_auto_closer.*`,
-#482) adds no patch. It uses upstream symbols, so a rename breaks the compile: `WebContents::GetLastActiveTime`,
-`NeedToFireBeforeUnload`, `DiscardEligibilityPolicy::CanDiscard` (through `koan::IsTabInUse`), `SessionRestore::IsRestoring`,
-`TabDragController::IsActive`, `TabCloseTypes::CLOSE_NONE`, `chrome::AddRestoredTab`, `DownloadItemUtils::GetOriginalWebContents`,
-`HistoryServiceObserver::OnHistoryDeletions`. Behaviour it relies on: `GetLastActiveTime()` is when the tab was last shown
-and comes back with the session (`SessionTab::last_active_time`); a tab closed without `CLOSE_CREATE_HISTORICAL_TAB` doesn't
-enter the recently closed list; `AddRestoredTab` runs Koan's tab restore hooks with the given extra data (a reopened tab's
-container). Guards: koan_unittests `KoanTabAutoCloseTest.*` (the rule) and koan_browsertests `KoanTabAutoCloseBrowserTest.*`
-(an old tab closes into Koan's list and not Chromium's, reopens in its Space, a restored old tab closes after the restore).
-
-The keep-alive lease (`src/browser/agent/koan_agent_lease.*`) adds no patch: `WebContents::IncrementCapturerCount` (visible,
-no wake lock), `WebContents::ForbidExternalPopupMenus` (macOS, `USE_EXTERNAL_POPUP_MENU`), `PageLiveStateDecorator::SetIsPinnedTab`
-and `SetGlicActuationState(kActuatingOnBackgroundTab)`. Behaviour it relies on: the pinned bit exempts a page from Koan's
-freezing and from Memory Saver's discard, and nothing outside performance_manager reads it as "the user pinned it"
-(T-keep-5, T-keep-6, T-keep-12; `koan_pinned_tabs.cc` composes it with the user's pin); the actuation vote is gated by
-`kGlicActuationPriorityVoter`, on by default (T-keep-8); a visible capturer keeps rAF, CSS animations and unthrottled timers
-on a hidden tab (T-keep-1..4); macOS's Low Power Mode is read from `NSProcessInfo.lowPowerModeEnabled`, since Chromium has no
-wrapper for it.
-
-CDP forwarding (`src/browser/agent/koan_agent_facade.*`, `koan_agent_forwarder.*`, `koan_agent_devtools_client.*`,
-`koan_agent_reach_content.*`) adds no patch: each connection gets one `content::DevToolsAgentHostClient` per tab, attached with
-`DevToolsAgentHost::GetOrCreateFor(WebContents*)->AttachClient()`, with `IsTrusted()`, `MayReadLocalFiles()`,
-`MayWriteLocalFiles()` and `AllowUnsafeOperations()` all false. It uses upstream symbols, so a rename breaks the compile:
-`DevToolsAgentHostClient`'s virtuals, `DevToolsAgentHost::GetProtocolVersion`, `RenderFrameHost::GetParentOrOuterDocumentOrEmbedder`,
-`SiteInstance::GetSecurityPrincipal().GetDeprecatedSiteURL()`, `WebContents::IsPrivileged`, `RenderProcessHost::IsPdf`/`IsForGuestsOnly`,
-`SecurityInterstitialTabHelper::IsDisplayingInterstitial`, `embedder_support::GetUserAgent`. Behaviour it relies on, to re-read in
-`content/browser/devtools/` on a roll: an untrusted client has no `Browser`, `SystemInfo` or `Extensions` domain and no browser target
-(`DevToolsSession::IsDomainAvailableToUntrustedClient`); content asks `MayAttachToRenderFrameHost()` at attach and when the frame
-host changes, and `MayAttachToURL()` for every navigation request, and a refusal detaches the client through `AgentHostClosed()`
-(T-sec-4, T-sec-11: the facade then sends `Target.detachedFromTarget`, and the tab stays the agent's); an answer carries the
-`id` its command was sent with; a session has no child sessions unless `Target.setAutoAttach` is sent to it, which the facade
-never forwards (it drops any message with a `sessionId` from a tab); a security interstitial commits under the
-page's original https URL (so `MayAttachToURL()` keeps the session), which is why the facade refuses every non-read-only
-command with `Koan.interstitial` while `SecurityInterstitialTabHelper::IsDisplayingInterstitial()` holds (T-sec-17);
-`WebContents::Close()` closes a tab without a
-`beforeunload` dialog; the page target id of `GetOrCreateFor()` stays the tab's across its navigations (UNVERIFIED across a
-prerender activation, T-cdp-5).
-
-The layered indicator (`koan_agent_indicator.cc`, logic in `src/browser/agent/koan_agent_indicator_logic.*`; the sidebar
-dot in `koan_sidebar_tabs.cc`'s `PaintSidebarTab()` hook, which already exists) adds no patch: it is a
-`TabStripModelObserver` (`OnTabStripModelChanged`, `OnSplitTabChanged`) of its window, puts its chip in the sidebar's
-column through `GetSidebarContentColumn()` (as the media cards) and draws the pill, the border and the corner dot as child
-widgets. Symbols: `TabStripModel::GetActiveTab`, `tabs::TabInterface::GetSplit`,
-`MultiContentsView::GetContentsContainerViewFor`, `views::Widget::InitParams::accept_events` (the border takes no
-events; on the Mac `NativeWidgetMac` maps it to `-[NSWindow setIgnoresMouseEvents:]`), `views::MenuRunner`. Behaviour
-it relies on: the border widget lets clicks through to the page, and the sidebar's tab rows are `TabView`s (their
-repaint when an agent takes or lets go of a tab walks the strip for that class); the Mac steps
-(`scripts/mac/steps/agent_indicator.md` 3 and 6) and e2e `agent_indicator` check both.
-
-Take-over and pause (`koan_agent_forwarder.cc`'s `TabWatcher`, `RequestTakeOver`; the prompt in `koan_agent_approval_dialog.cc`;
-the Hand back / Take back buttons in `koan_agent_indicator.cc`) add no patch. Symbols: `WebContentsObserver::DidGetUserInteraction`,
-`RenderWidgetHost::InputEventObserver::OnInputEvent`, `RenderWidgetHostObserver::RenderWidgetHostDestroyed`,
-`blink::WebInputEvent::kFromDebugger`, `net::SchemefulSite`, `tabs::TabInterface::MaybeGetFromContents`,
-`BrowserWindowInterface::GetActiveTabInterface`. Behaviour it relies on: every input event CDP's `Input` domain injects carries
-`kFromDebugger` (`content/browser/devtools/protocol/input_handler.cc`), so the agent's own clicks never pause it (T-take-2);
-`DidGetUserInteraction` fires for mouse down, raw key down, gesture scroll begin and touch start in every frame of the primary page,
-out-of-process iframes included, and a wheel event reaches the `InputEventObserver` of the frame's local root widget (T-take-1,
-T-take-1b); `RenderFrameHost::GetRenderWidgetHost()` is the local root's widget for any frame.
-
-Auto-resume (`koan_agent_auto_resume.*`, pure; `koan_agent_pause_watch.*`; the forwarder's `OnPauseTick`, `BeginResume`;
-Keep paused and the countdown in `koan_agent_indicator.cc`; design section 9.2) adds no patch. Symbols:
-`RenderFrameHost::IsFocusedElementPasswordLike`, `WebContents::GetFocusedFrame`,
-`RenderFrameHost::ExecuteJavaScriptInIsolatedWorld` with `ISOLATED_WORLD_ID_CHROME_INTERNAL`,
-`autofill::ScopedAutofillManagersObservation`, `AutofillManager::Observer::OnAfterFocusOnFormField` and
-`OnAfterFocusOnNonFormField`, `AutofillManager::FindCachedFormById`, `FormStructure::GetFieldById`,
-`AutofillType::GetGroups` (`FieldTypeGroup::kCreditCard`, `kStandaloneCvcField`, `kIban`),
-`permissions::PermissionRequestManager::IsRequestInProgress`, `SecurityInterstitialTabHelper::IsDisplayingInterstitial`,
-`tabs::TabInterface::IsVisible`, `BrowserWindowInterface::IsActive`. Behaviour it relies on: user mouse moves reach the
-frame widget's `InputEventObserver` as `kMouseMove` without `kFromDebugger`; on macOS a browser window stops being
-`IsActive()` when it is minimised or Koan is not the active app; the focused frame's text input state says a password
-field within the one-second tick. Guards: `koan_agent_auto_resume_unittest.cc`, e2e `agent_indicator` (auto-resume steps),
-Mac `scripts/mac/steps/agent_indicator.md` 15-20.
-
-A review that changes the outcome updates the table and the baseline in one change. The other things to re-check on a roll
-(the untrusted-client domain list, the `DevToolsAgentHostClient` flag defaults, the `PageLiveStateDecorator` setters the
-keep-alive uses) are in the design's section 14 and become REBASE rows with the PRs that add them.
-
 ## After every rebase, re-audit the hooks
 
 `update_chromium.sh` prints every `koan::` call site in `chromium/src`.
@@ -572,9 +408,7 @@ the test that fails if that changes (see
 | Agent control: app links and HTTP sign-in wait for the user (§9.4) | `chrome/browser/chrome_content_browser_client.cc` (`HandleExternalProtocol`, after Chrome's own actor check, which stops the same launches for Gemini's actor; `CreateLoginDelegate`, before the `HttpAuthCoordinator`; + `chrome/browser/BUILD.gn` `core`: `//koan/browser/agent:tab_hooks`) | returning false from `HandleExternalProtocol` still launches nothing; `ExternalProtocolHandler::LaunchUrl` still runs Chrome's checks and dialog when Koan replays the launch; `HttpAuthCoordinator` is still constructible on its own and keeps the request alive as long as content holds the `LoginDelegate`. Mac T-focus-6 |
 | Agent control: `window.print()` waits for the user (§9.4) | `chrome/browser/printing/print_view_manager.cc` (`OnScriptedPrintPreviewCallback`, after the frame checks; + `chrome/browser/printing/BUILD.gn`, the print-preview `deps`) | scripted print still goes `SetupScriptedPrintPreview` → `ShowScriptedPrintPreview` → `OnScriptedPrintPreviewCallback(rfh_id, should_proceed)`, and calling it with false still ends the preview (`OnPrintPreviewRequestRejected`); user-initiated print (⌘P, `PrintPreviewNow`) does not pass here, so it is never held. Mac T-focus-6 |
 | Agent control: the `koan` tool in the app (§12) | `chrome/BUILD.gn` (`mac_app_bundle("chrome_app")`: `bundle_deps += [ "//koan/cli:koan_bundle_data" ]`) | `chrome_app` still has `bundle_deps`, and `{{bundle_resources_dir}}` is still `Contents/Resources`; `scripts/ci/mac_package.sh` signs `Resources/bin/koan` before the app (`--deep` does not look in Resources). Mac T-cli-1 |
-| Koan's version in the app's Info.plist (docs/RELEASING.md, "Versions") | `chrome/BUILD.gn` (import `//koan/version/version.gni`; `koan_app_version_plist("koan_app_plist")` on `:chrome_app_plist`; `mac_app_bundle("chrome_app")`'s `info_plist_target` points at it) | `tweak_info_plist("chrome_app_plist")` still writes the outer app's plist (xml1) with `CFBundleShortVersionString`/`CFBundleVersion` from `chrome/VERSION`, and `mac_info_plist` still takes `get_target_outputs(info_plist_target)[0]`; Koan's action rewrites only those two keys and adds `KoanVersion`. The framework and helper plists stay Chromium's (the framework's `Versions/<chrome_version_full>` path, crashpad's `ver`, app shims). No runtime code reads the outer app's `CFBundleShortVersionString` while `enable_updater` is false (`updater_no_updater.cc`); if Koan ever turns the updater on, `CurrentlyInstalledVersion()` (`browser_updater_client_util_mac.mm`) must read `KoanVersion` instead. Guards: `scripts/ci/mac_package.sh` refuses to pack an app whose `KoanVersion` isn't VERSION; `test_release_info.py` |
 | Koan's version on About and chrome://version | `chrome/browser/ui/webui/version/version_ui.cc` (`VersionUI::AddVersionDetailStrings`: `version_ui::kVersion`; `GetAnnotatedVersionStringForUi`: the `PRODUCT_VERSION` argument; + its `BUILD.gn`: `//koan/version`) | these are still the only two places the displayed version is put together (About's `aboutBrowserVersion` comes from `GetAnnotatedVersionStringForUi`, chrome://version's row from `kVersion`); the User-Agent (`embedder_support::GetUserAgent()`), client hints and the component updater still read `version_info` directly, so they keep Chromium's version. `koan::version::DisplayVersion()` is `"0.0.2 (Alpha) · Chromium <version_info::GetVersionNumber()>"`. Guard: `KoanVersionTest` (koan_unittests); Mac step: About and chrome://version show it, chrome://version's User agent row still says `Chrome/158.0.0.0` |
-| Koan's version from `--version` (docs/RELEASING.md, "Versions") | `chrome/app/chrome_main_delegate.cc` (`HandleVersionSwitches`: the `--version` line; + `chrome/BUILD.gn`'s `group("dependencies")`: `//koan/version`) | `HandleVersionSwitches()` is still where `--version` is answered on Linux and the Mac, before anything else starts; `--product-version` is left alone (Chromium's version, for scripts). `koan::version::CommandLineVersion()` is `"0.0.2-alpha.1 (<7-char commit>) · Chromium <version_info::GetVersionNumber()>"`; `koan_version.py` takes the commit from git and lists HEAD, its reflog and the branch ref in the header's depfile, so a new commit regenerates it. Guards: `KoanVersionTest` (koan_unittests), `test_release_info.py`; Mac step: `Koan.app/Contents/MacOS/Koan --version` |
 | Agent blocks: extensions (B3) | `extensions/browser/renderer_startup_helper.cc` (`OnRenderProcessHostCreated`, `OnRenderProcessLaunched`), `extensions/browser/api/web_request/web_request_api.cc` (`MaybeProxyURLLoaderFactory`, `MayHaveProxiesForFrame`, `ProxyWebTransport`), `chrome/browser/extensions/api/debugger/debugger_api.cc` (`ExtensionMayAttachToWebContents`), `chrome/browser/extensions/extension_tab_util.cc` (`GetTabById`) (+ their `BUILD.gn`) | a process `RendererStartupHelper` never initialised still gets no extension (as `kInitialWebUIWithoutExtensions` relies on) and `OnRenderProcessLaunched` still CHECKs only initialised hosts (both are skipped); declarativeNetRequest still runs in the webRequest proxy; WebSockets and WebTransport still ask `MayHaveProxiesForFrame`. Mac T-block-3 |
 | Agent blocks: passwords, autofill (B4, B5) | `chrome/browser/password_manager/chrome_password_manager_client.cc` (`IsFillingEnabled`), `chrome/browser/ui/autofill/chrome_autofill_client.cc` (`IsAutofillEnabled`, `IsAutocompleteEnabled`) (+ their `BUILD.gn`) | saving still requires `IsFillingEnabled` (`IsSavingAndFillingEnabled`); the autofill managers still ask the client. Mac T-block-4 |
 | Agent control: `koan autofill`, and the agent never reads what it fills (§4.5, §7.0; the B4/B5 patches grow by a few lines, one new patch) | `chrome/browser/ui/autofill/chrome_autofill_client.cc` (`ShowAutofillSuggestions`: `koan::agent::TakeAgentSuggestions()` takes the rows an agent asked for instead of the popup), `chrome/browser/password_manager/chrome_password_manager_client.cc` (`IsAutoSignInEnabled`: false in an agent tab; `ShowCrossDomainConfirmationPopup`: nothing while an agent's pick runs), `components/password_manager/content/browser/content_password_manager_driver.cc` (`PropagateFillDataOnParsingCompletion`: `wait_for_username` in an agent tab, so nothing is filled on load) (+ the three `BUILD.gn`: `//koan/browser/agent:autofill_hooks`, `//koan/browser/containers:partition`) | password and autofill suggestions both still show through `AutofillClient::ShowAutofillSuggestions(PopupOpenArgs, WeakPtr<AutofillSuggestionDelegate>)` and a row click is still `DidAcceptSuggestion(suggestion, SuggestionMetadata, form, field)`; `RendererShouldTriggerSuggestions(field, kFormControlElementClicked)` still asks the renderer as a click does; a field's `FieldRendererId` is still its `DOMNodeIds` id (CDP's `backendNodeId`); `AutofillManager::Observer::OnFillOrPreviewForm` still carries the `CreditCard*` it filled; `CreditCardAccessManager` still asks for mandatory reauth only for local cards (`IsMandatoryReauthEnabled()`) and unmasks server cards; `PasswordAutofillManager::DidAcceptSuggestion` still asks `ShowCrossDomainConfirmationPopup` for a grouped match; `wait_for_username` still stops the renderer's fill on load; `IsAutoSignInEnabled` still gates silent `navigator.credentials.get()`. `koan_agent_secrets_unittest`, `koan_agent_autofill_logic_unittest`, `KoanAgentAutofillBrowserTest`; Mac T-fill-1..9, T-sec-1 |
@@ -601,7 +435,6 @@ the test that fails if that changes (see
 | Agent control: passkeys wait for the user (§9.4, #276; the `web_contents_delegate.*` and `browser_web_contents_delegate.*` patches and B9 grow by a few lines) | `content/browser/webauth/authenticator_common_impl.cc` (`MakeCredential` and `GetCredential`: a modal request asks `WebContentsDelegate::HoldWebAuthnRequest()` first and, if held, binds a re-run of itself; `Cancel`: `CancelHeldWebAuthnRequests()`), `content/public/browser/web_contents_delegate.h` and `.cc` (both new, null and no-op by default), `browser_web_contents_delegate.h` and `.cc` (→ `koan::agent::HoldWebAuthnForAgent`, `CancelHeldWebAuthnForAgent`), `chrome_content_browser_client.cc` (B9: `IsOpenedWebAuthnRequestForAgent()`). No extension point: content starts the authenticators, the request timer and Chrome's sheet together, and no embedder call before them can pause one request (`IsUserVerifyingPlatformAuthenticatorAvailableOverride` and `BrowserProvidedPasskeysAvailable` are shared with the capability queries or have no frame) | `MakeCredential` and `GetCredential` still start nothing (no `req_state_`, no `BeginRequestTimeout`, no request delegate, discovery or sheet) before their first lines, so a request held there holds nothing live, and one made again goes through every check (`PENDING_REQUEST` for a second request, ancestors, RP ID, `IsFocused()`, which is still `GetVisibility() == VISIBLE`); `Cancel()` still only answers the request in `req_state_`; the response callbacks are still the plain mojo responders before `GetMetricsWrapped*Callback` (safe to run or drop after the frame goes); Blink still registers `kWebAuthentication` (no back/forward cache) while a request is pending, so a held request goes when its page does; the replay's `IsSecurityLevelAcceptableForWebAuthn` still runs on the same `RenderFrameHost`. `KoanAgentPromptsTest.ReplayTabDismissesPickers`; Mac T-pick-6 |
 | Agent tabs in the user's partition: site permissions, passkeys and FedCM (no patch) | `components/permissions/permission_request_manager.cc` (`ShowPrompt`, `OnVisibilityChanged`), `content/browser/webauth/authenticator_common_impl.cc` (`IsFocused` checks), `content/browser/webid/accounts_fetcher.cc` (`kRpPageNotVisible`) | a marked tab's permission requests behave as the user's: `PermissionRequestManager` still shows no prompt for a tab whose `WebContents::GetVisibility()` is `HIDDEN` (an agent tab is never the active tab; the lease's capturer must still leave `GetVisibility()` alone), so a prompt waits until the user opens the tab. A modal passkey request waits in the agent indicator (the row above, #276); B9 still refuses the rest (passkey autofill, conditional create, immediate mediation, `PublicKeyCredential.signal*`) in every agent tab: a WebAuthn *assertion* still runs without focus, so its sheet would show over the user's work. FedCM is decided in content (domain only) and isn't blocked in a marked tab; it checks page visibility, which the lease makes visible: Mac T-access-8 checks its dialog never shows over the user's tab |
 | Take-over without the site limit (no patch) | `src/browser/agent/koan_agent_registry.cc` (`MayReachSite`, `LeftGrantedSite`), `koan_agent_forwarder.cc` (`OnTabNavigated`, `IsInGrantedSite`) | Settings > Agent Control > "Limit a taken-over tab to its site" (`koan.agent_control.limit_take_over_to_site`, off by default) is read when the user is asked; off, the grant is `any_site`: the tab stays driven across sites and redirects and its children of any site are the agent's, while `IsReachableFrameUrl` still cuts privileged schemes and interstitials. Registry and facade unit tests cover both; Mac T-take-site-1, -2 |
-| Agent containers: every per-profile service is decided (no patch) | `src/browser/containers/koan_agent_service_policy.cc`, `scripts/agent/keyed_services.json` (written by `scripts/agent/list_keyed_services.py`; `update_chromium.sh` regenerates it) | an agent container shares every `KeyedService` of the profile; every factory `BrowserContextDependencyManager` builds (by `KeyedServiceBaseFactory::name()`) has a row: safe, blocked (B1-B9) or a known gap. A roll that adds one fails `scripts/agent/check_agent_services.py` (CI, static) and `koan_agent_service_unittests` (Mac, runtime) until it is decided; a factory named through a variable is only seen by the runtime test |
 | Renderer switches | `chrome/browser/chrome_content_browser_client.cc` (`AppendExtraCommandLineSwitches`, + `chrome/browser/BUILD.gn` `core`) | the renderer branch still has the `RenderProcessHost` for `child_process_id`. The switches are a process's settings when it starts; later changes are pushed (the next row) |
 | Renderer settings pushed live (#326) | `chrome/renderer/chrome_content_renderer_client.cc` (`RenderThreadStarted`, after `chrome_observer_`: `koan::AddRenderThreadObservers()`; + `chrome/renderer/BUILD.gn` `renderer`: `//koan/renderer`) | No upstream extension point registers a renderer-thread observer from outside `chrome/renderer`. The browser side needs no patch: `koan::UpdateRendererSettings()` walks `RenderProcessHost::AllHostsIterator()` (the spare process too) and sends `koan.mojom.RendererSettings` over each `GetChannel()`, as upstream's `RendererUpdater` does for `chrome.mojom.RendererConfiguration`; `RenderThreadImpl::AddObserver()` still calls `RegisterMojoInterfaces()`. If `RenderProcessHost::GetChannel()` or channel-associated interfaces go away, move to what `RendererUpdater` moves to. The trigger lives in the `//koan/common:glance_trigger` component, one copy for blink core and chrome/renderer in component builds. Guard: `KoanGlanceSettingsBrowserTest.*`, e2e/settings_effects_visual ("...in the page opened while it was off opens Glance", "...in the page opened before the change opens Glance") |
 | A pinned tab keeps its site: links open in Glance (#74, Z8) | `chrome/browser/chrome_content_browser_client.cc` (`CanCreateWindow`, after the AutoPiP check (no longer `!IS_ANDROID`-guarded since 158.0.8127.18) and before `BlockedWindowParams`; + `chrome/browser/BUILD.gn` `core`: `//koan/browser/ui/views`, the hook headers) | `CanCreateWindow` still runs before the new WebContents exists (as upstream's Contextual Tasks interception relies on), returning false still makes content refuse the window (`CreateNewWindowStatus::kBlocked`) without other side effects, a `target=_blank` click still arrives as `kNewForegroundTab` with `opener_suppressed` (anchors imply noopener) and a user gesture, and middle and ⌘-clicks still don't come here (they are `OpenURLFromTab` with a background disposition). Koan opens the Glance in a posted task. Mac steps `scripts/mac/steps/pinned_keep_site.md` PK3-PK6 |

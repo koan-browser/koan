@@ -8,7 +8,8 @@
 # (no pull request, no other branch, no ref input):
 #   - WORKFLOW's runs on BRANCH (develop) itself, from a schedule or
 #     workflow_dispatch (the nightlies; macos.yml or linux.yml);
-#   - RELEASE_WORKFLOW's runs (release.yml; empty for none), from a pushed
+#   - RELEASE_WORKFLOW's runs (none on the new base; the old build's
+#     release.yml), from a pushed
 #     v* tag or a workflow_dispatch, either from BRANCH or from that tag.
 #     A release builds the tag's commit, and only org admins may create v*
 #     tags (the "release tags (v*)" ruleset); release.yml checks that it is

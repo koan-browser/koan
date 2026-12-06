@@ -91,9 +91,6 @@ jobs:
       - name: Fetch Chromium, apply patches and branding, gn gen
         id: fetch
         env:
-          # No test-only update hooks: the new base has no updater
-          # (scripts/ci/linux_env.sh).
-          KOAN_CI_UPDATE_TEST_HOOKS: '0'
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           KOAN_BASE_RUN: ${{ steps.base.outputs.base_run }}

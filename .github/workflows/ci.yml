@@ -31,10 +31,6 @@ jobs:
         env:
           KOAN_CHROMIUM_FILE_CACHE: ${{ runner.temp }}/koan-chromium-files
         run: scripts/ci/check_patches.sh
-      - name: Check agent control's method policy against the pinned protocol
-        env:
-          KOAN_CHROMIUM_FILE_CACHE: ${{ runner.temp }}/koan-chromium-files
-        run: scripts/ci/check_agent_policy.sh
 
   patch-health:
     name: Patch health
@@ -75,12 +71,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Branding rules and the Chromium release watcher
+      # Includes test_shell_build_gn.py: every shell source is in
+      # shell/src/BUILD.gn, or the shipped binary lacks it.
+      - name: scripts/tests
         run: python -I -m unittest discover -s scripts/tests -p 'test_*.py' -v
-      # No checkout needed: the inventory is of the pinned revision
-      # (scripts/agent/list_keyed_services.py writes it on a roll).
-      - name: Every per-profile service is decided for agent containers
-        run: python -I scripts/agent/check_agent_services.py
+
+  shell:
+    name: Shell builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      # The dev build (esbuild, tools/dev.mjs): every module and template
+      # parses and every <if expr> resolves, for both platforms. The binary's
+      # copy (build_webui: tsc, ESLint, Stylelint) only builds with Chromium.
+      - name: pnpm build (Linux and Mac)
+        working-directory: shell
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          KOAN_SHELL_PLATFORM=mac pnpm build
 
   lint:
     name: Lint
@@ -136,4 +152,4 @@ jobs:
       - name: GN files are gn-format clean
         run: scripts/ci/check_gn_format.sh
       - name: Python compiles
-        run: python -m py_compile scripts/*.py scripts/ci/*.py scripts/agent/*.py scripts/tests/*.py scripts/mac/visual/*.py
+        run: python -m py_compile scripts/*.py scripts/ci/*.py scripts/tests/*.py scripts/mac/visual/*.py

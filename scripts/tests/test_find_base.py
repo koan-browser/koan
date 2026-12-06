@@ -136,10 +136,14 @@ class FindBaseTest(unittest.TestCase):
                PATH=f'{self.tmp / "bin"}{os.pathsep}{os.environ["PATH"]}',
                GH_REPO='owner/repo', RUN=run, BRANCH='develop',
                GH_API_DELAY='0')
-    for key in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'RELEASE_WORKFLOW',
-                'FAKE_GH_FAIL', 'GH_API_TRIES'):
+    for key in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'FAKE_GH_FAIL',
+                'GH_API_TRIES'):
       env.pop(key, None)
+    # The scripts still take release runs as bases when asked to; the new
+    # base has no release workflow, so none is the default.
+    env['RELEASE_WORKFLOW'] = 'release.yml'
     env.update(extra)
+    env = {k: v for k, v in env.items() if v is not None}
     return subprocess.run(['bash', str(SCRIPT), workflow, prefix], env=env,
                           capture_output=True, text=True)
 
@@ -257,6 +261,15 @@ class FindBaseTest(unittest.TestCase):
     nightly = self.add_run(artifacts=BOTH)
     self.add_release(artifacts=BOTH)
     self.assertEqual(self.find(RELEASE_WORKFLOW=''), f'base_run={nightly}')
+    self.assertNotIn('release.yml', self.log.read_text())
+
+  def test_no_release_workflow_by_default(self):
+    nightly = self.add_run(artifacts=BOTH)
+    self.add_release(artifacts=BOTH)
+    result = self.run_find(RELEASE_WORKFLOW=None)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stdout.strip().splitlines()[-1],
+                     f'base_run={nightly}')
     self.assertNotIn('release.yml', self.log.read_text())
 
 

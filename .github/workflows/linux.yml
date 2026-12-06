@@ -90,7 +90,7 @@ jobs:
                 --jq '[.status, (.files | length)] | @tsv'); then
               read -r status count <<< "$cmp"
               changed=$(gh api "repos/$GH_REPO/compare/$old...$SHA" --jq '.files[].filename' |
-                grep -E '^(src/|patches/|branding/|build/|scripts/|flatpak/|CHROMIUM_VERSION$|VERSION$|\.github/workflows/linux)' || true)
+                grep -E '^(src/|shell/src/|patches/|branding/|build/|scripts/|flatpak/|CHROMIUM_VERSION$|VERSION$|\.github/workflows/linux)' || true)
               # The compare API lists at most 300 files: build then.
               if [[ ($status == identical || $status == ahead) && $count -lt 300 && -z $changed ]]; then
                 echo "Nothing that goes into the app changed since the nightly (${old:0:7}): not building." >> "$GITHUB_STEP_SUMMARY"

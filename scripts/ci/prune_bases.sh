@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # CI: the cleanup of a keep_base run that succeeded: deletes the source and
 # finished build (<prefix>-source.tar.zst, <prefix>-out-final.tar.zst) of
-# older trusted runs (the workflow's on BRANCH, and release.yml's;
+# older trusted runs (the workflow's on BRANCH, and RELEASE_WORKFLOW's if set;
 # scripts/ci/trusted_base.sh), except those another run may still be
 # building on.
 #
 #   GH_TOKEN=... GH_REPO=owner/repo RUN=<this run id> BRANCH=develop \
-#     [RELEASE_WORKFLOW=release.yml] \
+#     [RELEASE_WORKFLOW=<release workflow file>] \
 #     scripts/ci/prune_bases.sh <workflow file> <artifact prefix>
 #   e.g. scripts/ci/prune_bases.sh linux.yml koan-linux
 #
@@ -47,7 +47,7 @@ WORKFLOW="${1:?usage: $0 <workflow file> <artifact prefix>}"
 PREFIX="${2:?usage: $0 <workflow file> <artifact prefix>}"
 : "${GH_REPO:?set GH_REPO}" "${RUN:?set RUN}"
 BRANCH="${BRANCH:-develop}"
-RELEASE_WORKFLOW="${RELEASE_WORKFLOW-release.yml}"
+RELEASE_WORKFLOW="${RELEASE_WORKFLOW:-}"
 # shellcheck source=scripts/ci/trusted_base.sh
 source "$(dirname "$0")/trusted_base.sh"
 GRACE_HOURS="${GRACE_HOURS:-12}"

@@ -5,14 +5,14 @@
 # <prefix>-out-final.tar.zst).
 #
 #   GH_TOKEN=... GH_REPO=owner/repo RUN=<this run id> BRANCH=develop \
-#     [RELEASE_WORKFLOW=release.yml] \
+#     [RELEASE_WORKFLOW=<release workflow file>] \
 #     scripts/ci/find_base.sh <workflow file> <artifact prefix>
 #   e.g. scripts/ci/find_base.sh macos.yml koan-mac
 #
 # Trusted runs (scripts/ci/trusted_base.sh) are of two kinds: the platform's
 # nightly workflow (<workflow file>) on BRANCH (default develop) as a
 # schedule or workflow_dispatch event, and the release workflow's
-# (RELEASE_WORKFLOW, default release.yml; empty for none) for a v* tag. The
+# (RELEASE_WORKFLOW, default none: the new base has no release workflow) for a v* tag. The
 # newest of either kind wins (created_at), so the first build after a full
 # one, nightly or release, builds on it, and so does every later one.
 # Pull-request runs and other branches never are, and the chains only
@@ -33,7 +33,7 @@ WORKFLOW="${1:?usage: $0 <workflow file> <artifact prefix>}"
 PREFIX="${2:?usage: $0 <workflow file> <artifact prefix>}"
 : "${GH_REPO:?set GH_REPO}" "${RUN:?set RUN}"
 BRANCH="${BRANCH:-develop}"
-RELEASE_WORKFLOW="${RELEASE_WORKFLOW-release.yml}"
+RELEASE_WORKFLOW="${RELEASE_WORKFLOW:-}"
 # shellcheck source=scripts/ci/trusted_base.sh
 source "$(dirname "$0")/trusted_base.sh"
 

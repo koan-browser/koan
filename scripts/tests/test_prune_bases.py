@@ -164,6 +164,8 @@ class FakeGhTest(unittest.TestCase):
     for key in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'GRACE_HOURS',
                 'FAKE_GH_FAIL', 'GH_API_TRIES'):
       env.pop(key, None)
+    # Release runs are bases only when asked for (none by default).
+    env['RELEASE_WORKFLOW'] = 'release.yml'
     env.update(extra)
     return env
 

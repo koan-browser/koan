@@ -7,8 +7,8 @@
 # fetch job checks out the pinned Chromium, applies Koan and uploads the
 # tree; then up to 16 build jobs (macos-build.yml) each build for ~5 h and
 # hand out/Koan on to the next as an artifact; the job that finishes makes
-# the .dmg; the release job publishes it. The chain is macos-chain.yml,
-# which release.yml (tagged releases) shares. See .agents/notes/architecture/macos-ci.md.
+# the .dmg; the release job publishes it. The chain is macos-chain.yml.
+# See .agents/notes/architecture/macos-ci.md.
 #
 # Runs here are incremental: they start from the newest trusted run's tree
 # and out/Koan (a develop nightly or a tagged release, scripts/ci/
@@ -103,7 +103,7 @@ jobs:
                 --jq '[.status, (.files | length)] | @tsv'); then
               read -r status count <<< "$cmp"
               changed=$(gh api "repos/$GH_REPO/compare/$old...$SHA" --jq '.files[].filename' |
-                grep -E '^(src/|patches/|branding/|build/|scripts/|CHROMIUM_VERSION$|VERSION$|\.github/workflows/macos)' || true)
+                grep -E '^(src/|shell/src/|patches/|branding/|build/|scripts/|CHROMIUM_VERSION$|VERSION$|\.github/workflows/macos)' || true)
               # The compare API lists at most 300 files: build then.
               if [[ ($status == identical || $status == ahead) && $count -lt 300 && -z $changed ]]; then
                 echo "Nothing that goes into the app changed since the nightly (${old:0:7}): not building." >> "$GITHUB_STEP_SUMMARY"

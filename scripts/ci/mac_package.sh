@@ -4,7 +4,7 @@
 #   scripts/ci/mac_package.sh <dest dir>
 #
 # Makes <dest dir>/Koan-<version>-<sha>-arm64.dmg and a .sha256 next to it,
-# or Koan-<version>-arm64.dmg with KOAN_RELEASE=1 (release.yml).
+# or Koan-<version>-arm64.dmg with KOAN_RELEASE=1 (a release; none on the new base yet).
 # <version> is Koan's VERSION file when there is one, otherwise the Chromium
 # version (CHROMIUM_VERSION, line 1); <sha> is the Koan commit (KOAN_SHA, or
 # HEAD), 7 characters. The new base doesn't write VERSION into the app's
@@ -15,7 +15,7 @@
 # it is in): Apple Silicon only runs signed code, but nothing here has a
 # Developer ID, so Gatekeeper still blocks it until the user allows it
 # (docs/USAGE.md). Releases are signed with the self-signed "Koan Release
-# Signing" certificate (scripts/ci/mac_codesign.sh, release.yml); the
+# Signing" certificate (scripts/ci/mac_codesign.sh); the
 # signing authority and designated requirement are printed afterwards.
 # Prints file_name=<dmg> to $GITHUB_OUTPUT when set.
 #
@@ -23,7 +23,7 @@
 #   KOAN_CI_APP=<app>       a dummy app (the fetch job checks the packaging
 #                           that way): no VMP step.
 #   KOAN_PACKAGE_APP=<app>  a real Koan.app, e.g. the one in the build's ad
-#                           hoc .dmg, re-signed by release.yml's publish job,
+#                           hoc .dmg, re-signed by a release job (the old build's release.yml),
 #                           which has no chromium/ checkout: the product name
 #                           is the bundle's name, the Widevine VMP step still
 #                           runs.
@@ -71,7 +71,7 @@ fi
 # frameworks, helper apps and libraries too, and --verify --deep --strict
 # fails if any nested code is unsigned or its seal doesn't match.
 identity="${KOAN_CODESIGN_IDENTITY:--}"
-# release.yml re-signs the build's app for users: an empty identity there
+# A release re-signs the build's app for users: an empty identity there
 # must fail, not fall back to ad hoc.
 if [[ -n ${KOAN_PACKAGE_APP:-} && ${KOAN_RELEASE:-0} == 1 && $identity == - ]]; then
   echo "KOAN_PACKAGE_APP with KOAN_RELEASE=1 needs KOAN_CODESIGN_IDENTITY" >&2
