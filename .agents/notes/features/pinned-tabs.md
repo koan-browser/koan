@@ -4,7 +4,7 @@
 > Code: `src/browser/koan_pinned_tabs.{h,cc}` (profile list, window reconcile, close), `src/browser/koan_menus.cc`
 > (Add to / Remove from Essentials), `src/browser/koan_shell_events.cc` (`koan-pinned-tabs`, `koanClosePinnedTab`,
 > `koanResetPinnedTab`, `koanPlacePinnedTab`, `reset-pinned-tab`, `toggle-essential`), `shell/src/tab_strip/`
-> (`tab_strip.*`, `tab.*`, `tab_drag_delegate.ts`, `tab_tree.ts`), `shell/src/content_region.ts` (`reattachTab`);
+> (`tab_strip.*`, `tab.*`, `tab_drag_delegate.ts`, `tab_tree.ts`), `shell/src/content_region.ts` (webviews, [session-restore](session-restore.md));
 > patches `chrome/browser/chrome_browser_main.cc`, `chrome/browser/profiles/pref_service_builder_utils.cc`,
 > `chrome/browser/ui/browser_commands.cc`, `.../tab_strip_model_impl/tab_context_menu_adapter_impl.cc`,
 > `components/performance_manager/performance_manager_tab_helper.cc` (+ `BUILD.gn` deps)
@@ -123,7 +123,10 @@ normal tab). Incognito has its own list in memory, shared by that session's inco
   under the pointer and leaves the tiles when the pointer is 20 px below them. Drops on or off the tiles go to
   `koanPlacePinnedTab`, other drops through the tab strip API's `moveNode` as before.
 - **Webium can't discard tabs as shipped in M159** (finding, 2026-12-06): see the PM patch in REBASE ("Discarding a
-  Webium tab"); after a discarded tab reloads, the shell remakes its webview (`content_region.ts` `reattachTab`).
+  Webium tab"); a discarded tab's webview goes and a new one is made when the tab is shown (`content_region.ts`,
+  "koan-tab-pages", for every tab since 2026-12-06: [session-restore](session-restore.md)).
+- `AddUnloadedTab` saves its entry without page state: one built from a never-loaded entry carries document sequence
+  number -1, and after a restart the renderer committing it was killed (a dead pinned copy). Fixed 2026-12-06.
 - REBASE rows: "Pinned tabs and tiles: ...", "Discarding a Webium tab".
 
 Verified on Linux (2026-12-06, dev build, CDP, three windows): pin in one window shows unloaded and greyed (history
@@ -159,6 +162,6 @@ the remaining pin; the removed pin's tab was unloaded and closed quietly.
 
 ## Open questions
 
-- Surface Embed after discard: fix in C++ (reconnect to the new main frame) so every discard works, then drop
-  `reattachTab`.
+- Surface Embed after discard: fix in C++ (reconnect to the new main frame), then the shell could keep webviews
+  across discards ([session-restore](session-restore.md)).
 - Localize the menu and URL bar strings with the rest of Koan's strings.

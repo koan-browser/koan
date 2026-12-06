@@ -103,3 +103,4 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-06 | [The Mac CI builds the new base on rethink/v1; Widevine without host verification](2026-12-06-mac-new-base-ci.md) | agent decision, owner to review |
 | 2026-12-06 | [Shell look after Aside: shape and depth from aside.com, not its features](2026-12-06-shell-look-after-aside.md) | accepted |
 | 2026-12-06 | [uBlock Origin on the new base: Koan's installer from existing hooks, upstream's Safety Check acknowledgement](2026-12-06-ublock-new-base.md) | agent decision, owner to review |
+| 2026-12-06 | [Session restore, unloading and closing unused tabs: upstream's policies, no Koan features on top](2026-12-06-session-restore-unload.md) | agent decision, owner to review |

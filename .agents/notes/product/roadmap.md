@@ -90,7 +90,10 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 - [ ] Welcome and onboarding ([current](../features/welcome.md))
 - [ ] Library: history, downloads ([current](../features/library.md))
 - [ ] Media controls, toasts, notifications ([current](../features/media-notifications.md))
-- [ ] Session restore, tab auto-close, unload ([current](../features/session-restore.md))
+- [x] Session restore, tab auto-close, unload: upstream restore and loading policy, the shell no longer loads every
+  restored tab or shows discarded tabs dead, auto-close dropped for now ([note](../features/session-restore.md),
+  [decision](../decisions/2026-12-06-session-restore-unload.md), [finding](../findings/session-restore-2026-12-06.md));
+  the sidebar is still slow at 1000+ tabs
 - [ ] Quick window for links from other apps ([current](../features/quick-window.md))
 - [ ] Window sync ([current](../features/window-sync.md))
 - [ ] Import from other browsers ([current](../features/importer.md))
