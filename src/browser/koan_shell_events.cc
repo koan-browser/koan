@@ -15,6 +15,7 @@
 #include "base/containers/flat_map.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
+#include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -36,6 +37,8 @@
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
 #include "components/bookmarks/browser/bookmark_utils.h"
+#include "components/prefs/pref_change_registrar.h"
+#include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_service.h"
 #include "components/search_engines/template_url_service_observer.h"
@@ -46,6 +49,8 @@
 #include "content/public/browser/web_ui_data_source.h"
 #include "koan/browser/koan_agent_scope.h"
 #include "koan/browser/koan_agent_tabs.h"
+#include "koan/browser/koan_command_ranking.h"
+#include "koan/browser/koan_command_ranking_logic.h"
 #include "koan/browser/koan_pinned_tabs.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/geometry/size.h"
@@ -111,6 +116,9 @@ constexpr char kStopAgent[] = "stop-agent";
 constexpr char kStopAllAgents[] = "stop-all-agents";
 constexpr char kLendTab[] = "lend-tab";
 
+// Forgets what the URL bar learned of command use (koan_command_ranking.h).
+constexpr char kResetCommandRanking[] = "reset-command-ranking";
+
 // Where the bookmarks panel opens a bookmark, by the names the shell uses
 // (shell/src/bookmarks/bookmarks_panel.ts).
 constexpr auto kDispositions =
@@ -171,6 +179,10 @@ class ShellEventsHandler
         base::BindRepeating(&ShellEventsHandler::HandleRunCommand,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "koanRecordCommandUse",
+        base::BindRepeating(&ShellEventsHandler::HandleRecordCommandUse,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "koanSetSidebarCollapsed",
         base::BindRepeating(&ShellEventsHandler::HandleSetSidebarCollapsed,
                             base::Unretained(this)));
@@ -200,6 +212,7 @@ class ShellEventsHandler
   void OnJavascriptDisallowed() override {
     widget_observation_.Reset();
     engine_observation_.Reset();
+    ranking_registrar_.RemoveAll();
     zoom_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
@@ -294,6 +307,7 @@ class ShellEventsHandler
     WatchTabs();
     WatchSearchEngine();
     WatchZoom();
+    WatchCommandRanking();
     views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
         web_ui()->GetWebContents()->GetNativeView());
     if (!widget) {
@@ -563,6 +577,68 @@ class ShellEventsHandler
                                       .Set("changed", can_show_bubble)));
   }
 
+  // Command ranking ----------------------------------------------------------
+
+  // The profile's learned command ranking ("koan-command-ranking" {id:
+  // score}), sent when the shell connects and whenever it changes, from any
+  // window. In Incognito the pref service is an overlay that reads the
+  // regular profile's.
+  void WatchCommandRanking() {
+    PrefService* prefs =
+        browser_ ? browser_->GetProfile()->GetPrefs() : nullptr;
+    if (prefs && ranking_registrar_.IsEmpty()) {
+      ranking_registrar_.Init(prefs);
+      ranking_registrar_.Add(
+          kCommandRankingPref,
+          base::BindRepeating(&ShellEventsHandler::SendCommandRanking,
+                              base::Unretained(this)));
+    }
+    SendCommandRanking();
+  }
+
+  void SendCommandRanking() {
+    if (!IsJavascriptAllowed() || !browser_) {
+      return;
+    }
+    FireWebUIListener(
+        "koan-command-ranking",
+        browser_->GetProfile()->GetPrefs()->GetValue(kCommandRankingPref));
+  }
+
+  // Learning is for the user's own profile: an off-the-record one changes
+  // nothing (its writes would stay in memory, or worse, show in the regular
+  // profile's ranking).
+  PrefService* WritableRankingPrefs() {
+    Profile* profile = browser_ ? browser_->GetProfile() : nullptr;
+    return profile && !profile->IsOffTheRecord() ? profile->GetPrefs()
+                                                 : nullptr;
+  }
+
+  // [used, [passedOver...]]: one engagement with the URL bar (used is "" when
+  // the user opened a result, not a command).
+  void HandleRecordCommandUse(const base::ListValue& args) {
+    PrefService* prefs = WritableRankingPrefs();
+    if (!prefs || args.size() < 2 || !args[0].is_string() ||
+        !args[1].is_list()) {
+      return;
+    }
+    std::optional<std::string_view> used;
+    if (!args[0].GetString().empty() &&
+        args[0].GetString() != kResetCommandRanking) {
+      used = args[0].GetString();
+    }
+    std::vector<std::string> passed_over;
+    for (const base::Value& id : args[1].GetList()) {
+      if (id.is_string() && id.GetString() != kResetCommandRanking) {
+        passed_over.push_back(id.GetString());
+      }
+    }
+    base::DictValue ranking = prefs->GetDict(kCommandRankingPref).Clone();
+    if (command_ranking::ApplyEngagement(ranking, used, passed_over)) {
+      prefs->SetDict(kCommandRankingPref, std::move(ranking));
+    }
+  }
+
   // Drives the window's sidebar state and sends it now and on every change.
   void DriveSidebar() {
     if (!sidebar_ && browser_) {
@@ -651,6 +727,10 @@ class ShellEventsHandler
     states.Set(kStopAllAgents, koan::AnyAgentTabs());
     states.Set(kLendTab, active && !koan::IsHeldByAgent(active) &&
                              !koan::GetAgentExtensions(active).empty());
+    PrefService* ranking_prefs = WritableRankingPrefs();
+    states.Set(
+        kResetCommandRanking,
+        ranking_prefs && !ranking_prefs->GetDict(kCommandRankingPref).empty());
     ResolveJavascriptCallback(args[0], states);
   }
 
@@ -671,6 +751,12 @@ class ShellEventsHandler
         koan::PlacePinnedTab(
             browser_, tab, !koan::IsPinnedTile(tab),
             koan::IsPinnedTile(tab) ? 0 : koan::kMaxPinnedTiles);
+      }
+      return;
+    }
+    if (args[0].GetString() == kResetCommandRanking) {
+      if (PrefService* prefs = WritableRankingPrefs()) {
+        prefs->ClearPref(kCommandRankingPref);
       }
       return;
     }
@@ -749,6 +835,7 @@ class ShellEventsHandler
       widget_observation_{this};
   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
       engine_observation_{this};
+  PrefChangeRegistrar ranking_registrar_;
   // What the shell was last sent of the search engine's name.
   std::optional<std::u16string> search_engine_;
   // The shell's contents, while it listens. Not owned.
@@ -784,6 +871,12 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
   // An Incognito window: the shell marks it.
   source->AddBoolean("koanIncognito",
                      browser->GetProfile()->IsIncognitoProfile());
+  // The URL bar's learned command ranking, as JSON {id: score}, so the first
+  // keystroke already uses it; "koan-command-ranking" sends changes.
+  source->AddString("koanCommandRanking",
+                    base::WriteJson(browser->GetProfile()->GetPrefs()->GetDict(
+                                        kCommandRankingPref))
+                        .value_or("{}"));
   return std::make_unique<ShellEventsHandler>(browser, std::move(commands));
 }
 

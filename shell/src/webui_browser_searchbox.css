@@ -206,7 +206,18 @@ cr-searchbox-input {
   min-height: 0;
 }
 
-#commands[hidden] {
+/* Learned commands (omnibox_commands.ts), typed in: above the results, which
+ * keep Enter unless the whole label is typed. */
+#learnedCommands {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--color-searchbox-dropdown-divider);
+}
+
+#commands[hidden],
+#learnedCommands[hidden] {
   display: none;
 }
 

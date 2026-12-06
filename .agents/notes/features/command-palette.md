@@ -1,6 +1,6 @@
 # Command palette
 
-> Status: built · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: built · Platforms: macOS, Linux · Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_command_palette.*`, `koan_command_registry.*`, `koan_commands.*`, `koan_command_policy.*`, `src/browser/koan_fuzzy_score.*`, `patches/components/omnibox/browser/autocomplete_controller.cc.patch`, `patches/chrome/browser/ui/browser_command_controller.cc.patch`, `patches/chrome/browser/ui/views/frame/browser_native_widget_mac.mm.patch`
 > Related: [url-bar](url-bar.md), [shortcuts](shortcuts.md), [spaces](spaces.md), [folders](folders.md), [glance](glance.md), [upstream audit: command policy](../upstream/tab-groups-omnibox-fullscreen.md), [Zen overrides](../upstream/zen-firefox-overrides.md), [behaviour guards](../upstream/behaviour-guards.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
@@ -56,7 +56,7 @@ the NTP realbox. Same on macOS and Linux; Mac e2e runs `palette`.
 - **Relevance**: `>` mode 1600; typed default 1301 (beats search-what-you-typed 1300, below URL inline
   autocomplete 1400+); other typed 1250 − 100 × passed-over count. Thresholds from Zen: score > 92 typed,
   > 30 prefixed; query 3..254 chars; protocol-like text (`^[A-Za-z+.-]+:`) skipped.
-- **Learner**: `OmniboxEventGlobalTracker` callback; pref dict `koan.command_palette.usage` (+1 used, cap 5;
+- **Learner** (old build; the new shell's is in [url-bar](url-bar.md), "Command ranking"): `OmniboxEventGlobalTracker` callback; pref dict `koan.command_palette.usage` (+1 used, cap 5;
   −1 passed over, floor −5; max 64 entries, negatives evicted). Full `>` / `` ` `` list with < 3 chars typed
   doesn't count as passing over. Profile replace wipes it (`koan_profile_replace.cc` `kDataPrefs`).
 - **Registry**: `KoanCommandRegistry` per window (owned by `KoanCommandPalette`, owned by

@@ -17,6 +17,48 @@ short name, which the core sends at load (`koanSearchEngine`) and on every chang
 `TemplateURLServiceObserver` in `koan_shell_events.cc`); no engine, no text, as upstream. Upstream's searchbox string
 named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-tabs](sidebar-tabs.md)).
 
+**New shell, 2026-12-06 (Command ranking):** the bar learns which commands get used (research/omnibox.md c2 and
+"Learning", after Zen's `ZenUBResultsLearner` and the old build's learner, [command-palette](command-palette.md)).
+
+- **Score.** One integer per command id, −5..+5, in the profile pref `koan.urlbar.command_ranking` (dict, no zeros,
+  at most 64 entries, lowest evicted). Core owns it: `src/browser/koan_command_ranking{,_logic}.{h,cc}`
+  (`ApplyEngagement`, pure, `koan_command_ranking_unittests`); `koan_shell_events.cc` keeps no copy of it,
+  sends it as load-time data (`koanCommandRanking`, JSON) and as "koan-command-ranking" on every change (a
+  `PrefChangeRegistrar`, so every window follows), and takes "koanRecordCommandUse" [used, [passedOver]]. Hook: one
+  line in the existing Koan block of `RegisterProfilePrefs` (`docs/REBASE.md`).
+- **When it changes: once per engagement, never per keystroke.** An engagement is the bar being used: a command run
+  (Enter or click) or a result opened (Enter, click, Enter on an open-tab row). The command run gets +1; every other
+  command on screen at that moment gets −1 (Zen's "shown, not used"). In `>` mode only the rows above the one run count
+  (the full list isn't a choice the user saw), and none before 2 characters follow `>` (Zen, old build). Commands that
+  showed while typing and were gone by Enter count nothing; leaving the bar (Esc, click away) counts nothing.
+  `passedOverCommands` in `shell/src/omnibox_commands.ts`.
+- **Placement.** Typed in (3+ chars), learned commands (score > 0) show in a group **above** Chrome's results, the
+  rest under them as before; within each, the whole label typed first, then score, then match quality, 3 rows at
+  most. A command takes Enter (pre-selected) only when the text is its whole label and its score is > 0 (Zen gives it
+  to any match). In `>` mode the list is sorted the same way, so used commands lead and passed-over ones trail.
+  Arrows walk the rows in screen order (Up from the first result reaches the group above).
+- **Decay and reset.** No time decay: the −5..+5 bound is the decay (a command used 5 times sinks to 0 after 5
+  pass-overs). "Reset command ranking" (shown only once something was learned, never in Incognito) clears the pref and
+  is never learned itself. Clear browsing data doesn't touch it.
+- **Incognito** reads the regular profile's ranking (the off-the-record pref overlay) and writes nothing: no learning,
+  no reset.
+- **Cost.** `matchCommands` with a ranking: 14 µs per call in the shell (DCHECK build). A/B on the same binary, clean
+  profile seeded with a ranking, 59 keys incl. "settings", "reload", "history", "copy url", 3 runs each: key to first
+  dropdown update 22.8 → 23.4 ms mean, key to paint 39.6 → 40.3, shell script time 205 → 212 ms per run, no long
+  tasks: within run-to-run noise ([method](../findings/omnibox-latency-2026-12-05.md)).
+
+Verified (Linux, CDP, dark): "rel" showed Reload page under the results; run 3 times from the bar it moved above them;
+"reload page" pre-selected it and Enter ran it (score 4); typing past it ("relaxx") and searching left it at 4; 5
+searches with it on screen took it to −1, under the results again; restart kept the pref (load-time data and
+`Preferences`); in an Incognito window the regular ranking showed, 3 uses and a pass-over changed nothing; "Reset
+command ranking" emptied it and hid itself. Not checked: light theme by eye (only existing colour variables used),
+mouse path through the group above, a window opened before another window's change (event, not load-time, covers it).
+
+Agent decisions, owner to review: learned commands above the results rather than just under the top one (the
+commands list is the shell's own element, outside upstream's dropdown); `>`-mode pass-over counts only rows above
+the one run; abandonment counts nothing; no time decay; Incognito reads but doesn't learn; Clear browsing data keeps
+the ranking.
+
 **New shell, 2026-12-06 (click and Esc):** a click into the unfocused bar selects the whole address, a drag selects
 part, a click in the focused bar places the caret (Chrome's omnibox). Esc first steps the selection back to the
 default result (upstream), then puts the page's address back, selected, and closes the results; upstream's searchbox

@@ -42,7 +42,8 @@ feature gets designed again from what it is for, and the current build is only e
      switches to open tabs, theme colours ([finding](../findings/shell-colours-2026-12-05.md)), commands (">", Tab,
      mixed in) and Tab to search with a keyword chip done; latency at large history cut (key to paint 71 to 56 ms
      seeded, [#740](https://github.com/koan-browser/koan/issues/740), [measured](../findings/omnibox-latency-2026-12-05.md));
-     click selects the address, Esc reverts; next: learning which commands get used
+     click selects the address, Esc reverts; learns which commands get used
+     ([url-bar](../features/url-bar.md), "Command ranking", agent decisions, owner to review); next: row actions (c3)
    - [x] Shell compiled into the binary (`//koan/shell`, `shell/src/BUILD.gn`, in place of upstream Webium's
      frontend); `--koan-shell-source` stays for development
    - [x] Zen/Arc pinned tabs and tiles, per profile ([note](../features/pinned-tabs.md), [model](../decisions/2026-12-06-pinned-set-per-profile.md), agent decision, owner to review)

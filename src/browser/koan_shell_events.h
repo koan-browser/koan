@@ -33,13 +33,15 @@ struct BrowserCommands {
 // "koan-window-state" {maximized}, "koan-sidebar" {collapsed},
 // "koan-zoom" {percent, isDefault, changed}, "koan-url-copied",
 // "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}], "koan-agent-tabs"
-// [id] (koan_agent_tabs.h)). Shell to core: the URL
-// bar's commands, "koanCommandStates" (which of them are enabled now) and
-// "koanRunCommand" (run one by name), and "koanSetSidebarCollapsed"
-// [collapsed], "koanOpenBookmark" [id, disposition] from the bookmarks panel,
-// "koanClosePinnedTab" [id], "koanResetPinnedTab" [id] and
-// "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h).
-// Only the commands named in koan_shell_events.cc can be run this way.
+// [id] (koan_agent_tabs.h), "koan-command-ranking" {id: score}
+// (koan_command_ranking.h)). Shell to core: the URL
+// bar's commands, "koanCommandStates" (which of them are enabled now),
+// "koanRunCommand" (run one by name) and "koanRecordCommandUse" [used,
+// [passedOver]] (one engagement, for the ranking), and
+// "koanSetSidebarCollapsed" [collapsed], "koanOpenBookmark" [id, disposition]
+// from the bookmarks panel, "koanClosePinnedTab" [id], "koanResetPinnedTab"
+// [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h). Only
+// the commands named in koan_shell_events.cc can be run this way.
 //
 // Compact mode (the sidebar hidden) is upstream's vertical tab strip collapse
 // state (VerticalTabStripStateController): per window, saved with the session,

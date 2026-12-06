@@ -25,8 +25,8 @@ import {mojoTimeTicks} from '//resources/cr_components/searchbox/utils.js';
 // eslint-disable-next-line no-restricted-imports
 import {sendWithPromise} from '//resources/js/cr.js';
 
-import type {ScoredCommand} from './omnibox_commands.js';
-import {isCommandsMode, matchCommands} from './omnibox_commands.js';
+import type {CommandRanking, ScoredCommand} from './omnibox_commands.js';
+import {isCommandsMode, matchCommands, passedOverCommands} from './omnibox_commands.js';
 import {getCss} from './webui_browser_searchbox.css.js';
 import {getHtml} from './webui_browser_searchbox.html.js';
 
@@ -55,6 +55,16 @@ interface UnboundedElement extends HTMLElement {
  */
 function isMac(): boolean {
   return navigator.userAgent.includes('Mac');
+}
+
+// The core's ranking JSON (load-time data); anything unreadable is empty.
+function parseRanking(json: string): CommandRanking {
+  try {
+    const value = JSON.parse(json);
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
 }
 
 function isUnboundedSupported(): boolean {
@@ -121,6 +131,7 @@ export class WebuiBrowserSearchboxElement extends
       },
       unboundedSupported_: {type: Boolean},
       commands_: {type: Array},
+      commandsAbove_: {type: Number},
       commandIndex_: {type: Number},
       commandsMode_: {
         type: Boolean,
@@ -150,10 +161,11 @@ export class WebuiBrowserSearchboxElement extends
   protected accessor useWebkitSearchIcons_: boolean = false;
 
   // Koan: browser commands in the bar (omnibox_commands.ts). The rows shown,
-  // the one selected (-1: the selection is in Chrome's results), whether the
-  // bar is in commands mode (">"), and whether a command row holds the
-  // selection.
+  // how many of them (learned ones) go above Chrome's results, the one
+  // selected (-1: the selection is in Chrome's results), whether the bar is in
+  // commands mode (">"), and whether a command row holds the selection.
   protected accessor commands_: ScoredCommand[] = [];
+  protected accessor commandsAbove_: number = 0;
   protected accessor commandIndex_: number = -1;
   protected accessor commandsMode_: boolean = false;
   protected accessor commandsActive_: boolean = false;
@@ -166,6 +178,14 @@ export class WebuiBrowserSearchboxElement extends
   // The core's last word on which commands are enabled, asked for each time
   // the bar is focused; rows never wait for it.
   private commandStates_: Record<string, boolean> = {};
+  // What the bar learned of command use: the core's profile pref, at load
+  // and on every change ("koan-command-ranking"). Read when the text changes.
+  private commandRanking_: CommandRanking = parseRanking(
+      loadTimeData.valueExists('koanCommandRanking') ?
+          loadTimeData.getString('koanCommandRanking') :
+          '{}');
+  // The text the shown commands were matched for.
+  private commandsInput_: string = '';
   // A result waiting for the next frame, and whether this frame drew one
   // (onAutocompleteResultChanged).
   private pendingResult_: AutocompleteResult|null = null;
@@ -220,6 +240,9 @@ export class WebuiBrowserSearchboxElement extends
     this.addWebUiListener(
         'koan-search-engine',
         (engine: {name: string}) => this.searchEngineName_ = engine.name);
+    this.addWebUiListener(
+        'koan-command-ranking',
+        (ranking: CommandRanking) => this.commandRanking_ = ranking);
     // A pointer press (click or tap) outside of the unbounded window requests
     // an interactive dismissal too. Clear the flag set for it once the press
     // reaches the page, so that it can't cause a later Escape keyup to be
@@ -456,18 +479,46 @@ export class WebuiBrowserSearchboxElement extends
 
   private updateCommands_(input: string) {
     this.commandsMode_ = isCommandsMode(input);
-    this.commands_ = matchCommands(input, this.commandStates_);
-    // In commands mode the first command is what Enter runs; mixed in, they
-    // wait under the results until the arrows reach them.
-    this.commandIndex_ = this.commandsMode_ && this.commands_.length ? 0 : -1;
+    this.commandsInput_ = input;
+    const matches =
+        matchCommands(input, this.commandStates_, this.commandRanking_);
+    this.commands_ = matches.rows;
+    this.commandsAbove_ = matches.above;
+    // In commands mode the first command is what Enter runs, and a learned
+    // command whose whole label is typed; others wait for the arrows.
+    this.commandIndex_ = matches.enterIndex;
     this.commandsActive_ = this.commandIndex_ >= 0;
+  }
+
+  // One engagement with the bar ended: a command run (`used`, its row) or a
+  // result opened (-1). The core learns from it (passedOverCommands).
+  private recordCommandUse_(used: number) {
+    const passedOver =
+        passedOverCommands(this.commandsInput_, this.commands_, used);
+    const usedId = this.commands_[used]?.command.id ?? '';
+    if (usedId || passedOver.length) {
+      // eslint-disable-next-line no-restricted-properties
+      chrome.send('koanRecordCommandUse', [usedId, passedOver]);
+    }
+  }
+
+  // Opening a result passes over the commands shown with it.
+  override navigateToMatch(matchIndex: number, e: KeyboardEvent|MouseEvent) {
+    this.recordCommandUse_(-1);
+    super.navigateToMatch(matchIndex, e);
+  }
+
+  // A clicked row opens itself (koan-searchbox-match), then says so.
+  override onMatchClick() {
+    this.recordCommandUse_(-1);
+    super.onMatchClick();
   }
 
   private selectCommand_(index: number) {
     this.commandIndex_ = index;
     this.commandsActive_ = index >= 0;
     if (index >= 0) {
-      this.shadowRoot.querySelector(`#commands [data-index="${index}"]`)
+      this.shadowRoot.querySelector(`.commands [data-index="${index}"]`)
           ?.scrollIntoView({block: 'nearest'});
     }
   }
@@ -481,6 +532,7 @@ export class WebuiBrowserSearchboxElement extends
   }
 
   protected runCommand_(scored: ScoredCommand) {
+    this.recordCommandUse_(this.commands_.indexOf(scored));
     this.fire('koan-run-command', {id: scored.command.id});
   }
 
@@ -545,13 +597,21 @@ export class WebuiBrowserSearchboxElement extends
       e.preventDefault();
       return true;
     }
+    // Learned commands sit above the results (rows 0..above-1), the others
+    // under them: the arrows go through them in the order they show.
+    const above = this.commandsAbove_;
     if (this.commandIndex_ >= 0) {
       switch (e.key) {
         case 'ArrowDown':
-          this.selectCommand_(Math.min(last, this.commandIndex_ + 1));
+          this.selectCommand_(
+              this.commandIndex_ === above - 1 ?
+                  (this.hasMatches() ? -1 : Math.min(last, above)) :
+                  Math.min(last, this.commandIndex_ + 1));
           break;
         case 'ArrowUp':
-          this.selectCommand_(this.commandIndex_ - 1);
+          this.selectCommand_(
+              this.commandIndex_ === above ? -1 :
+                                             Math.max(0, this.commandIndex_ - 1));
           break;
         case 'Enter':
           this.runCommand_(this.commands_[this.commandIndex_]!);
@@ -564,9 +624,15 @@ export class WebuiBrowserSearchboxElement extends
     }
     const lastResult = (this.result?.matches.length ?? 0) - 1;
     if (e.key === 'ArrowDown' && !e.shiftKey && this.dropdownIsVisible &&
-        this.selectedMatchIndex >= lastResult) {
+        this.selectedMatchIndex >= lastResult && above <= last) {
       e.preventDefault();
-      this.selectCommand_(0);
+      this.selectCommand_(above);
+      return true;
+    }
+    if (e.key === 'ArrowUp' && !e.shiftKey && above > 0 &&
+        this.selectedMatchIndex <= 0) {
+      e.preventDefault();
+      this.selectCommand_(above - 1);
       return true;
     }
     return false;
@@ -588,6 +654,7 @@ export class WebuiBrowserSearchboxElement extends
       return false;
     }
     e.preventDefault();
+    this.recordCommandUse_(-1);
     // The shell switches itself (it has the tabs; the New Tab Page handler
     // behind this box can't); the browser's own action is the fallback.
     const destination = this.selectedMatch.destinationUrl as unknown;

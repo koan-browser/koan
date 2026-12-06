@@ -12,6 +12,15 @@
 // Commands run in the core by name (src/browser/koan_shell_events.cc lists
 // what it accepts). Scoring is Zen's
 // (ZenUBActionsProvider): cheap enough for ~40 commands on every keystroke.
+//
+// The bar learns which commands get used (Zen's ZenUBResultsLearner): the
+// core keeps a score per command, -5..+5, in a profile pref
+// (src/browser/koan_command_ranking.h) and sends it here; this file only
+// reads it. A used command rises, one shown and passed over sinks, once per
+// engagement (passedOverCommands). Learned commands (score > 0) come first
+// and, typed in, show above the results; one wins Enter only when the text is
+// its whole label. Note: .agents/notes/features/url-bar.md ("Command
+// ranking").
 
 // TODO(koan): localize the labels with the rest of the shell's strings.
 
@@ -116,11 +125,19 @@ export const COMMANDS: OmniboxCommand[] = [
    keywords: ['lend', 'share tab with agent'], icon: 'koan:tab'},
   {id: 'quit', label: 'Quit Koan', keywords: ['exit'], icon: 'cr:close',
    shortcut: ['⌘Q', 'Ctrl+Shift+Q']},
+  // Shows only once something was learned, and never in Incognito.
+  {id: 'reset-command-ranking', label: 'Reset command ranking',
+   keywords: ['forget learned commands'], icon: 'cr:history'},
 ];
+
+// The core's learned score per command id (absent: 0).
+export type CommandRanking = Record<string, number>;
 
 export interface ScoredCommand {
   command: OmniboxCommand;
   score: number;
+  // What the bar learned of it, -5..+5.
+  rank: number;
   // Indices into the label of the characters the query matched, for bold.
   matched: number[];
 }
@@ -141,7 +158,7 @@ function scoreText(query: string, text: string):
     {score: number, matched: number[]} {
   const t = text.toLowerCase();
   if (t === query) {
-    return {score: 1e6, matched: [...Array(text.length).keys()]};
+    return {score: EXACT, matched: [...Array(text.length).keys()]};
   }
   if (t.startsWith(query)) {
     return {score: 1e5 + query.length, matched: [...Array(query.length).keys()]};
@@ -174,14 +191,29 @@ function scoreText(query: string, text: string):
   return {score, matched};
 }
 
-function scoreCommand(query: string, command: OmniboxCommand): ScoredCommand {
+const EXACT = 1e6;
+
+function scoreCommand(
+    query: string, command: OmniboxCommand, rank: number): ScoredCommand {
   const best = scoreText(query, command.label);
   let score = best.score;
   for (const keyword of command.keywords ?? []) {
     // A keyword match ranks the command but highlights nothing in the label.
     score = Math.max(score, scoreText(query, keyword).score);
   }
-  return {command, score, matched: best.score === score ? best.matched : []};
+  return {
+    command,
+    score,
+    rank,
+    matched: best.score === score ? best.matched : [],
+  };
+}
+
+// The whole label typed comes first; then what the bar learned; then how
+// well the text matched.
+function compareScored(a: ScoredCommand, b: ScoredCommand): number {
+  return Number(b.score === EXACT) - Number(a.score === EXACT) ||
+      b.rank - a.rank || b.score - a.score;
 }
 
 // Looks like an address or a URL being typed: commands stay out of the way.
@@ -195,27 +227,72 @@ export function isCommandsMode(input: string): boolean {
   return input.startsWith('>');
 }
 
-// The commands to show for `input`, best first. `enabled` holds the core's
-// last word on which commands are enabled (unknown ones show).
+// What the bar shows of the commands for `input`: the rows, best first; how
+// many of them go above Chrome's results (learned ones, typed in); and the
+// row Enter runs (-1: Chrome's default result keeps Enter).
+export interface CommandMatches {
+  rows: ScoredCommand[];
+  above: number;
+  enterIndex: number;
+}
+
+// The commands to show for `input`. `enabled` holds the core's last word on
+// which commands are enabled (unknown ones show); `ranking` what the bar
+// learned. Costs one pass over ~40 commands and a sort of the few that match.
 export function matchCommands(
-    input: string, enabled: Record<string, boolean>): ScoredCommand[] {
+    input: string, enabled: Record<string, boolean>,
+    ranking: CommandRanking): CommandMatches {
   const available =
       COMMANDS.filter(command => enabled[command.id] !== false);
+  const rankOf = (command: OmniboxCommand) => ranking[command.id] ?? 0;
   if (isCommandsMode(input)) {
     const query = input.slice(1).trim().toLowerCase();
-    if (!query) {
-      return available.map(command => ({command, score: 0, matched: []}));
-    }
-    return available.map(command => scoreCommand(query, command))
-        .filter(scored => scored.score > MODE_THRESHOLD)
-        .sort((a, b) => b.score - a.score);
+    const rows = query ?
+        available.map(command => scoreCommand(query, command, rankOf(command)))
+            .filter(scored => scored.score > MODE_THRESHOLD) :
+        available.map(
+            command => ({command, score: 0, rank: rankOf(command), matched: []}));
+    // In commands mode the first row is what Enter runs.
+    return {
+      rows: rows.sort(compareScored),
+      above: 0,
+      enterIndex: rows.length ? 0 : -1,
+    };
   }
   const query = input.trim().toLowerCase();
   if (query.length < 3 || looksLikeAddress(query)) {
-    return [];
+    return {rows: [], above: 0, enterIndex: -1};
   }
-  return available.map(command => scoreCommand(query, command))
-      .filter(scored => scored.score > MIXED_THRESHOLD)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, MIXED_LIMIT);
+  const rows =
+      available.map(command => scoreCommand(query, command, rankOf(command)))
+          .filter(scored => scored.score > MIXED_THRESHOLD)
+          .sort(compareScored)
+          .slice(0, MIXED_LIMIT);
+  const above = rows.filter(scored => scored.rank > 0).length;
+  // A command takes Enter from the results only for its whole label, and
+  // only once the user ran it from here (Zen lets any match take it).
+  const first = rows[0];
+  const enterIndex = first && first.rank > 0 &&
+          first.command.label.toLowerCase() === query ?
+      0 :
+      -1;
+  return {rows, above, enterIndex};
+}
+
+// The rows an engagement passed over, to sink once each: when the user opens
+// a result or runs a command (`used`, its index in `rows`), every other
+// command shown; in commands mode only the rows above the one run, since the
+// full list isn't a choice the user saw, and none before 2 characters are
+// typed after ">" (Zen). Typing past a command, or leaving the bar, counts
+// nothing.
+export function passedOverCommands(
+    input: string, rows: ScoredCommand[], used: number): string[] {
+  if (isCommandsMode(input)) {
+    if (input.slice(1).trim().length < 2 || used < 0) {
+      return [];
+    }
+    return rows.slice(0, used).map(scored => scored.command.id);
+  }
+  return rows.filter((_, index) => index !== used)
+      .map(scored => scored.command.id);
 }

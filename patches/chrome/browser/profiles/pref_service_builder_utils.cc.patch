@@ -1,18 +1,19 @@
 diff --git a/chrome/browser/profiles/pref_service_builder_utils.cc b/chrome/browser/profiles/pref_service_builder_utils.cc
-index 8986f4d47cc58ab13493cbafea52e91673e25144..50a31ad6bedb9afff23632556e639fbd8dbf1f5f 100644
+index 8986f4d47cc58ab13493cbafea52e91673e25144..9c3f9e19cf6ea5d5d2c7503e8deff4abde264956 100644
 --- a/chrome/browser/profiles/pref_service_builder_utils.cc
 +++ b/chrome/browser/profiles/pref_service_builder_utils.cc
-@@ -36,6 +36,9 @@
+@@ -36,6 +36,10 @@
  #include "components/sync_preferences/pref_service_syncable.h"
  #include "components/variations/service/variations_service.h"
  #include "content/public/browser/network_service_instance.h"
++#include "koan/browser/koan_command_ranking.h"
 +#include "koan/browser/koan_pinned_tabs.h"
 +#include "koan/browser/koan_privacy_defaults.h"
 +#include "koan/browser/ublock/koan_ublock.h"
  #include "services/preferences/public/mojom/tracked_preference_validation_delegate.mojom.h"
  #include "ui/base/l10n/l10n_util.h"
  
-@@ -77,6 +80,12 @@ void RegisterProfilePrefs(bool is_signin_profile,
+@@ -77,6 +81,13 @@ void RegisterProfilePrefs(bool is_signin_profile,
        pref_registry);
    BrowserContextDependencyManager::GetInstance()
        ->RegisterProfilePrefsForServices(pref_registry);
@@ -21,6 +22,7 @@ index 8986f4d47cc58ab13493cbafea52e91673e25144..50a31ad6bedb9afff23632556e639fbd
 +  // registered.
 +  koan::RegisterPinnedTabPrefs(pref_registry);
 +  koan::ublock::RegisterProfilePrefs(pref_registry);
++  koan::RegisterCommandRankingPrefs(pref_registry);
 +  koan::SetPrivacyPrefDefaults(pref_registry);
  }
  

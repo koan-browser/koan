@@ -371,9 +371,11 @@ browsing page. `chrome://flags/#koan-new-tab` turns Koan's page off.
 As in Zen, the URL bar runs actions too. Type three or more letters of an
 action ("compact", "pin tab", "dark") and up to three matching actions
 appear right below the first suggestion, with their shortcut; pick one with
-the arrow keys and Enter, or click it. An action you have run comes first
-the next time, and typing its whole name ("toggle compact mode") makes Enter
-run it; actions you keep passing over drop below the search suggestions.
+the arrow keys and Enter, or click it. The URL bar learns: an action you
+run from it moves above the suggestions the next time, and typing its whole
+name ("reload page") makes Enter run it; actions you keep passing over sink
+below the suggestions again. Private windows use what was learned but teach
+nothing. "Reset command ranking" forgets it all.
 Typing the start of an address still opens the site.
 
 To see every action, press Tab in an empty URL bar (⌘L, Backspace,

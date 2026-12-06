@@ -45,6 +45,22 @@ export function getHtml(this: WebuiBrowserSearchboxElement) {
       </div>
     ` : ''}
   </cr-searchbox-input>
+  <div id="learnedCommands" class="commands" role="listbox"
+      aria-label="Commands" ?hidden="${!this.commandsAbove_}">
+    ${this.commands_.slice(0, this.commandsAbove_).map((scored, index) => html`
+      <div class="command" role="option" data-index="${index}"
+          aria-selected="${index === this.commandIndex_}"
+          ?selected="${index === this.commandIndex_}"
+          @mousedown="${this.onCommandMousedown_}"
+          @click="${this.onCommandClick_}">
+        <cr-icon class="command-icon" icon="${scored.command.icon}"></cr-icon>
+        <span class="command-label">${
+          [...scored.command.label].map((ch, i) => html`${
+              scored.matched.includes(i) ? html`<b>${ch}</b>` : html`${ch}`}`)}</span>
+        <span class="command-shortcut">${this.commandShortcut_(scored)}</span>
+      </div>
+    `)}
+  </div>
   <div class="dropdownContainer">
     <koan-searchbox-dropdown id="matches" part="searchbox-dropdown"
         exportparts="dropdown-content" role="listbox" .result="${this.result}"
@@ -57,12 +73,13 @@ export function getHtml(this: WebuiBrowserSearchboxElement) {
         ?hidden="${!this.dropdownIsVisible}">
     </koan-searchbox-dropdown>
   </div>
-  <div id="commands" role="listbox" aria-label="Commands"
-      ?hidden="${!this.commands_.length}">
-    ${this.commands_.map((scored, index) => html`
-      <div class="command" role="option" data-index="${index}"
-          aria-selected="${index === this.commandIndex_}"
-          ?selected="${index === this.commandIndex_}"
+  <div id="commands" class="commands" role="listbox" aria-label="Commands"
+      ?hidden="${this.commands_.length === this.commandsAbove_}">
+    ${this.commands_.slice(this.commandsAbove_).map((scored, index) => html`
+      <div class="command" role="option"
+          data-index="${index + this.commandsAbove_}"
+          aria-selected="${index + this.commandsAbove_ === this.commandIndex_}"
+          ?selected="${index + this.commandsAbove_ === this.commandIndex_}"
           @mousedown="${this.onCommandMousedown_}"
           @click="${this.onCommandClick_}">
         <cr-icon class="command-icon" icon="${scored.command.icon}"></cr-icon>
