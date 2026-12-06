@@ -19,6 +19,7 @@
 
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
+#include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/path_service.h"
@@ -655,22 +656,31 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
   EXPECT_EQ(2u, spaces()->GetSpaces().size());
 }
 
-// Chromium's pinned-tab list in Preferences before the start (the New Tab
-// page start of a new profile, so the list opens): an Essential of the
-// Koan profile "Profile 7", which isn't there, and one of Default's.
+// Chromium's pinned-tab list in Preferences before the start: the PRE_ step
+// runs the profile once (On startup: the New Tab page), then the list is
+// written into its Preferences for the next start, which opens it. An
+// Essential of the Koan profile "Profile 7", which isn't there, and one of
+// Default's. (Unreachable pages: only the URLs matter.)
 class KoanPinnedListBrowserTest : public InProcessBrowserTest {
  protected:
-  static constexpr char kGone[] = "data:text/html,gone";
-  static constexpr char kOwn[] = "data:text/html,own";
+  static constexpr char kGone[] = "http://127.0.0.1:9/gone";
+  static constexpr char kOwn[] = "http://127.0.0.1:9/own";
 
   bool SetUpUserDataDirectory() override {
     base::FilePath user_data;
     if (!base::PathService::Get(chrome::DIR_USER_DATA, &user_data)) {
       return false;
     }
-    const base::FilePath profile =
-        user_data.AppendASCII(chrome::kInitialProfile);
-    if (!base::CreateDirectory(profile)) {
+    const base::FilePath file = user_data.AppendASCII(chrome::kInitialProfile)
+                                    .Append(chrome::kPreferencesFilename);
+    std::string text;
+    if (!base::ReadFileToString(file, &text)) {
+      // The PRE_ step: a new profile.
+      return true;
+    }
+    std::optional<base::Value> prefs =
+        base::JSONReader::Read(text, base::JSON_PARSE_CHROMIUM_EXTENSIONS);
+    if (!prefs || !prefs->is_dict()) {
       return false;
     }
     base::ListValue pinned;
@@ -678,10 +688,16 @@ class KoanPinnedListBrowserTest : public InProcessBrowserTest {
                       .Set("url", kGone)
                       .Set(kTabProfileSessionKey, "Profile 7"));
     pinned.Append(base::DictValue().Set("url", kOwn));
-    const std::optional<std::string> json = base::WriteJson(
-        base::DictValue().Set(::prefs::kPinnedTabs, std::move(pinned)));
-    return json &&
-           base::WriteFile(profile.Append(chrome::kPreferencesFilename), *json);
+    prefs->GetDict().Set(::prefs::kPinnedTabs, std::move(pinned));
+    const std::optional<std::string> json = base::WriteJson(*prefs);
+    return json && base::WriteFile(file, *json);
+  }
+
+  // The PRE_ step: a start on the New Tab page from now on.
+  void UseNewTabPageStart() {
+    SessionStartupPref::SetStartupPref(
+        browser()->GetProfile(),
+        SessionStartupPref(SessionStartupPref::DEFAULT));
   }
 
   // The pinned tabs' URLs and profiles, in order.
@@ -714,6 +730,11 @@ class KoanPinnedListRealBrowserTest : public KoanPinnedListBrowserTest {
 // With real profiles: an Essential whose profile is gone is left out, not
 // opened in Default (as #752 drops such a restored tab).
 IN_PROC_BROWSER_TEST_F(KoanPinnedListRealBrowserTest,
+                       PRE_AnEssentialOfAGoneProfileIsLeftOut) {
+  UseNewTabPageStart();
+}
+
+IN_PROC_BROWSER_TEST_F(KoanPinnedListRealBrowserTest,
                        AnEssentialOfAGoneProfileIsLeftOut) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
   const std::vector<std::pair<std::string, Profile*>> expected = {
@@ -734,6 +755,11 @@ class KoanPinnedListOffBrowserTest : public KoanPinnedListBrowserTest {
 
 // Off: a stored profile means nothing, and every entry opens in the window's
 // profile, as before.
+IN_PROC_BROWSER_TEST_F(KoanPinnedListOffBrowserTest,
+                       PRE_EveryEssentialOpensInTheWindowsProfile) {
+  UseNewTabPageStart();
+}
+
 IN_PROC_BROWSER_TEST_F(KoanPinnedListOffBrowserTest,
                        EveryEssentialOpensInTheWindowsProfile) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
