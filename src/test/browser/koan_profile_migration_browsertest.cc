@@ -101,6 +101,7 @@
 #include "koan/browser/profiles/koan_profile_migration.h"
 #include "koan/browser/profiles/koan_profile_migration_files.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
+#include "koan/browser/ui/views/koan_essentials_profiles.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
@@ -642,9 +643,13 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
             GetTabSessionData(SiteTab("work"), kTabProfileSessionKey));
   EXPECT_EQ(
       "", GetTabSessionData(SiteTab("work"), containers::kContainerSessionKey));
-  // The Essential is still one, in Work.
+  // The Essential is still one, in Work, and so in Work's grid (#780).
   EXPECT_TRUE(
       tabs::TabInterface::GetFromContents(SiteTab("essential"))->IsPinned());
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    return GetEssentialsGrid(tabs::TabInterface::GetFromContents(
+               SiteTab("essential"))) == kWorkDir;
+  }));
   // The cookies are in each profile's own jar (os_crypt reads them), and
   // not the host's.
   EXPECT_TRUE(HasCookie(work, SiteUrl("work"), "work"));

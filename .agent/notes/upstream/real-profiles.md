@@ -634,7 +634,7 @@ from `EssentialsProfileKey()` for a Space (`SpaceData::profile`) and
 | Close behaviour and Change Label (`CloseButtonUnloads()`, `RenameTabsEnabled()`) | Koan code | read from the window's (the host's) prefs, as the rest of Koan's settings until #759; they read the tab's profile's defaults before |
 | An agent's Space of a real profile (#760) | Koan code | shows the default grid and gives its profile none (`IsAgentSpace()`), as an agent container's Space does: it is the agent's, not the user's |
 | Import (#758) | Koan code | an imported Essential is made in its Koan profile, so its grid is that profile's, and Zen's 12 are counted per profile folder (`koan_space_import.cc`) |
-| Migration of container Essentials | **reuse** #757 | the migration restores a migrated container's Essentials into its new profile, so into that profile's grid (`KoanProfileMigrationBrowserTest`'s Essential) |
+| Migration of container Essentials | **reuse** #757 | the migration restores a migrated container's Essentials into its new profile, so into that profile's grid (`KoanProfileMigrationAllBrowserTest`'s Essential) |
 
 ## Not in this step
 
