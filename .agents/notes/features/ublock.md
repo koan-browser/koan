@@ -1,16 +1,77 @@
 # Ad blocking: built-in uBlock Origin and Manifest V2
 
-> Status: built (Mac pass pending, [#485](https://github.com/koan-browser/koan/issues/485)) · Platforms: macOS, Linux · Updated: 2026-12-06
-> Code: `src/browser/ublock/`, `src/third_party/ublock/`, `patches/extensions/browser/manifest_v2_util.cc.patch`, `patches/extensions/common/extension.cc.patch`, `patches/chrome/browser/extensions/extension_service.cc.patch`, `patches/chrome/browser/extensions/extension_safety_check_utils.cc.patch`
-> Related: [importer](importer.md), [space-profiles](../upstream/space-containers.md), [updates](updates.md), [upstream audit](../upstream/manifest-v2-ublock.md)
-> **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
-> The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+> Status: new base: built and run on Linux (Mac unbuilt) · Platforms: macOS, Linux · Updated: 2026-12-06
+> Code (new base): `src/browser/ublock/`, `src/third_party/ublock/`; hooks in `patches/chrome/browser/chrome_browser_main.cc.patch`, `patches/chrome/browser/profiles/pref_service_builder_utils.cc.patch` (+ BUILD.gn deps); MV2: ungoogled's `extensions-manifestv2` (four patches, `docs/REBASE.md`)
+> Related: [importer](importer.md), [updates](updates.md), [upstream audit](../upstream/manifest-v2-ublock.md), [decision](../decisions/2026-12-06-ublock-new-base.md)
+> The "New base" section is what exists now. Everything after it is the **current (old) build, before the
+> 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec**. Zen parity was dropped on
+> 2026-11-21.
 
-**New base (clean M159, 2026-12-06):** Manifest V2 comes from ungoogled-chromium's `extensions-manifestv2` patch,
-picked unchanged (four files; row in `docs/REBASE.md`), not the hook below. Verified: uBlock Origin 1.77.4's MV2
-release loads unpacked, enabled, no deprecation warning, and blocks
-([finding](../findings/base-network-traffic-2026-12-06.md)). Not yet on the new base: bundling uBO into each profile
-(everything under Tech except MV2), the kill-switch features, the browser tests.
+## New base (clean M159, 2026-12-06)
+
+What it does: every regular profile gets gorhill's uBlock Origin 1.77.4 MV2 release, unmodified, on from the first
+start, as an ordinary extension under Koan's own ID `koancjiblbkecmacjenahiifpijdapjl` (the old build's key and ID, so
+old profiles keep their copy and settings). Installed once per profile; off and remove stick; never downgraded; a Koan
+release with a newer pin updates it, keeping its settings and on/off state; not in Incognito unless the user allows it;
+no Safety Check warning; no MV2 notice.
+
+**Why this path** (M159 checked, [upstream audit](../upstream/manifest-v2-ublock.md), "M159 options"): no upstream
+mechanism installs a non-store extension once per profile with the product rules intact. Preinstalled extensions
+(`preinstalled_extensions::Provider`) now has a `NullLoader`; external JSON providers need a signed CRX (Koan's ID has
+no private key, by design) and their extensions are external (orphan removal when the file goes, sideload prompt on
+Mac/Windows); component extensions need Helium's ~15 hunks. So Koan's code calls `CrxInstaller` itself, as the old
+build did, but enters through upstream extension points instead of a patch in `ExtensionService::Init()`:
+
+- **MV2:** ungoogled-chromium's `extensions-manifestv2`, picked unchanged
+  ([finding](../findings/base-network-traffic-2026-12-06.md)); nothing uBO-specific.
+- **Entry:** `koan::ublock::Start()` from the existing pinned-tabs hook in `PreMainMessageLoopRunImpl()` (one more
+  line in that hunk). A `ProfileManagerObserver` covers loaded and later profiles (not Guest, system, Incognito);
+  per profile it waits on `ExtensionSystem::ready()` (signalled at the end of `ExtensionService::Init()`).
+  `--disable-default-apps` skips it.
+- **Install:** unzips the bundled zip on the extension file thread into `Extensions/Temp`, then
+  `CrxInstaller::InstallUnpackedCrx()` / `UpdateExtensionFromUnpackedCrx()` with Koan's public key, location
+  `kInternal`, silent, expected version = pin, not synced (`koan_ublock.cc`).
+- **Rules:** `DecideBundledAction()` (`koan_ublock_logic.h`, unchanged from the old build) and profile pref
+  `koan.ublock_origin.installed` (registered through the existing `RegisterProfilePrefs` hook; set when installed or
+  found, so removal sticks; a failed install isn't marked and retries next start).
+- **Safety Check:** no patch. Koan writes upstream's own "user chose Keep" record,
+  `ack_safety_check_warning_reason = OFFSTORE` (`kPrefAcknowledgeSafetyCheckWarningReason`), for its uBO only, so
+  the off-store warning ("Koan can't verify where this extension comes from") is silenced and malware or policy
+  verdicts still show. Store-installed MV2 extensions are not covered (the old hook skipped them too); none exist
+  today since the store serves no MV2 item.
+- **Shipping:** pin in `src/third_party/ublock/ublock.gni` (1.77.4, SHA-256
+  `fe5c6ed9c6edfaf0dce1cff875b2629f647be40b8ac571c1a5f8fece8d22e5c4`, still gorhill's Latest on 2026-12-06), zip not
+  in git, `fetch_ublock.py` from `scripts/build.sh` before `gn gen`, `:verify_zip` in the build. Linux:
+  `koan_ublock/` next to the binary (`ublock_files`, data dep of `//koan/browser/ublock`), required by
+  `scripts/ci/linux_package.sh`. macOS: `bundle_data` depended on by `//koan/browser/ublock`, so the framework bundle
+  collects it into its `Resources/koan_ublock` (no `chrome/BUILD.gn` patch; **unbuilt**).
+- **Dropped from the old build:** the kill-switch features (`kKoanBuiltInUBlockOrigin`, `kKoanManifestV2Extensions`),
+  the `ExtensionService::Init()` and `extension_safety_check_utils.cc` patches, the Mac `chrome/BUILD.gn` patch, the
+  importer IDs (no importer on the new base yet), the browser tests (no browser test target on the new base).
+- **Tests:** `koan_ublock_unittests` (`autoninja -C out/Koan koan/browser/ublock:koan_ublock_unittests`, 6 pass;
+  not built by CI, which builds `chrome` only); `scripts/tests/test_ublock_bundle.py`.
+
+Verified on Linux (dev build, fresh profiles, 2026-12-06, screenshots in the session's `.tmp/ublock2/`):
+installed and on at first start, icon in the shell's extensions bar; ad scripts fetched from a page
+(`pagead2.googlesyndication.com/.../adsbygoogle.js`, `static.doubleclick.net/.../ad_status.js`,
+`ad.doubleclick.net/ddm/ad.js`) redirected by uBO to its no-op `data:` resources; off, restart: still off; older copy
+(version faked to 1.77.2) updated to 1.77.4 at the next start and stayed off; removed (`uninstallSelf`), restart: not
+back; Incognito window: `incognitoAccess.isActive` false and the same ad scripts load unfiltered;
+chrome://extensions: `isAffectedByMV2Deprecation` false, no warnings, no Safety Check panel (control: same profile
+with the acknowledgement removed and `--disable-default-apps` shows "Review 1 extension that may be unsafe").
+
+Open on the new base:
+
+- **The extension updater asks Google about Koan's ID** at every start and every ~5 h: a `update.googleapis.com/
+  service/update2/json` request with appid `koancjiblbkecmacjenahiifpijdapjl`, OS, CPU flags, RAM and versions; Google
+  answers `error-unknownApplication`. The old build did the same. Stopping it needs a patch (skip Koan's ID in
+  `ExtensionUpdater`) or policy (`ExtensionSettings` update URL override, which shows "managed"); owner decision.
+- chrome://extensions shows upstream's orange "not from the Chrome Web Store" badge on its icon (upstream's source
+  indicator for any non-store extension).
+- **Remove in chrome://extensions: its confirmation dialog didn't appear in the shell's screenshot** and the
+  extension stayed; it may be a separate native window CDP can't capture. Unchecked by eye; affects every extension,
+  not uBO's. Removal itself works (`uninstallSelf`).
+- Mac: unbuilt; check that `Koan Framework.framework/Resources/koan_ublock/` exists in the bundle and the install runs.
 
 Every Koan profile gets uBlock Origin (gorhill's full MV2 release, unmodified), on from the first start, and
 Manifest V2 extensions keep installing and running. Upstream Chromium has removed MV2; Koan keeps it, as Helium
@@ -101,6 +162,7 @@ Tests:
 - 2026-11-30: Safety Hub off-store warning skipped only for Koan's uBO and store-installed MV2, not by turning `kSafetyHubExtensionsOffStoreTrigger` off globally (review on [#651](https://github.com/koan-browser/koan/pull/651)).
 - 2026-11-30: not on in Incognito by default, no Settings row; left as follow-ups ([#643](https://github.com/koan-browser/koan/issues/643)).
 - 2026-12-06: new base takes ungoogled-chromium's `extensions-manifestv2` unchanged instead of the one-line hook (owner, [answers](../decisions/2026-12-06-owner-answers-shell-base.md)).
+- 2026-12-06: new base installs uBO through a `ProfileManagerObserver` and `ExtensionSystem::ready()` from existing hooks, silences Safety Check with upstream's acknowledgement pref, keeps the old ID and pref, drops the kill switches ([decision](../decisions/2026-12-06-ublock-new-base.md), agent decision, owner to review).
 - 2026-11-30: import maps Web Store and Helium uBO onto Koan's, with settings ([#645](https://github.com/koan-browser/koan/issues/645), [#652](https://github.com/koan-browser/koan/pull/652)).
 
 ## Open questions

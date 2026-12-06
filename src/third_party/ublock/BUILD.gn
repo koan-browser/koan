@@ -1,0 +1,50 @@
+# Copyright 2026 The Koan Authors
+# Use of this source code is governed by the MIT license that can be
+# found in the LICENSE file.
+
+import("ublock.gni")
+
+# The release zip isn't in the repository: fetch_ublock.py downloads it here
+# before gn gen (scripts/build.sh). This fails the build unless it is the
+# pinned release (ublock.gni's SHA-256).
+action("verify_zip") {
+  script = "fetch_ublock.py"
+  sources = [
+    "ublock.gni",
+    ublock_zip,
+  ]
+  outputs = [ "$target_gen_dir/ublock_zip.verified" ]
+  args = [
+    "--verify",
+    "--stamp",
+    rebase_path(outputs[0], root_build_dir),
+  ]
+}
+
+# uBlock Origin (GPL-3.0, README.md) as separate files next to the browser:
+# the release zip as it is, with its licence, in koan_ublock/. Koan installs it
+# from there into each profile (//koan/browser/ublock). Nothing of it is
+# linked or compiled into Koan. scripts/ci/linux_package.sh ships the folder
+# (/app/koan/koan_ublock in the Flatpak).
+copy("ublock_files") {
+  sources = [
+    "LICENSE.txt",
+    ublock_zip,
+  ]
+  outputs = [ "$root_out_dir/koan_ublock/{{source_file_part}}" ]
+  deps = [ ":verify_zip" ]
+}
+
+if (is_mac) {
+  # The framework's Resources/koan_ublock: //koan/browser/ublock depends on
+  # this, so the framework bundle, which links it, collects it. No patch to
+  # chrome/BUILD.gn.
+  bundle_data("ublock_bundle_data") {
+    sources = [
+      "LICENSE.txt",
+      ublock_zip,
+    ]
+    outputs = [ "{{bundle_resources_dir}}/koan_ublock/{{source_file_part}}" ]
+    public_deps = [ ":verify_zip" ]
+  }
+}

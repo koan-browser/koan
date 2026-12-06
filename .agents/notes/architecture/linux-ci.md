@@ -19,8 +19,8 @@ packaging changed shape. What changed for the new base:
 - `linux_build_slice.sh` builds `chrome` only: the new base has no `koan_unittests` / `koan_browsertests`, so the
   test step in `linux-build.yml`, `linux_run_tests.sh` and the "Restore the tests' sources" step in
   `linux-chain.yml` are gone. `KOAN_CI_UPDATE_TEST_HOOKS` is always `0` (no updater); the hooks check still runs.
-- `linux_package.sh` requires only Chromium's own files (`chrome`, crashpad, ICU, paks, locales): no
-  `koan_fonts`, `koan_ublock`, `koan`, `koan-relay`. The manifest no longer links fonts, and its read-only
+- `linux_package.sh` requires Chromium's own files (`chrome`, crashpad, ICU, paks, locales) and `koan_ublock`
+  (uBlock Origin's zip and licence, [ublock](../features/ublock.md)): no `koan_fonts`, `koan`, `koan-relay`. The manifest no longer links fonts, and its read-only
   folders are the three Firefox ones Chromium's import reads (`test_flatpak_import_paths.py`).
 - `develop` pins Chromium 158, `rethink/v1` 159, so the first run on `rethink/v1` is a full build (incremental.sh
   sees `CHROMIUM_VERSION` changed); ~86k steps against the old ~73k, so expect 2 slices, ~9-10 h.

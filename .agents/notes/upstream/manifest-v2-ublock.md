@@ -107,3 +107,30 @@ maintainer chose it over a component extension, as long as the conditions below 
 - The install takes about a second after a new profile opens, and uBlock Origin then loads its lists
   for a few seconds. A page opened in that window isn't filtered yet (Helium's component has the
   same start-up delay for its lists). The first page of a new profile is Koan's Welcome or new tab.
+
+## M159 options (2026-12-06, clean base, `chromium/src` at 159.0.8154.59)
+
+Checked for the new base, which bundles uBO again ([ublock](../features/ublock.md), "New base"):
+
+- **Preinstalled extensions** (`preinstalled_extensions::Provider`, `kInternal`, install once per profile, the
+  closest fit): its loader is a `NullLoader` now (`preinstalled_extensions.cc`); it only reads
+  `prefs::kPreinstalledExtensions` and installs nothing on a non-ChromeOS build. Also `FROM_WEBSTORE`, which would
+  turn content verification on for an ID the store doesn't have.
+- **External pref JSON** (`ExternalPrefLoader` on `DIR_EXTERNAL_EXTENSIONS` / `DIR_USER_EXTERNAL_EXTENSIONS`,
+  `kExternalPref`): needs `external_crx` (a signed CRX3, so a private key for the ID; Koan's was never kept) or an
+  update URL (a server). Its extensions are external: removed when the file disappears (orphan check in
+  `OnAllExternalProvidersReady`), a sideload prompt where `kPromptForExternalExtensions` is on (Mac, Windows), and on
+  Mac the system path must be root-owned. A user's removal does stick (`external_uninstall`).
+- **Component extension**: Helium's route, ~15 hunks to make it act like a user's extension. No.
+- **Koan's code + `CrxInstaller`** (chosen): no new patch site. `ProfileManagerObserver` + `ExtensionSystem::ready()`
+  replace the old `ExtensionService::Init()` hook; `ProfileManager::GetLoadedProfiles()` covers profiles loaded before
+  the hook runs (the initial profile is created earlier in `PreMainMessageLoopRunImpl()`).
+- **Safety Hub off-store warning** (`SafetyCheckShouldShowOffstoreExtension()`): an extension without a Web Store
+  update URL always triggers it (`ExtensionManagement::UpdatesFromWebstore()` false), whatever the CWS info says.
+  Upstream skips it when the extension's `ack_safety_check_warning_reason` is at least the warning's level, so Koan
+  writes `OFFSTORE` for its own uBO instead of the old build's patch. Feature `kSafetyHubExtensionsOffStoreTrigger`
+  is still on by default.
+- **Extension updater**: a `kInternal` extension with no update URL is checked against the Web Store through
+  `UpdateService` (`update.googleapis.com/service/update2/json`) at start (`CheckSoon()`) and every ~5 h; no
+  per-extension opt-out short of policy or a patch (`ExtensionUpdater::AddToDownloader` only skips non-updateable
+  locations).

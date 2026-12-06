@@ -1642,6 +1642,12 @@ Its filter lists update by themselves; a newer uBlock Origin comes with a Koan
 update, which keeps its settings and whether it is on. To use it in
 Incognito windows, allow it there in its details (Manage Extensions).
 
+**The rebuilt Koan (new base, 2026-12-06 on)** installs the same uBlock Origin
+the same way, under the same ID, so a profile from an older Koan keeps its copy,
+its settings and whether it is on or removed. Its icon sits in the extensions
+bar at the bottom of the sidebar; chrome://extensions turns it off or removes
+it.
+
 **Manifest V2 extensions** still install and run in Koan, as in Helium: Load
 unpacked (Manage Extensions, Developer mode), a `.crx`, or ones an import or
 another Chromium browser's profile brings, with no "no longer supported"

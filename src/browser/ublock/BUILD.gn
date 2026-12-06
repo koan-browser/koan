@@ -1,0 +1,71 @@
+# Copyright 2026 The Koan Authors
+# Use of this source code is governed by the MIT license that can be
+# found in the LICENSE file.
+
+import("//testing/test.gni")
+import("//koan/third_party/ublock/ublock.gni")
+
+# The built-in uBlock Origin's ID and key. Header-only.
+source_set("ids") {
+  sources = [ "koan_ublock_ids.h" ]
+}
+
+# When Koan installs or updates it in a profile (koan_ublock_logic.h). Pure
+# logic.
+source_set("logic") {
+  sources = [
+    "koan_ublock_logic.cc",
+    "koan_ublock_logic.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
+# The header upstream's hooks include (ChromeBrowserMainParts, the profile's
+# RegisterProfilePrefs), so their targets need no Koan dependencies; the
+# definitions link through //chrome/browser/ui/webui_browser:impl.
+source_set("hooks") {
+  sources = [ "koan_ublock.h" ]
+}
+
+# Installs the bundled release into each profile (koan_ublock.h).
+source_set("ublock") {
+  sources = [ "koan_ublock.cc" ]
+  defines = [
+    "KOAN_UBLOCK_VERSION=\"$ublock_version\"",
+    "KOAN_UBLOCK_ZIP=\"$ublock_zip\"",
+  ]
+  public_deps = [ ":hooks" ]
+  deps = [
+    ":ids",
+    ":logic",
+    "//base",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/extensions",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/profiles:profile_manager",
+    "//chrome/common:constants",
+    "//chrome/common/extensions/api",
+    "//components/prefs",
+    "//extensions/browser",
+    "//extensions/browser:crx_installer",
+    "//extensions/common",
+    "//third_party/zlib/google:zip",
+  ]
+  data_deps = [ "//koan/third_party/ublock:ublock_files" ]
+  if (is_mac) {
+    deps += [ "//koan/third_party/ublock:ublock_bundle_data" ]
+  }
+}
+
+# autoninja -C out/Koan koan/browser/ublock:koan_ublock_unittests
+test("koan_ublock_unittests") {
+  sources = [ "koan_ublock_logic_unittest.cc" ]
+  deps = [
+    ":ids",
+    ":logic",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//components/crx_file",
+    "//testing/gtest",
+  ]
+}

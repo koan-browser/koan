@@ -360,6 +360,10 @@ if [[ $OS == mac ]]; then
 fi
 
 echo "$JOBS compile jobs (set JOBS to change$([[ $FAST == 1 ]] || echo ', --fast for all cores'))"
+# uBlock Origin's release zip, which isn't in the repository: downloaded and
+# checked against its pinned SHA-256 (src/third_party/ublock/ublock.gni), or
+# just checked when already there. A mismatch stops here.
+python3 -I "$ROOT/src/third_party/ublock/fetch_ublock.py"
 write_args
 gn gen "$OUT"
 if [[ $MODE == gen ]]; then

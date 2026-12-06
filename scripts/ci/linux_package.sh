@@ -46,12 +46,12 @@ STAGE="$WORK/build/koan"
 
 if [[ ${KOAN_CI_DUMMY:-0} == 1 ]]; then
   OUT="$WORK/dummy-out"
-  mkdir -p "$OUT/locales"
+  mkdir -p "$OUT/locales" "$OUT/koan_ublock"
   printf '#!/bin/sh\necho "Koan packaging check: $*"\n' > "$OUT/chrome"
   cp "$OUT/chrome" "$OUT/chrome_crashpad_handler"
   chmod +x "$OUT/chrome" "$OUT/chrome_crashpad_handler"
   for f in icudtl.dat resources.pak chrome_100_percent.pak chrome_200_percent.pak \
-      locales/en-US.pak; do
+      locales/en-US.pak koan_ublock/LICENSE.txt; do
     : > "$OUT/$f"
   done
   echo "is_component_build = false" > "$OUT/args.gn"
@@ -66,12 +66,11 @@ if grep -q 'is_component_build = true' "$OUT/args.gn" 2>/dev/null; then
 fi
 
 echo "==> Staging $OUT"
-# The new base (2026-12-06) ships Chromium's own files only: the Koan shell
-# is compiled into resources.pak (//koan/shell, build_webui), and there are no
-# fonts, bundled extensions or agent tools beside the binary yet. When one
-# comes back, it goes into required below.
+# The Koan shell is compiled into resources.pak (//koan/shell, build_webui).
+# koan_ublock: uBlock Origin's release zip and licence, which Koan installs
+# into each profile (//koan/third_party/ublock:ublock_files).
 required=(chrome chrome_crashpad_handler icudtl.dat resources.pak
-          chrome_100_percent.pak chrome_200_percent.pak locales)
+          chrome_100_percent.pak chrome_200_percent.pak locales koan_ublock)
 optional=(v8_context_snapshot.bin snapshot_blob.bin libEGL.so libGLESv2.so
           libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1
           libqt5_shim.so libqt6_shim.so libqt6_shim.so.6 libffmpeg.so

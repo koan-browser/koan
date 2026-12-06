@@ -2,7 +2,7 @@
 # Copyright 2026 The Koan Authors
 # Use of this source code is governed by the MIT license that can be
 # found in the LICENSE file.
-"""Checks the uBlock Origin release Koan ships (issue #643).
+"""Checks the uBlock Origin release Koan ships (.agents/notes/features/ublock.md).
 
 src/third_party/ublock pins gorhill/uBlock's Chromium release (ublock.gni:
 version, file name, SHA-256); fetch_ublock.py downloads it before gn gen and
@@ -72,8 +72,10 @@ class PinTest(unittest.TestCase):
   def test_packaging_ships_it(self):
     package = (ROOT / 'scripts' / 'ci' / 'linux_package.sh').read_text()
     self.assertRegex(package, r'required=\([^)]*\bkoan_ublock\b')
-    chrome_gn = (ROOT / 'patches' / 'chrome' / 'BUILD.gn.patch').read_text()
-    self.assertIn('//koan/third_party/ublock:ublock_bundle_data', chrome_gn)
+    # macOS: the framework bundle collects it through the installer's deps.
+    ublock_gn = (ROOT / 'src' / 'browser' / 'ublock' / 'BUILD.gn').read_text()
+    self.assertIn('//koan/third_party/ublock:ublock_bundle_data', ublock_gn)
+    self.assertIn('//koan/third_party/ublock:ublock_files', ublock_gn)
 
 
 class FetchTest(unittest.TestCase):

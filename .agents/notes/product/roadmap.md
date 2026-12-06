@@ -18,7 +18,9 @@ feature gets designed again from what it is for, and the current build is only e
      ([finding](../findings/base-network-traffic-2026-12-06.md)); network time, AI Mode eligibility and the new tab
      page's Google bar off by feature override. Then: no ListAccounts (disable-gaia), Brave Search by default, no new
      tab page (`about:blank`), unneeded components cut; nothing goes to `www.google.com` on a fresh profile
-   - [ ] uBlock Origin bundled into each profile on the new base (MV2 runs; [ublock](../features/ublock.md))
+   - [x] uBlock Origin bundled into each profile on the new base, Linux verified, Mac unbuilt ([ublock](../features/ublock.md),
+     [decision](../decisions/2026-12-06-ublock-new-base.md), agent decision, owner to review; open: the extension
+     updater asks Google about Koan's uBO ID)
    - [x] Shell: URL bar placeholder names the search engine, a blank tab reads "New Tab" ([url-bar](../features/url-bar.md))
    - [x] Safe Browsing off; password and autofill saving off by default ([decision](../decisions/2026-12-05-safe-browsing-passwords-off.md))
    - [x] Widevine on the new base, Linux: `enable_widevine` in the dev and release args, CDM from the component

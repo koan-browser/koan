@@ -141,7 +141,7 @@ not part of Koan's code: the release's Chromium zip, as it is
 and checked against the SHA-256 pinned in `src/third_party/ublock/ublock.gni`),
 is shipped with its
 licence in `koan_ublock/` next to the browser (`/app/koan/koan_ublock` in the
-Flatpak, `Koan.app/Contents/Resources/koan_ublock` on macOS), and Koan
+Flatpak, the framework's `Resources/koan_ublock` on macOS), and Koan
 installs it into each profile as an ordinary extension. Nothing of it is
 linked or compiled into Koan. Its source is the zip itself and the release's
 tag, `1.77.4`, at https://github.com/gorhill/uBlock/tree/1.77.4. The zip also
