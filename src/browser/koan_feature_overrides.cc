@@ -24,6 +24,13 @@ void RegisterFeatureOverrides(variations::FeatureOverrides& overrides) {
   overrides.EnableFeature(features::kWebium);
   overrides.EnableFeature(surface_embed::features::kSurfaceEmbed);
   overrides.EnableFeature(extensions_features::kExtensionsMenuAccessControl);
+  // The URL bar's searchbox handler runs autocomplete itself instead of
+  // through an OmniboxEditModel, whose SetUserText ran a second, synchronous
+  // autocomplete (AutocompleteClassifier) on every key, so history matching
+  // ran twice. koan_searchbox_handler.cc gives that controller Koan's config.
+  // Checked against keyword mode, opening with modifiers and switch-to-tab:
+  // .agents/notes/features/url-bar.md
+  overrides.EnableFeature(omnibox::kWebUISearchboxWithoutModelController);
 
   // No requests to Google the user didn't cause. Measured on a fresh profile:
   // .agents/notes/findings/base-network-traffic-2026-12-06.md
