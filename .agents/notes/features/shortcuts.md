@@ -39,7 +39,8 @@ checks on this base: Ctrl+H/J open History/Downloads in a tab, Ctrl+Shift+N rend
 the page card's top ([window-chrome](window-chrome.md)).
 
 Zen keys with no Koan feature behind them, so not bound: Spaces (Alt+1-0, Ctrl+Alt+←/→), Close unpinned tabs
-(Ctrl+Shift+K), split view (Ctrl+Alt+G/V/H/U, Ctrl+Shift+*: the shell can't show a split yet), Glance (Ctrl+O, so
+(Ctrl+Shift+K), split view's grid and empty split (Ctrl+Alt+G, Ctrl+Shift+*; Ctrl+Alt+V/H/U are bound,
+[split-view](split-view.md)), Glance (Ctrl+O, so
 Chrome's Open File stays), Library (Alt+Shift+L), the compact sidebar pin (Ctrl+Alt+S), Little window (Alt+L), Copy
 URL as Markdown (Ctrl+Alt+Shift+C).
 

@@ -87,8 +87,12 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 - [ ] Remote Spaces: SSH tunnel and proxy per Space ([audit](../upstream/remote-spaces.md))
 - [ ] Pinned tabs and Essentials ([current](../features/pinned-essentials.md); new shell: [pinned-tabs](../features/pinned-tabs.md))
 - [ ] Folders ([current](../features/folders.md))
-- [ ] Glance ([current](../features/glance.md))
-- [ ] Split view ([current](../features/split-view.md))
+- [x] Glance: deferred, M159 has no link preview and Webium can't host a non-tab page without a new core API; owner
+  decides build or drop ([note](../features/glance.md),
+  [decision](../decisions/2026-12-06-split-view-upstream-glance-deferred.md))
+- [x] Split view: Chromium's split tabs drawn by the shell (two cards, divider, focus by click), Zen's keys, restore
+  for free ([note](../features/split-view.md),
+  [decision](../decisions/2026-12-06-split-view-upstream-glance-deferred.md))
 - [ ] Themes and look ([current](../features/themes-look.md))
 - [ ] Settings ([current](../features/settings.md))
 - [ ] Welcome and onboarding ([current](../features/welcome.md))

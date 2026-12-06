@@ -1,10 +1,15 @@
 # Glance
 
-> Status: built (gaps under Open questions) · Platforms: macOS, Linux · Updated: 2026-12-05
+> Status: deferred on the new base (not built on rethink/v1); the old build's Glance below · Platforms: macOS, Linux ·
+> Updated: 2026-12-06
 > Code: `src/browser/ui/views/koan_glance*`, `src/browser/ui/views/koan_pinned_glance.cc`, `src/common/koan_glance_trigger*`, `src/common/koan_renderer_settings.mojom`, `src/browser/koan_renderer_switches*`, `src/renderer/`, `patches/third_party/blink/renderer/core/loader/navigation_policy.cc.patch`
 > Related: [pinned-essentials](pinned-essentials.md), [split-view](split-view.md), [url-bar](url-bar.md), [shortcuts](shortcuts.md), [settings](settings.md), [upstream audit 3 §2](../upstream/split-glance-library-media.md), [Zen Glance behaviour](../research/zen/behaviour/glance.md), [phase 3 research](../research/phase3-glance-split.md)
-> **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
-> The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
+> **New base (2026-12-06): deferred, agent decision, owner to review
+> ([decision](../decisions/2026-12-06-split-view-upstream-glance-deferred.md)).** Chromium M159 has no link preview
+> to reuse; Glance on Webium needs a Blink patch, renderer plumbing and a new core API to host a page that isn't a
+> tab, more than its stage allowed. The owner decides whether it is worth building; if so, start from a shell card
+> over a background tab and Chromium's "Open link in split view", not from the old Blink patch. Everything below is
+> the old build: evidence, not the spec.
 
 Zen's Glance: a modifier+click on a link previews it in a floating card over the current page, without opening a
 tab. The card can be closed, expanded into a tab or split with the current tab. Chromium 158 has no link preview of
