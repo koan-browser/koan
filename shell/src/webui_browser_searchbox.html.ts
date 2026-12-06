@@ -14,7 +14,8 @@ export function getHtml(this: WebuiBrowserSearchboxElement) {
     @keyup="${this.onInputWrapperKeyup_}"
     @beforetoggle="${this.onInputWrapperBeforetoggle_}"
     @toggle="${this.onInputWrapperToggle_}">
-  <cr-searchbox-input id="input" exportparts="searchbox-input"
+  <cr-searchbox-input id="input"
+      exportparts="searchbox-input, icon: searchbox-icon"
       ?dropdown-is-visible="${this.dropdownIsVisible}"
       ?multi-line-enabled="${this.multiLineEnabled}"
       placeholder-text="${this.computePlaceholderText_()}"

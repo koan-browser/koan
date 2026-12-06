@@ -303,6 +303,12 @@ webui-browser-searchbox[dropdown-is-visible] {
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
 }
 
+/* The site-info button sits where the searchbox draws its own icon; hide
+ * that one while the button shows, or both paint on top of each other. */
+#addressBox:has(#locationIconButton:not([hidden])) #address::part(searchbox-icon) {
+  visibility: hidden;
+}
+
 #locationIconButton:hover {
   background-color: color-mix(in srgb, currentColor 10%, transparent);
 }
