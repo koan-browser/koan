@@ -40,6 +40,7 @@
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "ui/gfx/range/range.h"
 
 namespace koan {
 
@@ -508,11 +509,16 @@ bool HidesGroupFromExtensionsOf(content::BrowserContext* context,
     const std::optional<KoanWorkspaceController::SpaceInfo> space =
         spaces->GetSpace(group);
     known[group] = space ? space->profile : std::string();
-    // An agent's Space holds only the agent's tabs (IsAgentSpace()).
-    if (IsAgentSpace(group) &&
-        containers::HasAgentProcessesWithoutExtensions(
-            model->GetWebContentsAt(static_cast<int>(
-                groups->GetTabGroup(group)->ListTabs().start())))) {
+    // An agent's Space holds only the agent's tabs. Not IsAgentSpace(): an
+    // agent's Space is marked only once WriteSpace() is done, and that is
+    // when a new Space's held onCreated goes out (RouteGroupChange()).
+    const gfx::Range range = groups->GetTabGroup(group)->ListTabs();
+    bool agents_only = true;
+    for (size_t i = range.start(); i < range.end() && agents_only; ++i) {
+      agents_only = containers::HasAgentProcessesWithoutExtensions(
+          model->GetWebContentsAt(static_cast<int>(i)));
+    }
+    if (agents_only) {
       HiddenAgentSpaces().insert(group);
     }
   }

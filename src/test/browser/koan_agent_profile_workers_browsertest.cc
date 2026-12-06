@@ -509,7 +509,10 @@ IN_PROC_BROWSER_TEST_F(KoanAgentProfileWorkersBrowserTest,
   const std::optional<tab_groups::TabGroupId> agent_space = space_of(agent);
   ASSERT_TRUE(agent_space);
   ASSERT_TRUE(IsAgentSpace(*agent_space));
-  spaces->SwitchTo(*office);
+  // Studio right after the agent's Space, as the user would make it (a new
+  // Space goes after the shown one).
+  spaces->SwitchTo(*agent_space);
+  ASSERT_EQ(agent_space, spaces->GetActiveSpace());
   const size_t count = spaces->GetSpaces().size();
   spaces->CreateSpace(u"Studio", u"", {}, std::string(), dir_);
   ASSERT_TRUE(WaitForSpaceCount(browser(), count + 1));
@@ -521,9 +524,6 @@ IN_PROC_BROWSER_TEST_F(KoanAgentProfileWorkersBrowserTest,
   ASSERT_TRUE(u2);
   ASSERT_EQ(work(), Profile::FromBrowserContext(u2->GetBrowserContext()));
   ASSERT_EQ(studio, space_of(u2));
-  if (index_of(agent) > index_of(u2)) {
-    model->MoveGroupTo(*agent_space, index_of(u2));
-  }
   ASSERT_LT(index_of(u1), index_of(agent));
   ASSERT_LT(index_of(agent), index_of(u2));
 
