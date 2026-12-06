@@ -96,6 +96,11 @@ class AgentControlService {
   void OpenPrompt(uint64_t id);
   void DismissPrompt(uint64_t id);
 
+  // Tests: what the gateway reports, without a gateway: `client` connected,
+  // and a message from it (its answers go nowhere).
+  void ConnectClientForTesting(ConnectedClient client);
+  void SendMessageForTesting(uint64_t connection_id, AgentMessage message);
+
  private:
   class GatewayHost;
   friend class GatewayHost;

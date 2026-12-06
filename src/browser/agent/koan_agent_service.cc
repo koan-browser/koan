@@ -436,6 +436,15 @@ void AgentControlService::OnClientConnected(ConnectedClient client) {
   NotifyObservers();
 }
 
+void AgentControlService::ConnectClientForTesting(ConnectedClient client) {
+  OnClientConnected(std::move(client));
+}
+
+void AgentControlService::SendMessageForTesting(uint64_t connection_id,
+                                                AgentMessage message) {
+  OnClientMessage(connection_id, std::move(message));
+}
+
 void AgentControlService::OnClientMessage(uint64_t connection_id,
                                           AgentMessage message) {
   if (forwarder_) {

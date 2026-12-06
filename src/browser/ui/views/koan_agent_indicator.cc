@@ -210,17 +210,34 @@ class KoanAgentDot : public views::View {
 BEGIN_METADATA(KoanAgentDot)
 END_METADATA
 
-// The pill on a controlled tab.
+// The pill on a controlled tab: the contents view of its widget for as long
+// as the widget lives. A new pill (another tab, other buttons) replaces this
+// view's children, never the widget's contents view: off the Mac, the
+// widget's root view makes the view that announces the pill's text (its
+// AnnounceTextView, a child of the root view) on the first AnnounceText(),
+// and Widget::SetContentsView() deletes every child of the root view while
+// the root view still points to that one, so the next announcement used freed
+// memory (#693).
 class KoanAgentIndicatorView : public views::View {
   METADATA_HEADER(KoanAgentIndicatorView, views::View)
 
  public:
-  explicit KoanAgentIndicatorView(const PillContent& content) {
+  KoanAgentIndicatorView() {
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal,
         gfx::Insets::VH(0, kToastPadding), kToastGap));
     layout->set_cross_axis_alignment(
         views::BoxLayout::CrossAxisAlignment::kCenter);
+    SetBackground(views::CreateRoundedRectBackground(
+        kColorKoanToastBackgroundTop, ToastCornerRadius()));
+    GetViewAccessibility().SetRole(ax::mojom::Role::kStatus);
+  }
+
+  // Shows `content`: its text and its buttons, in place of what was shown.
+  // Never from inside one of this view's buttons' callbacks (they post).
+  void SetContent(const PillContent& content) {
+    label_ = nullptr;
+    RemoveAllChildViews();
     label_ = AddChildView(std::make_unique<views::Label>(content.text));
     label_->SetEnabledColor(kColorKoanToastForeground);
     // The buttons act on the tab or the prompt they were shown for.
@@ -257,9 +274,6 @@ class KoanAgentIndicatorView : public views::View {
                                     target_id));
     }
     AddButton(u"Stop", u"Stop all agents", base::BindRepeating(&StopAllLater));
-    SetBackground(views::CreateRoundedRectBackground(
-        kColorKoanToastBackgroundTop, ToastCornerRadius()));
-    GetViewAccessibility().SetRole(ax::mojom::Role::kStatus);
   }
 
   // The countdown's next second: the same pill, its text only.
@@ -632,39 +646,42 @@ void KoanAgentIndicator::ShowEventToasts(const koan::agent::EventState& state) {
 }
 
 void KoanAgentIndicator::ShowPill(const PillContent& content) {
-  if (pill_) {
-    // From one second of the countdown to the next only the text changes:
-    // the pill stays (a click on Keep paused is not lost to a new view), and
-    // a screen reader hears the countdown once.
-    if (content_.pill && content.countdown_seconds &&
-        content_.pill->countdown_seconds) {
-      PillContent same = content;
-      same.text = content_.pill->text;
-      same.countdown_seconds = content_.pill->countdown_seconds;
-      if (same == *content_.pill) {
-        static_cast<KoanAgentIndicatorView*>(pill_->GetContentsView())
-            ->SetText(content.text);
-        PlaceInCorner(pill_.get());
-        return;
-      }
+  const bool create = !pill_;
+  if (create) {
+    pill_ = MakeChildWidget(browser_view_, "KoanAgentIndicator",
+                            /*accept_events=*/true);
+    if (!pill_) {
+      return;
     }
-    if (!content_.pill || content != *content_.pill) {
-      pill_->SetContentsView(std::make_unique<KoanAgentIndicatorView>(content));
-      pill_->GetContentsView()->GetViewAccessibility().AnnounceText(
-          content.text);
+    // The pill's one contents view (see KoanAgentIndicatorView).
+    pill_->SetContentsView(std::make_unique<KoanAgentIndicatorView>());
+  }
+  auto* view = static_cast<KoanAgentIndicatorView*>(pill_->GetContentsView());
+  // From one second of the countdown to the next only the text changes: the
+  // buttons stay (a click on Keep paused is not lost to a new one), and a
+  // screen reader hears the countdown once.
+  if (!create && content_.pill && content.countdown_seconds &&
+      content_.pill->countdown_seconds) {
+    PillContent same = content;
+    same.text = content_.pill->text;
+    same.countdown_seconds = content_.pill->countdown_seconds;
+    if (same == *content_.pill) {
+      view->SetText(content.text);
+      PlaceInCorner(pill_.get());
+      return;
     }
-    PlaceInCorner(pill_.get());
-    return;
   }
-  pill_ = MakeChildWidget(browser_view_, "KoanAgentIndicator",
-                          /*accept_events=*/true);
-  if (!pill_) {
-    return;
+  const bool changed = create || !content_.pill || content != *content_.pill;
+  if (changed) {
+    view->SetContent(content);
   }
-  pill_->SetContentsView(std::make_unique<KoanAgentIndicatorView>(content));
   PlaceInCorner(pill_.get());
-  pill_->Show();
-  pill_->GetContentsView()->GetViewAccessibility().AnnounceText(content.text);
+  if (create) {
+    pill_->Show();
+  }
+  if (changed) {
+    view->GetViewAccessibility().AnnounceText(content.text);
+  }
 }
 
 void KoanAgentIndicator::HidePill() {
