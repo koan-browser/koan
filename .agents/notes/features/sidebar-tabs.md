@@ -15,6 +15,11 @@ unloading, closing unused tabs, and the per-window hub (`KoanBrowserViewControll
 
 ## New shell (rethink/v1, 2026-12-06)
 
+- **Selection is pending, not awaited** (2026-12-06): a click lights the row in its own frame; the core's event
+  confirms it, events of the old tab from before the switch are ignored, and after 1 s without a confirm the strip
+  goes back to the core's tab (`activateTab()` / `setActiveTab_()` in `shell/src/tab_strip/tab_strip.ts`;
+  [feel pass](../findings/shell-feel-pass-2026-12-06.md)).
+
 The tab right-click menu is upstream's `TabMenuModel`, shown by `TabContextMenuAdapterImpl`. With upstream's tab
 strip mode kept vertical ([compact-mode](compact-mode.md)), it says "New tab below" / "Close tabs below";
 `koan::AdjustTabMenu()` (`src/browser/koan_menus.cc`) removes its "Show tabs horizontally" switch, and

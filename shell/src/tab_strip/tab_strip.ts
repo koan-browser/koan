@@ -175,6 +175,13 @@ export class TabStripElement extends CrLitElement implements
   // Rows animating out after their tab closed, and when they go.
   private leaving_ = new Map<string, {row: Row, index: number}>();
   private leavingTimer_ = 0;
+  // A tab the user selected that the core hasn't confirmed yet: its row is
+  // active from the click's own frame (shell/AGENTS.md, "Input never waits on
+  // a round trip"). `pendingFrom_` is the tab active before it, whose stale
+  // events are ignored until the core confirms.
+  private pendingActive_ = '';
+  private pendingFrom_ = '';
+  private pendingTimer_ = 0;
   private left_ = new Set<string>();
   // Each row's box before an update, for the FLIP animation.
   private firstRects_ = new Map<string, DOMRect>();
@@ -553,9 +560,22 @@ export class TabStripElement extends CrLitElement implements
   }
 
   protected activateTab(tabId: NodeId) {
-    // Only request the activation. The active state is applied when the
-    // browser reports the change through OnDataChanged (see updateTab()), so
-    // the UI never disagrees with the TabStripModel.
+    // The row turns active now, as pending; the core's event confirms it
+    // (setActiveTab_()). If the core never does, the strip goes back to the
+    // tab it last reported, so the UI can't stay out of step with the
+    // TabStripModel.
+    if (tabId !== this.activeTab_) {
+      if (!this.pendingActive_) {
+        this.pendingFrom_ = this.activeTab_;
+      }
+      this.pendingActive_ = tabId;
+      this.activeTab_ = tabId;
+      clearTimeout(this.pendingTimer_);
+      this.pendingTimer_ = setTimeout(() => {
+        this.pendingActive_ = '';
+        this.activeTab_ = this.pendingFrom_;
+      }, 1000);
+    }
     this.tabStripService_.activateTab(tabId);
   }
 
@@ -701,7 +721,17 @@ export class TabStripElement extends CrLitElement implements
         `webui-browser-tab#${this.tabIdToDomId(id)}`);
   }
 
+  // The active tab the core reports.
   private setActiveTab_(id: string) {
+    if (this.pendingActive_) {
+      // The old tab's events from before the switch don't undo it.
+      if (id === this.pendingFrom_) {
+        return;
+      }
+      this.pendingActive_ = '';
+      clearTimeout(this.pendingTimer_);
+    }
+    this.pendingFrom_ = id;
     this.activeTab_ = id;
   }
 
