@@ -140,6 +140,15 @@ menu); real-pointer drags (driven through the drop-target calls, as before); lig
 `currentColor` and `--color-toolbar`); 5000 tabs; two profiles at once (by construction: per-profile list). No
 automated tests yet.
 
+**Reopened windows.** A closed window reopened with Ctrl+Shift+T brought back pins removed after it closed. Fixed 2026-12-06: a window
+created while `TabRestoreService::IsRestoring()` is marked as reopened, and its pinned tabs are not adopted into
+the list; reconcile then treats a removed pin's tab as a stale copy (closed if unloaded or at its pinned page,
+else unpinned into a normal tab) and adds the pins the list has now. A single closed pinned tab reopened into an
+existing window is still re-pinned. Edge: a single pinned tab reopened when its window is gone (Chrome makes a new
+window for it) counts as a window reopen and comes back unpinned or not at all. Verified (Linux, CDP): pin two
+tabs, open a second window, close the first, unpin one in the second, Ctrl+Shift+T: the reopened window has only
+the remaining pin; the removed pin's tab was unloaded and closed quietly.
+
 ## Decisions
 
 - 2026-12-06: Chrome's pinned tabs plus a pinned URL, close sends home ([model](../decisions/2026-12-06-pinned-tabs-model.md)), accepted with changes.
@@ -152,5 +161,4 @@ automated tests yet.
 
 - Surface Embed after discard: fix in C++ (reconnect to the new main frame) so every discard works, then drop
   `reattachTab`.
-- A closed window reopened with Ctrl+Shift+T brings back pins removed after it closed (accepted edge, decision note).
 - Localize the menu and URL bar strings with the rest of Koan's strings.

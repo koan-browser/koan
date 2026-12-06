@@ -65,8 +65,10 @@ leaves windows apart for good.
 - **Several profiles**: one list each; a window follows only its own profile's.
 - **Popups, app and devtools windows**: not part of it (normal windows only).
 
-Known edge, accepted: reopening a closed *window* (Ctrl+Shift+T) whose pins were removed after it closed brings
-those pins back, because a pinned tab arriving outside session restore is read as the user pinning it.
+Known edge, accepted then fixed (2026-12-06): reopening a closed *window* (Ctrl+Shift+T) whose pins were removed
+after it closed brought those pins back, because a pinned tab arriving outside session restore was read as the user
+pinning it. A reopened window's pinned tabs are now reconciled to the list instead
+([pinned-tabs](../features/pinned-tabs.md), "Reopened windows").
 
 ## Tiles
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +32,7 @@
 #include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
+#include "chrome/browser/sessions/tab_restore_service_factory.h"
 #include "chrome/browser/ui/browser_tabrestore.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -48,6 +50,7 @@
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/sessions/core/serialized_navigation_entry.h"
 #include "components/sessions/core/session_constants.h"
+#include "components/sessions/core/tab_restore_service.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_details.h"
@@ -507,8 +510,18 @@ class PinnedTabsController : public BrowserCollectionObserver,
     if (!IsNormalWindow(browser) || !model) {
       return;
     }
+    // A window reopened from Recently closed (Ctrl+Shift+T): its pinned
+    // tabs are what was pinned when it closed, so the list, not they, says
+    // what is pinned now.
+    if (IsTabRestoreRunning(browser->GetProfile())) {
+      reopened_windows_.insert(browser);
+    }
     model->AddObserver(this);
     Schedule();
+  }
+
+  void OnBrowserClosed(BrowserWindowInterface* browser) override {
+    reopened_windows_.erase(browser);
   }
 
   // TabStripModelObserver:
@@ -523,10 +536,13 @@ class PinnedTabsController : public BrowserCollectionObserver,
       case TabStripModelChange::kInserted:
         for (const auto& inserted : change.GetInsert()->contents) {
           if (inserted.tab->IsPinned()) {
-            // Session restore's tabs are reconciled once it is done; any
-            // other pinned tab arriving with no entry (reopen closed tab, an
-            // extension) is pinned by the user.
-            if (!SessionRestore::IsRestoring(model->profile())) {
+            // Session restore's tabs are reconciled once it is done, and so
+            // are those of a window reopened from Recently closed (a pin
+            // removed since it closed stays removed); any other pinned tab
+            // arriving with no entry (a reopened closed tab, an extension)
+            // is pinned by the user.
+            if (!SessionRestore::IsRestoring(model->profile()) &&
+                !IsReopenedWindow(model)) {
               Adopt(model, inserted.tab);
             }
             Schedule();
@@ -609,6 +625,21 @@ class PinnedTabsController : public BrowserCollectionObserver,
   PinnedTabsController() = default;
   ~PinnedTabsController() override = default;
 
+  static bool IsTabRestoreRunning(Profile* profile) {
+    sessions::TabRestoreService* service =
+        TabRestoreServiceFactory::GetForProfileIfExisting(profile);
+    return service && service->IsRestoring();
+  }
+
+  // `model` is a window being reopened from Recently closed right now.
+  bool IsReopenedWindow(TabStripModel* model) {
+    return std::ranges::any_of(
+        reopened_windows_, [&](BrowserWindowInterface* browser) {
+          return browser->GetTabStripModel() == model &&
+                 IsTabRestoreRunning(browser->GetProfile());
+        });
+  }
+
   // A pinned `tab` with no entry in its profile's list gets one, at its
   // place: it takes its current page as its pinned URL.
   void Adopt(TabStripModel* model, tabs::TabInterface* tab) {
@@ -634,6 +665,11 @@ class PinnedTabsController : public BrowserCollectionObserver,
 
   void ReconcileAll() {
     scheduled_ = false;
+    // A reopen is done once its task is: a later one into the same window
+    // (a single closed tab) is the user's.
+    std::erase_if(reopened_windows_, [](BrowserWindowInterface* browser) {
+      return !IsTabRestoreRunning(browser->GetProfile());
+    });
     bool restoring = false;
     GlobalBrowserCollection::GetInstance()->ForEach(
         [&](BrowserWindowInterface* browser) {
@@ -789,6 +825,8 @@ class PinnedTabsController : public BrowserCollectionObserver,
   base::ScopedObservation<GlobalBrowserCollection, BrowserCollectionObserver>
       browsers_{this};
   base::CallbackListSubscription restored_subscription_;
+  // Windows created while Recently closed was reopening something.
+  std::set<raw_ptr<BrowserWindowInterface>> reopened_windows_;
   bool applying_ = false;
   bool scheduled_ = false;
   base::RepeatingClosureList changed_callbacks_;
