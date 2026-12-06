@@ -323,11 +323,9 @@ sandbox patches, on Flathub's big builders):
   com.google.Chrome); `chrome-sandbox` is a stub that fails if called.
 - finish-args are com.google.Chrome's without its dconf module (GNOME proxy
   settings).
-- The profile is `~/.var/app/dev.koan.Koan/config/koan` in the old build
-  (its branding renamed Chromium's folder) and
-  `~/.var/app/dev.koan.Koan/config/chromium` on the new base (no rename
-  patch). cobalt.ini's ConfigDir must say the same, or Widevine can't load
-  ("New base alpha").
+- The profile is `~/.var/app/dev.koan.Koan/config/koan` in the old build and
+  the new base (`chrome_paths_linux.cc` patch). cobalt.ini's ConfigDir must
+  say the same, or Widevine can't load ("New base alpha").
 - **Widevine (#494):** `build/koan-release.gn` sets `enable_widevine`
   (upstream: Chrome-branded only), so `enable_widevine_cdm_component`
   follows; `bundle_widevine_cdm` stays false (Google's binary) and host

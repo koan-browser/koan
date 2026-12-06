@@ -74,15 +74,15 @@ class LinuxArgsTest(unittest.TestCase):
 
   def test_flatpak_exposes_the_profiles_widevine_folder(self):
     # cobalt exposes $XDG_CONFIG_HOME/<ConfigDir>/<WidevinePath> to zypak's
-    # sandbox; Chromium downloads into <user data dir>/WidevineCdm, and the
-    # new base's Linux user data dir is Chromium's,
-    # ~/.var/app/dev.koan.Koan/config/chromium (no chrome_paths_linux.cc
-    # patch). A wrong name: "CDM ... could not be loaded ... Operation not
-    # permitted" in the Flatpak.
+    # sandbox; Chromium downloads into <user data dir>/WidevineCdm, and
+    # Koan's Linux user data dir is ~/.var/app/dev.koan.Koan/config/koan
+    # (chrome_paths_linux.cc patch). A wrong name: "CDM ... could not be
+    # loaded ... Operation not permitted" in the Flatpak.
     ini = (ROOT / 'flatpak/cobalt.ini').read_text().splitlines()
-    self.assertIn('ConfigDir=chromium', ini)
-    self.assertFalse((ROOT / 'patches/chrome/common/chrome_paths_linux.cc'
-                      '.patch').exists())
+    self.assertIn('ConfigDir=koan', ini)
+    patch = (ROOT / 'patches/chrome/common/chrome_paths_linux.cc'
+             '.patch').read_text()
+    self.assertIn('+  std::string data_dir_basename = "koan";', patch)
     self.assertIn('ExposeWidevine=true', ini)
     self.assertFalse(
         [l for l in ini if l.startswith('WidevinePath=')

@@ -15,16 +15,13 @@
   pre-release is skipped by `releases/latest` (the old updater's manifest URL) and touches no repository. It also
   needs a Mac leg that the new base doesn't have yet. Moving existing users onto the new base is the owner's call.
 - **Same app id `dev.koan.Koan`.** Installing the alpha bundle replaces an installed old-build Koan. Its profile
-  doesn't carry over: the new base has no `chrome_paths_linux.cc` patch, so its profile folder is Chromium's
-  (`~/.var/app/dev.koan.Koan/config/chromium`), and the old build's `config/koan` is left alone; reinstalling an
-  old bundle gets it back. `flatpak/cobalt.ini`'s `ConfigDir` follows (`chromium`), which is what lets the sandbox
-  load the Widevine CDM. A separate id (`dev.koan.Koan.Alpha`) would also keep both installed side by side, at the
+  folder is `config/koan`, the old build's, so an old-build profile carries over (M158 to M159, an upgrade);
+  `flatpak/cobalt.ini`'s `ConfigDir` says the same (`koan`), which is what lets the sandbox load the Widevine CDM. A separate id (`dev.koan.Koan.Alpha`) would also keep both installed side by side, at the
   cost of a second desktop entry and app id; not taken.
-- **Open for the owner: the profile folder name.** Natively, outside the Flatpak, the new base's default profile is
-  `~/.config/chromium`, the same as a real Chromium's (the Mac's likewise `Chromium` in Application Support). Fine
-  for the Flatpak and for runs with `--user-data-dir`, wrong for anything installed natively. Renaming it is a
-  one-line patch per platform (the old build's `chrome_paths_linux.cc` / `chrome_paths_mac.mm`), and then
-  `ConfigDir` changes back; doing it before alpha users have profiles avoids moving them later.
+- **Profile folder `koan` / `Koan`** (agent decision while the owner was away, owner to review): the new base first
+  kept Chromium's `~/.config/chromium` (Mac `Chromium`), shared with a real Chromium. One-line patches in
+  `chrome_paths_linux.cc` and `chrome_paths_mac.mm` now give Koan's own folder, the old build's name, done before
+  alpha users have profiles so none need moving; old-build profiles carry over.
 - **Flatpak sandbox holes cut to what the new base uses:** the other browsers' folders for Koan's old importer and the
   Flatpak icon folders are gone; Firefox's three folders that Chromium's own Linux import reads stay, read-only.
 - **No `--user-data-dir` Widevine fix in the Flatpak yet.** cobalt exposes the default profile's `WidevineCdm` to the
