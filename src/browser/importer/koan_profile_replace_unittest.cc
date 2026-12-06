@@ -224,4 +224,106 @@ TEST(KoanProfileReplaceTest, RestoreFailureLeavesTheProfileAsItWas) {
   EXPECT_FALSE(WriteProfileRestoreManifest(user_data, "Default"));
 }
 
+// With Koan's real profiles (#758): each Koan profile's folder is swapped
+// in the same go as the host's; one whose folder is gone just gets the
+// staged one. Done, every replaced folder goes.
+TEST(KoanProfileReplaceTest, ReplacesEveryKoanProfile) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath user_data = temp.GetPath();
+  Write(user_data.AppendASCII("Default/Bookmarks"), "koan's");
+  Write(user_data.AppendASCII("Profile 1/Bookmarks"), "work's");
+  const std::vector<std::string> others = {"Profile 1", "Profile 2"};
+  for (const char* profile : {"Default", "Profile 1", "Profile 2"}) {
+    Write(StagedProfileDir(user_data, profile).AppendASCII("Fresh"), profile);
+  }
+  // A staged folder missing: no manifest.
+  EXPECT_FALSE(WriteProfileReplaceManifest(
+      user_data, "Default",
+      std::vector<std::string>{"Profile 1", "Profile 3"}));
+  EXPECT_FALSE(WriteProfileReplaceManifest(
+      user_data, "Default", std::vector<std::string>{"../Profile 1"}));
+  ASSERT_TRUE(WriteProfileReplaceManifest(user_data, "Default", others));
+  EXPECT_EQ(ApplyReplaceResult::kApplied,
+            ApplyStagedProfileReplace(user_data, Noon()));
+  for (const char* profile : {"Default", "Profile 1", "Profile 2"}) {
+    EXPECT_EQ(profile,
+              Read(user_data.AppendASCII(profile).AppendASCII("Fresh")));
+    EXPECT_FALSE(base::PathExists(StagedProfileDir(user_data, profile)));
+  }
+  const base::FilePath default_replaced =
+      user_data.AppendASCII("Default.replaced-20261201-120000");
+  const base::FilePath work_replaced =
+      user_data.AppendASCII("Profile 1.replaced-20261201-120000");
+  EXPECT_EQ("koan's", Read(default_replaced.AppendASCII("Bookmarks")));
+  EXPECT_EQ("work's", Read(work_replaced.AppendASCII("Bookmarks")));
+  EXPECT_FALSE(base::PathExists(
+      user_data.AppendASCII("Profile 2.replaced-20261201-120000")));
+
+  EXPECT_TRUE(TakeReplacedProfilesToDelete(user_data).empty());
+  MarkProfileReplaceDone(user_data);
+  EXPECT_EQ((std::vector<base::FilePath>{default_replaced, work_replaced}),
+            TakeReplacedProfilesToDelete(user_data));
+}
+
+// All or nothing across the profiles: a Koan profile's staged folder gone
+// before the start leaves every profile as it was and removes the staging.
+TEST(KoanProfileReplaceTest, KoanProfileFailureLeavesAllAsTheyWere) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath user_data = temp.GetPath();
+  Write(user_data.AppendASCII("Default/Bookmarks"), "koan's");
+  Write(user_data.AppendASCII("Profile 1/Bookmarks"), "work's");
+  const std::vector<std::string> others = {"Profile 1"};
+  for (const char* profile : {"Default", "Profile 1"}) {
+    Write(StagedProfileDir(user_data, profile).AppendASCII("Fresh"), profile);
+  }
+  ASSERT_TRUE(WriteProfileReplaceManifest(user_data, "Default", others));
+  ASSERT_TRUE(
+      base::DeletePathRecursively(StagedProfileDir(user_data, "Profile 1")));
+  EXPECT_EQ(ApplyReplaceResult::kFailed,
+            ApplyStagedProfileReplace(user_data, Noon()));
+  EXPECT_EQ("koan's", Read(user_data.AppendASCII("Default/Bookmarks")));
+  EXPECT_EQ("work's", Read(user_data.AppendASCII("Profile 1/Bookmarks")));
+  EXPECT_FALSE(base::PathExists(StagedProfileDir(user_data, "Default")));
+  EXPECT_TRUE(TakeProfileReplaceFailure(user_data));
+  EXPECT_TRUE(TakeReplacedProfilesToDelete(user_data).empty());
+}
+
+// "Restore my previous Koan data" with real profiles: the host's and each
+// Koan profile's replaced folder come back together; the fresh ones go at
+// the next start.
+TEST(KoanProfileReplaceTest, RestoresEveryKoanProfile) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath user_data = temp.GetPath();
+  Write(user_data.AppendASCII("Default/Bookmarks"), "koan's");
+  Write(user_data.AppendASCII("Profile 1/Bookmarks"), "work's");
+  const std::vector<std::string> others = {"Profile 1"};
+  for (const char* profile : {"Default", "Profile 1"}) {
+    Write(StagedProfileDir(user_data, profile).AppendASCII("Fresh"), profile);
+  }
+  ASSERT_TRUE(WriteProfileReplaceManifest(user_data, "Default", others));
+  ASSERT_EQ(ApplyReplaceResult::kApplied,
+            ApplyStagedProfileReplace(user_data, Noon()));
+
+  ASSERT_TRUE(WriteProfileRestoreManifest(user_data, "Default", others));
+  base::Time later;
+  ASSERT_TRUE(base::Time::FromUTCString("1 Dec 2026 12:05:00", &later));
+  EXPECT_EQ(ApplyReplaceResult::kApplied,
+            ApplyStagedProfileReplace(user_data, later));
+  EXPECT_EQ("koan's", Read(user_data.AppendASCII("Default/Bookmarks")));
+  EXPECT_EQ("work's", Read(user_data.AppendASCII("Profile 1/Bookmarks")));
+  EXPECT_FALSE(base::PathExists(
+      user_data.AppendASCII("Profile 1.replaced-20261201-120000")));
+  const base::FilePath default_fresh =
+      user_data.AppendASCII("Default.replaced-20261201-120500");
+  const base::FilePath work_fresh =
+      user_data.AppendASCII("Profile 1.replaced-20261201-120500");
+  EXPECT_EQ("Profile 1", Read(work_fresh.AppendASCII("Fresh")));
+  EXPECT_EQ((std::vector<base::FilePath>{default_fresh, work_fresh}),
+            TakeReplacedProfilesToDelete(user_data));
+  EXPECT_FALSE(WriteProfileRestoreManifest(user_data, "Default", others));
+}
+
 }  // namespace koan::importer

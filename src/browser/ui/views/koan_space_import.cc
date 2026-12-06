@@ -14,6 +14,7 @@
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/raw_ref.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
@@ -41,6 +42,7 @@
 #include "koan/browser/ui/views/koan_folder_controller.h"
 #include "koan/browser/ui/views/koan_folders.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
+#include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_routes.h"
 #include "koan/browser/ui/views/koan_space_theme.h"
 #include "koan/browser/ui/views/koan_spaces.h"
@@ -121,7 +123,9 @@ void Flatten(const std::vector<ImportedItem>& items,
 
 class SpaceImport {
  public:
-  explicit SpaceImport(const Window& window) : window_(window) {}
+  // `real_profiles`: ImportSpaces()'s, null with containers.
+  SpaceImport(const Window& window, const RealProfileDirs* real_profiles)
+      : window_(window), real_profiles_(real_profiles) {}
 
   size_t Run(const ImportedSpaces& plan) {
     // The Essentials first, each in its profile, while Zen's 12 fit in
@@ -140,7 +144,9 @@ class SpaceImport {
     for (const ImportedItem& tab : essentials) {
       const std::string container =
           ContainerFor(tab.profile).value_or(std::string());
-      const std::string grid = separate ? container : std::string();
+      // (Real profiles' grids are #780's: one count here.)
+      const std::string grid =
+          separate && !real_profiles_ ? container : std::string();
       int& used = in_grid
                       .try_emplace(
                           grid, window_->pinned->EssentialsCountIn(
@@ -179,8 +185,7 @@ class SpaceImport {
     if (const std::optional<tab_groups::TabGroupId> active =
             window_->spaces->GetActiveSpace();
         active && !leftovers.empty()) {
-      AddItems(leftovers, *active, window_->spaces->GetSpaceContainer(*active),
-               0, std::string(), 0);
+      AddItems(leftovers, *active, OwnTargetOf(*active), 0, std::string(), 0);
     }
     AddRoutes(plan, names);
     return count;
@@ -202,7 +207,7 @@ class SpaceImport {
       if (!space.name.empty() && spaces->IsLaunchSpace(*active)) {
         spaces->RenameSpace(*active, space.name);
       }
-      const std::string own = spaces->GetSpaceContainer(*active);
+      const std::string own = OwnTargetOf(*active);
       AddItems(space.items, *active, own, 0, std::string(), 0);
       AddOpenTabs(space.tabs, *active, own);
       SelectTab(*active);
@@ -211,9 +216,10 @@ class SpaceImport {
     // The new Space, if one is made, is in the target's Koan profile too.
     containers_.insert_or_assign(*space.profile, container);
     for (const KoanWorkspaceController::SpaceInfo& info : spaces->GetSpaces()) {
-      if (info.name == space.name && info.container == container) {
-        AddItems(space.items, info.id, info.container, 0, std::string(), 0);
-        AddOpenTabs(space.tabs, info.id, info.container);
+      const std::string& own = real_profiles_ ? info.profile : info.container;
+      if (info.name == space.name && own == container) {
+        AddItems(space.items, info.id, own, 0, std::string(), 0);
+        AddOpenTabs(space.tabs, info.id, own);
         SelectTab(info.id);
         return;
       }
@@ -239,10 +245,18 @@ class SpaceImport {
     return window_->folders && !window_->folders->GetFolders(space).empty();
   }
 
+  // The profile `space`'s tabs are in: its container, or with real
+  // profiles its profile's folder.
+  std::string OwnTargetOf(const tab_groups::TabGroupId& space) const {
+    return real_profiles_ ? window_->spaces->GetSpaceProfile(space)
+                          : window_->spaces->GetSpaceContainer(space);
+  }
+
   // The container (Serialize()d, empty for none) of the imported profile
   // `name` (ImportedSpace::profile): the user's container of that name,
   // made the first time (as Zen's containerIdForArcProfile()); nullopt for
-  // a source that names none.
+  // a source that names none. With real profiles, its Koan profile's
+  // folder (`real_profiles_`; empty for Default).
   std::optional<std::string> ContainerFor(
       const std::optional<std::u16string>& name) {
     if (!name) {
@@ -253,6 +267,11 @@ class SpaceImport {
     }
     if (const auto it = containers_.find(*name); it != containers_.end()) {
       return it->second;
+    }
+    if (real_profiles_) {
+      const auto it = real_profiles_->find(
+          std::u16string(base::TrimWhitespace(*name, base::TRIM_ALL)));
+      return it == real_profiles_->end() ? std::string() : it->second;
     }
     std::optional<containers::ContainerId> id = containers::FindUserContainer(
         window_->prefs->GetList(prefs::kUserContainers), *name);
@@ -278,29 +297,35 @@ class SpaceImport {
     KoanWorkspaceController::SpaceData data{
         .name = space.name,
         .icon = space.icon,
-        .theme = {.stored = StoredTheme(space.theme)},
-        .container = imported.value_or(std::string())};
+        .theme = {.stored = StoredTheme(space.theme)}};
+    // The Space's own: its container, or with real profiles its profile.
+    std::string& target = real_profiles_ ? data.profile : data.container;
+    target = imported.value_or(std::string());
     KoanWorkspaceController* spaces = window_->spaces;
     if (const std::optional<tab_groups::TabGroupId> active =
             spaces->GetActiveSpace();
         may_take_active && active && !HasPins(*active)) {
-      const std::string own = spaces->GetSpaceContainer(*active);
+      const std::string own = OwnTargetOf(*active);
       // It takes the imported Space's profile; without one (Zen), it keeps
       // its own. Its empty tab follows (MatchEmptyTabsToSpaceContainers()).
       if (!imported) {
-        data.container = own;
+        target = own;
       }
       // A profile the user gave the Space stays: the imported Space of
       // another profile is made new (Zen never takes the active Space for
       // a container Space).
-      if (own.empty() || own == data.container) {
-        container = data.container;
+      if (own.empty() || own == target) {
+        container = target;
         spaces->WriteSpace(*active, data);
+        if (real_profiles_ && own != target) {
+          // Its empty tab reopens in the profile (#756).
+          spaces->SetSpaceProfile(*active, target);
+        }
         spaces->ApplySpaceColor();
         return active;
       }
     }
-    container = data.container;
+    container = target;
     // At the end of the Spaces, with an empty tab, as Zen's new Space.
     tabs::TabInterface* tab =
         EnsureEmptyTab(window_->browser, std::nullopt, model()->count(),
@@ -309,6 +334,14 @@ class SpaceImport {
       return std::nullopt;
     }
     return spaces->CreateBackgroundSpace(model()->GetIndexOfTab(tab), data);
+  }
+
+  // The session data key a restored tab finds its profile under: its
+  // container's (containers::SiteInstanceForRestoredTab()), or its real
+  // profile's (ProfileOfRestoredTab()).
+  const char* ProfileSessionKey() const {
+    return real_profiles_ ? kTabProfileSessionKey
+                          : containers::kContainerSessionKey;
   }
 
   // Adds `items` to `space` (its tabs in `container`), in folder `folder`
@@ -360,7 +393,7 @@ class SpaceImport {
       const TabGroup* group = model()->group_model()->GetTabGroup(space);
       std::map<std::string, std::string> data;
       if (!container.empty()) {
-        data[containers::kContainerSessionKey] = container;
+        data[ProfileSessionKey()] = container;
       }
       Remember(item, space,
                AddRestoredTab(item,
@@ -407,7 +440,7 @@ class SpaceImport {
                              const std::string& container,
                              std::map<std::string, std::string> data) {
     if (!container.empty()) {
-      data[containers::kContainerSessionKey] = container;
+      data[ProfileSessionKey()] = container;
     }
     KoanTabState state;
     state.pinned_url = item.url;
@@ -487,6 +520,7 @@ class SpaceImport {
   }
 
   const raw_ref<const Window> window_;
+  const raw_ptr<const RealProfileDirs> real_profiles_;
   // The tabs added to each Space so far, after which the next one goes.
   std::map<tab_groups::TabGroupId, int> added_;
   // The tab each Space shows (#646).
@@ -497,7 +531,9 @@ class SpaceImport {
 
 }  // namespace
 
-size_t ImportSpaces(Profile* profile, const ImportedSpaces& plan) {
+size_t ImportSpaces(Profile* profile,
+                    const ImportedSpaces& plan,
+                    const RealProfileDirs* real_profiles) {
   if (plan.empty()) {
     return 0;
   }
@@ -506,18 +542,19 @@ size_t ImportSpaces(Profile* profile, const ImportedSpaces& plan) {
     LOG(WARNING) << "Koan import: no window with Spaces to import them into";
     return 0;
   }
-  return SpaceImport(*window).Run(plan);
+  return SpaceImport(*window, real_profiles).Run(plan);
 }
 
 bool WriteOpenTabs(Profile* target,
                    const ImportedSpace& space,
-                   const std::string& container) {
+                   const std::string& container,
+                   const RealProfileDirs* real_profiles) {
   const std::optional<Window> window = FindWindow(target);
   if (!window) {
     LOG(WARNING) << "Koan import: no window with Spaces for the open tabs";
     return false;
   }
-  SpaceImport(*window).RunOpenTabs(space, container);
+  SpaceImport(*window, real_profiles).RunOpenTabs(space, container);
   return true;
 }
 

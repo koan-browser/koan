@@ -8,11 +8,13 @@
 #include <optional>
 #include <utility>
 
+#include "base/files/file_util.h"
 #include "base/functional/callback.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/common/chrome_constants.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/user_data_importer/common/importer_data_types.h"
@@ -23,6 +25,8 @@
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "koan/browser/importer/koan_site_data_import.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_profile_list.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 
 namespace koan::importer {
 
@@ -83,6 +87,57 @@ ImportTargets PlanImportTargets(
     }
   }
   return plan;
+}
+
+ImportTargets PlanRealProfileTargets(
+    base::span<const std::u16string> koan_profiles) {
+  ImportTargets plan;
+  std::map<std::u16string, ImportTarget> by_name;
+  for (const std::u16string& koan_profile : koan_profiles) {
+    auto [it, first] = by_name.try_emplace(koan_profile);
+    ImportTarget& target = it->second;
+    if (!first) {
+      plan.targets.push_back(target);
+      plan.targets.back().is_new = false;
+      continue;
+    }
+    target.koan_profile = koan_profile;
+    if (!koan_profile.empty() &&
+        real_profiles::IsValidProfileName(koan_profile)) {
+      if (std::optional<real_profiles::KoanProfile> mine =
+              real_profiles::FindProfileNamed(koan_profile)) {
+        target.profile_dir = mine->dir;
+      } else if (std::optional<std::string> dir =
+                     real_profiles::NextProfileDirCandidate()) {
+        target.profile_dir = *dir;
+        target.is_new = true;
+      }
+    }
+    if (target.profile_dir.empty()) {
+      target.storage_dir = real_profiles::PathOf(chrome::kInitialProfile);
+    } else {
+      target.storage_dir = real_profiles::PathOf(target.profile_dir);
+    }
+    plan.targets.push_back(target);
+  }
+  return plan;
+}
+
+Profile* TargetProfileOf(Profile* host, const ImportTarget& target) {
+  if (target.profile_dir.empty()) {
+    return host;
+  }
+  return real_profiles::GetLoadedProfile(target.profile_dir);
+}
+
+bool PrepareNewRealProfile(uint16_t items,
+                           const base::FilePath& source_profile_dir,
+                           const base::FilePath& profile_dir) {
+  if (base::PathExists(profile_dir) || !base::CreateDirectory(profile_dir)) {
+    return false;
+  }
+  PrepareNewKoanProfile(items, source_profile_dir, profile_dir);
+  return true;
 }
 
 void ListNewKoanProfiles(Profile* profile, ImportTargets& targets) {

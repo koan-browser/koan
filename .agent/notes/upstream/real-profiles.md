@@ -529,6 +529,87 @@ profile's entries in `koan.profiles.real` and `profile.info_cache`. The
 moved history stays in `Profile N/History` (tagged with the container's
 app_id).
 
+## Step 7: Import, one source profile into one Koan profile (#758)
+
+With the flag on, a Chromium-format import (`MaybeStartKoanImport()`,
+`koan_chromium_profile_importer.cc`) sends each source profile wholly into
+one real profile. Containers, D17's routing (visit tags, bookmarks per
+Space across profiles, `TurnOffMissingExtensions()`, the shared-store
+merges) and `kOwnProfile` are the flag-off path and stay as they were.
+
+- **Mapping.** `KoanProfileOf()` with `MainProfile::kToKoanDefault` for every
+  browser (not only Arc): the source's `Default` folder goes to the host;
+  each other source profile to the real profile of its name. A single
+  profile picked (not "All profiles", not Arc) goes to the host. With the
+  flag, every item routes (shared items too), so "All profiles" with only
+  bookmarks still makes the profiles. `ChromiumProfileSpaces(…, main)`
+  names the main profile's Space after it, in Default.
+- **Targets** (`PlanRealProfileTargets()`, `koan_import_targets.h`): a
+  listed profile of the name (`FindProfileNamed()`) is reused; else a folder
+  from `NextProfileDirCandidate()` (as `CreateMultiProfileAsync()` numbers
+  them; the migration now uses it too). Its folder is filled on the thread
+  pool before the profile exists (`PrepareNewRealProfile()`: the site
+  storage, the pre-open hook's observer); a folder already on disk (a
+  leftover) gets another candidate, three times, then Default. Then
+  `real_profiles::CreateProfileAt()` registers it as the migration does
+  (attributes entry with the name, Koan's list, omitted) and loads it with
+  `ProfileManager::CreateProfileAsync()` (not `CreateMultiProfileAsync()`,
+  which nukes the folder first) and keeps it loaded. One that can't be made
+  sends its source profile to Default. Then the import waits for every
+  target's bookmarks and search engines (`ProfileModelsWaiter`;
+  `ExternalProcessImporterHost` waits for the host's only).
+- **Writes.** Upstream's `ProfileWriter` is per `Profile`: each item step
+  writes each source profile through an `InProcessImporterBridge` over a
+  `ProfileWriter` of its target (`WithTargetBridge()`; the import's own
+  bridge for Default), so history, bookmarks (on that profile's own bar, as
+  Chromium's importer puts them), passwords, search engines and form
+  entries land there and nowhere else. Settings (#647) are read per source
+  profile and written into its target (`WriteBrowserSettings()` is
+  per-profile: default search engine, content settings, zoom, prefs,
+  autofill). Cookies go to the target's default partition.
+- **Site storage.** A new profile's is copied into its folder before it
+  loads. An open one (Default, a reused profile) gets its cookies now; the
+  import records `(source profile, profile folder)` for them
+  (`SetSiteStorageTargetsForRestart()`), and the welcome's first-run
+  restart (#661) stages each into its own folder; startup swaps every
+  profile folder's staging (`ImportMainParts` already walks every folder).
+- **Extensions** go into each source profile's target with their storage
+  (#645's `WriteExtensions()`, which copies `chrome.storage` and the default
+  IndexedDB bucket into the profile before the install), one uBO restore
+  per target, nothing turned off. The pages they open on install close:
+  `ExtensionTabCloser` now watches every window and matches a tab by its own
+  profile (a real profile's tabs are in the host's windows).
+- **Spaces, tabs, Essentials** (`koan_space_import.h`, `RealProfileDirs`):
+  the Spaces store the profile's folder (`SpaceData::profile`; the window's
+  untouched Space takes it with `SetSpaceProfile()`, which reopens its empty
+  tab there) and their tabs and Favorites restore into it
+  (`kTabProfileSessionKey`, `ProfileOfRestoredTab()`). Essentials' grid
+  counts are #780's.
+- **Replace (#655)** with real profiles stages a fresh folder for each
+  listed profile beside the host's (`<dir>.koan-replace`, with the site
+  storage of the source profile of its name) and swaps them all in one
+  all-or-nothing step at the next start; the profiles stay listed (fresh
+  ones load in their folders) and the import reuses them by name. **Restore
+  my previous Koan data** brings every replaced folder back
+  (`koan_profile_replace.h`, `others` / `others_restore` in the manifest).
+- **#799.** Installs Koan makes for the user without asking (the
+  migration's, and the pending ones resumed at startup) close the pages
+  they open: `importer::CloseTabsOpenedOnInstallSoon()`, declared in
+  `koan_install_tabs.h` (header-only, below the views layer) and defined
+  in `koan_import_summary.cc`, linked through `//koan/browser/ui/views:impl`
+  as `koan_real_profiles_main_parts.h` is.
+
+No patch. Tests: `KoanHeliumRealProfilesImportBrowserTest`,
+`KoanRealProfilesChromeImportBrowserTest`,
+`KoanArcRealProfilesImportBrowserTest` (macOS),
+`KoanRealProfileSiteDataImportBrowserTest`,
+`KoanRealProfileStagedSiteStorageBrowserTest`,
+`KoanRealProfileReplaceBrowserTest`,
+`KoanRealProfileExtensionsImportBrowserTest`,
+`KoanProfileMigrationWelcomeBrowserTest`; unit
+`KoanProfileReplaceTest.*EveryKoanProfile*`,
+`KoanImportedSpacesTest.ChromiumProfileSpacesMainToDefault`.
+
 ## Not in this step
 
 Per-profile

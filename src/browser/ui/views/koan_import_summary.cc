@@ -8,12 +8,14 @@
 #include <set>
 #include <string>
 
+#include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
@@ -23,6 +25,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -34,6 +37,7 @@
 #include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/importer/koan_extension_import.h"
 #include "koan/browser/importer/koan_imported_extensions.h"
+#include "koan/browser/importer/koan_install_tabs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_toast.h"
@@ -74,14 +78,20 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
                                public TabStripModelObserver,
                                public ProfileObserver {
  public:
-  ExtensionTabCloserImpl(Profile* profile,
+  ExtensionTabCloserImpl(base::span<Profile* const> profiles,
                          std::map<std::string, std::string> names)
       : names_(std::move(names)) {
-    // It may outlive the profile (a task that ends it is destroyed only at
-    // shutdown): it lets go of the profile's windows when the profile goes.
-    profile_.Observe(profile);
-    ProfileBrowserCollection* browsers =
-        ProfileBrowserCollection::GetForProfile(profile);
+    // It may outlive the profiles (a task that ends it is destroyed only at
+    // shutdown): it lets go of each when it goes.
+    for (Profile* profile : profiles) {
+      Profile* original = profile->GetOriginalProfile();
+      if (profiles_.insert(original).second) {
+        observed_profiles_.AddObservation(original);
+      }
+    }
+    // Every window: a tab of one of Koan's real profiles is in a window of
+    // the host's (#758, #799), and is matched by its own profile.
+    GlobalBrowserCollection* browsers = GlobalBrowserCollection::GetInstance();
     browsers_.Observe(browsers);
     browsers->ForEach([&](BrowserWindowInterface* browser) {
       Watch(browser);
@@ -114,8 +124,21 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
 
   // ProfileObserver:
   void OnProfileWillBeDestroyed(Profile* profile) override {
-    browsers_.Reset();
-    profile_.Reset();
+    observed_profiles_.RemoveObservation(profile);
+    if (const auto it = profiles_.find(profile); it != profiles_.end()) {
+      profiles_.erase(it);
+    }
+    if (profiles_.empty()) {
+      browsers_.Reset();
+    }
+  }
+
+  // Whether `contents` is a tab of one of the profiles (or of one's
+  // off-the-record profile).
+  bool IsWatched(content::WebContents* contents) const {
+    Profile* profile =
+        Profile::FromBrowserContext(contents->GetBrowserContext());
+    return profile && profiles_.contains(profile->GetOriginalProfile());
   }
 
   // TabStripModelObserver:
@@ -131,8 +154,13 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
     if (it == names_.end()) {
       return;
     }
+    bool closing = false;
     for (const TabStripModelChange::ContentsWithIndex& inserted :
          change.GetInsert()->contents) {
+      if (!IsWatched(inserted.contents)) {
+        continue;
+      }
+      closing = true;
       LOG(INFO) << "Koan import: closing a tab " << it->second
                 << " opened on install";
       if (!std::ranges::contains(closed_, it->second)) {
@@ -142,6 +170,9 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
           FROM_HERE,
           base::BindOnce(&CloseTab, inserted.contents->GetWeakPtr()));
+    }
+    if (!closing) {
+      return;
     }
     // Through a weak pointer: the closer may be gone by then (its grace
     // ended, the profile went), and with it what `on_closed_` points at.
@@ -164,7 +195,9 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
   base::RepeatingClosure on_closed_;
   base::ScopedObservation<BrowserCollection, BrowserCollectionObserver>
       browsers_{this};
-  base::ScopedObservation<Profile, ProfileObserver> profile_{this};
+  std::set<raw_ptr<Profile, SetExperimental>> profiles_;
+  base::ScopedMultiSourceObservation<Profile, ProfileObserver>
+      observed_profiles_{this};
   std::set<raw_ptr<TabStripModel, SetExperimental>> watched_;
   base::WeakPtrFactory<ExtensionTabCloserImpl> weak_factory_{this};
 };
@@ -174,8 +207,32 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
 std::unique_ptr<ExtensionTabCloser> CloseTabsOpenedOnInstall(
     Profile* profile,
     std::map<std::string, std::string> names) {
-  return std::make_unique<ExtensionTabCloserImpl>(profile, std::move(names));
+  return CloseTabsOpenedOnInstall(base::span_from_ref(profile),
+                                  std::move(names));
 }
+
+std::unique_ptr<ExtensionTabCloser> CloseTabsOpenedOnInstall(
+    base::span<Profile* const> profiles,
+    std::map<std::string, std::string> names) {
+  return std::make_unique<ExtensionTabCloserImpl>(profiles, std::move(names));
+}
+
+namespace importer {
+
+base::OnceClosure CloseTabsOpenedOnInstallSoon(
+    Profile* profile,
+    std::map<std::string, std::string> names) {
+  return base::BindOnce(
+      [](std::unique_ptr<ExtensionTabCloser> closer) {
+        // A while longer, then it goes.
+        base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+            FROM_HERE, base::DoNothingWithBoundArgs(std::move(closer)),
+            kTabCloserGrace);
+      },
+      CloseTabsOpenedOnInstall(profile, std::move(names)));
+}
+
+}  // namespace importer
 
 namespace {
 

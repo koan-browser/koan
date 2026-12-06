@@ -183,8 +183,12 @@ std::map<std::u16string, std::set<std::string>> ExtensionsOffByProfile(
 // name), each in its Koan profile (KoanProfileOf(), MainProfile::kOwnProfile:
 // unlike Arc's, the main profile's cookies and logins are its own in that
 // browser), which the import makes or reuses, as Arc's (#481); a name twice
-// is one Space. No pinned tabs.
-ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles);
+// is one Space. No pinned tabs. With MainProfile::kToKoanDefault (Koan's
+// real profiles, #758), the main profile's Space, named after it too, is
+// Koan's Default's.
+ImportedSpaces ChromiumProfileSpaces(
+    base::span<const ArcProfile> profiles,
+    MainProfile main = MainProfile::kOwnProfile);
 
 // Adds to `plan` Arc's link rules (Air Traffic Control, `json` from
 // StorableLinkRouting.json) that send links to one of its Spaces, in order:

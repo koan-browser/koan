@@ -64,6 +64,30 @@ Profile* GetHostProfile();
 // flag off, multiple profiles off by policy).
 std::optional<std::string> CreateProfile(std::u16string_view name);
 
+// The listed profile named `name` (trimmed), the first made, if any: an
+// import reuses it for a source profile of that name (#758).
+std::optional<KoanProfile> FindProfileNamed(std::u16string_view name);
+
+// A folder for a new profile, numbered on as ProfileManager numbers them
+// (GenerateNextProfileDirectoryPath(), as CreateMultiProfileAsync()), with
+// no attributes entry and no deletion pending. A leftover folder of that
+// name may still be on disk: the caller looks, off the UI thread, and asks
+// again if so. Nullopt when profiles can't be made.
+std::optional<std::string> NextProfileDirCandidate();
+
+// Makes the profile in `dir` (a NextProfileDirCandidate()), named `name`,
+// whose folder may already hold files put there before it first loads (an
+// import's site storage, #758): its attributes entry (as
+// CreateMultiProfileAsync() adds it before the profile is made, so the
+// profile takes its name), Koan's list with the first free colour, omitted
+// from Chromium's lists; then it loads in the background, stays loaded, and
+// `loaded` runs with it, or with null if it couldn't be made (it then leaves
+// the list). False, and `loaded` never runs, for a name IsValidProfileName()
+// refuses, a folder Koan or Chromium has already, or the flag off.
+bool CreateProfileAt(std::string_view dir,
+                     std::u16string_view name,
+                     base::OnceCallback<void(Profile*)> loaded);
+
 // Rename (in the list and Chromium's profile attributes) and change colour.
 // False for a refused name or colour, or a profile the list doesn't have.
 bool RenameProfile(std::string_view dir, std::u16string_view name);

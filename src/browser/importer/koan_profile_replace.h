@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/time/time.h"
 #include "base/values.h"
@@ -29,6 +30,12 @@
 //   (MarkProfileReplaceDone()) and Koan has started once more; then it is
 //   deleted (TakeReplacedProfilesToDelete()).
 //
+// With Koan's real profiles (#758), each Koan profile ("Profile N") is a
+// profile folder of its own: a replace stages a fresh folder for each of
+// them too (`others`: empty but for the site storage of the source profile
+// that goes into it), and swaps them all in, or none; a restore brings them
+// all back.
+//
 // Blocking file IO, at startup before the profile loads or on the thread
 // pool. Pure: unit-tested in //koan/test:koan_unittests.
 namespace koan::importer {
@@ -44,27 +51,32 @@ base::FilePath StagedProfileDir(const base::FilePath& user_data_dir,
 // replaces. Nothing of Chromium's: the import brings the source's.
 base::DictValue KeptPreferences(const base::DictValue& prefs);
 
-// Writes the manifest, last, once StagedProfileDir() is filled: until it is
-// there, a start ignores (and removes) the staging. False if it can't be
-// written, or `profile` isn't a plain folder name.
+// Writes the manifest, last, once StagedProfileDir() is filled for
+// `profile` and each of `others` (Koan's real profiles' folders): until it
+// is there, a start ignores (and removes) the staging. False if it can't be
+// written, a name isn't a plain folder name, or a staged folder is missing.
 bool WriteProfileReplaceManifest(const base::FilePath& user_data_dir,
-                                 std::string_view profile);
+                                 std::string_view profile,
+                                 base::span<const std::string> others = {});
 
 // "Restore my previous Koan data" (#655): when the import after a replace
 // fails or doesn't finish, the folder it replaced comes back at the next
 // start, with the same all-or-nothing swap; the fresh profile is kept beside
 // it, done, and goes at the start after. Writes the manifest for `profile`'s
 // last replaced folder that isn't done; false if there is none (or it is
-// gone), or the manifest can't be written.
+// gone), or the manifest can't be written. Each of `others` (Koan's real
+// profiles' folders) with such a folder comes back too.
 bool WriteProfileRestoreManifest(const base::FilePath& user_data_dir,
-                                 std::string_view profile);
+                                 std::string_view profile,
+                                 base::span<const std::string> others = {});
 
 // Whether a replace or a restore is staged (a manifest).
 bool HasProfileReplaceManifest(const base::FilePath& user_data_dir);
 
-// Removes a staged replace of `profile`, manifest and all.
+// Removes a staged replace of `profile` and `others`, manifest and all.
 void RemoveProfileReplaceStaging(const base::FilePath& user_data_dir,
-                                 std::string_view profile);
+                                 std::string_view profile,
+                                 base::span<const std::string> others = {});
 
 enum class ApplyReplaceResult {
   // Nothing staged.
@@ -79,8 +91,10 @@ enum class ApplyReplaceResult {
 // At startup, before any profile loads: swaps in a staged replace, keeping
 // the profile's own folder as "<profile>.replaced-<date of `now`>"
 // (recorded); or, for a staged restore, swaps the replaced folder back,
-// keeping the fresh profile the same way, as done. The manifest is removed
-// either way, so a failure isn't tried at every start.
+// keeping the fresh profile the same way, as done. The same for each other
+// profile the manifest names (one whose folder is gone just gets the
+// staged one), all or nothing. The manifest is removed either way, so a
+// failure isn't tried at every start.
 ApplyReplaceResult ApplyStagedProfileReplace(
     const base::FilePath& user_data_dir,
     base::Time now);

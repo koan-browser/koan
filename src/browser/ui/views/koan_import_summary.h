@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "base/containers/span.h"
 #include "base/functional/callback_forward.h"
 
 class Profile;
@@ -46,9 +47,16 @@ class ExtensionTabCloser {
 };
 
 // One for the extensions `names` (ids, and names for the summary) of
-// `profile`, in its windows, the ones open and those opened while it lives.
+// `profile`: its tabs (and its off-the-record profile's) in any window, the
+// ones open and those opened while it lives. A tab of one of Koan's real
+// profiles is in a window of the host's (#758, #799).
 std::unique_ptr<ExtensionTabCloser> CloseTabsOpenedOnInstall(
     Profile* profile,
+    std::map<std::string, std::string> names);
+// The same for extensions being installed in several profiles at once (an
+// import into Koan's real profiles, #758).
+std::unique_ptr<ExtensionTabCloser> CloseTabsOpenedOnInstall(
+    base::span<Profile* const> profiles,
     std::map<std::string, std::string> names);
 
 // The summary of an import whose extensions `closer` watched: shown now

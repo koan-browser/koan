@@ -867,7 +867,9 @@ belongs to a Space, and new tabs open in the active one.
   notification of a profile's page names its Space (or the profile). Keep
   history apart for each profile and the Library's Which profile? filter
   are for the older profiles and are gone here: each real profile has its
-  own history. ⌘⇧T still reopens the last tab you closed, of any profile.
+  own history. ⌘⇧T still reopens the last tab you closed, of any profile. An
+  import from another browser brings each of its profiles into one Koan
+  profile (#758, Importing below).
   A profile has no windows of its own (#751): whatever would open
   one (a page's notification, a download opened in Koan, a chrome:// page
   or a tab an extension of the profile opens, `--profile-directory`) opens
@@ -1858,6 +1860,25 @@ what to bring in the dialog, then Import.
   Passwords, search engines, form entries, settings and site permissions
   are shared by every Koan profile, as in Firefox's containers: every
   profile's come in, once each.
+- **With real profiles** (#758; chrome://flags **Koan real profiles** on):
+  each of the browser's profiles comes in whole into one Koan profile, and
+  into no other: its bookmarks (on that profile's own bar, as Chromium's
+  import puts them), history, saved passwords, search engines, form
+  entries, settings and site permissions (default search engine, site
+  exceptions, zoom levels, addresses and cards), cookies and site data,
+  extensions (installed in that profile only, each with its own settings
+  and data), Spaces, open tabs and Essentials (Arc's Spaces keep their
+  profile). The browser's main profile (its `Default` folder) goes into
+  Koan's Default; each other one into the Koan profile of its name, made
+  by the import or reused if you have one of that name. One profile picked
+  on its own goes into Koan's Default. A new Koan profile gets its site
+  data before it first opens; Koan's Default (and a profile you already
+  had) gets its cookies at once and its other site data at the restart
+  the welcome does. **Replace with … data** in Settings replaces every Koan
+  profile too, each with the site data of the browser's profile of the
+  same name, and **Restore my previous Koan data** brings them all back.
+  A page an extension opens as the import installs it is closed, in any
+  profile.
 - **Search engines**: only the ones you added in that browser (Settings >
   Search engines), not its built-in ones nor those it picked up from sites;
   one whose keyword or address Koan already has is skipped. **Form

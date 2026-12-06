@@ -180,6 +180,16 @@ source_set("staging") {
 # in before the profile loads. Added to Chromium's main parts by the hook in
 # chrome/browser/chrome_browser_main.cc (//chrome/browser:core depends on it,
 # so it depends on nothing of //chrome/browser but the extra parts' header).
+# Closing the pages extensions open as Koan installs them for the user
+# (koan_install_tabs.h, #799). Header-only: defined by
+# //koan/browser/ui/views (koan_import_summary.cc), linked through
+# //koan/browser/ui/views:impl, so //koan/browser/profiles needn't depend on
+# the views layer.
+source_set("install_tabs") {
+  sources = [ "koan_install_tabs.h" ]
+  public_deps = [ "//base" ]
+}
+
 source_set("main_parts") {
   sources = [
     "koan_import_main_parts.cc",
@@ -258,6 +268,7 @@ source_set("importer") {
     "//koan/browser:prefs",
     "//koan/browser/containers:partition",
     "//koan/browser/containers:user_containers",
+    "//koan/browser/profiles",
     "//koan/browser/ui/views",
     "//koan/browser/ui/views:bookmark_spaces_rule",
     "//mojo/public/cpp/bindings",

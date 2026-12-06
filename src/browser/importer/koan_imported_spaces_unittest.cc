@@ -362,6 +362,21 @@ TEST(KoanImportedSpacesTest, ChromiumProfileSpaces) {
   EXPECT_TRUE(ChromiumProfileSpaces(base::span<const ArcProfile>()).empty());
 }
 
+// With Koan's real profiles (#758) the main profile goes to Koan's Default:
+// its Space keeps the profile's name, in Default; the others are as before.
+TEST(KoanImportedSpacesTest, ChromiumProfileSpacesMainToDefault) {
+  const ArcProfile profiles[] = {{.dir = "Profile 1", .name = u"Work"},
+                                 {.dir = "Default", .name = u"Personal"}};
+  const ImportedSpaces plan =
+      ChromiumProfileSpaces(profiles, MainProfile::kToKoanDefault);
+  ASSERT_EQ(2u, plan.spaces.size());
+  EXPECT_EQ(u"Work", plan.spaces[0].name);
+  EXPECT_EQ(u"Work", plan.spaces[0].profile);
+  EXPECT_EQ(u"Personal", plan.spaces[1].name);
+  EXPECT_EQ(u"", plan.spaces[1].profile);
+  EXPECT_EQ("Default", plan.spaces[1].source_id);
+}
+
 // Arc's link rules (StorableLinkRouting.json, as its public readers
 // describe it) as routes to the imported Spaces: "contains" and "is" (both
 // id forms), never Little Arc, the most recent Space, several conditions,
