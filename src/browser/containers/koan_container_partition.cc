@@ -40,10 +40,6 @@ constexpr std::string_view kUserSessionPrefix = "user:";
 const int kAgentLeasedKey = 0;
 // The mark SetAgentTab() puts on an agent's own tab in the user's partition.
 const int kAgentTabKey = 0;
-// The groups of agent tabs with processes of their own
-// (koan_agent_processes.h): with or without the profile's extensions.
-constexpr int kAgentGroupWithExtensions = 1;
-constexpr int kAgentGroupWithoutExtensions = 2;
 // SetUserContainerCheck()'s. Set once, on the UI thread, before tabs restore.
 UserContainerCheck g_user_container_check = nullptr;
 
@@ -212,6 +208,14 @@ bool HasAgentProcesses(const content::WebContents* contents) {
                                                  ->GetSiteInstance()
                                                  ->GetBrowsingInstanceId()
                                                  .GetUnsafeValue());
+}
+
+bool HasAgentProcessesWithoutExtensions(const content::WebContents* contents) {
+  return contents &&
+         DisallowsWorkersInBrowsingInstance(contents->GetPrimaryMainFrame()
+                                                ->GetSiteInstance()
+                                                ->GetBrowsingInstanceId()
+                                                .GetUnsafeValue());
 }
 
 bool IsAgentTabProcess(content::RenderProcessHost* process) {

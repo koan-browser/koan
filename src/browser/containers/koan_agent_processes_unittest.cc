@@ -21,6 +21,15 @@ struct FakeInstance {
   FakeId id;
   FakeId GetBrowsingInstanceId() const { return id; }
 };
+// A WebContentsImpl, as DisallowsAgentWorkers() reads it.
+struct FakeFrame {
+  FakeInstance instance;
+  const FakeInstance* GetSiteInstance() const { return &instance; }
+};
+struct FakeContents {
+  FakeFrame frame;
+  const FakeFrame* GetPrimaryMainFrame() const { return &frame; }
+};
 
 // The registry is global and never forgets, so each test takes ids of its
 // own.
@@ -98,6 +107,36 @@ TEST(AgentProcessesTest, GroupsNeverShareAProcess) {
   EXPECT_EQ(2, AgentGroupOfBrowsingInstance(504));
   EXPECT_TRUE(MayHostBrowsingInstance(5002, 504));
   EXPECT_FALSE(MayHostBrowsingInstance(5001, 504));
+}
+
+// Only the pages and processes of an agent tab without the profile's
+// extensions use no service or shared worker (#798): not those of one with
+// them, nor the user's.
+TEST(AgentProcessesTest, OnlyTabsWithoutExtensionsDisallowWorkers) {
+  MarkAgentBrowsingInstance(601, kAgentGroupWithoutExtensions);
+  MarkAgentBrowsingInstance(602, kAgentGroupWithExtensions);
+  EXPECT_TRUE(DisallowsWorkersInBrowsingInstance(601));
+  EXPECT_FALSE(DisallowsWorkersInBrowsingInstance(602));
+  EXPECT_FALSE(DisallowsWorkersInBrowsingInstance(603));
+  InheritAgentBrowsingInstance(601, 604);
+  EXPECT_TRUE(DisallowsWorkersInBrowsingInstance(604));
+
+  NoteNewProcess(6001, 601);
+  NoteNewProcess(6002, 602);
+  NoteNewProcess(6003, 603);
+  EXPECT_TRUE(DisallowsWorkersInProcess(6001));
+  EXPECT_FALSE(DisallowsWorkersInProcess(6002));
+  EXPECT_FALSE(DisallowsWorkersInProcess(6003));
+  EXPECT_FALSE(DisallowsWorkersInProcess(6999));
+
+  const FakeContents without{{{{601}}}};
+  const FakeContents with{{{{602}}}};
+  const FakeContents user{{{{603}}}};
+  EXPECT_TRUE(DisallowsAgentWorkers(&without));
+  EXPECT_FALSE(DisallowsAgentWorkers(&with));
+  EXPECT_FALSE(DisallowsAgentWorkers(&user));
+  EXPECT_FALSE(
+      DisallowsAgentWorkers(static_cast<const FakeContents*>(nullptr)));
 }
 
 }  // namespace

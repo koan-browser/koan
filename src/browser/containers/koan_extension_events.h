@@ -41,7 +41,9 @@ struct Entry;
 namespace koan::containers {
 
 // Makes `event`, about `contents` (a tab, or a frame in it), skip every
-// extension that is off in the tab's Space profile. Its own
+// extension that is off in the tab's Space profile, and every extension for
+// an agent's tab without its profile's extensions
+// (HasAgentProcessesWithoutExtensions(), #798). Its own
 // `will_dispatch_callback`, if it has one, still runs for the others. Nothing
 // changes for a tab without such extensions. Called by the webNavigation
 // event helpers (web_navigation_api_helpers.cc) before the event is
@@ -70,7 +72,8 @@ class ScopedEventSkip {
 
   // Skips nothing until Add().
   ScopedEventSkip();
-  // Skips the extensions that are off in `tab`'s profile.
+  // Skips the extensions that are off in `tab`'s profile, and every
+  // extension for an agent's tab without its profile's extensions (#798).
   explicit ScopedEventSkip(content::WebContents* tab);
   // Skips `off` (extension ids).
   explicit ScopedEventSkip(std::set<std::string> off);
@@ -80,8 +83,8 @@ class ScopedEventSkip {
   ScopedEventSkip& operator=(const ScopedEventSkip&) = delete;
   ~ScopedEventSkip();
 
-  // Also skips the extensions that are off in `tab`'s profile: an event about
-  // several tabs (tabs.onHighlighted) skips an extension that is off in any.
+  // Also skips what ScopedEventSkip(tab) does: an event about several tabs
+  // (tabs.onHighlighted) skips an extension that is off in any.
   void Add(content::WebContents* tab);
 
   const std::set<std::string>& off() const { return off_; }

@@ -85,8 +85,11 @@ Profile* WindowEventProfileFor(content::BrowserContext* context,
 
 // Whether `contents`, a tab in a window `context`'s extensions see, is hidden
 // from them: it is another profile's tab (neither `context`'s profile nor its
-// Incognito profile). For the extension functions (they know their browser
-// context) and the event routers (each is one profile's).
+// Incognito profile), or an agent's tab of their own profile that runs
+// without its extensions ("What agents can use" > Your extensions off when
+// it was made, containers::HasAgentProcessesWithoutExtensions(), #798). For
+// the extension functions (they know their browser context) and the event
+// routers (each is one profile's).
 bool HidesTabFromExtensionsOf(content::BrowserContext* context,
                               content::WebContents* contents);
 
@@ -127,7 +130,9 @@ content::WebContents* TabUnlessHiddenFrom(
 // tabGroups.get/query/update/move, tabs.group({groupId}) and the tabGroups
 // events. A Space's profile is read from its tabs, so an empty group (the
 // moment it is made, and when it closes) has the profile it last had with
-// tabs; one never seen with tabs is the window's.
+// tabs; one never seen with tabs is the window's. An agent's Space whose tabs
+// are hidden from its profile's extensions (HidesTabFromExtensionsOf()) is
+// hidden from every extension (#798).
 bool HidesGroupFromExtensionsOf(content::BrowserContext* context,
                                 TabStripModel* model,
                                 const tab_groups::TabGroupId& group);

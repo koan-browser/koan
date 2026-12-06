@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "base/containers/flat_map.h"
+#include "base/containers/flat_set.h"
 #include "base/files/file_path.h"
 #include "base/no_destructor.h"
 #include "chrome/browser/browser_process.h"
@@ -29,8 +30,10 @@
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/extension.h"
 #include "koan/browser/containers/koan_container_extensions.h"
+#include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_session_data.h"
+#include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 
 namespace koan {
@@ -88,6 +91,13 @@ Profile* OwnerOf(const extensions::Extension& extension) {
     }
   }
   return nullptr;
+}
+
+// The agent Spaces whose tabs run without their profile's extensions
+// (#798), seen with tabs: hidden from every extension, also while empty.
+base::flat_set<tab_groups::TabGroupId>& HiddenAgentSpaces() {
+  static base::NoDestructor<base::flat_set<tab_groups::TabGroupId>> hidden;
+  return *hidden;
 }
 
 }  // namespace
@@ -157,6 +167,11 @@ bool HidesTabFromExtensionsOf(content::BrowserContext* context,
   if (!real_profiles::IsEnabled() || !context || !contents) {
     return false;
   }
+  // An agent's tab without its profile's extensions, which none of them sees
+  // either (#798).
+  if (containers::HasAgentProcessesWithoutExtensions(contents)) {
+    return true;
+  }
   return ProfileOf(contents->GetBrowserContext())->GetOriginalProfile() !=
          ProfileOf(context)->GetOriginalProfile();
 }
@@ -205,6 +220,16 @@ bool HidesGroupFromExtensionsOf(content::BrowserContext* context,
     const std::optional<KoanWorkspaceController::SpaceInfo> space =
         spaces->GetSpace(group);
     known[group] = space ? space->profile : std::string();
+    // An agent's Space holds only the agent's tabs (IsAgentSpace()).
+    if (IsAgentSpace(group) &&
+        containers::HasAgentProcessesWithoutExtensions(
+            model->GetWebContentsAt(static_cast<int>(
+                groups->GetTabGroup(group)->ListTabs().start())))) {
+      HiddenAgentSpaces().insert(group);
+    }
+  }
+  if (HiddenAgentSpaces().contains(group)) {
+    return true;
   }
   const auto it = known.find(group);
   if (it == known.end()) {

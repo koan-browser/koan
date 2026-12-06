@@ -35,10 +35,18 @@
 //   and the tabs its links open (koan::SiteInstanceForNewTab()). A tab with
 //   an opener is in its opener's BrowsingInstance already.
 //
+// - its pages and workers use no service worker and no shared worker while
+//   they run without the profile's extensions (#798; below).
+//
 // Ids, not content's types: //content/browser calls this, and it depends on
 // //base only. Nothing is ever unmarked: BrowsingInstance and process ids
 // are never reused. UI thread only.
 namespace koan::containers {
+
+// The groups koan_container_partition.h's CreateAgentProcessSiteInstance()
+// marks a tab with: whether its processes get the profile's extensions.
+inline constexpr int kAgentGroupWithExtensions = 1;
+inline constexpr int kAgentGroupWithoutExtensions = 2;
 
 // Marks the BrowsingInstance `browsing_instance` (BrowsingInstanceId) as an
 // agent tab's that gets processes of its own, in `group` (> 0; 0 does
@@ -64,6 +72,26 @@ bool IsAgentProcessId(int process);
 // `browsing_instance`: both in the same group, or neither marked.
 bool MayHostBrowsingInstance(int process, int32_t browsing_instance);
 
+// Service workers and shared workers (#798). Each runs in a BrowsingInstance
+// of its own, unmarked, and is the profile's: one per scope or name for every
+// page of its origin, the user's tabs included. So it runs in the user's
+// processes, where the profile's extensions see its requests (webRequest,
+// declarativeNetRequest), and the fetches it makes for a page can't be told
+// apart from the user's. The pages and dedicated workers (which run in their
+// page's process) of an agent tab without the profile's extensions use none,
+// as upstream's WebContents::PrivilegedParams disallow_service_worker_control
+// and disallow_shared_workers do for a privileged WebContents, at the same
+// places: a navigation of the tab skips service workers, its documents and
+// workers are never controlled nor seen by Clients.matchAll(), they reach no
+// registration (register(), getRegistration(s)()), and they connect to no
+// shared worker. As in a browser that has none (Firefox's private windows
+// long had none), pages load from the network.
+//
+// Whether the BrowsingInstance `browsing_instance`, or the renderer process
+// `process`, is such a tab's.
+bool DisallowsWorkersInBrowsingInstance(int32_t browsing_instance);
+bool DisallowsWorkersInProcess(int process);
+
 // The forms the hooks in //content/browser call with content's own types
 // (a BrowsingInstanceId, a scoped_refptr<SiteInstanceImpl>), so the hunks
 // stay one call.
@@ -77,6 +105,19 @@ Instance InheritAgentProcesses(Id from, Instance instance) {
       from.GetUnsafeValue(),
       instance->GetBrowsingInstanceId().GetUnsafeValue());
   return instance;
+}
+
+// WebContentsImpl::DoesWebContentsDisallowServiceWorkerControl(), asked when
+// a navigation of `contents` starts, before it has a process: whether its
+// primary main frame's BrowsingInstance (which the tab's frames share, or
+// inherit the mark of) is such a tab's.
+template <typename Contents>
+bool DisallowsAgentWorkers(Contents* contents) {
+  return contents &&
+         DisallowsWorkersInBrowsingInstance(contents->GetPrimaryMainFrame()
+                                                ->GetSiteInstance()
+                                                ->GetBrowsingInstanceId()
+                                                .GetUnsafeValue());
 }
 
 }  // namespace koan::containers
