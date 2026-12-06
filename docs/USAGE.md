@@ -867,8 +867,14 @@ belongs to a Space, and new tabs open in the active one.
   notification of a profile's page names its Space (or the profile). Keep
   history apart for each profile and the Library's Which profile? filter
   are for the older profiles and are gone here: each real profile has its
-  own history. ⌘⇧T still reopens the last tab you closed, of any profile. An
-  import from another browser brings each of its profiles into one Koan
+  own history. The bookmark manager (⇧⌘O, chrome://bookmarks) in a tab of a
+  profile lists and edits that profile's bookmarks, Bookmark All Tabs (the ⋮
+  menu's or the Mac menu bar's Bookmarks) saves the tabs of
+  the active Space's profile into its bookmarks, and ⌘⇧T reopens the last
+  tab you closed in that profile first (then the last of any profile, in
+  its own profile) (#803, #797). On the Mac, the menu bar's Bookmarks and
+  History follow the profile the front window shows, as the ⋮ menu does.
+  An import from another browser brings each of its profiles into one Koan
   profile (#758, Importing below).
   A profile has no windows of its own (#751): whatever would open
   one (a page's notification, a download opened in Koan, a chrome:// page
