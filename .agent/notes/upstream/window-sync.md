@@ -167,7 +167,10 @@ agent leases keeps its page where it is while leased.
 
 With no live page anywhere (its window closed without a rescue, after a
 crash, after a restart that restored it nowhere), the placeholder loads the
-item's URL in place and becomes live.
+item's URL in place and becomes live. A placeholder made with no page has
+only content's initial `NavigationEntry` (empty URL), so `LoadPage()` reloads
+only a copied history (`!IsInitialEntry()`), else loads the URL: counting
+entries reloaded that empty entry and left the tab blank (found with #811).
 
 ### Teardown
 

@@ -192,17 +192,27 @@ class KoanWindowSyncStartupBrowserTest : public InProcessBrowserTest {
     loop.Run();
   }
 
-  // Shows `tab`, a placeholder no window has the page of: it loads (Zen's
-  // TabSelect), then goes to `url` (the test server's port is another one
-  // after the restart).
+  // Shows `tab`, a placeholder no window has the page of: it loads its
+  // pinned URL (Zen's TabSelect; the test server's port of the PRE_ step,
+  // which is gone, so an error page), then goes to `url` (the port now).
   [[nodiscard]] bool ShowAndLoad(tabs::TabInterface* tab, const GURL& url) {
     content::WebContents* contents = tab->GetContents();
+    if (!IsWindowSyncPlaceholder(contents)) {
+      ADD_FAILURE() << "not a placeholder\n" << TabsText();
+      return false;
+    }
+    const GURL pinned = GetTabState(tab)->pinned_url;
     KoanWindowSyncClient* client = KoanWindowSyncClient::ForBrowser(browser());
     client->sync()->RequestShow(client,
                                 GetTabSessionData(contents, kItemIdSessionKey));
-    return base::test::RunUntil(
-               [&] { return !IsWindowSyncPlaceholder(tab->GetContents()); }) &&
-           content::NavigateToURL(tab->GetContents(), url);
+    if (!base::test::RunUntil([&] {
+          return !IsWindowSyncPlaceholder(tab->GetContents()) &&
+                 tab->GetContents()->GetLastCommittedURL() == pinned;
+        })) {
+      ADD_FAILURE() << "the pinned URL didn't load\n" << TabsText();
+      return false;
+    }
+    return content::NavigateToURL(tab->GetContents(), url);
   }
 
   // The names and values of `profile`'s cookies.
