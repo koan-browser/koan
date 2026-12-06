@@ -599,8 +599,8 @@ merges) and `kOwnProfile` are the flag-off path and stay as they were.
   the Spaces store the profile's folder (`SpaceData::profile`; the window's
   untouched Space takes it with `SetSpaceProfile()`, which reopens its empty
   tab there) and their tabs and Favorites restore into it
-  (`kTabProfileSessionKey`, `ProfileOfRestoredTab()`). Essentials' grid
-  counts are #780's.
+  (`kTabProfileSessionKey`, `ProfileOfRestoredTab()`). Essentials count
+  per profile grid (#780).
 - **Replace (#655)** with real profiles stages a fresh folder for each
   listed profile beside the host's (`<dir>.koan-replace`, with the site
   storage of the source profile of its name) and swaps them all in one
@@ -625,6 +625,32 @@ No patch. Tests: `KoanHeliumRealProfilesImportBrowserTest`,
 `KoanProfileMigrationWelcomeBrowserTest`; unit
 `KoanProfileReplaceTest.*EveryKoanProfile*`,
 `KoanImportedSpacesTest.ChromiumProfileSpacesMainToDefault`.
+
+## Essentials per real profile (#780)
+
+Arc keeps Favorites per profile (`profiles-arc.md`, 1.2). With the flag on,
+Zen's container-specific Essentials (#479, `koan_essentials_profiles.h`)
+key their grids by real profile instead of container: a grid's key
+(`containers::EssentialsProfiles`) is a profile folder (empty for Default),
+from `EssentialsProfileKey()` for a Space (`SpaceData::profile`) and
+`EssentialsProfileOf()` for a tab (`real_profiles::DirOf()` of its
+`WebContents`' profile). Off, the keys are the user containers'
+`Serialize()`d ids, so nothing changes. The setting
+(`koan.workspaces.separate_essentials`) still applies: off, one grid.
+
+| Piece | Verdict | Why |
+|---|---|---|
+| Pinning (`AddToEssentials`, a drop, `chrome.tabs.update`) | **reuse** | the tab's `WebContents` stays; its profile is its grid. Zen's `canEssentialBeAdded()` keeps a tab of another profile out of the grid shown |
+| Unpinning (`RemoveFromEssentials`) | **reuse** | the tab joins the active Space as it is. That Space shows the tab's grid, so it has the tab's profile, and #756's reopen (`MustReopenInSpaceProfile()`) leaves it alone. Only an Essential of a profile no Space has (shown in Default's grid) would be reopened as Default's, by #756's rule |
+| A new pinned tab (`ADD_PINNED` through `Navigate()`) | **reuse** #750 | `ProfileForNewTab()` makes it in the active Space's profile, the grid shown |
+| Window sync | **reuse** #750, #752 | a placeholder is made in the live page's profile, or with none in the item's (`ItemRecord::profile`, #752), so its grid is the page's |
+| Restart | **reuse** #752 | an Essential is restored into its profile from its `koan.tab_profile`, so into its grid (`KoanRealProfileEssentialsBrowserTest.EssentialsComeBackInTheirProfile`) |
+| Chromium's pinned list (`PinnedTabCodec`, a start without session restore) | **left** | URLs only, read into the host; #752's note leaves it too |
+| The pinned URL's favicon (`FetchPinnedIcon()`) | Koan code | from the tab's profile's favicon database |
+| Close behaviour and Change Label (`CloseButtonUnloads()`, `RenameTabsEnabled()`) | Koan code | read from the window's (the host's) prefs, as the rest of Koan's settings until #759; they read the tab's profile's defaults before |
+| An agent's Space of a real profile (#760) | Koan code | shows the default grid and gives its profile none (`IsAgentSpace()`), as an agent container's Space does: it is the agent's, not the user's |
+| Import (#758) | Koan code | an imported Essential is made in its Koan profile, so its grid is that profile's, and Zen's 12 are counted per profile folder (`koan_space_import.cc`) |
+| Migration of container Essentials | **reuse** #757 | the migration restores a migrated container's Essentials into its new profile, so into that profile's grid (`KoanProfileMigrationAllBrowserTest`'s Essential) |
 
 ## Not in this step
 

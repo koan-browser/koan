@@ -144,14 +144,18 @@ class SpaceImport {
     for (const ImportedItem& tab : essentials) {
       const std::string container =
           ContainerFor(tab.profile).value_or(std::string());
-      // (Real profiles' grids are #780's: one count here.)
+      // Its grid (#780): with real profiles `container` is the Koan
+      // profile's folder (empty for Default), which keys the grids; else the
+      // user container's key.
       const std::string grid =
-          separate && !real_profiles_ ? container : std::string();
-      int& used = in_grid
-                      .try_emplace(
-                          grid, window_->pinned->EssentialsCountIn(
-                                    containers::SpaceContainerFromString(grid)))
-                      .first->second;
+          !separate ? std::string()
+          : real_profiles_
+              ? container
+              : containers::EssentialsKeyOf(
+                    containers::SpaceContainerFromString(container));
+      int& used =
+          in_grid.try_emplace(grid, window_->pinned->EssentialsCountIn(grid))
+              .first->second;
       if (used < KoanPinnedTabController::kMaxEssentials) {
         ++used;
         AddTab(tab, model()->IndexOfFirstNonPinnedTab(), std::nullopt,

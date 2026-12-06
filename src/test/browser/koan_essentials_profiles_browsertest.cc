@@ -92,7 +92,8 @@ class KoanEssentialsProfilesBrowserTest : public InProcessBrowserTest {
       const containers::EssentialsProfiles& profiles =
           GetSpaces(browser())->essentials_profiles();
       return profiles.separate == separate &&
-             (!separate || profiles.shown == shown);
+             (!separate ||
+              profiles.shown == containers::EssentialsKeyOf(shown));
     });
   }
 
@@ -218,7 +219,7 @@ IN_PROC_BROWSER_TEST_F(KoanEssentialsProfilesBrowserTest,
   EXPECT_TRUE(work_tab->IsPinned());
   EXPECT_EQ(1, pinned->EssentialsCount());
   EXPECT_EQ(KoanPinnedTabController::kMaxEssentials,
-            pinned->EssentialsCountIn(std::nullopt));
+            pinned->EssentialsCountIn(std::string()));
   EXPECT_EQ(KoanPinnedTabController::kMaxEssentials + 1,
             tab_strip()->IndexOfFirstNonPinnedTab());
 }

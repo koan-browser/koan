@@ -18,9 +18,11 @@
 #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
 #include "chrome/browser/ui/views/tabs/common/tab_view.h"
 #include "components/prefs/pref_service.h"
+#include "content/public/browser/web_contents.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_space_header.h"
 #include "koan/browser/ui/views/koan_spaces.h"
@@ -51,6 +53,16 @@ const tabs::TabInterface* TabOfTile(const views::View* tile) {
   return nullptr;
 }
 
+// The profile key of `space`'s grid. An agent's Space shows the default
+// grid and gives its profile none, as an agent container's Space does: one
+// in a real profile (#760) is the agent's, not the user's.
+std::string SpaceEssentialsKey(const tab_groups::TabGroupId& space,
+                               std::string_view container,
+                               std::string_view profile) {
+  return IsAgentSpace(space) ? std::string()
+                             : EssentialsProfileKey(container, profile);
+}
+
 }  // namespace
 
 const containers::EssentialsProfiles& GetEssentialsProfiles(
@@ -63,13 +75,32 @@ const containers::EssentialsProfiles& GetEssentialsProfiles(
              : *kOneGrid;
 }
 
-std::optional<containers::ContainerId> GetEssentialsGrid(
-    const tabs::TabInterface* tab) {
+std::string EssentialsProfileKey(std::string_view container,
+                                 std::string_view profile) {
+  if (real_profiles::IsEnabled()) {
+    return std::string(profile);
+  }
+  return containers::EssentialsKeyOf(
+      containers::SpaceContainerFromString(container));
+}
+
+std::string EssentialsProfileOf(content::WebContents* contents) {
+  if (!contents) {
+    return std::string();
+  }
+  if (real_profiles::IsEnabled()) {
+    return real_profiles::DirOf(
+        Profile::FromBrowserContext(contents->GetBrowserContext()));
+  }
+  return containers::EssentialsKeyOf(containers::ContainerOf(contents));
+}
+
+std::string GetEssentialsGrid(const tabs::TabInterface* tab) {
   if (!tab) {
-    return std::nullopt;
+    return std::string();
   }
   return GetEssentialsProfiles(BrowserViewOf(tab))
-      .GridOf(containers::ContainerOf(tab->GetContents()));
+      .GridOf(EssentialsProfileOf(tab->GetContents()));
 }
 
 bool IsEssentialShown(const tabs::TabInterface* tab) {
@@ -79,7 +110,7 @@ bool IsEssentialShown(const tabs::TabInterface* tab) {
   const containers::EssentialsProfiles& profiles =
       GetEssentialsProfiles(BrowserViewOf(tab));
   return !profiles.separate ||
-         profiles.Shows(containers::ContainerOf(tab->GetContents()));
+         profiles.Shows(EssentialsProfileOf(tab->GetContents()));
 }
 
 bool IsEssentialsTileShown(const views::View* tile) {
@@ -122,13 +153,13 @@ KoanWorkspaceController::ComputeEssentialsProfiles() const {
   }
   profiles.separate = true;
   for (const SpaceInfo& space : GetSpaces()) {
-    const std::optional<containers::ContainerId> container =
-        containers::SpaceContainerFromString(space.container);
-    if (container && !std::ranges::contains(profiles.spaces, *container)) {
-      profiles.spaces.push_back(*container);
+    std::string profile =
+        SpaceEssentialsKey(space.id, space.container, space.profile);
+    if (!profile.empty() && !std::ranges::contains(profiles.spaces, profile)) {
+      profiles.spaces.push_back(profile);
     }
     if (space.active) {
-      profiles.shown = container;
+      profiles.shown = std::move(profile);
     }
   }
   return profiles;
@@ -152,13 +183,13 @@ void KoanWorkspaceController::UpdateEssentialsProfiles() {
   }
 }
 
-std::optional<containers::ContainerId>
-KoanWorkspaceController::EssentialsGridOfSpace(
+std::string KoanWorkspaceController::EssentialsGridOfSpace(
     const tab_groups::TabGroupId& space) const {
   if (!essentials_profiles_.separate) {
-    return std::nullopt;
+    return std::string();
   }
-  return containers::SpaceContainerFromString(GetSpaceContainer(space));
+  return SpaceEssentialsKey(space, GetSpaceContainer(space),
+                            GetSpaceProfile(space));
 }
 
 void KoanWorkspaceController::ShowActiveEssential() {
@@ -181,11 +212,10 @@ void KoanWorkspaceController::ShowActiveEssential() {
   // Selected (Switch to Tab, an extension, a restored window's selection):
   // Zen's switchTabIfNeeded(), the first Space of the Essential's profile, on
   // the Essential (entering the Space selected one of its tabs).
-  const std::optional<containers::ContainerId> grid =
-      essentials_profiles_.GridOf(
-          containers::ContainerOf(active->GetContents()));
+  const std::string grid =
+      essentials_profiles_.GridOf(EssentialsProfileOf(active->GetContents()));
   for (const SpaceInfo& space : GetSpaces()) {
-    if (containers::SpaceContainerFromString(space.container) == grid) {
+    if (SpaceEssentialsKey(space.id, space.container, space.profile) == grid) {
       SwitchTo(space.id);
       model->ActivateTabAt(model->GetIndexOfTab(active));
       return;

@@ -400,13 +400,17 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMoveBrowserTest, RouteAsksFirst) {
                               "window.open('/title1.html?routed=popup');"));
   ASSERT_TRUE(AnswerProfileMoveQuestion(ProfileMoveAnswer::kCancel));
   ASSERT_EQ(count + 1, tab_strip()->count());
+  // The question shows when the tab is inserted, which can be before its
+  // navigation starts (the tab is still on about:blank then).
   tabs::TabInterface* popup = nullptr;
-  for (tabs::TabInterface* tab : *tab_strip()) {
-    if (tab->GetContents()->GetVisibleURL().query() == "routed=popup") {
-      popup = tab;
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    for (tabs::TabInterface* tab : *tab_strip()) {
+      if (tab->GetContents()->GetVisibleURL().query() == "routed=popup") {
+        popup = tab;
+      }
     }
-  }
-  ASSERT_TRUE(popup);
+    return popup != nullptr;
+  }));
   base::RunLoop().RunUntilIdle();
   EXPECT_EQ(first_, popup->GetGroup());
   EXPECT_EQ("", ProfileOf(popup));

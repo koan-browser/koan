@@ -204,6 +204,7 @@ source_set("browsertests_impl") {
     "browser/koan_profile_move_browsertest.cc",
     "browser/koan_profile_windows_browsertest.cc",
     "browser/koan_quick_window_browsertest.cc",
+    "browser/koan_real_profile_essentials_browsertest.cc",
     "browser/koan_real_profile_extensions_browsertest.cc",
     "browser/koan_real_profile_session_browsertest.cc",
     "browser/koan_real_profile_tabs_browsertest.cc",

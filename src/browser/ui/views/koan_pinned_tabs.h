@@ -34,10 +34,6 @@ class WebContents;
 
 namespace koan {
 
-namespace containers {
-struct ContainerId;
-}  // namespace containers
-
 struct TabMenuContext;
 
 // Zen's per-tab state for pinned tabs, Essentials and renamed tabs. Kept on
@@ -164,13 +160,12 @@ class KoanPinnedTabController : public TabStripModelObserver {
   // Essentials on (#479, koan_essentials_profiles.h), else all of them.
   // The Essentials the grid shows now.
   int EssentialsCount() const;
-  // The Essentials in `grid` (nullopt: the default profile's, or the one
-  // grid with the setting off).
-  int EssentialsCountIn(
-      const std::optional<containers::ContainerId>& grid) const;
+  // The Essentials in `grid` (a profile key, containers::
+  // EssentialsProfiles; empty: the default profile's, or the one grid with
+  // the setting off).
+  int EssentialsCountIn(std::string_view grid) const;
   // Whether `count` more Essentials fit in `grid`.
-  bool HasRoomInEssentials(const std::optional<containers::ContainerId>& grid,
-                           int count = 1) const;
+  bool HasRoomInEssentials(std::string_view grid, int count = 1) const;
   // Whether `tab` (`count` tabs: a split view adds two) may become an
   // Essential: its profile's grid is the one shown (Zen's
   // canEssentialBeAdded(): another profile's tab can't join the grid of this
