@@ -401,12 +401,24 @@ content keeps marked and unmarked ones out of each other's processes:
 | Prerender (`IsPrerender2Supported`) | Koan code (C4) | `AllowsPrerender()` is false: the prerendered page's `BrowsingInstance` would be the user's |
 | `RendererStartupHelper`, `WebRequestAPI` (B3) | **reuse** | `BlocksAgentProcess()` is also true for a marked process with Your extensions off: no extension is loaded there (content scripts, APIs, `externally_connectable`), no worker request is proxied |
 
-Left as in Default's agent tabs, or by design: a service worker or shared
-worker of the page runs in a `BrowsingInstance` of its own, unmarked (it is
-P's, shared with the user's tabs of the same origin, as P's storage is), so
-its fetches reach P's webRequest listeners; P's extensions with the tabs
-permission still list P's agent tabs (as Default's list Default's: #754's
-per-profile view), but can't address them by id with Your extensions off.
+**Workers and the tabs API (#798).** With Your extensions off (the tab's
+group, `kAgentGroupWithoutExtensions`), P's extensions see nothing of the tab:
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| Service workers: `NavigationRequest`'s `skip_service_worker` (via `WebContentsImpl::DoesWebContentsDisallowServiceWorkerControl()`), `ServiceWorkerClient` (window client at commit, worker client when made), `ServiceWorkerContainerHostForClient::AllowServiceWorker()` | **hook** (one `if` beside upstream's `PrivilegedParams::disallow_service_worker_control` check each, plus the worker client constructor) | a service worker runs in a `BrowsingInstance` of its own, unmarked, one running version per registration, serving the user's tabs of its origin too: in the user's processes, where P's webRequest/DNR see its fetches, and a fetch it makes for a client names no client. So neither "keep it in the agent's processes" (content runs one version per registration) nor "filter webRequest by the agent's frame" (no attribution) works. The agent's documents and dedicated workers are never controlled, invisible to `Clients.matchAll()`, and reach no registration (`register()`, `getRegistration(s)()` fail) |
+| Shared workers: `SharedWorkerServiceImpl::ConnectToWorker()` | **hook** (beside upstream's `disallow_shared_workers` check) | matching ignores `SiteInstance` (upstream's own comment), so an agent's shared worker would be the user's, or the user's the agent's; the script load fails |
+| Dedicated workers | **reuse** | they run in their page's (marked) process: `BlocksAgentProcess()` already keeps them from webRequest (B3); the worker client hook keeps them from the user's service worker |
+| `koan::HidesTabFromExtensionsOf()` (#754's tabs/windows/webNavigation hooks), `HidesGroupFromExtensionsOf()`, `ScopedEventSkip` / `SkipExtensionsOffIn()` (#473's per-tab event skip: `onRemoved`, `onActivated`, `onMoved`, ...) | Koan code | the tab is hidden from its own profile's extensions as another profile's is (listings, `windows.getAll({populate})`, events, the active-tab defaults), and so is its agent Space (`HiddenAgentSpaces()`, remembered for its empty moments); a WebUI caller still sees it |
+
+Why not upstream's `PrivilegedParams` itself: a privileged `WebContents` is
+also `IsPrivileged()`, which the tab strip CHECKs against and extensions'
+debugger refuses, and its `feature_id` makes another process model. Default's
+agent tabs (Your logins) share the user's processes and keep both (content
+scripts run there too); a leased user tab is the user's. The page's site can
+still wake the user's own service worker by its own means (a
+`BroadcastChannel`, storage events), as any page of the origin can; what that
+worker then fetches is the profile's.
 
 **Your extensions changed during a task** applies to the agent's tabs made
 after the change. The mark has a group, decided when the tab is made (with
@@ -421,6 +433,7 @@ processes started with, as an agent container's do (B3). Leases of the user's ow
 rules: per-tab blocks apply, the process stays the user's.
 
 Guards: `KoanAgentProfileBrowserTest.*`, `KoanAgentProfileFlagOffBrowserTest.NothingChanges`,
+`KoanAgentProfileWorkersBrowserTest.*`, `KoanAgentProfileWorkersFlagOffBrowserTest.NothingChanges` (#798),
 `AgentProcessesTest.*`, `ContainerGrantsTest.AProfile*` (koan_unittests).
 
 ## Step 6: Migration of containers (#757)

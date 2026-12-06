@@ -136,6 +136,14 @@ scoped_refptr<content::SiteInstance> CreateAgentProcessSiteInstance(
 // Whether `contents` is such a tab, and `process` one of such a tab's.
 bool HasAgentProcesses(const content::WebContents* contents);
 bool IsAgentTabProcess(content::RenderProcessHost* process);
+// Whether `contents` is such a tab whose processes run without the profile's
+// extensions. No extension sees it either (#798): the tabs, windows and tab
+// groups APIs of its profile's extensions leave it out of their listings and
+// events (koan_profile_extension_tabs.h, ScopedEventSkip in
+// koan_extension_events.h), and its pages use no service worker or shared
+// worker, whose requests the profile's extensions would see
+// (koan_agent_processes.h).
+bool HasAgentProcessesWithoutExtensions(const content::WebContents* contents);
 // Whether `process`, one of such a tab's, was made to run without the
 // profile's extensions (CreateAgentProcessSiteInstance()). False for any
 // other.

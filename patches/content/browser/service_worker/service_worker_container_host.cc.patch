@@ -1,0 +1,24 @@
+diff --git a/content/browser/service_worker/service_worker_container_host.cc b/content/browser/service_worker/service_worker_container_host.cc
+--- a/content/browser/service_worker/service_worker_container_host.cc
++++ b/content/browser/service_worker/service_worker_container_host.cc
+@@ -32,6 +32,7 @@
+ #include "content/public/common/content_client.h"
+ #include "content/public/common/origin_util.h"
+ #include "ipc/constants.mojom.h"
++#include "koan/browser/containers/koan_agent_processes.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
+ #include "service_worker_container_host.h"
+ #include "services/network/public/mojom/web_sandbox_flags.mojom-shared.h"
+@@ -836,6 +837,12 @@
+       }
+     }
+   }
++  // Koan: nor a page or worker of an agent tab that runs without the
++  // profile's extensions (koan/browser/containers/koan_agent_processes.h).
++  if (koan::containers::DisallowsWorkersInProcess(
++          service_worker_client().GetProcessId().GetUnsafeValue())) {
++    return false;
++  }
+ 
+   auto start_time = base::TimeTicks::Now();
+   AllowServiceWorkerResult allowed =

@@ -1,0 +1,38 @@
+diff --git a/content/browser/service_worker/service_worker_client.cc b/content/browser/service_worker/service_worker_client.cc
+--- a/content/browser/service_worker/service_worker_client.cc
++++ b/content/browser/service_worker/service_worker_client.cc
+@@ -34,6 +34,7 @@
+ #include "content/public/browser/global_routing_id.h"
+ #include "content/public/common/content_client.h"
+ #include "content/public/common/origin_util.h"
++#include "koan/browser/containers/koan_agent_processes.h"
+ #include "mojo/public/cpp/bindings/remote_set.h"
+ #include "net/base/url_util.h"
+ #include "services/network/public/cpp/constants.h"
+@@ -187,6 +188,13 @@
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   DCHECK(process_id_for_worker_client_);
++  // Koan: a worker of an agent tab that runs without the profile's extensions
++  // (in its page's process) is never controlled either
++  // (koan/browser/containers/koan_agent_processes.h).
++  if (koan::containers::DisallowsWorkersInProcess(
++          process_id.GetUnsafeValue())) {
++    SetDisallowsServiceWorkerControl();
++  }
+ }
+ 
+ ServiceWorkerClient::~ServiceWorkerClient() {
+@@ -534,6 +542,12 @@
+           SetDisallowsServiceWorkerControl();
+         }
+       }
++      // Koan: and so is a page of an agent tab that runs without the
++      // profile's extensions (koan/browser/containers/koan_agent_processes.h).
++      if (koan::containers::DisallowsWorkersInProcess(
++              rfh_id->child_id.GetUnsafeValue())) {
++        SetDisallowsServiceWorkerControl();
++      }
+     }
+   }
+ 

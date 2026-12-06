@@ -1,5 +1,4 @@
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index a2638c2..53eb53d 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
 @@ -185,6 +185,7 @@
@@ -61,3 +60,15 @@ index a2638c2..53eb53d 100644
    absl::Cleanup cancel_chooser = [&listener] {
      listener->FileSelectionCanceled();
    };
+@@ -11224,6 +11260,11 @@
+ }
+ 
+ bool WebContentsImpl::DoesWebContentsDisallowServiceWorkerControl() {
++  // Koan: nor does an agent tab's that runs without the profile's extensions
++  // (koan/browser/containers/koan_agent_processes.h).
++  if (koan::containers::DisallowsAgentWorkers(this)) {
++    return true;
++  }
+   return privileged_params_ &&
+          privileged_params_->disallow_service_worker_control;
+ }

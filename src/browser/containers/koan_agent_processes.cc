@@ -59,6 +59,15 @@ bool IsAgentProcessId(int process) {
   return AgentGroupOfProcess(process) > 0;
 }
 
+bool DisallowsWorkersInBrowsingInstance(int32_t browsing_instance) {
+  return AgentGroupOfBrowsingInstance(browsing_instance) ==
+         kAgentGroupWithoutExtensions;
+}
+
+bool DisallowsWorkersInProcess(int process) {
+  return AgentGroupOfProcess(process) == kAgentGroupWithoutExtensions;
+}
+
 bool MayHostBrowsingInstance(int process, int32_t browsing_instance) {
   return AgentGroupOfProcess(process) ==
          AgentGroupOfBrowsingInstance(browsing_instance);

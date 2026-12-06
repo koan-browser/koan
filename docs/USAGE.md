@@ -908,7 +908,9 @@ belongs to a Space, and new tabs open in the active one.
   --saved Work`), with Your logins on and Strict off (#760): its tabs are
   tabs of Work, in an agent Space of Work, with renderer processes none of
   your own tabs share, so "What agents can use" applies there as in Default
-  (Your extensions off: Work's extensions don't run in them at all). **Moving today's profiles over (#757):** the first start with
+  (Your extensions off: Work's extensions don't run in them at all, don't
+  list them, and see no fetch of theirs: their pages use no service or shared
+  worker, #798). **Moving today's profiles over (#757):** the first start with
   the flag on turns each profile you made before (a container) into a real
   profile with the same name and colour, before any window opens: its
   cookies, logins to sites and site data (Local Storage, IndexedDB, service
@@ -2596,7 +2598,13 @@ with Work's logins, when it asks for it by name, and only while Your logins is
 on and Strict is off. Its tabs get renderer processes of their own, so with
 Your extensions off none of Work's extensions run in them (no content
 scripts, no webRequest, no messaging), while your own Work tabs keep them.
-Changing Your extensions applies to the agent's tabs opened after the change.
+Work's extensions don't see those tabs either: `chrome.tabs`, `chrome.windows`
+and `chrome.tabGroups` don't list them or their Space and send no events about
+them. Their pages use no service worker and no shared worker (those are
+Work's, shared with your own tabs of the site, and run where Work's
+extensions see what they fetch), so they load from the network, as in a
+browser without service workers. Changing Your extensions applies to the
+agent's tabs opened after the change.
 
 **Strict** (Settings > Agent Control) goes further: each task gets a hidden
 profile of its own, with none of your settings, extensions or permissions, in

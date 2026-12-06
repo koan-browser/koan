@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "extensions/browser/event_router.h"
 #include "extensions/common/extension.h"
 #include "koan/browser/containers/koan_container_extensions.h"
+#include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/koan_features.h"
 
 namespace koan::containers {
@@ -54,6 +56,22 @@ bool WillDispatchUnlessSkipped(
          next.Run(context, target_context, extension, listener_filter,
                   event_args_out, event_filtering_info_out,
                   dispatch_separate_event_out);
+}
+
+bool SkipEveryExtension(content::BrowserContext* context,
+                        std::string_view extension_id,
+                        std::optional<base::ListValue>& args_out) {
+  return false;
+}
+
+// What an event about `tab` asks every extension that isn't off in its
+// Space profile: nothing, unless it is an agent's tab without its profile's
+// extensions, whose events none of them gets (#798; the tabs API's other
+// events ask koan::HidesTabFromExtensionsOf()).
+ScopedEventSkip::Filter FilterFor(content::WebContents* tab) {
+  return HasAgentProcessesWithoutExtensions(tab)
+             ? base::BindRepeating(&SkipEveryExtension)
+             : ScopedEventSkip::Filter();
 }
 
 void Skip(extensions::Event& event,
@@ -97,13 +115,15 @@ std::vector<const sessions::tab_restore::Tab*> TabsOf(
 
 void SkipExtensionsOffIn(extensions::Event& event,
                          content::WebContents* contents) {
-  Skip(event, ExtensionsOffInContents(contents), ScopedEventSkip::Filter());
+  Skip(event, ExtensionsOffInContents(contents), FilterFor(contents));
 }
 
 ScopedEventSkip::ScopedEventSkip() : reset_(&g_event_skip, this) {}
 
 ScopedEventSkip::ScopedEventSkip(content::WebContents* tab)
-    : off_(ExtensionsOffInContents(tab)), reset_(&g_event_skip, this) {}
+    : off_(ExtensionsOffInContents(tab)),
+      filter_(FilterFor(tab)),
+      reset_(&g_event_skip, this) {}
 
 ScopedEventSkip::ScopedEventSkip(std::set<std::string> off)
     : off_(std::move(off)), reset_(&g_event_skip, this) {}
@@ -115,6 +135,9 @@ ScopedEventSkip::~ScopedEventSkip() = default;
 
 void ScopedEventSkip::Add(content::WebContents* tab) {
   off_.merge(ExtensionsOffInContents(tab));
+  if (HasAgentProcessesWithoutExtensions(tab)) {
+    filter_ = FilterFor(tab);
+  }
 }
 
 void SkipExtensionsInScope(extensions::Event& event) {
