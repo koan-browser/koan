@@ -91,6 +91,9 @@ class ExtensionTabCloserImpl : public ExtensionTabCloser,
     }
     // Every window: a tab of one of Koan's real profiles is in a window of
     // the host's (#758, #799), and is matched by its own profile.
+    if (profiles_.empty()) {
+      return;
+    }
     GlobalBrowserCollection* browsers = GlobalBrowserCollection::GetInstance();
     browsers_.Observe(browsers);
     browsers->ForEach([&](BrowserWindowInterface* browser) {

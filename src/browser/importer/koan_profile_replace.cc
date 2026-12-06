@@ -273,19 +273,22 @@ struct Swap {
   std::optional<base::FilePath> replaced;
 };
 
-// Undoes the swaps made so far, the last first. False if one couldn't be.
-bool UndoSwaps(const base::FilePath& user_data_dir, std::vector<Swap>& done) {
-  bool undone = true;
+// Undoes the swaps made so far, the last first. A profile's own folder that
+// can't go back is added to `stranded`, so it stays recorded (restorable).
+void UndoSwaps(const base::FilePath& user_data_dir,
+               std::vector<Swap>& done,
+               std::vector<base::FilePath>& stranded) {
   for (auto it = done.rbegin(); it != done.rend(); ++it) {
     const base::FilePath profile_dir = user_data_dir.AppendASCII(it->profile);
     if (!base::Move(profile_dir, it->from) ||
         (it->replaced && !base::Move(*it->replaced, profile_dir))) {
       LOG(ERROR) << "Koan replace: can't move " << it->profile << " back";
-      undone = false;
+      if (it->replaced && base::DirectoryExists(*it->replaced)) {
+        stranded.push_back(*it->replaced);
+      }
     }
   }
   done.clear();
-  return undone;
 }
 
 }  // namespace
@@ -308,6 +311,21 @@ ApplyReplaceResult ApplyStagedProfileReplace(
   // folders: they are the user's data).
   std::vector<base::FilePath> staged_dirs;
   bool valid = profile && IsPlainName(*profile);
+  // A replace's staged folders, by the manifest's names, before anything
+  // is checked: all of them go if it fails.
+  if (!restore) {
+    if (valid) {
+      staged_dirs.push_back(StagedProfileDir(user_data_dir, *profile));
+    }
+    if (const base::ListValue* others = manifest->FindList("others")) {
+      for (const base::Value& other : *others) {
+        if (const std::string* name = other.GetIfString();
+            name && IsPlainName(*name)) {
+          staged_dirs.push_back(StagedProfileDir(user_data_dir, *name));
+        }
+      }
+    }
+  }
   if (valid) {
     swaps.push_back({.profile = *profile,
                      .from = restore
@@ -344,12 +362,19 @@ ApplyReplaceResult ApplyStagedProfileReplace(
           {.profile = name, .from = user_data_dir.AppendASCII(*from)});
     }
   }
-  if (!restore) {
-    for (const Swap& swap : swaps) {
-      staged_dirs.push_back(swap.from);
-    }
-  }
+  // The profiles' own folders a failed swap couldn't move back: recorded,
+  // not done, so a restore finds them and nothing deletes them.
+  std::vector<base::FilePath> stranded;
   const auto fail = [&] {
+    if (!stranded.empty()) {
+      base::ListValue record = ReadRecord(user_data_dir);
+      for (const base::FilePath& path : stranded) {
+        record.Append(base::DictValue()
+                          .Set("path", base::FilePathToValue(path))
+                          .Set("done", false));
+      }
+      WriteRecord(user_data_dir, std::move(record));
+    }
     for (const base::FilePath& staged : staged_dirs) {
       base::DeletePathRecursively(staged);
     }
@@ -373,7 +398,7 @@ ApplyReplaceResult ApplyStagedProfileReplace(
       const base::FilePath replaced =
           ReplacedDir(user_data_dir, swap.profile, now);
       if (!base::Move(profile_dir, replaced)) {
-        UndoSwaps(user_data_dir, done);
+        UndoSwaps(user_data_dir, done, stranded);
         return fail();
       }
       swap.replaced = replaced;
@@ -381,8 +406,9 @@ ApplyReplaceResult ApplyStagedProfileReplace(
     if (!base::Move(swap.from, profile_dir)) {
       if (swap.replaced && !base::Move(*swap.replaced, profile_dir)) {
         LOG(ERROR) << "Koan replace: can't move the profile back";
+        stranded.push_back(*swap.replaced);
       }
-      UndoSwaps(user_data_dir, done);
+      UndoSwaps(user_data_dir, done, stranded);
       return fail();
     }
     done.push_back(swap);

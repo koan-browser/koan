@@ -39,6 +39,7 @@
 #include "chrome/browser/importer/in_process_importer_bridge.h"
 #include "chrome/browser/importer/profile_writer.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/common/importer/importer_autofill_form_data_entry.h"
 #include "chrome/common/importer/importer_bridge.h"
@@ -1101,10 +1102,14 @@ void WriteImport(std::unique_ptr<ImportRun> run) {
       run->real_profile_dirs.emplace(target.koan_profile, target.profile_dir);
       // A Koan profile that was open already (Default, or one the user had)
       // takes its site storage at a restart (#661); a new one was filled
-      // before it first loaded.
+      // before it first loaded. Like a new one's, it is the first source
+      // profile's of those that go to it (a folder takes one staging).
       if (target.profile_dir.empty() ||
           !run->filled.contains(target.profile_dir)) {
-        if (Profile* profile = TargetProfileOf(host, target)) {
+        Profile* profile = TargetProfileOf(host, target);
+        if (profile && std::ranges::none_of(open_targets, [&](const auto& t) {
+              return t.second == profile->GetPath();
+            })) {
           open_targets.emplace_back(run->data.profiles[i].dir.path,
                                     profile->GetPath());
         }
@@ -1142,7 +1147,8 @@ void WriteImport(std::unique_ptr<ImportRun> run) {
 // which ProfileWriter needs (ExternalProcessImporterHost waits for the
 // host's only; a new real profile loads them as it starts), or once the
 // profile goes. Deletes itself.
-class ProfileModelsWaiter : public bookmarks::BaseBookmarkModelObserver {
+class ProfileModelsWaiter : public bookmarks::BaseBookmarkModelObserver,
+                            public ProfileObserver {
  public:
   static void Start(Profile* profile, base::OnceClosure done) {
     (new ProfileModelsWaiter(profile, std::move(done)))->Check();
@@ -1156,6 +1162,8 @@ class ProfileModelsWaiter : public bookmarks::BaseBookmarkModelObserver {
       : done_(std::move(done)),
         bookmarks_(BookmarkModelFactory::GetForBrowserContext(profile)),
         search_engines_(TemplateURLServiceFactory::GetForProfile(profile)) {
+    // A profile that goes first (deleted meanwhile) ends the wait.
+    profile_observation_.Observe(profile);
     if (bookmarks_ && !bookmarks_->loaded()) {
       observation_.Observe(bookmarks_);
     }
@@ -1189,6 +1197,9 @@ class ProfileModelsWaiter : public bookmarks::BaseBookmarkModelObserver {
   void BookmarkModelLoaded(bool ids_reassigned) override { Check(); }
   void BookmarkModelBeingDeleted() override { Finish(); }
 
+  // ProfileObserver:
+  void OnProfileWillBeDestroyed(Profile* profile) override { Finish(); }
+
   base::OnceClosure done_;
   const raw_ptr<bookmarks::BookmarkModel> bookmarks_;
   const raw_ptr<TemplateURLService> search_engines_;
@@ -1196,6 +1207,7 @@ class ProfileModelsWaiter : public bookmarks::BaseBookmarkModelObserver {
                           bookmarks::BaseBookmarkModelObserver>
       observation_{this};
   base::CallbackListSubscription subscription_;
+  base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
 };
 
 // With real profiles: once every Koan profile written into has loaded its

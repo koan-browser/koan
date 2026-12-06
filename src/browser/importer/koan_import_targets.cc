@@ -12,6 +12,7 @@
 #include "base/functional/callback.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/chrome_constants.h"
@@ -92,8 +93,12 @@ ImportTargets PlanImportTargets(
 ImportTargets PlanRealProfileTargets(
     base::span<const std::u16string> koan_profiles) {
   ImportTargets plan;
+  // By the name as a profile takes it (trimmed), so " Work" and "Work" are
+  // one profile.
   std::map<std::u16string, ImportTarget> by_name;
-  for (const std::u16string& koan_profile : koan_profiles) {
+  for (const std::u16string& untrimmed : koan_profiles) {
+    const std::u16string koan_profile(
+        base::TrimWhitespace(untrimmed, base::TRIM_ALL));
     auto [it, first] = by_name.try_emplace(koan_profile);
     ImportTarget& target = it->second;
     if (!first) {

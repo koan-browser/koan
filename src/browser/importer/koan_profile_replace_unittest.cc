@@ -290,6 +290,32 @@ TEST(KoanProfileReplaceTest, KoanProfileFailureLeavesAllAsTheyWere) {
   EXPECT_TRUE(TakeReplacedProfilesToDelete(user_data).empty());
 }
 
+// A swap that fails midway (a Koan profile's place taken by a file the
+// staged folder can't replace) undoes the swaps made before it: the host's
+// own folder is back, every staged folder goes, the file is left alone.
+TEST(KoanProfileReplaceTest, UndoesEarlierSwapsWhenOneFails) {
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath user_data = temp.GetPath();
+  Write(user_data.AppendASCII("Default/Bookmarks"), "koan's");
+  Write(user_data.AppendASCII("Profile 1"), "a file");
+  const std::vector<std::string> others = {"Profile 1"};
+  for (const char* profile : {"Default", "Profile 1"}) {
+    Write(StagedProfileDir(user_data, profile).AppendASCII("Fresh"), profile);
+  }
+  ASSERT_TRUE(WriteProfileReplaceManifest(user_data, "Default", others));
+  EXPECT_EQ(ApplyReplaceResult::kFailed,
+            ApplyStagedProfileReplace(user_data, Noon()));
+  EXPECT_EQ("koan's", Read(user_data.AppendASCII("Default/Bookmarks")));
+  EXPECT_FALSE(base::PathExists(user_data.AppendASCII("Default/Fresh")));
+  EXPECT_EQ("a file", Read(user_data.AppendASCII("Profile 1")));
+  EXPECT_FALSE(base::PathExists(StagedProfileDir(user_data, "Default")));
+  EXPECT_FALSE(base::PathExists(StagedProfileDir(user_data, "Profile 1")));
+  EXPECT_FALSE(base::PathExists(
+      user_data.AppendASCII("Default.replaced-20261201-120000")));
+  EXPECT_TRUE(TakeProfileReplaceFailure(user_data));
+}
+
 // "Restore my previous Koan data" with real profiles: the host's and each
 // Koan profile's replaced folder come back together; the fresh ones go at
 // the next start.
