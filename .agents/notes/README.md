@@ -44,7 +44,7 @@ Code wins. When a note and the code disagree, fix the note in the same change.
 | [command-palette](features/command-palette.md)       | Command palette and command registry                                    |
 | [shortcuts](features/shortcuts.md)                   | Zen shortcut table, shortcut editor                                     |
 | [spaces](features/spaces.md)                         | Spaces: switching, swipe, Space bar and menus, moving tabs              |
-| [pinned-tabs](features/pinned-tabs.md)               | Pinned tabs in the new shell: pinned URL, close sends home, drag to pin |
+| [pinned-tabs](features/pinned-tabs.md)               | Pinned tabs and tiles in the new shell: per profile, close sends home   |
 | [pinned-essentials](features/pinned-essentials.md)   | Old build: pinned tabs and the Essentials grid                          |
 | [folders](features/folders.md)                       | Tab folders                                                             |
 | [glance](features/glance.md)                         | Glance link previews                                                    |

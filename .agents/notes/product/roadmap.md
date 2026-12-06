@@ -39,7 +39,7 @@ feature gets designed again from what it is for, and the current build is only e
      ([#740](https://github.com/koan-browser/koan/issues/740), [measured](../findings/omnibox-latency-2026-12-05.md)), learning which commands get used
    - [x] Shell compiled into the binary (`//koan/shell`, `shell/src/BUILD.gn`, in place of upstream Webium's
      frontend); `--koan-shell-source` stays for development
-   - [x] Zen/Arc pinned tabs ([note](../features/pinned-tabs.md), [proposed model](../decisions/2026-12-06-pinned-tabs-model.md), owner to confirm)
+   - [x] Zen/Arc pinned tabs and tiles, per profile ([note](../features/pinned-tabs.md), [model](../decisions/2026-12-06-pinned-set-per-profile.md), agent decision, owner to review)
    - [ ] Agents: start from OpenCode Browse ([research](../research/opencode-browse.md))
    - [ ] Mac build of the clean base
 4. **Every feature, from scratch**, on the new base and shell (list below).

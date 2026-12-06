@@ -1,114 +1,156 @@
-# Pinned tabs
+# Pinned tabs and tiles (Essentials)
 
 > Status: built in the new shell (rethink/v1), Linux only so far · Platforms: macOS, Linux · Updated: 2026-12-06
-> Code: `src/browser/koan_pinned_tabs.{h,cc}`, `src/browser/koan_shell_events.cc` (`koan-pinned-tabs`,
-> `koanClosePinnedTab`, `koanResetPinnedTab`, `reset-pinned-tab`), `shell/src/tab_strip/` (`tab_strip.*`, `tab.*`,
-> `tab_drag_delegate.ts`, `tab_tree.ts`), `shell/src/content_region.ts` (`reattachTab`); patches
-> `chrome/browser/chrome_browser_main.cc`, `chrome/browser/ui/browser_commands.cc`,
+> Code: `src/browser/koan_pinned_tabs.{h,cc}` (profile list, window reconcile, close), `src/browser/koan_menus.cc`
+> (Add to / Remove from Essentials), `src/browser/koan_shell_events.cc` (`koan-pinned-tabs`, `koanClosePinnedTab`,
+> `koanResetPinnedTab`, `koanPlacePinnedTab`, `reset-pinned-tab`, `toggle-essential`), `shell/src/tab_strip/`
+> (`tab_strip.*`, `tab.*`, `tab_drag_delegate.ts`, `tab_tree.ts`), `shell/src/content_region.ts` (`reattachTab`);
+> patches `chrome/browser/chrome_browser_main.cc`, `chrome/browser/profiles/pref_service_builder_utils.cc`,
+> `chrome/browser/ui/browser_commands.cc`, `.../tab_strip_model_impl/tab_context_menu_adapter_impl.cc`,
 > `components/performance_manager/performance_manager_tab_helper.cc` (+ `BUILD.gn` deps)
-> Related: [decision (proposed)](../decisions/2026-12-06-pinned-tabs-model.md), [no Spaces](../decisions/2026-12-05-no-spaces.md),
-> [sidebar-tabs](sidebar-tabs.md), [session-restore](session-restore.md), [old build](pinned-essentials.md)
+> Related: [model](../decisions/2026-12-06-pinned-tabs-model.md), [per profile, tiles](../decisions/2026-12-06-pinned-set-per-profile.md)
+> (agent decision, owner to review), [owner answers](../decisions/2026-12-06-owner-answers-shell-base.md),
+> [no Spaces](../decisions/2026-12-05-no-spaces.md), [sidebar-tabs](sidebar-tabs.md), [session-restore](session-restore.md),
+> old build: [pinned-essentials](pinned-essentials.md), [window-sync](window-sync.md)
 
 A pinned tab is a page someone lives in (mail, calendar, chat, a doc): it is always there, in the same place, and
 however far they browse from it or however often they "close" it, it comes back to the same page. Koan has them
 because with no Spaces ([decision](../decisions/2026-12-05-no-spaces.md)) the sidebar is tab groups, vertical tabs
-and pinned tabs, and the pinned tab is what makes Arc and Zen feel like home rather than a pile of tabs.
+and pinned tabs, and the pinned tab is what makes Arc and Zen feel like home rather than a pile of tabs. A few
+favourites can be **tiles** (Essentials) above the pinned rows: the same thing, shown as an icon.
 
 ## What a pinned tab is
 
-Chrome's own pinned tab, plus one remembered page. Nothing else:
-
-- **Pinned state, order, page history, restart, Ctrl+Shift+T, extensions' `pinned`**: Chrome's. Koan stores no list
-  of pinned tabs and no prefs.
-- **The pinned URL**: the page the tab was on when it was pinned. The only thing Koan adds.
+- **One list per profile**: ordered entries `{id, pinned URL, title, tile}`, tiles first. Every normal window of
+  the profile shows each entry as a Chrome pinned tab, in that order; a window that hasn't opened one shows it
+  unloaded (greyed out) until selected. Only the list is shared: each window's tab has its own page and history.
+- **The pinned URL**: the page the tab was on when it was pinned. Browsing in one window changes nothing elsewhere.
 - **Close sends it home instead of losing it**: Ctrl+W (Cmd+W), its close button or a middle click send the tab back
-  to its pinned URL, unload it, and select the tab used before it (Zen's default "reset, unload, switch"; Arc does
-  the same). With no other tab to go to, it goes back to its page and stays.
-- **Away from home** (another page than the pinned URL, ignoring the `#fragment`): a slash before the title; hovering
-  the favicon turns it into a back arrow that goes home. The URL bar's "Back to pinned page" command does the same
-  for the selected tab.
-- **Unloaded** (closed, or restored and not yet shown): its icon and title fade back; selecting it loads it.
+  to its pinned URL (loading it in the background when it was away), unload it, and select the tab used before it
+  (Zen's "reset, unload, switch"). With no other tab to go to, it goes back to its page and stays. Per window.
+- **The tab menu's Close closes it for real**: the pin goes from every window (owner, 2026-12-06).
+- **Away from home** (another page than the pinned URL, ignoring the `#fragment`): a slash before the title (a dot
+  under a tile's icon); hovering the favicon turns it into a back arrow that goes home. The URL bar's "Back to pinned
+  page" command does the same for the selected tab.
+- **Unloaded** (closed, restored and not yet shown, or not yet opened in this window): its icon turns grey and fades,
+  its title fades.
 
 ## Flow
 
-- **Pin / unpin**: drag a tab across the line under the pinned tabs (with none pinned, a "Drop here to pin" place
-  appears at the top while dragging); the tab menu's Pin / Unpin; "Pin or unpin tab" in the URL bar's commands.
-  The dragged row is the same element throughout: it crosses the line, the rows around slide out of its way, and on
-  drop it glides into its slot. Pinning by any path takes the current page as the pinned URL.
-- **Rows, not tiles**: pinned tabs are rows above a thin line, then the tabs and groups, then "+ New Tab". The close
-  button of a pinned row is a dash ("Unload tab (stays pinned)"); it hides when the tab is unloaded and already home.
-- **Really closing a pinned tab**: unpin it, or the tab menu's "Close" (Chrome's, kept as the way out).
-- Keyboard: Ctrl+W, the URL bar's commands (Ctrl+L, `>`: "Pin or unpin tab", "Back to pinned page").
+- **Pin / unpin**: drag a tab across the line under the pinned rows (with none pinned, a "Drop here to pin" place
+  appears while dragging); the tab menu's Pin / Unpin; Ctrl+Shift+D; "Pin or unpin tab" in the URL bar's commands.
+  Pinning takes the current page as the pinned URL. Unpinning anywhere removes the pin from every window; the tab
+  where it was done stays as a normal tab.
+- **Tiles**: drag a pinned row up across the gap under the tiles (with none, a "Drop here for Essentials" place
+  appears at the top while dragging); the tab menu's "Add to Essentials" / "Remove from Essentials"; the URL bar's
+  "Add to or remove from Essentials". No key (Zen has none). Out of the tiles: drag a tile below them (it becomes a
+  pinned row where dropped, or further down a normal tab), or "Remove from Essentials" (first pinned row). At most
+  12 (Zen's `zen.tabs.essentials.max`); the drag and the menu refuse a 13th.
+- **Grid**: Zen's column rule: a column is at least 23.7% of the strip and 48 px, gap 4, so four fit from ~230 px;
+  fewer tiles than that fill the width. Tile 46 px high, radius 12, the favicon alone, title in the tooltip; the
+  selected tile is the same card as a selected row.
+- **Motion**: one keyed list in one CSS grid (tiles take a cell, everything else spans it), so a row dragged up
+  becomes a tile in place and every row and tile that moves slides (FLIP on transform, with scale when a row turns
+  into a tile or back). A dragged row moves up and down; a dragged tile follows the pointer and the tile under it
+  makes room.
+- Keyboard: Ctrl+W, Ctrl+1-8 count tiles first (Chrome's order), the URL bar's commands (Ctrl+L, `>`).
+
+## Windows, restart, crash
+
+Full list of cases in the [decision](../decisions/2026-12-06-pinned-set-per-profile.md). In short: a new window gets
+every pin unloaded; closing a window or quitting leaves the list alone; pinning, unpinning, the menu's Close,
+reordering or a tile change in one window reaches the others in the next task; another window's copy of a removed
+pin closes quietly unless it is selected or away from its pinned page (then it becomes a normal tab, so nothing is
+lost); a duplicated pinned tab becomes a normal tab; restart and crash come back from Chrome's session and are then
+brought in line with the list (a pin made seconds before a crash comes back as a pinned unloaded tab, its page as a
+normal tab). Incognito has its own list in memory, shared by that session's incognito windows.
 
 ## Why this model (and what was ruled out)
 
-- **Chrome's pinned state, not Koan state.** Session restore, window close/reopen, Ctrl+Shift+T, Sync and
-  extensions already know pinned tabs. The old build's "Space-pinned" tabs were Koan state on ordinary tabs and
-  needed ~2100 lines and 13 patches to keep in place ([old build](pinned-essentials.md)).
-- **The pinned URL rides on the navigation entries** (a `sessions::ExtendedInfoHandler`), not on session tab extra
-  data: Chrome rewrites navigations whenever it rebuilds the session file, so the URL survives rebuilds, restart,
-  crash restore and reopen-closed-tab with one registration hook. Tab extra data is dropped on rebuild unless
-  `SessionServiceBase::BuildCommandsForTab` is patched (what the old build did) and needs a second hook to read it
-  back. Prefs or a Koan file would be a second store that can disagree with the session.
-- **Reset, then unload, as Zen does.** Considered: unload now and open the pinned URL when the tab is next selected
-  (no background load). Ruled out: until then the row shows the old page's title and icon, and a restart restores
-  the old page. Cost of the chosen way: one background load of the pinned page per close of a tab that was away.
-- **Rows, not tiles.** Tiles (Arc favourites, Zen Essentials, this shell's first cut) show only a favicon: no title
-  for two docs from one site, no room for the way home or the unloaded state, and dragging a row into a 2-D grid
-  can't be one element sliding to its place. One presentation for one kind of pin.
-- **No Essentials / second kind of pin.** Arc and Zen have two (favourites shared across Spaces, pinned per Space).
-  With no Spaces, one kind covers both; a second kind needs state outside Chrome's pinned bit.
+- **The profile owns a list; every window has a real, possibly unloaded, tab per entry**
+  ([decision](../decisions/2026-12-06-pinned-set-per-profile.md)): fewest states (an entry is in the list or not; a
+  tab is loaded or not), one direction (user actions write the list, windows are reconciled to it, idempotently),
+  real tabs for the shell, extensions, Ctrl+1-9 and session restore. Ruled out: mirroring live tabs across windows
+  (the old [window sync](window-sync.md): page owner, placeholders, page moves, a closed set, most of its bugs),
+  virtual rows for unopened pins, and copying events between windows.
+- **The entry id rides on the navigation entries** (a `sessions::ExtendedInfoHandler`), not on session tab extra
+  data: Chrome rewrites navigations whenever it rebuilds the session file, so the id survives rebuilds, restart,
+  crash restore and reopen-closed-tab with one registration hook.
+- **The list is a profile pref, committed at once** (`CommitPendingWrite`), so after a crash it is never behind the
+  session file. Incognito keeps it in memory so incognito pins never reach disk.
+- **Reset, then unload, as Zen does** (owner confirmed the background load, 2026-12-06).
+- **Rows and tiles, one kind of pin**: a tile is a pinned entry with a flag, same pinned URL, close and restore.
+  Tiles carry no title, so rows stay the default; tiles are for a few favourites.
+- **Named Essentials** in the UI (Zen's name, which Koan started from; Arc says Favorites). Agent decision, owner to
+  review.
 - **Not ported from the old build** (each can come back if missed): editing or replacing the pinned URL, custom
-  titles and icons, keep-the-site rules (other host typed in a pinned tab opens a new tab), Glance for cross-site
-  links, six selectable close behaviours, the same pins in every window.
+  titles and icons, keep-the-site rules, Glance for cross-site links, six selectable close behaviours, the tile count
+  badge "n / 12" in the menu, a favicon-tinted tile background.
 
 ## Tech
 
 - `koan_pinned_tabs.h` (hooks, header only, `//koan/browser:pinned_tabs_hooks`) / `.cc` (`:pinned_tabs`, linked
   through `webui_browser:impl`).
-  - `PinnedUrlInfoHandler`: extended info key `koan_pinned_url`; `PinnedUrlData` is `NavigationEntry` user data
-    (cloned with entries). Registered by `RegisterPinnedTabSessionData()` from `ChromeBrowserMainParts`, after
-    `ContentSerializedNavigationDriver::SetInstance()`, before restore.
-  - `PinnedTabHelper` (WebContentsUserData, attached to every pinned tab): copies the URL onto each new committed
-    entry and re-saves it (`SessionService::UpdateTabNavigation`, since `SessionTabHelper` saved it first); unloads a
+  - `PinnedList` (Profile user data): entries, loaded from pref `koan.pinned_tabs` (list of dicts), saved and
+    committed on each change; memory only off the record. Keeps tiles first, at most `kMaxPinnedTiles` (12). Remembers
+    removed entries' URLs for the run (to judge other windows' copies).
+  - `PinnedIdInfoHandler`: extended info key `koan_pinned_id`; `PinnedIdData` is `NavigationEntry` user data. Unpinning
+    clears it, so only pinned tabs carry an id. Registered by `StartPinnedTabs()` from `ChromeBrowserMainParts`.
+  - `PinnedTabsController` (one, observes `GlobalBrowserCollection` and every normal window's `TabStripModel`):
+    a pin (`OnTabPinnedStateChanged`, or a pinned tab inserted outside session restore) with no known id is adopted
+    into the list after the entry of the pinned tab before it; an unpin or a `kDeleted` removal of a tab with an id
+    (not during `closing_all()`) removes the entry; a move among pinned tabs reorders it. Each change schedules
+    `ReconcileAll()` (posted, coalesced; retried every 250 ms while session restore runs), which per window adopts
+    id-less pinned tabs, releases stale copies and duplicates, moves tabs to list order and adds missing ones with
+    `chrome::AddRestoredTab(select=false, pin=true)` plus `TabUIHelper::SetPendingNavigationState()` for title and
+    history favicon. The controller's own changes run under `applying_` so they aren't read as the user's.
+    `AddPinnedTabsChangedCallback` fires after each pass (the shell handler resends pinned info).
+  - `PinnedTabHelper` (WebContentsUserData on every pinned tab): copies the id onto each new committed entry and
+    re-saves it (`SessionService::UpdateTabNavigation`); clears the pending title/icon on the first commit; unloads a
     reset tab on `DidStopLoading` unless it was selected meanwhile.
-  - Setting the URL writes it on every entry and re-saves the ones the session keeps (`gMaxPersistNavigationCount`
-    around the current one). The data stays on entries after unpinning; it is read only while pinned, and pinning
-    always overwrites it.
   - Close: `HandleCloseTabCommand` from `chrome::CloseTab` (only a lone active pinned tab, not a split or multi
-    selection) and `koanClosePinnedTab` from the shell. Picks the most recently used other tab
-    (`GetLastActiveTimeTicks`). Unload is `TabLifecycleUnitExternal::DiscardTab(EXTERNAL)`, discard in place.
-- `koan_shell_events.cc`: the handler observes the window's `TabStripModel` and sends `koan-pinned-tabs`
-  `[{id: handle, pinnedUrl, unloaded}]` once per batch of changes, only when it changed; `OnTabPinnedStateChanged`
-  sets the URL on pin. `reset-pinned-tab` is a command name outside `kCommands` (enabled when the selected tab is
-  pinned and away).
-- Shell: one keyed list with a divider row (`tab_tree.ts` `DividerRow`), so a row crossing it is the same element
-  and the FLIP slide applies. The drag swaps with the divider like with a row and flips `pinned`; the drop moves the
-  tab into the pinned collection's path (`TabTree.pinnedPath()`) or the unpinned collection, and Chrome pins or
-  unpins it (`TabStripModelAdapterImpl::MoveTab`). Ids to the core are tab handles (first half of the node id).
-- **Webium can't discard tabs as shipped in M159** (finding, 2026-12-06): every tab is a Surface Embed child whose
-  PM page node has the shell's frame as embedder, and `PageNodeImpl::OnAboutToBeDiscarded` DCHECKs there is none
-  (crash with `dcheck_always_on`). The PM patch unhooks the embedder around the discard. After the discarded tab
-  reloads, Surface Embed shows a sad face; the shell remakes that tab's webview when the core reports it unloaded
-  (`content_region.ts` `reattachTab`). Both affect any discard (Memory Saver, `chrome.tabs.discard`), not only
-  pinned tabs; the shell fix only covers tabs the core reports (pinned ones).
-- REBASE rows: "Pinned tabs: pinned URL in the session, close resets", "Discarding a Webium tab".
+    selection) and `koanClosePinnedTab` from the shell. `PlacePinnedTab` (tile on/off at an index) for drops,
+    the menu and the URL bar command; it moves this window's tab at once.
+- `koan_menus.cc`: "Add to Essentials" / "Remove from Essentials" (command `0x4B0A0`) before Pin; the adapter asks
+  `IsTabMenuCommandEnabled` / `ExecuteTabMenuCommand` first. Strings are English, not localized yet.
+- `koan_shell_events.cc`: sends `koan-pinned-tabs` `[{id: handle, pinnedUrl, unloaded, tile}]` once per batch of
+  changes, only when it changed; takes `koanPlacePinnedTab [id, tile, index]`. `reset-pinned-tab` and
+  `toggle-essential` are command names outside `kCommands`.
+- Shell: `tab_strip.ts` builds rows tiles, tile divider, pinned rows, pinned divider, rest (tile flag from the core,
+  overridden by a drop until the core confirms); `--tile-columns` from the strip width (ResizeObserver) and tile
+  count; FLIP on `transform` with translate and scale. `tab_drag_delegate.ts`: rows swap by middles in one
+  dimension and cross dividers (pinned divider: pin; tile divider: tile, refused at 12); a tile moves to the tile
+  under the pointer and leaves the tiles when the pointer is 20 px below them. Drops on or off the tiles go to
+  `koanPlacePinnedTab`, other drops through the tab strip API's `moveNode` as before.
+- **Webium can't discard tabs as shipped in M159** (finding, 2026-12-06): see the PM patch in REBASE ("Discarding a
+  Webium tab"); after a discarded tab reloads, the shell remakes its webview (`content_region.ts` `reattachTab`).
+- REBASE rows: "Pinned tabs and tiles: ...", "Discarding a Webium tab".
 
-Verified on Linux (2026-12-06, dev build, CDP): pin by command and by drag (to an empty and a non-empty pinned
-section), unpin by drag, Ctrl+W on an away pinned tab (home, unloaded, previous tab selected, reselect loads it
-with a working webview), close button and middle click, back arrow, "Back to pinned page" command, pinned URL kept
-through 9 navigations and a restart, and through a crash restore. Not verified: macOS, real-pointer drags (CDP
-clicks leave Chrome's native tab drag session open, so drags were driven through the drop-target calls), light
-theme (no new colours: tints of `currentColor`), several windows, 5000 tabs. No automated tests yet.
+Verified on Linux (2026-12-06, dev build, CDP, three windows): pin in one window shows unloaded and greyed (history
+favicon, grey) in the others; new window gets every pin unloaded; selecting an unloaded tile loads it; navigating
+away in one window leaves the others alone; Ctrl+W sends home and unloads per window; a real close (the tab strip
+close path the menu's Close takes) removes the pin everywhere, a selected copy elsewhere becoming a normal tab;
+unpin in one window removes it everywhere; tile by URL bar command, by drag (unpinned row to tile, through the
+pinned rows), tile reorder by drag, tile out to a pinned row by drag, all followed in every window; restart (SIGTERM)
+and crash (kill -9) keep list, tiles and order in every window, including a pin made 300 ms before the kill;
+closing a window keeps the pins; duplicate of a pinned tab is a normal tab; incognito pins stay out of the pref and
+are shared by incognito windows. Frames of the drags in `.tmp/pinned2/` (not committed).
+Not verified: macOS; the native tab menu's two new items clicked (built, not clicked: CDP can't drive the native
+menu); real-pointer drags (driven through the drop-target calls, as before); light theme (no new colours: tints of
+`currentColor` and `--color-toolbar`); 5000 tabs; two profiles at once (by construction: per-profile list). No
+automated tests yet.
 
 ## Decisions
 
-- 2026-12-06: model above ([proposed](../decisions/2026-12-06-pinned-tabs-model.md)), owner to confirm.
+- 2026-12-06: Chrome's pinned tabs plus a pinned URL, close sends home ([model](../decisions/2026-12-06-pinned-tabs-model.md)), accepted with changes.
+- 2026-12-06: owner: tiles too, per profile, menu Close closes, unloaded greyed ([answers](../decisions/2026-12-06-owner-answers-shell-base.md)); background load on close ([answers](../decisions/2026-12-06-owner-answers-leftovers-order.md)).
+- 2026-12-06: agent decision, owner to review: one list per profile with an unloaded tab per entry in every window;
+  menu Close removes the pin everywhere; other windows' copies close unless selected or away; tiles named Essentials,
+  cap 12, Zen's grid, no key ([decision](../decisions/2026-12-06-pinned-set-per-profile.md)).
 
 ## Open questions
 
-- Rows only, or tiles for a few favourites too? (decision file)
-- Pins per window (Chrome's) or the same pins in every window (Arc)? Today: per window.
-- Should the tab menu's Close on a pinned tab also send it home rather than close it?
 - Surface Embed after discard: fix in C++ (reconnect to the new main frame) so every discard works, then drop
   `reattachTab`.
+- A closed window reopened with Ctrl+Shift+T brings back pins removed after it closed (accepted edge, decision note).
+- Localize the menu and URL bar strings with the rest of Koan's strings.
