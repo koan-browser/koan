@@ -97,7 +97,8 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 - [x] Settings: Chrome's page with the AI page and the Appearance and Performance rows the shell doesn't back
   hidden; no Koan settings for now ([note](../features/settings.md),
   [decision](../decisions/2026-12-06-settings-new-base.md))
-- [ ] Welcome and onboarding ([current](../features/welcome.md))
+- [x] Welcome and onboarding: no Koan welcome, Chromium's quiet first run, no default-browser prompt
+  ([note](../features/welcome.md), [decision](../decisions/2026-12-06-import-and-first-run.md))
 - [x] Library: history, downloads: Chrome's pages and keys for history, downloads and clearing data; a footer
   downloads button and list from Chrome's bubble model; closing with downloads asks ([note](../features/library.md),
   [decision](../decisions/2026-12-06-library-downloads-history.md))
@@ -108,7 +109,9 @@ Links go to notes on the current build (what it does today, what went wrong), fo
   the sidebar's slowness at 1000+ tabs is fixed by the virtual tab list (below)
 - [ ] Quick window for links from other apps ([current](../features/quick-window.md))
 - [ ] Window sync ([current](../features/window-sync.md))
-- [ ] Import from other browsers ([current](../features/importer.md))
+- [ ] Import from other browsers: Chrome's dialog (Firefox, bookmarks file) and an "Import browser data" URL bar
+  command done; a Chromium-profile importer (Chrome, Brave, Helium) is next ([note](../features/importer.md),
+  [decision](../decisions/2026-12-06-import-and-first-run.md))
 - [ ] Updates ([current](../features/updates.md))
 - [ ] Ad blocking, uBlock Origin ([current](../features/ublock.md))
 - [ ] DRM video, Widevine ([current](../features/drm-video.md))

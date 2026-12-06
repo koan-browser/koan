@@ -51,7 +51,7 @@ Code wins. When a note and the code disagree, fix the note in the same change.
 | [split-view](features/split-view.md)                 | Split view                                                              |
 | [themes-look](features/themes-look.md)               | Theme picker, Space themes, Zen and shadcn looks, accent, fonts, icons  |
 | [settings](features/settings.md)                     | Chrome's chrome://settings, dead rows hidden, no Koan settings          |
-| [welcome](features/welcome.md)                       | Onboarding, chrome://koan-welcome                                       |
+| [welcome](features/welcome.md)                       | First run: no Koan welcome, Chromium's quiet first window           |
 | [library](features/library.md)                       | Library: history, downloads, Spaces                                     |
 | [media-notifications](features/media-notifications.md) | Media controller, toasts, notifications, downloads animation          |
 | [session-restore](features/session-restore.md)       | Koan session data, crash restore, tab auto-close and unload, power      |
@@ -60,7 +60,7 @@ Code wins. When a note and the code disagree, fix the note in the same change.
 | [agents](features/agents.md)                         | Agents through OpenCode Browse: agent tab dots, minimized-window capture |
 | [agent-control](features/agent-control.md)           | Old build: agent gateway, agent containers, take-over, pairing          |
 | [koan-cli](features/koan-cli.md)                     | Old build: the `koan` tool and relay                                    |
-| [importer](features/importer.md)                     | Import from other browsers (Arc, Zen, Chrome, ...)                      |
+| [importer](features/importer.md)                     | Import from other browsers: Chrome's dialog; Chromium profiles next  |
 | [updates](features/updates.md)                       | In-app updates on macOS and Linux                                       |
 | [ublock](features/ublock.md)                         | Built-in uBlock Origin                                                  |
 | [drm-video](features/drm-video.md)                   | Widevine and VMP signing                                                |
