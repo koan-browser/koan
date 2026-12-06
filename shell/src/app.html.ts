@@ -54,7 +54,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
     <div id="addressSlot">
     <div id="addressBox" @focusout="${this.onAddressFocusout_}"
         @keydown="${this.onAddressKeydown_}">
-      <webui-browser-searchbox id="address"></webui-browser-searchbox>
+      <webui-browser-searchbox id="address"
+          @url-reverted="${this.onUrlReverted_}"></webui-browser-searchbox>
       <cr-button id="locationIconButton" type="button" title="Site information"
           aria-label="Site information"
           ?hidden="${!this.showLocationIconButton_}"

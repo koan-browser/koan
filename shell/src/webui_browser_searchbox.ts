@@ -353,6 +353,24 @@ export class WebuiBrowserSearchboxElement extends
     }
   }
 
+  // A click into the bar while it isn't focused selects the whole address,
+  // ready to type over, as in Chrome's omnibox; a drag still selects part of
+  // it, and a later click places the caret.
+  private selectAllOnMouseup_ = false;
+
+  protected onInputMousedown_(e: MouseEvent) {
+    this.selectAllOnMouseup_ = e.button === 0 && !this.matches(':focus-within');
+  }
+
+  protected onInputMouseup_() {
+    const input = this.$.input.inputElement;
+    if (this.selectAllOnMouseup_ &&
+        input.selectionStart === input.selectionEnd) {
+      input.select();
+    }
+    this.selectAllOnMouseup_ = false;
+  }
+
   protected onInputWrapperKeydown_(e: KeyboardEvent) {
     if (e.key === 'Escape' && e.isTrusted) {
       this.escapeKeydownReceived_ = true;
@@ -360,7 +378,15 @@ export class WebuiBrowserSearchboxElement extends
     if (this.handleCommandKey_(e) || this.switchToTabOnEnter_(e)) {
       return;
     }
+    const input = this.$.input.inputElement;
+    const before = input.value;
     const handled = this.onInputWrapperKeydown(e);
+    // The searchbox (built for the New Tab Page's box) empties itself on an
+    // Escape with nothing left to undo. The URL bar goes back to the page's
+    // address instead, as Chrome's omnibox does.
+    if (e.key === 'Escape' && before && !input.value) {
+      this.fire('url-reverted');
+    }
     // Tab that didn't enter keyword mode moves through the results, as in
     // Chrome's omnibox, instead of taking focus out of the bar.
     if (e.key === 'Tab' && !e.defaultPrevented && !e.altKey && !e.ctrlKey &&

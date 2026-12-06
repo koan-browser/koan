@@ -17,6 +17,15 @@ short name, which the core sends at load (`koanSearchEngine`) and on every chang
 `TemplateURLServiceObserver` in `koan_shell_events.cc`); no engine, no text, as upstream. Upstream's searchbox string
 named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-tabs](sidebar-tabs.md)).
 
+**New shell, 2026-12-06 (click and Esc):** a click into the unfocused bar selects the whole address, a drag selects
+part, a click in the focused bar places the caret (Chrome's omnibox). Esc first steps the selection back to the
+default result (upstream), then puts the page's address back, selected, and closes the results; upstream's searchbox
+mixin, written for the NTP box, emptied the bar there. The next Esc gives focus back to the page, from the sidebar
+pill as from the floating bar (agent decision, owner to review: Chrome's omnibox keeps focus). Code:
+`onInputMousedown_/Mouseup_` and `url-reverted` in `shell/src/webui_browser_searchbox.ts`, `onUrlReverted_` and
+`onAddressKeydown_` in `app.ts`. The site-info button hides the searchbox's own icon under it (`::part(searchbox-icon)`).
+[Feel pass](../findings/shell-feel-pass-2026-12-06.md).
+
 **New shell, 2026-12-06 (zoom, reload):**
 
 - **Zoom chip.** While the active page's zoom isn't the default, the pill shows its percentage left of the star's

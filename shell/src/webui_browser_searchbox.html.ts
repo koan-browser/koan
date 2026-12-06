@@ -25,6 +25,7 @@ export function getHtml(this: WebuiBrowserSearchboxElement) {
       .inputKeywordModel="${this.chipKeywordModel_()}"
       ?input-has-matches="${this.hasMatches()}"
       @focusin="${this.onInputFocusin_}"
+      @mousedown="${this.onInputMousedown_}" @mouseup="${this.onInputMouseup_}"
       @searchbox-input-text-updated="${this.onSearchboxInputTextUpdated_}"
       @input-focus-changed="${this.onInputFocusChanged}">
     ${this.shouldShowVoiceLens_(this.searchboxVoiceSearchEnabled_) ? html`
