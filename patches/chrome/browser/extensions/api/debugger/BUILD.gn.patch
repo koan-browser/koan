@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/extensions/api/debugger/BUILD.gn b/chrome/browser/extensions/api/debugger/BUILD.gn
+index ddb64c26157429886444bcd056c67ed5c1864464..d90c3391e9ecbd655e59a39fd5552292f4b46b7b 100644
+--- a/chrome/browser/extensions/api/debugger/BUILD.gn
++++ b/chrome/browser/extensions/api/debugger/BUILD.gn
+@@ -37,6 +37,7 @@ source_set("debugger") {
+     "//chrome/common:non_code_constants",
+     "//chrome/common/extensions",
+     "//components/enterprise/buildflags",
++    "//koan/browser:agent_scope_hooks",
+     "//components/pdf/common:util",
+     "//components/security_interstitials/content:security_interstitial_page",
+     "//content/public/common",

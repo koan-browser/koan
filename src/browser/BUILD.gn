@@ -120,6 +120,36 @@ source_set("agent_tabs") {
   ]
 }
 
+# Which tabs an extension may drive with chrome.debugger, the tab menu's stop
+# and lend, and agent tabs left out of session restore (koan_agent_scope.h).
+# The header alone is what upstream's hooks include (chrome.debugger,
+# chrome.tabs.create, chrome.windows.create, session restore); the
+# definitions link through :menus.
+source_set("agent_scope_hooks") {
+  sources = [ "koan_agent_scope.h" ]
+  public_deps = [ "//base" ]
+}
+
+source_set("agent_scope") {
+  sources = [ "koan_agent_scope.cc" ]
+  public_deps = [ ":agent_scope_hooks" ]
+  deps = [
+    ":agent_tabs",
+    "//base",
+    "//chrome/browser/devtools",
+    "//chrome/browser/extensions",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/sessions",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//components/sessions",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//extensions/browser",
+    "//extensions/common",
+  ]
+}
+
 source_set("shell_events") {
   sources = [
     "koan_shell_events.cc",
@@ -132,6 +162,7 @@ source_set("shell_events") {
     "//content/public/browser",
   ]
   deps = [
+    ":agent_scope",
     ":agent_tabs",
     ":pinned_tabs",
     "//chrome/app:command_ids",
@@ -208,9 +239,13 @@ source_set("menus") {
     "koan_menus.h",
   ]
   deps = [
+    ":agent_scope",
+    ":agent_tabs",
     ":pinned_tabs_hooks",
+    "//base",
     "//chrome/app:command_ids",
     "//chrome/browser/ui/tabs:tab_strip",
+    "//components/tabs:public",
     "//ui/menus",
   ]
 }

@@ -107,6 +107,13 @@ export const COMMANDS: OmniboxCommand[] = [
    shortcut: ['⌥⌘U', 'Ctrl+U']},
   {id: 'task-manager', label: 'Task manager', keywords: ['memory'],
    icon: 'cr:computer', shortcut: ['', 'Shift+Esc']},
+  // Agents (src/browser/koan_agent_scope.h); each shows only when it applies.
+  {id: 'stop-agent', label: 'Stop agent in this tab',
+   keywords: ['revoke', 'detach'], icon: 'cr:close'},
+  {id: 'stop-all-agents', label: 'Stop all agents',
+   keywords: ['revoke', 'detach'], icon: 'cr:close'},
+  {id: 'lend-tab', label: 'Let agent use this tab',
+   keywords: ['lend', 'share tab with agent'], icon: 'koan:tab'},
   {id: 'quit', label: 'Quit Koan', keywords: ['exit'], icon: 'cr:close',
    shortcut: ['⌘Q', 'Ctrl+Shift+Q']},
 ];

@@ -1,0 +1,44 @@
+diff --git a/chrome/browser/extensions/api/debugger/debugger_api.cc b/chrome/browser/extensions/api/debugger/debugger_api.cc
+index 206fc6d9e21444bc54051a214b3ed94a5edb59b4..19e1695ad26fcd1927865d0eae9841ed2e64c331 100644
+--- a/chrome/browser/extensions/api/debugger/debugger_api.cc
++++ b/chrome/browser/extensions/api/debugger/debugger_api.cc
+@@ -65,6 +65,7 @@
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ #include "extensions/common/switches.h"
++#include "koan/browser/koan_agent_scope.h"
+ #include "pdf/buildflags.h"
+ #include "url/origin.h"
+ #include "url/url_constants.h"
+@@ -667,6 +668,8 @@ class ExtensionDevToolsClientHost : public content::DevToolsAgentHostClient,
+ #endif
+   api::debugger::DetachReason detach_reason_ =
+       api::debugger::DetachReason::kTargetClosed;
++  // Koan: the user's stop (koan_agent_scope.h).
++  base::ScopedClosureRunner koan_stop_;
+ 
+   // A service worker keepalive used to keep the associated worker alive while
+   // this client is attached. Only used if `extension_service_worker_id_` has a
+@@ -717,6 +720,10 @@ bool ExtensionDevToolsClientHost::Attach() {
+   if (!agent_host_->AttachClient(this)) {
+     return false;
+   }
++  koan_stop_ = koan::OnExtensionDebuggerAttached(
++      extension_id(), *agent_host_,
++      base::BindOnce(&ExtensionDevToolsClientHost::WarningUiDestroyed,
++                     base::Unretained(this)));
+ 
+   // We allow policy-installed extensions to circumvent the normal
+   // infobar warning. See crbug.com/41302695.
+@@ -1411,6 +1418,11 @@ ExtensionFunction::ResponseAction DebuggerAttachFunction::Run() {
+     return RespondNow(Error(FormatErrorMessage(kAlreadyAttachedError)));
+   }
+ 
++  // Koan: only the tabs the extension opened or the user lent it.
++  if (!koan::MayExtensionDebug(extension_id(), *agent_host_, &error)) {
++    return RespondNow(Error(std::move(error)));
++  }
++
+   Profile* profile = Profile::FromBrowserContext(browser_context());
+ 
+   // Reject if an untrusted extension has screenshot capture disabled globally

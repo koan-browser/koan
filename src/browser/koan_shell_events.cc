@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/callback_list.h"
 #include "base/containers/fixed_flat_map.h"
@@ -43,6 +44,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
+#include "koan/browser/koan_agent_scope.h"
 #include "koan/browser/koan_agent_tabs.h"
 #include "koan/browser/koan_pinned_tabs.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
@@ -101,6 +103,13 @@ constexpr auto kCommands = base::MakeFixedFlatMap<std::string_view, int>({
 // active tab in or out of the tiles (koan_pinned_tabs.h).
 constexpr char kResetPinnedTab[] = "reset-pinned-tab";
 constexpr char kToggleTile[] = "toggle-essential";
+
+// Agents (koan_agent_scope.h): stop the one in the active tab, stop all,
+// lend the active tab to the agent extension (the first, when several; the
+// tab menu names each).
+constexpr char kStopAgent[] = "stop-agent";
+constexpr char kStopAllAgents[] = "stop-all-agents";
+constexpr char kLendTab[] = "lend-tab";
 
 // Where the bookmarks panel opens a bookmark, by the names the shell uses
 // (shell/src/bookmarks/bookmarks_panel.ts).
@@ -480,6 +489,11 @@ class ShellEventsHandler
 
   // The active tab, when the URL bar's "Add to / Remove from Essentials" can
   // act on it: a tile, or a tab that can become one.
+  content::WebContents* ActiveContents() {
+    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
+    return model ? model->GetActiveWebContents() : nullptr;
+  }
+
   tabs::TabInterface* ActiveTabForTileToggle() {
     TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
     tabs::TabInterface* tab = model ? model->GetActiveTab() : nullptr;
@@ -632,6 +646,11 @@ class ShellEventsHandler
     }
     states.Set(kResetPinnedTab, !!ActivePinnedTabAwayFromHome());
     states.Set(kToggleTile, !!ActiveTabForTileToggle());
+    content::WebContents* active = ActiveContents();
+    states.Set(kStopAgent, koan::IsHeldByAgent(active));
+    states.Set(kStopAllAgents, koan::AnyAgentTabs());
+    states.Set(kLendTab, active && !koan::IsHeldByAgent(active) &&
+                             !koan::GetAgentExtensions(active).empty());
     ResolveJavascriptCallback(args[0], states);
   }
 
@@ -652,6 +671,23 @@ class ShellEventsHandler
         koan::PlacePinnedTab(
             browser_, tab, !koan::IsPinnedTile(tab),
             koan::IsPinnedTile(tab) ? 0 : koan::kMaxPinnedTiles);
+      }
+      return;
+    }
+    if (args[0].GetString() == kStopAgent) {
+      koan::StopAgentsInTab(ActiveContents());
+      return;
+    }
+    if (args[0].GetString() == kStopAllAgents) {
+      koan::StopAllAgents();
+      return;
+    }
+    if (args[0].GetString() == kLendTab) {
+      content::WebContents* active = ActiveContents();
+      std::vector<koan::AgentExtension> agents =
+          koan::GetAgentExtensions(active);
+      if (active && !koan::IsHeldByAgent(active) && !agents.empty()) {
+        koan::LendTab(agents.front().id, active);
       }
       return;
     }

@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/sessions/session_restore.cc b/chrome/browser/sessions/session_restore.cc
+index 88f54cfd369176835ea10296e6dc25e1e02436d7..d193f46f8c1404cbd038c5ce7f334b6e0f88fb2d 100644
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -119,6 +119,7 @@
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/common/extension_set.h"
++#include "koan/browser/koan_agent_scope.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/base/mojom/window_show_state.mojom.h"
+ #include "ui/base/page_transition_types.h"
+@@ -809,6 +810,8 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+     DVLOG(1) << "ProcessSessionWindows " << windows->size();
+ 
+     PruneWindows(windows);
++    // Koan: agents' tabs don't come back as the user's (koan_agent_scope.h).
++    koan::DropAgentTabs(*windows);
+ 
+     if (windows->empty()) {
+       // Restore was unsuccessful. The cookie/storage systems can also delete
