@@ -1,8 +1,18 @@
 diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-index 8755288ddf66e32d7a1a79db3ea58db376627a14..12f52e69d724792710d7dba6faeb08d6fd506670 100644
+index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71f4fb1500 100644
 --- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-@@ -160,7 +160,10 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -48,7 +48,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
+       </div>
+ </if>
+     </div>
+-    <div id="toolbarRow" class="settings-row">
++    <!-- Koan: the shell has no toolbar to customize (settings.md). -->
++    <div id="toolbarRow" class="settings-row" hidden>
+       <cr-link-row id="customizeToolbar" label="$i18n{customizeToolbar}"
+           @click="${this.onCustomizeToolbarClick_}" external>
+       </cr-link-row>
+@@ -160,7 +161,10 @@ export function getHtml(this: SettingsAppearancePageElement) {
  </if>
  
  
@@ -14,7 +24,7 @@ index 8755288ddf66e32d7a1a79db3ea58db376627a14..12f52e69d724792710d7dba6faeb08d6
        <div class="flex cr-padded-text" aria-hidden="true">
          $i18n{tabStripPosition}
        </div>
-@@ -170,8 +173,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -170,8 +174,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
                this.onTabStripPositionSettingsControlChange_}">
        </settings-dropdown-menu>
      </div>
@@ -24,3 +34,48 @@ index 8755288ddf66e32d7a1a79db3ea58db376627a14..12f52e69d724792710d7dba6faeb08d6
        ${this.showVerticalTabsExpandOnHoverSetting_() ? html`
          <settings-toggle-button id="showVerticalTabsExpandOnHover"
              pref-key="vertical_tabs.expand_on_hover"
+@@ -205,7 +208,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+           @change="${this.onShowOrganizerPanelButtonChange_}">
+       </settings-toggle-button>
+     ` : html`
+-      <settings-toggle-button id="showTabSearchButton" class="hr"
++      <settings-toggle-button id="showTabSearchButton" class="hr" hidden
+           pref-key="tab_search.pinned_to_tabstrip"
+           label="$i18n{showTabSearchButton}"
+           @change="${this.onShowTabSearchButtonChange_}">
+@@ -215,13 +218,12 @@ export function getHtml(this: SettingsAppearancePageElement) {
+ 
+     <settings-toggle-button class="hr" id="showSavedTabGroups"
+         pref-key="bookmark_bar.show_tab_groups"
+-        label="$i18n{showTabGroupsInBookmarksBar}"
+-        ?hidden="${this.showOrganizerPanelEnabled_}">
++        label="$i18n{showTabGroupsInBookmarksBar}" hidden>
+     </settings-toggle-button>
+ 
+     <settings-toggle-button class="hr" id="autoPinNewTabGroups"
+         pref-key="auto_pin_new_tab_groups" label="$i18n{autoPinNewTabGroups}"
+-        ?hidden="${this.showOrganizerPanelEnabled_}">
++        hidden>
+     </settings-toggle-button>
+ 
+     ${this.showCtrlTabMru_ ? html`
+@@ -230,8 +232,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
+       </settings-toggle-button>
+     ` : ''}
+ 
+-    <div class="cr-row">$i18n{sidePanelPosition}</div>
+-    <div class="list-frame indented-rows">
++    <div class="cr-row" hidden>$i18n{sidePanelPosition}</div>
++    <div class="list-frame indented-rows" hidden>
+       ${this.configurableSidePanels_.map(item => html`
+         <div class="cr-row continuation">
+           <div class="flex cr-padded-text" aria-hidden="true">
+@@ -337,7 +339,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+     </settings-toggle-button>
+ </if>
+   </div>
+-  <settings-toggle-button class="hr" id="splitViewDragAndDrop"
++  <settings-toggle-button class="hr" id="splitViewDragAndDrop" hidden
+       pref-key="browser.split_view_drag_and_drop_enabled"
+       label="$i18n{allowSplitViewDragAndDrop}">
+   </settings-toggle-button>

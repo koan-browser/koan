@@ -1,0 +1,26 @@
+diff --git a/chrome/browser/resources/settings/page_visibility.ts b/chrome/browser/resources/settings/page_visibility.ts
+index dc958930969a51dd091ed33930fe4d5ea76d22c8..a560b329ee6560be39fa5c33971f48795ffcb311 100644
+--- a/chrome/browser/resources/settings/page_visibility.ts
++++ b/chrome/browser/resources/settings/page_visibility.ts
+@@ -46,7 +46,20 @@ export interface PrivacyPageVisibility {
+ 
+ function createPageVisibility(): PageVisibility|undefined {
+   if (!loadTimeData.getBoolean('isGuest')) {
+-    return undefined;
++    // Koan: no AI page (Google's AI features), and no Appearance rows for
++    // things Koan's shell doesn't draw: home button, bookmarks bar, tab hover
++    // cards. .agents/notes/features/settings.md
++    return {
++      ai: false,
++      appearance: {
++        bookmarksBar: false,
++        homeButton: false,
++        hoverCard: false,
++        pageZoom: true,
++        setTheme: true,
++        sidePanel: false,
++      },
++    };
+   }
+ 
+   // <if expr="not is_chromeos">

@@ -1,0 +1,33 @@
+diff --git a/chrome/browser/resources/settings/performance_page/performance_page.html.ts b/chrome/browser/resources/settings/performance_page/performance_page.html.ts
+index ce66f5bc7fb23e0b94336d3e1b95574c7c5219f8..5b1745a017ebf3e9d11cebe62f9af502c5b85e7b 100644
+--- a/chrome/browser/resources/settings/performance_page/performance_page.html.ts
++++ b/chrome/browser/resources/settings/performance_page/performance_page.html.ts
+@@ -10,7 +10,9 @@ export function getHtml(this: PerformancePageElement) {
+   return html`<!--_html_template_start_--><settings-section ?show-send-feedback-button="${this.showSendFeedbackButton_()}"
+     @send-feedback="${this.onSendFeedback_}"
+     page-title="$i18n{performanceGeneralPageTitle}">
+-  <settings-toggle-button id="performanceInterventionToggleButton"
++  <!-- Koan: the shell has no toolbar for performance alerts, draws no ring
++       on inactive tabs and has no hover cards (settings.md). -->
++  <settings-toggle-button id="performanceInterventionToggleButton" hidden
+       @change="${this.onPerformanceInterventionToggleButtonChange_}"
+       pref-key="performance_tuning.intervention_notification.enabled"
+       label="$i18n{performanceInterventionEnabledLabel}"
+@@ -18,7 +20,7 @@ export function getHtml(this: PerformancePageElement) {
+       @sub-label-link-clicked="${
+           this.onPerformanceInterventionSubLabelLinkClicked_}">
+   </settings-toggle-button>
+-  <settings-toggle-button id="discardRingTreatmentToggleButton"
++  <settings-toggle-button id="discardRingTreatmentToggleButton" hidden
+       @change="${this.onDiscardRingChange_}"
+       pref-key="performance_tuning.discard_ring_treatment.enabled"
+       label="$i18n{discardRingTreatmentEnabledLabel}"
+@@ -28,7 +30,7 @@ export function getHtml(this: PerformancePageElement) {
+           this.onDiscardRingTreatmentSubLabelLinkClicked_}">
+   </settings-toggle-button>
+   ${!this.settingsRefresh2026Enabled_ ? html`
+-    <cr-link-row label="$i18n{tabHoverPreviewCardLinkTitle}"
++    <cr-link-row label="$i18n{tabHoverPreviewCardLinkTitle}" hidden
+         sub-label="$i18n{tabHoverPreviewCardLinkSubtitle}"
+         @click="${this.onTabHoverPreviewCardLinkClick_}" external>
+     </cr-link-row>
