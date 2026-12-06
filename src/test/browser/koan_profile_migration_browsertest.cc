@@ -771,9 +771,17 @@ class AddedTabs : public TabStripModelObserver {
 class KoanProfileMigrationWelcomeBrowserTest
     : public KoanProfileMigrationAllBrowserTest {
  public:
-  void SetUpCommandLine(base::CommandLine* command_line) override {
-    KoanProfileMigrationAllBrowserTest::SetUpCommandLine(command_line);
-    // Signed with the test store's key: the same id as kExtensionId.
+  // Before the base's, which starts serving the store (a migration's
+  // download waits for it): the CRX needs the extension system's client,
+  // which only exists once the browser has started.
+  void SetUpOnMainThread() override {
+    WriteWelcomeCrx();
+    KoanProfileMigrationAllBrowserTest::SetUpOnMainThread();
+  }
+
+ protected:
+  // Signed with the test store's key: the same id as kExtensionId.
+  void WriteWelcomeCrx() {
     base::ScopedAllowBlockingForTesting allow_blocking;
     base::ScopedTempDir source;
     ASSERT_TRUE(source.CreateUniqueTempDir());
@@ -803,7 +811,6 @@ class KoanProfileMigrationWelcomeBrowserTest
         << creator.error_message();
   }
 
- protected:
   static GURL WelcomeUrl() {
     return GURL(
         base::StrCat({"chrome-extension://", kExtensionId, "/welcome.html"}));
