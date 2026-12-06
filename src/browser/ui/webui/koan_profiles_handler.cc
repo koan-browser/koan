@@ -18,6 +18,7 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
@@ -179,6 +180,9 @@ void KoanProfilesHandler::OnJavascriptAllowed() {
   extension_registry_observation_.Observe(
       extensions::ExtensionRegistry::Get(&*profile_));
   if (real_profiles::IsEnabled()) {
+    if (ProfileManager* manager = g_browser_process->profile_manager()) {
+      profile_manager_observation_.Observe(manager);
+    }
     local_state_registrar_.Init(g_browser_process->local_state());
     local_state_registrar_.Add(
         prefs::kRealProfiles,
@@ -191,6 +195,7 @@ void KoanProfilesHandler::OnJavascriptDisallowed() {
   pref_change_registrar_.Reset();
   local_state_registrar_.Reset();
   extension_registry_observation_.Reset();
+  profile_manager_observation_.Reset();
   spaces_subscriptions_.clear();
   engines_watchers_.clear();
   // Replies still on their way were for the page that went.
@@ -316,6 +321,16 @@ void KoanProfilesHandler::HandleChooseDownloadFolder(
       ui::SelectFileDialog::SELECT_FOLDER, u"Downloads folder",
       downloads->DownloadPath(), &info, 0, base::FilePath::StringType(),
       web_ui()->GetWebContents()->GetTopLevelNativeWindow());
+}
+
+void KoanProfilesHandler::OnProfileAdded(Profile* profile) {
+  if (!real_profiles::DirOf(profile).empty()) {
+    ScheduleProfilesChanged();
+  }
+}
+
+void KoanProfilesHandler::OnProfileManagerDestroying() {
+  profile_manager_observation_.Reset();
 }
 
 void KoanProfilesHandler::FileSelected(const ui::SelectedFileInfo& file,

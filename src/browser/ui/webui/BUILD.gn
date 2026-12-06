@@ -41,6 +41,7 @@ source_set("webui") {
     "//chrome/browser/download",
     "//chrome/browser/importer",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/profiles:profile_manager",
     "//chrome/browser/regional_capabilities",
     "//chrome/browser/search_engines",
     "//chrome/browser/themes",

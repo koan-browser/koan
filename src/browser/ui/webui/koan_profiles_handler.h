@@ -17,6 +17,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "base/values.h"
+#include "chrome/browser/profiles/profile_manager_observer.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "content/public/browser/web_ui_message_handler.h"
 #include "extensions/browser/extension_registry.h"
@@ -24,6 +25,7 @@
 #include "ui/shell_dialogs/select_file_dialog.h"
 
 class Profile;
+class ProfileManager;
 
 namespace koan {
 
@@ -57,6 +59,7 @@ namespace koan {
 // search engines change.
 class KoanProfilesHandler : public content::WebUIMessageHandler,
                             public extensions::ExtensionRegistryObserver,
+                            public ProfileManagerObserver,
                             public ui::SelectFileDialog::Listener {
  public:
   // `profile`: the regular profile whose profiles are shown.
@@ -77,6 +80,11 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
   void OnExtensionUninstalled(content::BrowserContext* browser_context,
                               const extensions::Extension* extension,
                               extensions::UninstallReason reason) override;
+
+  // ProfileManagerObserver: a profile just made has loaded (its settings
+  // can be shown), with real profiles.
+  void OnProfileAdded(Profile* profile) override;
+  void OnProfileManagerDestroying() override;
 
   // ui::SelectFileDialog::Listener:
   void FileSelected(const ui::SelectedFileInfo& file, int index) override;
@@ -134,6 +142,8 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
   base::ScopedObservation<extensions::ExtensionRegistry,
                           extensions::ExtensionRegistryObserver>
       extension_registry_observation_{this};
+  base::ScopedObservation<ProfileManager, ProfileManagerObserver>
+      profile_manager_observation_{this};
   std::vector<base::CallbackListSubscription> spaces_subscriptions_;
   std::vector<std::string> shown_spaces_;
   std::vector<std::unique_ptr<EnginesWatcher>> engines_watchers_;
