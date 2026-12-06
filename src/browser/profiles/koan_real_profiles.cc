@@ -26,12 +26,15 @@
 #include "chrome/browser/profiles/delete_profile_helper.h"
 #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
 #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
+#include "chrome/browser/profiles/nuke_profile_directory_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_init_params.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/profiles/profile_avatar_icon_util.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/profiles/profile_metrics.h"
+#include "chrome/browser/profiles/profiles_state.h"
 #include "chrome/common/chrome_constants.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
@@ -39,6 +42,8 @@
 #include "koan/browser/containers/koan_agent_access.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/importer/koan_extension_import.h"
+#include "koan/browser/importer/koan_imported_extensions.h"
+#include "koan/browser/importer/koan_install_tabs.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/profiles/koan_profile_migration.h"
@@ -111,6 +116,29 @@ void OnProfileCreated(const std::string* dir, Profile* profile) {
   KeepLoaded(profile);
 }
 
+// CreateProfileAt()'s: the profile in `dir` is made, or couldn't be.
+void OnProfileAtCreated(const std::string& dir,
+                        base::OnceCallback<void(Profile*)> loaded,
+                        Profile* profile) {
+  if (!FindProfile(dir)) {
+    // Deleted while it was being made: Chromium is deleting it.
+    std::move(loaded).Run(nullptr);
+    return;
+  }
+  if (!profile) {
+    LOG(ERROR) << "Koan profiles: couldn't make " << dir;
+    {
+      ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+      RemoveProfile(update.Get(), dir);
+    }
+    DeleteUnlisted(PathOf(dir));
+    std::move(loaded).Run(nullptr);
+    return;
+  }
+  KeepLoaded(profile);
+  std::move(loaded).Run(profile);
+}
+
 // Takes the listed profiles out of Chromium's lists. Omitted isn't stored
 // (ProfileAttributesStorage reads every entry as shown), so this runs at
 // each start, before ProfilePicker::GetStartupMode() counts the profiles
@@ -162,10 +190,26 @@ void ResumeExtensionInstalls(const std::set<std::string>& skip) {
       continue;
     }
     Profile* profile = GetLoadedProfile(listed.dir);
-    if (profile && !profile->GetPrefs()
-                        ->GetList(prefs::kImportPendingExtensions)
-                        .empty()) {
-      importer::ResumeExtensionImport(profile, base::DoNothing());
+    if (!profile) {
+      continue;
+    }
+    // The pages they open once installed close (#697, #799).
+    std::map<std::string, std::string> names;
+    for (const base::Value& entry :
+         profile->GetPrefs()->GetList(prefs::kImportPendingExtensions)) {
+      if (std::optional<importer::ImportedExtension> extension =
+              entry.is_dict()
+                  ? importer::PendingExtensionFromDict(entry.GetDict())
+                  : std::nullopt) {
+        names.emplace(extension->id, extension->name);
+      }
+    }
+    if (!names.empty()) {
+      base::OnceClosure installed =
+          importer::CloseTabsOpenedOnInstallSoon(profile, std::move(names));
+      importer::ResumeExtensionImport(
+          profile, base::IgnoreArgs<importer::ExtensionImportResult>(
+                       std::move(installed)));
     }
   }
 }
@@ -329,6 +373,73 @@ std::optional<std::string> CreateProfile(std::u16string_view name) {
     return found;
   }
   return std::nullopt;
+}
+
+std::optional<KoanProfile> FindProfileNamed(std::u16string_view name) {
+  const std::string trimmed =
+      base::UTF16ToUTF8(base::TrimWhitespace(name, base::TRIM_ALL));
+  for (KoanProfile& profile : GetProfiles()) {
+    if (profile.name == trimmed) {
+      return std::move(profile);
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string> NextProfileDirCandidate() {
+  if (!IsEnabled() || !::profiles::IsMultipleProfilesEnabled()) {
+    return std::nullopt;
+  }
+  ProfileManager* manager = g_browser_process->profile_manager();
+  ProfileAttributesStorage& storage = manager->GetProfileAttributesStorage();
+  for (int tries = 0; tries < 100; ++tries) {
+    const base::FilePath path = manager->GenerateNextProfileDirectoryPath();
+    const std::string dir = path.BaseName().AsUTF8Unsafe();
+    if (path.DirName() == manager->user_data_dir() && IsProfileDir(dir) &&
+        !FindProfile(dir) && !storage.GetProfileAttributesWithPath(path) &&
+        !IsProfileDirectoryMarkedForDeletion(path)) {
+      return dir;
+    }
+  }
+  return std::nullopt;
+}
+
+bool CreateProfileAt(std::string_view dir,
+                     std::u16string_view name,
+                     base::OnceCallback<void(Profile*)> loaded) {
+  if (!IsEnabled() || !IsValidProfileName(name) || !IsProfileDir(dir) ||
+      FindProfile(dir)) {
+    return false;
+  }
+  ProfileManager* manager = g_browser_process->profile_manager();
+  ProfileAttributesStorage& storage = manager->GetProfileAttributesStorage();
+  const base::FilePath path = PathOf(dir);
+  if (storage.GetProfileAttributesWithPath(path) ||
+      manager->GetProfileByPath(path)) {
+    return false;
+  }
+  const std::u16string trimmed(base::TrimWhitespace(name, base::TRIM_ALL));
+  // Listed first: only Koan's profiles may be omitted without being
+  // ephemeral (the patch to profile_attributes_entry.cc).
+  {
+    ScopedListPrefUpdate update(LocalState(), prefs::kRealProfiles);
+    if (!AddProfile(update.Get(), dir, trimmed, Palette())) {
+      return false;
+    }
+  }
+  ProfileAttributesInitParams params;
+  params.profile_path = path;
+  params.profile_name = trimmed;
+  params.icon_index = ::profiles::GetPlaceholderAvatarIndex();
+  storage.AddProfile(std::move(params));
+  if (ProfileAttributesEntry* entry =
+          storage.GetProfileAttributesWithPath(path)) {
+    entry->SetIsOmitted(true);
+  }
+  manager->CreateProfileAsync(
+      path,
+      base::BindOnce(&OnProfileAtCreated, std::string(dir), std::move(loaded)));
+  return true;
 }
 
 bool RenameProfile(std::string_view dir, std::u16string_view name) {

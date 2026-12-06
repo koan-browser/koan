@@ -6,6 +6,9 @@
 #define KOAN_BROWSER_IMPORTER_KOAN_SITE_STORAGE_RESTART_H_
 
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/functional/callback_forward.h"
@@ -33,16 +36,36 @@ namespace koan::importer {
 // koan_import_targets.h): one profile of a browser other than Arc; Arc's main
 // profile; for "All profiles" of another browser none (each of its profiles
 // has a Koan profile of its own, which the import fills before it opens).
+// With Koan's real profiles (#758), every browser's main profile (as Arc's).
 std::optional<base::FilePath> SourceProfileForOwnProfile(
     const user_data_importer::SourceProfile& source);
+
+// Blocking (reads the source's Local State): each of `source`'s profiles an
+// import brings, with the name of the Koan profile it goes to by the same
+// mapping (KoanProfileOf(); empty for Koan's Default), in Local State's
+// order. A replace with real profiles (#758) stages each listed Koan
+// profile's site storage from the source profile of its name.
+std::vector<std::pair<std::u16string, base::FilePath>>
+SourceProfilesByKoanProfile(const user_data_importer::SourceProfile& source);
+
+// With real profiles (#758), set by the import into `host` just made: its
+// source profiles whose Koan profile was open already (Koan's Default, or a
+// listed one it reused; a new one was filled before it first loaded), each
+// with that profile's folder. StageSiteStorageForRestart() then stages each
+// into its own folder. Replaces what an earlier import set. UI thread.
+void SetSiteStorageTargetsForRestart(
+    Profile* host,
+    std::vector<std::pair<base::FilePath, base::FilePath>> targets);
 
 // On the UI thread: stages the site storage of `source`'s profile that goes
 // into Koan's own profile (SourceProfileForOwnProfile()) in `profile`'s
 // folder, replacing anything staged before, to be swapped in at the next
-// start. Copies on the thread pool (CopySiteStorage(): the folders the
-// source's Chromium version allows; read-only on the source), then runs
-// `done` with whether anything was staged. Call it once the import has
-// ended (the source browser has quit).
+// start. With real profiles, after an import into `profile`, each of the
+// open Koan profiles it wrote into (SetSiteStorageTargetsForRestart()) gets
+// its source profile's, in its own folder. Copies on the thread pool
+// (CopySiteStorage(): the folders the source's Chromium version allows;
+// read-only on the source), then runs `done` with whether anything was staged.
+// Call it once the import has ended (the source browser has quit).
 void StageSiteStorageForRestart(Profile* profile,
                                 const user_data_importer::SourceProfile& source,
                                 base::OnceCallback<void(bool staged)> done);

@@ -874,6 +874,7 @@ source_set("impl") {
     "//koan/browser/containers:proxy",
     "//koan/browser/containers:user_containers",
     "//koan/browser/importer:extensions",
+    "//koan/browser/importer:install_tabs",
     "//koan/browser/importer:profile_replace",
     "//koan/browser/importer:sources",
     "//koan/browser/importer:spaces",

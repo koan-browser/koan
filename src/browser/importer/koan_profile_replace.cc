@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "base/files/file_util.h"
 #include "base/files/important_file_writer.h"
@@ -168,18 +169,33 @@ base::DictValue KeptPreferences(const base::DictValue& prefs) {
 }
 
 bool WriteProfileReplaceManifest(const base::FilePath& user_data_dir,
-                                 std::string_view profile) {
+                                 std::string_view profile,
+                                 base::span<const std::string> others) {
+  base::ListValue other_list;
+  for (const std::string& other : others) {
+    if (!IsPlainName(other) || other == profile ||
+        !base::DirectoryExists(StagedProfileDir(user_data_dir, other))) {
+      return false;
+    }
+    other_list.Append(other);
+  }
+  base::DictValue manifest;
+  manifest.Set("profile", profile);
+  if (!other_list.empty()) {
+    manifest.Set("others", std::move(other_list));
+  }
   return IsPlainName(profile) &&
          base::DirectoryExists(StagedProfileDir(user_data_dir, profile)) &&
-         WriteDictFile(user_data_dir.AppendASCII(kManifestFile),
-                       base::DictValue().Set("profile", profile));
+         WriteDictFile(user_data_dir.AppendASCII(kManifestFile), manifest);
 }
 
-bool WriteProfileRestoreManifest(const base::FilePath& user_data_dir,
-                                 std::string_view profile) {
-  if (!IsPlainName(profile)) {
-    return false;
-  }
+namespace {
+
+// The folder an earlier replace of `profile` kept and isn't done with, the
+// last one, if it is still there.
+std::optional<base::FilePath> RestorableFolderOf(
+    const base::FilePath& user_data_dir,
+    std::string_view profile) {
   std::optional<base::FilePath> restorable;
   for (const base::Value& entry : ReadRecord(user_data_dir)) {
     const base::DictValue* dict = entry.GetIfDict();
@@ -190,12 +206,42 @@ bool WriteProfileRestoreManifest(const base::FilePath& user_data_dir,
       restorable = std::move(path);
     }
   }
-  return restorable && base::DirectoryExists(*restorable) &&
-         WriteDictFile(
-             user_data_dir.AppendASCII(kManifestFile),
-             base::DictValue()
-                 .Set("profile", profile)
-                 .Set("restore", restorable->BaseName().AsUTF8Unsafe()));
+  if (!restorable || !base::DirectoryExists(*restorable)) {
+    return std::nullopt;
+  }
+  return restorable;
+}
+
+}  // namespace
+
+bool WriteProfileRestoreManifest(const base::FilePath& user_data_dir,
+                                 std::string_view profile,
+                                 base::span<const std::string> others) {
+  if (!IsPlainName(profile)) {
+    return false;
+  }
+  const std::optional<base::FilePath> restorable =
+      RestorableFolderOf(user_data_dir, profile);
+  if (!restorable) {
+    return false;
+  }
+  base::DictValue manifest;
+  manifest.Set("profile", profile);
+  manifest.Set("restore", restorable->BaseName().AsUTF8Unsafe());
+  base::DictValue other_restores;
+  for (const std::string& other : others) {
+    if (!IsPlainName(other) || other == profile) {
+      continue;
+    }
+    if (const std::optional<base::FilePath> folder =
+            RestorableFolderOf(user_data_dir, other)) {
+      other_restores.Set(other, folder->BaseName().AsUTF8Unsafe());
+    }
+  }
+  if (!other_restores.empty()) {
+    manifest.Set("others_restore", std::move(other_restores));
+  }
+  return WriteDictFile(user_data_dir.AppendASCII(kManifestFile), manifest);
 }
 
 bool HasProfileReplaceManifest(const base::FilePath& user_data_dir) {
@@ -203,12 +249,49 @@ bool HasProfileReplaceManifest(const base::FilePath& user_data_dir) {
 }
 
 void RemoveProfileReplaceStaging(const base::FilePath& user_data_dir,
-                                 std::string_view profile) {
+                                 std::string_view profile,
+                                 base::span<const std::string> others) {
   base::DeleteFile(user_data_dir.AppendASCII(kManifestFile));
   if (IsPlainName(profile)) {
     base::DeletePathRecursively(StagedProfileDir(user_data_dir, profile));
   }
+  for (const std::string& other : others) {
+    if (IsPlainName(other)) {
+      base::DeletePathRecursively(StagedProfileDir(user_data_dir, other));
+    }
+  }
 }
+
+namespace {
+
+// One profile folder's swap: `from` (a staged folder, or for a restore a
+// replaced one) takes the place of `profile`'s folder.
+struct Swap {
+  std::string profile;
+  base::FilePath from;
+  // Where the profile's own folder went, once moved (none if it had none).
+  std::optional<base::FilePath> replaced;
+};
+
+// Undoes the swaps made so far, the last first. A profile's own folder that
+// can't go back is added to `stranded`, so it stays recorded (restorable).
+void UndoSwaps(const base::FilePath& user_data_dir,
+               std::vector<Swap>& done,
+               std::vector<base::FilePath>& stranded) {
+  for (auto it = done.rbegin(); it != done.rend(); ++it) {
+    const base::FilePath profile_dir = user_data_dir.AppendASCII(it->profile);
+    if (!base::Move(profile_dir, it->from) ||
+        (it->replaced && !base::Move(*it->replaced, profile_dir))) {
+      LOG(ERROR) << "Koan replace: can't move " << it->profile << " back";
+      if (it->replaced && base::DirectoryExists(*it->replaced)) {
+        stranded.push_back(*it->replaced);
+      }
+    }
+  }
+  done.clear();
+}
+
+}  // namespace
 
 ApplyReplaceResult ApplyStagedProfileReplace(
     const base::FilePath& user_data_dir,
@@ -220,62 +303,135 @@ ApplyReplaceResult ApplyStagedProfileReplace(
   }
   base::DeleteFile(manifest_file);
   const std::string* profile = manifest->FindString("profile");
+  // A restore brings back folders an earlier replace kept.
+  const std::string* restore = manifest->FindString("restore");
+  // The swaps: the profile's first, then the others'.
+  std::vector<Swap> swaps;
+  // The staged folders of a replace, removed if it fails (never a restore's
+  // folders: they are the user's data).
+  std::vector<base::FilePath> staged_dirs;
+  bool valid = profile && IsPlainName(*profile);
+  // A replace's staged folders, by the manifest's names, before anything
+  // is checked: all of them go if it fails.
+  if (!restore) {
+    if (valid) {
+      staged_dirs.push_back(StagedProfileDir(user_data_dir, *profile));
+    }
+    if (const base::ListValue* others = manifest->FindList("others")) {
+      for (const base::Value& other : *others) {
+        if (const std::string* name = other.GetIfString();
+            name && IsPlainName(*name)) {
+          staged_dirs.push_back(StagedProfileDir(user_data_dir, *name));
+        }
+      }
+    }
+  }
+  if (valid) {
+    swaps.push_back({.profile = *profile,
+                     .from = restore
+                                 ? user_data_dir.AppendASCII(*restore)
+                                 : StagedProfileDir(user_data_dir, *profile)});
+    valid = !restore ||
+            (IsPlainName(*restore) &&
+             IsReplacedFolderOf(user_data_dir, swaps[0].from, *profile));
+  }
+  if (const base::ListValue* others = manifest->FindList("others");
+      valid && others && !restore) {
+    for (const base::Value& other : *others) {
+      const std::string* name = other.GetIfString();
+      if (!name || !IsPlainName(*name) || *name == *profile) {
+        valid = false;
+        break;
+      }
+      swaps.push_back(
+          {.profile = *name, .from = StagedProfileDir(user_data_dir, *name)});
+    }
+  }
+  if (const base::DictValue* others = manifest->FindDict("others_restore");
+      valid && others && restore) {
+    for (const auto [name, folder] : *others) {
+      const std::string* from = folder.GetIfString();
+      if (!IsPlainName(name) || name == *profile || !from ||
+          !IsPlainName(*from) ||
+          !IsReplacedFolderOf(user_data_dir, user_data_dir.AppendASCII(*from),
+                              name)) {
+        valid = false;
+        break;
+      }
+      swaps.push_back(
+          {.profile = name, .from = user_data_dir.AppendASCII(*from)});
+    }
+  }
+  // The profiles' own folders a failed swap couldn't move back: recorded,
+  // not done, so a restore finds them and nothing deletes them.
+  std::vector<base::FilePath> stranded;
   const auto fail = [&] {
-    if (profile && IsPlainName(*profile)) {
-      base::DeletePathRecursively(StagedProfileDir(user_data_dir, *profile));
+    if (!stranded.empty()) {
+      base::ListValue record = ReadRecord(user_data_dir);
+      for (const base::FilePath& path : stranded) {
+        record.Append(base::DictValue()
+                          .Set("path", base::FilePathToValue(path))
+                          .Set("done", false));
+      }
+      WriteRecord(user_data_dir, std::move(record));
+    }
+    for (const base::FilePath& staged : staged_dirs) {
+      base::DeletePathRecursively(staged);
     }
     base::WriteFile(user_data_dir.AppendASCII(kFailureFile), "");
     return ApplyReplaceResult::kFailed;
   };
-  if (!profile || !IsPlainName(*profile)) {
+  if (!valid || swaps.empty() ||
+      !base::DirectoryExists(user_data_dir.AppendASCII(swaps[0].profile))) {
     return fail();
   }
-  const base::FilePath profile_dir = user_data_dir.AppendASCII(*profile);
-  // A restore brings back a folder an earlier replace kept.
-  const std::string* restore = manifest->FindString("restore");
-  const base::FilePath staged = restore
-                                    ? user_data_dir.AppendASCII(*restore)
-                                    : StagedProfileDir(user_data_dir, *profile);
-  if ((restore && (!IsPlainName(*restore) ||
-                   !IsReplacedFolderOf(user_data_dir, staged, *profile))) ||
-      !base::DirectoryExists(staged) || !base::DirectoryExists(profile_dir)) {
-    // (Never removes a restore's folder: that is the user's data.)
-    if (restore) {
-      base::WriteFile(user_data_dir.AppendASCII(kFailureFile), "");
-      return ApplyReplaceResult::kFailed;
+  for (const Swap& swap : swaps) {
+    if (!base::DirectoryExists(swap.from)) {
+      return fail();
     }
-    return fail();
   }
-  const base::FilePath replaced = ReplacedDir(user_data_dir, *profile, now);
-  if (!base::Move(profile_dir, replaced)) {
-    return fail();
-  }
-  if (!base::Move(staged, profile_dir)) {
-    // All or nothing: the profile's own folder back.
-    if (!base::Move(replaced, profile_dir)) {
-      LOG(ERROR) << "Koan replace: can't move the profile back";
+  // All or nothing.
+  std::vector<Swap> done;
+  for (Swap& swap : swaps) {
+    const base::FilePath profile_dir = user_data_dir.AppendASCII(swap.profile);
+    if (base::DirectoryExists(profile_dir)) {
+      const base::FilePath replaced =
+          ReplacedDir(user_data_dir, swap.profile, now);
+      if (!base::Move(profile_dir, replaced)) {
+        UndoSwaps(user_data_dir, done, stranded);
+        return fail();
+      }
+      swap.replaced = replaced;
     }
-    if (restore) {
-      base::WriteFile(user_data_dir.AppendASCII(kFailureFile), "");
-      return ApplyReplaceResult::kFailed;
+    if (!base::Move(swap.from, profile_dir)) {
+      if (swap.replaced && !base::Move(*swap.replaced, profile_dir)) {
+        LOG(ERROR) << "Koan replace: can't move the profile back";
+        stranded.push_back(*swap.replaced);
+      }
+      UndoSwaps(user_data_dir, done, stranded);
+      return fail();
     }
-    return fail();
+    done.push_back(swap);
   }
   base::ListValue record = ReadRecord(user_data_dir);
-  if (restore) {
-    // The restored folder is the profile again: no longer kept.
-    record.EraseIf([&](const base::Value& entry) {
-      const base::DictValue* dict = entry.GetIfDict();
-      std::optional<base::FilePath> path =
-          dict ? base::ValueToFilePath(dict->Find("path")) : std::nullopt;
-      return path && *path == staged;
-    });
+  for (const Swap& swap : done) {
+    if (restore) {
+      // The restored folder is the profile again: no longer kept.
+      record.EraseIf([&](const base::Value& entry) {
+        const base::DictValue* dict = entry.GetIfDict();
+        std::optional<base::FilePath> path =
+            dict ? base::ValueToFilePath(dict->Find("path")) : std::nullopt;
+        return path && *path == swap.from;
+      });
+    }
+    // A restore's fresh profile goes at the next start; a replace's own
+    // folder once its import is done.
+    if (swap.replaced) {
+      record.Append(base::DictValue()
+                        .Set("path", base::FilePathToValue(*swap.replaced))
+                        .Set("done", restore != nullptr));
+    }
   }
-  // A restore's fresh profile goes at the next start; a replace's own
-  // folder once its import is done.
-  record.Append(base::DictValue()
-                    .Set("path", base::FilePathToValue(replaced))
-                    .Set("done", restore != nullptr));
   WriteRecord(user_data_dir, std::move(record));
   return ApplyReplaceResult::kApplied;
 }

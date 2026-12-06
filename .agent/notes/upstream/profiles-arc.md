@@ -332,6 +332,7 @@ One source profile becomes one Koan profile, and everything goes into that profi
 passwords, history, cookies, extensions with their storage, Spaces and Favorites. Upstream's
 `ProfileWriter` already writes per `Profile`, which replaces D17's routing and the shared-store
 merges. The main source profile goes to Default.
+Done in #758: `real-profiles.md`, "Step 7".
 
 ### Agent control (#180)
 

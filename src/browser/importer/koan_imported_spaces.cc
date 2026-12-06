@@ -724,9 +724,11 @@ std::map<std::u16string, std::set<std::string>> ExtensionsOffByProfile(
   return off;
 }
 
-ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles) {
+ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles,
+                                     MainProfile main) {
   ImportedSpaces plan;
   for (const ArcProfile& profile : profiles) {
+    // The Space is named after the profile, whichever Koan profile it is in.
     std::u16string name = KoanProfileOf(profile, MainProfile::kOwnProfile);
     if (name.empty() ||
         std::ranges::any_of(plan.spaces, [&](const ImportedSpace& space) {
@@ -736,7 +738,7 @@ ImportedSpaces ChromiumProfileSpaces(base::span<const ArcProfile> profiles) {
     }
     ImportedSpace space;
     space.name = name;
-    space.profile = std::move(name);
+    space.profile = KoanProfileOf(profile, main);
     space.source_id = profile.dir;
     plan.spaces.push_back(std::move(space));
   }

@@ -5,6 +5,7 @@
 #include "koan/browser/profiles/koan_profile_migration.h"
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -58,6 +59,7 @@
 #include "koan/browser/containers/koan_history_profiles.h"
 #include "koan/browser/importer/koan_extension_import.h"
 #include "koan/browser/importer/koan_imported_extensions.h"
+#include "koan/browser/importer/koan_install_tabs.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/profiles/koan_profile_list.h"
@@ -126,19 +128,18 @@ base::FilePath CacheOf(const base::FilePath& dir) {
 }
 
 // A free folder for a new profile, as ProfileManager picks one
-// (CreateMultiProfileAsync()): numbered on, never one with an attributes
-// entry, a folder (a leftover) or a deletion pending.
+// (real_profiles::NextProfileDirCandidate()), never one with a folder (a
+// leftover) on disk.
 std::optional<std::string> NextProfileDir(ProfileManager* manager) {
-  ProfileAttributesStorage& storage = manager->GetProfileAttributesStorage();
   for (int tries = 0; tries < 100; ++tries) {
-    const base::FilePath path = manager->GenerateNextProfileDirectoryPath();
-    const std::string dir = path.BaseName().AsUTF8Unsafe();
-    if (path.DirName() == manager->user_data_dir() && IsProfileDir(dir) &&
-        !storage.GetProfileAttributesWithPath(path) &&
-        !base::PathExists(path) &&
+    const std::optional<std::string> dir = NextProfileDirCandidate();
+    if (!dir) {
+      return std::nullopt;
+    }
+    const base::FilePath path = manager->user_data_dir().AppendASCII(*dir);
+    if (!base::PathExists(path) &&
         !base::PathExists(
-            base::FilePath(path.value() + FILE_PATH_LITERAL(".koan-moving"))) &&
-        !IsProfileDirectoryMarkedForDeletion(path)) {
+            base::FilePath(path.value() + FILE_PATH_LITERAL(".koan-moving")))) {
       return dir;
     }
   }
@@ -706,10 +707,18 @@ class Finisher {
         extensions.store.push_back(std::move(extension));
       }
     }
-    importer::WriteExtensions(
-        profile, std::move(extensions), kSourceName,
-        base::BindOnce(&Finisher::OnExtensionsInstalled,
-                       weak_factory_.GetWeakPtr(), index));
+    // The user installed nothing: a page one opens on install (Dark
+    // Reader's help) closes (#799).
+    std::map<std::string, std::string> names;
+    for (const importer::ImportedExtension& extension : extensions.store) {
+      names.emplace(extension.id, extension.name);
+    }
+    base::OnceClosure installed =
+        importer::CloseTabsOpenedOnInstallSoon(profile, std::move(names));
+    importer::WriteExtensions(profile, std::move(extensions), kSourceName,
+                              base::BindOnce(&Finisher::OnExtensionsInstalled,
+                                             weak_factory_.GetWeakPtr(), index)
+                                  .Then(std::move(installed)));
   }
 
   void OnExtensionsInstalled(size_t index,

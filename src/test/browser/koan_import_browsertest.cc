@@ -45,6 +45,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/test/bind.h"
 #include "base/test/run_until.h"
+#include "base/test/scoped_feature_list.h"
 #include "base/test/test_future.h"
 #include "base/threading/thread_restrictions.h"
 #include "base/time/time.h"
@@ -65,6 +66,7 @@
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/zoom/chrome_zoom_level_prefs.h"
 #include "chrome/common/chrome_switches.h"
@@ -133,15 +135,19 @@
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/importer/koan_chromium_profile_reader.h"
 #include "koan/browser/importer/koan_chromium_settings_reader.h"
+#include "koan/browser/importer/koan_import_items.h"
 #include "koan/browser/importer/koan_import_sources.h"
 #include "koan/browser/importer/koan_import_targets.h"
 #include "koan/browser/importer/koan_imported_extensions.h"
+#include "koan/browser/importer/koan_one_click_import.h"
 #include "koan/browser/importer/koan_profile_replace.h"
 #include "koan/browser/importer/koan_replace_import.h"
 #include "koan/browser/importer/koan_site_storage_restart.h"
 #include "koan/browser/importer/koan_site_storage_staging.h"
+#include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_switches.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ublock/koan_ublock_ids.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
@@ -2535,6 +2541,618 @@ IN_PROC_BROWSER_TEST_F(KoanProfileReplaceBrowserTest, ReplacesTheProfile) {
   EXPECT_TRUE(base::test::RunUntil([&] { return ReplacedProfiles().empty(); }));
   EXPECT_TRUE(
       Bookmarks()->GetNodesByURL(GURL("https://koan-only.example/")).empty());
+}
+
+// --- Koan's real profiles (#758, features::kKoanRealProfiles) ---
+//
+// Each source profile goes wholly into one Koan profile, a Chromium profile
+// of its own: the main one into Default, each other one into the Koan
+// profile of its name, made by the import (its folder filled before it
+// first loads) or reused. Bookmarks, history, passwords, cookies and site
+// storage, extensions and their storage, Spaces: each in its own profile and
+// in no other. No user container is made.
+
+namespace {
+
+// The URLs of the tabs added to a tab strip, as they are added.
+class AddedTabs : public TabStripModelObserver {
+ public:
+  explicit AddedTabs(TabStripModel* model) { model->AddObserver(this); }
+
+  bool Saw(const GURL& url) const { return urls_.contains(url); }
+
+ private:
+  // TabStripModelObserver:
+  void OnTabStripModelChanged(
+      TabStripModel* model,
+      const TabStripModelChange& change,
+      const TabStripSelectionChange& selection) override {
+    if (change.type() != TabStripModelChange::kInserted) {
+      return;
+    }
+    for (const TabStripModelChange::ContentsWithIndex& inserted :
+         change.GetInsert()->contents) {
+      urls_.insert(inserted.contents->GetVisibleURL());
+    }
+  }
+
+  std::set<GURL> urls_;
+};
+
+// `Base`'s fixtures with real profiles on.
+template <typename Base>
+class WithRealProfiles : public Base {
+ public:
+  WithRealProfiles() {
+    features_.InitAndEnableFeature(features::kKoanRealProfiles);
+  }
+
+ protected:
+  // The listed Koan profile named `name`, once loaded, or null.
+  Profile* RealProfileNamed(std::u16string_view name) {
+    const std::optional<real_profiles::KoanProfile> listed =
+        real_profiles::FindProfileNamed(name);
+    if (!listed) {
+      return nullptr;
+    }
+    EXPECT_TRUE(base::test::RunUntil([&] {
+      return real_profiles::GetLoadedProfile(listed->dir) != nullptr;
+    }));
+    return real_profiles::GetLoadedProfile(listed->dir);
+  }
+
+  // Settings' New Profile, loaded.
+  Profile* MakeRealProfile(std::u16string_view name) {
+    const std::optional<std::string> dir = real_profiles::CreateProfile(name);
+    EXPECT_TRUE(dir);
+    if (!dir) {
+      return nullptr;
+    }
+    EXPECT_TRUE(base::test::RunUntil(
+        [&] { return real_profiles::GetLoadedProfile(*dir) != nullptr; }));
+    return real_profiles::GetLoadedProfile(*dir);
+  }
+
+  static bookmarks::BookmarkModel* BookmarksOf(Profile* profile) {
+    bookmarks::BookmarkModel* model =
+        BookmarkModelFactory::GetForBrowserContext(profile);
+    bookmarks::test::WaitForBookmarkModelToLoad(model);
+    return model;
+  }
+
+  static bool InHistoryOf(Profile* profile, const char* url) {
+    ui_test_utils::HistoryEnumerator history(profile);
+    return std::ranges::contains(history.urls(), GURL(url));
+  }
+
+  static std::set<std::string> LoginRealmsOf(Profile* profile) {
+    password_manager::PasswordStoreResultsObserver results;
+    ProfilePasswordStoreFactory::GetForProfile(
+        profile, ServiceAccessType::EXPLICIT_ACCESS)
+        ->GetAutofillableLogins(results.GetWeakPtr());
+    std::set<std::string> realms;
+    for (const auto& login : results.WaitForResults()) {
+      realms.insert(login.signon_realm);
+    }
+    return realms;
+  }
+
+  // No user container was made (the containers' import makes them).
+  bool NoUserContainers() {
+    return containers::ParseUserContainers(
+               this->browser()->GetProfile()->GetPrefs()->GetList(
+                   prefs::kUserContainers))
+        .empty();
+  }
+
+ private:
+  base::test::ScopedFeatureList features_;
+};
+
+class KoanHeliumRealProfilesImportBrowserTest
+    : public WithRealProfiles<KoanHeliumProfilesImportBrowserTest> {};
+
+}  // namespace
+
+// "All profiles" of a Helium with "Personal" (Default, the main one) and
+// "Work": Personal's everything into Koan's Default, Work's into a Koan
+// profile made for it (filled before it first loaded), each in its own and
+// not in the other; a Space each, in its profile.
+IN_PROC_BROWSER_TEST_F(KoanHeliumRealProfilesImportBrowserTest,
+                       EachProfileIntoItsOwnProfile) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  const base::FilePath helium = root_.GetPath().AppendASCII(kHeliumDir);
+  std::vector<std::pair<base::FilePath, base::FilePath>> pre_open;
+  importer::SetPreOpenObserverForTesting(base::BindLambdaForTesting(
+      [&](const base::FilePath& source, const base::FilePath& storage) {
+        pre_open.emplace_back(source, storage);
+      }));
+  const std::vector<user_data_importer::ImportItem> ended =
+      Import(AllProfiles(),
+             user_data_importer::HISTORY | user_data_importer::FAVORITES |
+                 user_data_importer::PASSWORDS | importer::kSpacesImportItem);
+  importer::SetPreOpenObserverForTesting({});
+  EXPECT_EQ((std::vector<user_data_importer::ImportItem>{
+                user_data_importer::HISTORY, user_data_importer::FAVORITES,
+                user_data_importer::PASSWORDS}),
+            ended);
+
+  // One Koan profile made, for Work; Personal went to Default. No container.
+  const std::vector<real_profiles::KoanProfile> made =
+      real_profiles::GetProfiles();
+  ASSERT_EQ(1u, made.size());
+  EXPECT_EQ("Work", made[0].name);
+  Profile* work = real_profiles::GetLoadedProfile(made[0].dir);
+  ASSERT_TRUE(work);
+  ASSERT_NE(profile(), work);
+  EXPECT_TRUE(NoUserContainers());
+  // Its folder was filled once, before it was made.
+  ASSERT_EQ(1u, pre_open.size());
+  EXPECT_EQ(helium.AppendASCII("Profile 1"), pre_open[0].first);
+  EXPECT_EQ(work->GetPath(), pre_open[0].second);
+
+  // A Space each: Work's (the last used, in the window's untouched Space) in
+  // its profile, Personal's in Default.
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  EXPECT_THAT(SpaceNames(browser()),
+              testing::ElementsAre(u"Work", u"Personal"));
+  const std::vector<KoanWorkspaceController::SpaceInfo> infos =
+      GetSpaces(browser())->GetSpaces();
+  ASSERT_EQ(2u, infos.size());
+  EXPECT_EQ(made[0].dir, infos[0].profile);
+  EXPECT_EQ("", infos[1].profile);
+  EXPECT_EQ("", infos[0].container);
+
+  // History, bookmarks and passwords: each profile's own only.
+  EXPECT_TRUE(InHistoryOf(work, kWorkHistory));
+  EXPECT_FALSE(InHistoryOf(work, kPersonalHistory));
+  EXPECT_TRUE(InHistoryOf(profile(), kPersonalHistory));
+  EXPECT_FALSE(InHistoryOf(profile(), kWorkHistory));
+  bookmarks::BookmarkModel* work_bookmarks = BookmarksOf(work);
+  bookmarks::BookmarkModel* own_bookmarks = BookmarksOf(profile());
+  EXPECT_FALSE(work_bookmarks->IsBookmarked(GURL(kPersonalBookmark)));
+  EXPECT_FALSE(own_bookmarks->IsBookmarked(GURL(kWorkBookmark)));
+  const bookmarks::BookmarkNode* work_bookmark =
+      work_bookmarks->GetMostRecentlyAddedUserNodeForURL(GURL(kWorkBookmark));
+  const bookmarks::BookmarkNode* personal_bookmark =
+      own_bookmarks->GetMostRecentlyAddedUserNodeForURL(
+          GURL(kPersonalBookmark));
+  ASSERT_TRUE(work_bookmark);
+  ASSERT_TRUE(personal_bookmark);
+  // On each one's own (empty) bar, as Chromium's importer puts them; no
+  // Spaces of its own (bookmarks per Space are a container's).
+  EXPECT_EQ(work_bookmarks->bookmark_bar_node(), work_bookmark->parent());
+  EXPECT_EQ(own_bookmarks->bookmark_bar_node(), personal_bookmark->parent());
+  EXPECT_TRUE(KoanBookmarkSpaces::GetSpaces(work_bookmark).empty());
+  EXPECT_EQ(std::set<std::string>{kWorkLogin}, LoginRealmsOf(work));
+  EXPECT_EQ(std::set<std::string>{kPersonalLogin}, LoginRealmsOf(profile()));
+}
+
+// Again: the Koan profile is reused by its name, never made twice.
+IN_PROC_BROWSER_TEST_F(KoanHeliumRealProfilesImportBrowserTest,
+                       ReimportReusesTheProfile) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  Import(AllProfiles(), user_data_importer::FAVORITES);
+  ASSERT_EQ(1u, real_profiles::GetProfiles().size());
+  const std::string dir = real_profiles::GetProfiles()[0].dir;
+  Import(AllProfiles(), user_data_importer::FAVORITES);
+  ASSERT_EQ(1u, real_profiles::GetProfiles().size());
+  EXPECT_EQ(dir, real_profiles::GetProfiles()[0].dir);
+  // Shared items alone also go to each profile's own (no folder per
+  // profile in Default).
+  EXPECT_FALSE(BookmarksOf(profile())->IsBookmarked(GURL(kWorkBookmark)));
+  EXPECT_TRUE(BookmarksOf(RealProfileNamed(u"Work"))
+                  ->IsBookmarked(GURL(kWorkBookmark)));
+}
+
+// One profile picked: everything into Koan's Default, no profile made.
+IN_PROC_BROWSER_TEST_F(KoanHeliumRealProfilesImportBrowserTest,
+                       OneProfileIntoDefault) {
+  SourceProfile work;
+  for (const SourceProfile& source : Detect()) {
+    if (source.importer_name == u"Helium" && source.profile == u"Work") {
+      work = source;
+    }
+  }
+  ASSERT_FALSE(work.source_path.empty());
+  Import(work, user_data_importer::FAVORITES | user_data_importer::HISTORY);
+  EXPECT_TRUE(real_profiles::GetProfiles().empty());
+  EXPECT_TRUE(BookmarksOf(profile())->IsBookmarked(GURL(kWorkBookmark)));
+  EXPECT_TRUE(InHistoryOf(profile(), kWorkHistory));
+}
+
+namespace {
+
+class KoanRealProfilesChromeImportBrowserTest
+    : public WithRealProfiles<KoanImportBrowserTest> {};
+
+}  // namespace
+
+// Chrome with one profile: into Koan's Default, as with containers.
+IN_PROC_BROWSER_TEST_F(KoanRealProfilesChromeImportBrowserTest,
+                       ImportsIntoDefault) {
+  Import(Find(u"Google Chrome"),
+         user_data_importer::FAVORITES | user_data_importer::HISTORY);
+  EXPECT_TRUE(IsBookmarked(kChromeBookmark));
+  EXPECT_TRUE(InHistory(kChromeHistory));
+  EXPECT_TRUE(real_profiles::GetProfiles().empty());
+  EXPECT_TRUE(NoUserContainers());
+}
+
+#if BUILDFLAG(IS_MAC)
+namespace {
+
+class KoanArcRealProfilesImportBrowserTest
+    : public WithRealProfiles<KoanArcProfilesImportBrowserTest> {
+ protected:
+  // The Koan profile a pinned tab restores into once it loads.
+  std::string TabProfile(const char* url) {
+    tabs::TabInterface* tab = PinnedTab(url);
+    return tab ? GetTabSessionData(tab->GetContents(), kTabProfileSessionKey)
+               : "no tab";
+  }
+};
+
+}  // namespace
+
+// Arc's Spaces keep their profile: Personal's (Default) Space in Default,
+// Work's two in the Koan profile made for Work, their tabs and Favorites
+// too; each profile's bookmarks in its own.
+IN_PROC_BROWSER_TEST_F(KoanArcRealProfilesImportBrowserTest,
+                       EachProfileIntoItsOwnProfile) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  Import(FindProfile(importer::kAllProfilesName),
+         user_data_importer::FAVORITES | importer::kSpacesImportItem);
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 3));
+  EXPECT_THAT(SpaceNames(browser()),
+              testing::ElementsAre(u"Home", u"Projects", u"Clients"));
+  const std::vector<real_profiles::KoanProfile> made =
+      real_profiles::GetProfiles();
+  ASSERT_EQ(1u, made.size());
+  EXPECT_EQ("Work", made[0].name);
+  const std::string work = made[0].dir;
+  EXPECT_TRUE(UserContainers().empty());
+  const std::vector<KoanWorkspaceController::SpaceInfo> infos =
+      GetSpaces(browser())->GetSpaces();
+  ASSERT_EQ(3u, infos.size());
+  EXPECT_EQ("", infos[0].profile);
+  EXPECT_EQ(work, infos[1].profile);
+  EXPECT_EQ(work, infos[2].profile);
+  EXPECT_EQ("", TabProfile("https://home-pinned.example/"));
+  EXPECT_EQ(work, TabProfile("https://projects-pinned.example/"));
+  EXPECT_EQ(work, TabProfile("https://clients-pinned.example/"));
+  EXPECT_EQ("", TabProfile("https://personal-favorite.example/"));
+  EXPECT_EQ(work, TabProfile("https://work-favorite.example/"));
+  Profile* work_profile = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work_profile);
+  EXPECT_TRUE(BookmarksOf(work_profile)
+                  ->IsBookmarked(GURL("https://work-bookmark.example/")));
+  EXPECT_FALSE(BookmarksOf(work_profile)
+                   ->IsBookmarked(GURL("https://personal-bookmark.example/")));
+  EXPECT_TRUE(BookmarksOf(browser()->GetProfile())
+                  ->IsBookmarked(GURL("https://personal-bookmark.example/")));
+  EXPECT_FALSE(BookmarksOf(browser()->GetProfile())
+                   ->IsBookmarked(GURL("https://work-bookmark.example/")));
+}
+#endif  // BUILDFLAG(IS_MAC)
+
+namespace {
+
+class KoanRealProfileSiteDataImportBrowserTest
+    : public WithRealProfiles<KoanSiteDataImportBrowserTest> {
+ protected:
+  // The names and values of the cookies of `profile`'s default partition.
+  std::map<std::string, std::string> CookiesOf(Profile* profile) {
+    base::test::TestFuture<const std::vector<net::CanonicalCookie>&> future;
+    profile->GetDefaultStoragePartition()
+        ->GetCookieManagerForBrowserProcess()
+        ->GetAllCookies(future.GetCallback());
+    std::map<std::string, std::string> cookies;
+    for (const net::CanonicalCookie& cookie : future.Get()) {
+      cookies[cookie.Name()] = cookie.Value();
+    }
+    return cookies;
+  }
+
+  // A page on the fixture's origin in `profile`.
+  std::unique_ptr<content::WebContents> OpenPageIn(Profile* profile) {
+    std::unique_ptr<content::WebContents> contents =
+        content::WebContents::Create(
+            content::WebContents::CreateParams(profile));
+    EXPECT_TRUE(content::NavigateToURL(contents.get(), GURL(kOrigin)));
+    return contents;
+  }
+
+  // What a page in `profile` reads from its Local Storage and IndexedDB.
+  std::string ReadIn(Profile* profile) {
+    const std::unique_ptr<content::WebContents> page = OpenPageIn(profile);
+    const content::EvalJsResult local =
+        content::EvalJs(page.get(), "localStorage.getItem('koan-import')");
+    const content::EvalJsResult idb =
+        content::EvalJs(page.get(), kReadIndexedDb);
+    return base::StrCat(
+        {local == base::Value() ? "null" : local.ExtractString(), ",",
+         idb == base::Value() ? "null" : idb.ExtractString()});
+  }
+};
+
+}  // namespace
+
+// Each source profile's cookies into its own Koan profile's; Work's site
+// storage came into its new profile's folder before it loaded. Koan's
+// Default, open, gets Personal's cookies now, its storage at a restart.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSiteDataImportBrowserTest,
+                       ImportsSiteDataIntoEachProfile) {
+  Import(FindHelium(importer::kAllProfilesName),
+         user_data_importer::COOKIES | importer::kSpacesImportItem);
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  EXPECT_EQ(1u, real_profiles::GetProfiles().size());
+  EXPECT_TRUE(NoUserContainers());
+  EXPECT_EQ((std::map<std::string, std::string>{{"wsid", "fixture-wsid"}}),
+            CookiesOf(work));
+  EXPECT_EQ((std::map<std::string, std::string>{{"pref", "fixture-pref"},
+                                                {"sid", "fixture-sid"}}),
+            CookiesOf(profile()));
+  EXPECT_EQ("fixture-local,fixture-idb", ReadIn(work));
+  EXPECT_EQ("null,null", ReadIn(profile()));
+}
+
+// The one-click import of the welcome's first run (#648, #663) with real
+// profiles: everything the source offers, then a restart to finish (Koan's
+// Default's site storage).
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSiteDataImportBrowserTest,
+                       OneClickImportNeedsTheRestart) {
+  const SourceProfile all = FindHelium(importer::kAllProfilesName);
+  base::RunLoop done;
+  std::unique_ptr<importer::OneClickImport> one_click;
+  one_click = std::make_unique<importer::OneClickImport>(
+      profile(), all, importer::OneClickItemsOf(all), gfx::NativeWindow(),
+      /*stage_site_storage=*/true, base::BindLambdaForTesting([&] {
+        if (one_click->state() == importer::OneClickImport::State::kDone) {
+          done.Quit();
+        }
+      }));
+  one_click->Start();
+  done.Run();
+  EXPECT_TRUE(one_click->succeeded());
+  EXPECT_TRUE(importer::NeedsRestartToFinishImport(profile()));
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  EXPECT_EQ("fixture-wsid", CookiesOf(work)["wsid"]);
+  EXPECT_EQ("fixture-sid", CookiesOf(profile())["sid"]);
+}
+
+namespace {
+
+class KoanRealProfileStagedSiteStorageBrowserTest
+    : public KoanRealProfileSiteDataImportBrowserTest {};
+
+}  // namespace
+
+// A Koan profile named Work exists already (open, with storage of its own):
+// the import reuses it and brings its cookies now; its site storage, and
+// Default's, are staged for the restart, each into its own folder.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileStagedSiteStorageBrowserTest,
+                       PRE_SwapsIntoEachOpenProfile) {
+  Profile* work = MakeRealProfile(u"Work");
+  ASSERT_TRUE(work);
+  EXPECT_EQ("null,null", ReadIn(work));
+  const SourceProfile all = FindHelium(importer::kAllProfilesName);
+  Import(all, user_data_importer::COOKIES | importer::kSpacesImportItem);
+  ASSERT_EQ(1u, real_profiles::GetProfiles().size());
+  EXPECT_EQ(work, RealProfileNamed(u"Work"));
+  EXPECT_EQ("fixture-wsid", CookiesOf(work)["wsid"]);
+  EXPECT_EQ("null,null", ReadIn(work));
+  base::test::TestFuture<bool> staged;
+  importer::StageSiteStorageForRestart(profile(), all, staged.GetCallback());
+  EXPECT_TRUE(staged.Get());
+  EXPECT_TRUE(importer::HasStagedSiteStorage(profile()));
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  EXPECT_TRUE(importer::HasStagingManifest(work->GetPath()));
+  EXPECT_TRUE(importer::HasStagingManifest(profile()->GetPath()));
+}
+
+// Restarted: both read their source profile's storage.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileStagedSiteStorageBrowserTest,
+                       SwapsIntoEachOpenProfile) {
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  EXPECT_EQ("fixture-local,fixture-idb", ReadIn(work));
+  EXPECT_EQ("fixture-local,fixture-idb", ReadIn(profile()));
+  EXPECT_FALSE(importer::HasStagedSiteStorage(profile()));
+}
+
+namespace {
+
+class KoanRealProfileReplaceBrowserTest
+    : public KoanRealProfileSiteDataImportBrowserTest {
+ protected:
+  static constexpr char kKoanOnly[] = "https://koan-only.example/";
+  static constexpr char kWorkOnly[] = "https://work-only.example/";
+};
+
+}  // namespace
+
+// Koan's own data: a bookmark in Default and one in the Koan profile Work.
+// "Replace with Helium's data" is staged for both.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileReplaceBrowserTest,
+                       PRE_PRE_ReplacesAndRestoresEveryProfile) {
+  Profile* work = MakeRealProfile(u"Work");
+  ASSERT_TRUE(work);
+  BookmarksOf(profile())->AddURL(BookmarksOf(profile())->bookmark_bar_node(), 0,
+                                 u"Koan only", GURL(kKoanOnly));
+  BookmarksOf(work)->AddURL(BookmarksOf(work)->bookmark_bar_node(), 0,
+                            u"Work only", GURL(kWorkOnly));
+  base::test::TestFuture<bool> staged;
+  importer::StageProfileReplace(
+      profile(), FindHelium(importer::kAllProfilesName), staged.GetCallback());
+  EXPECT_TRUE(staged.Get());
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  EXPECT_TRUE(
+      importer::HasProfileReplaceManifest(profile()->GetPath().DirName()));
+}
+
+// Restarted: both profiles are fresh, each with its source profile's site
+// storage; the Koan profile is still listed under its name, for the import
+// to fill again. Then "Restore my previous Koan data".
+IN_PROC_BROWSER_TEST_F(KoanRealProfileReplaceBrowserTest,
+                       PRE_ReplacesAndRestoresEveryProfile) {
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  EXPECT_EQ(1u, real_profiles::GetProfiles().size());
+  EXPECT_FALSE(BookmarksOf(profile())->IsBookmarked(GURL(kKoanOnly)));
+  EXPECT_FALSE(BookmarksOf(work)->IsBookmarked(GURL(kWorkOnly)));
+  EXPECT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kImportReplacePending));
+  EXPECT_EQ("fixture-local,fixture-idb", ReadIn(work));
+  EXPECT_EQ("fixture-local,fixture-idb", ReadIn(profile()));
+  // The import reuses the fresh profile.
+  Import(FindHelium(importer::kAllProfilesName), user_data_importer::COOKIES);
+  EXPECT_EQ(1u, real_profiles::GetProfiles().size());
+  EXPECT_EQ("fixture-wsid", CookiesOf(work)["wsid"]);
+
+  base::test::TestFuture<bool> staged;
+  importer::StageProfileRestore(profile(), staged.GetCallback());
+  EXPECT_TRUE(staged.Get());
+}
+
+// Restored: each profile's own data is back.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileReplaceBrowserTest,
+                       ReplacesAndRestoresEveryProfile) {
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  EXPECT_TRUE(BookmarksOf(profile())->IsBookmarked(GURL(kKoanOnly)));
+  EXPECT_TRUE(BookmarksOf(work)->IsBookmarked(GURL(kWorkOnly)));
+}
+
+namespace {
+
+class KoanRealProfileExtensionsImportBrowserTest
+    : public WithRealProfiles<KoanExtensionsImportBrowserTest> {
+ protected:
+  // Each Helium profile's chrome.storage.local for kExtensionId.
+  void WriteHeliumStorage(std::string_view personal, std::string_view work) {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    const base::FilePath helium = root_.GetPath().AppendASCII(kHeliumDir);
+    WriteStorage(helium.AppendASCII("Default")
+                     .AppendASCII("Local Extension Settings")
+                     .AppendASCII(kExtensionId),
+                 personal);
+    WriteStorage(helium.AppendASCII("Profile 1")
+                     .AppendASCII("Local Extension Settings")
+                     .AppendASCII(kExtensionId),
+                 work);
+  }
+
+  // kExtensionId's chrome.storage.local "fixture" in `profile`, or why not.
+  std::string FixtureIn(Profile* profile) {
+    const extensions::Extension* extension =
+        extensions::ExtensionRegistry::Get(profile)
+            ->enabled_extensions()
+            .GetByID(kExtensionId);
+    if (!extension) {
+      return "(not installed)";
+    }
+    base::test::TestFuture<extensions::StorageFrontend::GetResult> result;
+    extensions::StorageFrontend::Get(profile)->GetValues(
+        extension, extensions::StorageAreaNamespace::kLocal, std::nullopt,
+        result.GetCallback());
+    std::optional<base::DictValue> data = result.Take().data;
+    const std::string* fixture = data ? data->FindString("fixture") : nullptr;
+    return fixture ? *fixture : "(none)";
+  }
+};
+
+}  // namespace
+
+// The same extension in both Helium profiles: installed in each Koan
+// profile, each with its own chrome.storage.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsImportBrowserTest,
+                       EachProfileItsOwnExtensions) {
+  WriteHelium(StoreEntry(), StoreEntry());
+  WriteHeliumStorage(R"({"fixture": "personal"})", R"({"fixture": "work"})");
+  Import(HeliumAllProfiles(), importer::kExtensionsImportItem);
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  EXPECT_EQ("personal", FixtureIn(browser()->GetProfile()));
+  EXPECT_EQ("work", FixtureIn(work));
+  EXPECT_TRUE(NoUserContainers());
+  // Counted once.
+  EXPECT_EQ(u"Brought 1 extension.", LastExtensionImportSummaryForTesting());
+}
+
+// An extension only Work had: in Work's Koan profile only, not in Default.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsImportBrowserTest,
+                       OnlyInItsOwnProfile) {
+  WriteHelium("{}", StoreEntry());
+  Import(HeliumAllProfiles(), importer::kExtensionsImportItem);
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  EXPECT_TRUE(
+      extensions::ExtensionRegistry::Get(work)->enabled_extensions().GetByID(
+          kExtensionId));
+  EXPECT_FALSE(extensions::ExtensionRegistry::Get(browser()->GetProfile())
+                   ->GetInstalledExtension(kExtensionId));
+}
+
+// An extension that opens a page on install, in a Koan profile (its tabs are
+// in Koan's window): the tab is closed (#697 for real profiles, #799).
+IN_PROC_BROWSER_TEST_F(KoanRealProfileExtensionsImportBrowserTest,
+                       ClosesTheTabsOpenedOnInstall) {
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    base::ScopedTempDir source;
+    ASSERT_TRUE(source.CreateUniqueTempDir());
+    Write(source.GetPath().AppendASCII("manifest.json"),
+          R"({"name": "Welcome Test", "version": "1.0",
+              "manifest_version": 3,
+              "background": {"service_worker": "sw.js"}})");
+    Write(source.GetPath().AppendASCII("welcome.html"), "Welcome!");
+    Write(source.GetPath().AppendASCII("sw.js"),
+          R"(chrome.runtime.onInstalled.addListener(details => {
+               if (details.reason === 'install') {
+                 chrome.tabs.create({url: 'welcome.html'});
+               }
+             });)");
+    extensions::ExtensionCreator creator;
+    ASSERT_TRUE(creator.Run(
+        source.GetPath(), CrxOf(kExtensionId),
+        TestStoreDir().AppendASCII("extension_with_host_permissions.pem"),
+        base::FilePath(), extensions::ExtensionCreator::kOverwriteCRX))
+        << creator.error_message();
+  }
+  WriteHelium("{}", base::StrCat({R"({")", kExtensionId,
+                                  R"(": {"location": 1, "from_webstore": true,
+                                    "manifest": {"name": "Welcome Test"}}})"}));
+  // (Work's Space, which Work's tabs go in.)
+  AddedTabs added(browser()->GetTabStripModel());
+  Import(HeliumAllProfiles(),
+         importer::kExtensionsImportItem | importer::kSpacesImportItem);
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  ASSERT_TRUE(
+      extensions::ExtensionRegistry::Get(work)->enabled_extensions().GetByID(
+          kExtensionId));
+
+  // Its page opens in Work's Space once its service worker runs, and goes
+  // at once.
+  const GURL welcome_url(
+      base::StrCat({"chrome-extension://", kExtensionId, "/welcome.html"}));
+  ASSERT_TRUE(base::test::RunUntil([&] { return added.Saw(welcome_url); }));
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    TabStripModel* model = browser()->GetTabStripModel();
+    for (int i = 0; i < model->count(); ++i) {
+      if (model->GetWebContentsAt(i)->GetVisibleURL() == welcome_url) {
+        return false;
+      }
+    }
+    return true;
+  }));
+  EXPECT_TRUE(base::test::RunUntil([] {
+    return LastExtensionImportSummaryForTesting().find(
+               u"Closed the tabs Welcome Test opened on install.") !=
+           std::u16string::npos;
+  })) << LastExtensionImportSummaryForTesting();
 }
 
 }  // namespace koan

@@ -25,6 +25,10 @@ class Profile;
 //    (KoanWelcomeMode::kReplaceImport): the fresh-onboarding path, the most
 //    tested one. Once it has succeeded, FinishProfileReplace(); the replaced
 //    folder goes at the next start.
+// With Koan's real profiles (#758), each listed Koan profile's folder is
+// replaced the same way, in the same swap: a fresh one with the site storage
+// of the source profile of its name, which the import then fills again;
+// "Restore my previous Koan data" brings them all back.
 namespace koan::importer {
 
 // On the UI thread: stages the replace of `profile`'s data with `source`'s

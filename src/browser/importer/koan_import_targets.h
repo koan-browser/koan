@@ -52,6 +52,18 @@ class StoragePartitionConfig;
 //   opens: a step in PrepareNewKoanProfile(). A new Koan profile joins the
 //   user's list only after those steps (ListNewKoanProfiles()), so nothing
 //   can open it first (#653's order).
+//
+// With real profiles (#758, features::kKoanRealProfiles,
+// koan/browser/profiles/koan_real_profiles.h) a Koan profile is a Chromium
+// profile of its own, and everything of a source profile goes into it,
+// through upstream's ProfileWriter for that profile: bookmarks, passwords,
+// autofill, search engines, history, cookies and site storage, extensions,
+// settings. The source's main profile goes to Koan's Default (the host, the
+// profile the import runs in); each other one to the Koan profile of its
+// name, reused if listed, else made by the import
+// (PlanRealProfileTargets()): its folder is filled before it first loads
+// (PrepareNewRealProfile()), then it is made (real_profiles::
+// CreateProfileAt()). No user container, routing or "Extensions off" list.
 namespace koan::importer {
 
 // One Koan profile an import writes into.
@@ -62,6 +74,9 @@ struct ImportTarget {
   // Koan's Default (the Chromium profile's default partition), also for a
   // name a container can't take, as the Spaces' import does.
   std::string container;
+  // With real profiles (#758): the Koan profile's folder ("Profile N"), or
+  // empty for Koan's Default (the host). `container` stays empty.
+  std::string profile_dir;
   // Its storage partition's folder (cookies, Local Storage, IndexedDB...):
   // the Chromium profile's own folder for Koan's Default, else
   // <profile>/Storage/ext/koanuser<id>/def (StorageDirOf()).
@@ -94,6 +109,28 @@ struct ImportTargets {
 // target, new for the first only.
 ImportTargets PlanImportTargets(Profile* profile,
                                 base::span<const std::u16string> koan_profiles);
+
+// With real profiles (#758), on the UI thread: the targets of source
+// profiles that go to `koan_profiles` (as PlanImportTargets()) as real
+// profiles. A listed profile of the name is reused; a missing one gets its
+// folder now (real_profiles::NextProfileDirCandidate(); `storage_dir` is the
+// whole folder) and is made once it is filled. A name a profile can't take
+// is Koan's Default's, as the containers' import does. Several source
+// profiles of one name share the first's target, new for the first only.
+ImportTargets PlanRealProfileTargets(
+    base::span<const std::u16string> koan_profiles);
+
+// With real profiles: the profile `target` writes into: its loaded Koan
+// profile, `host` for Koan's Default; null if its profile went away.
+Profile* TargetProfileOf(Profile* host, const ImportTarget& target);
+
+// With real profiles, on the thread pool: PrepareNewKoanProfile() for the
+// folder of a new real profile, `profile_dir`, which nothing has made yet.
+// False, with nothing done, if the folder is there already (a leftover:
+// another folder must be picked, never someone's files added to).
+bool PrepareNewRealProfile(uint16_t items,
+                           const base::FilePath& source_profile_dir,
+                           const base::FilePath& profile_dir);
 
 // On the UI thread, after the new Koan profiles' pre-open steps: adds them
 // to the user's list. One the user made meanwhile under the same name is

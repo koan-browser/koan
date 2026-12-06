@@ -9,19 +9,23 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "base/barrier_closure.h"
+#include "base/callback_list.h"
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/scoped_observation.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
@@ -35,12 +39,16 @@
 #include "chrome/browser/importer/in_process_importer_bridge.h"
 #include "chrome/browser/importer/profile_writer.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_observer.h"
+#include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/common/importer/importer_autofill_form_data_entry.h"
 #include "chrome/common/importer/importer_bridge.h"
+#include "components/bookmarks/browser/base_bookmark_model_observer.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
 #include "components/bookmarks/common/bookmark_pref_names.h"
 #include "components/prefs/pref_service.h"
+#include "components/search_engines/template_url_service.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "extensions/browser/extension_registry.h"
@@ -56,7 +64,9 @@
 #include "koan/browser/importer/koan_imported_spaces.h"
 #include "koan/browser/importer/koan_imported_tabs.h"
 #include "koan/browser/importer/koan_site_data_import.h"
+#include "koan/browser/importer/koan_site_storage_restart.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_bookmark_spaces_rule.h"
 #include "koan/browser/ui/views/koan_import_summary.h"
 #include "koan/browser/ui/views/koan_space_history.h"
@@ -96,6 +106,9 @@ struct SourceProfileData {
   std::optional<ImportedSpace> open_tabs;
   // Its extensions (kExtensionsImportItem, #645).
   ImportedExtensions extensions;
+  // With real profiles (#758), its settings (kSettingsImportItem, #647),
+  // which go into its own Koan profile.
+  std::optional<BrowserSettings> settings;
 };
 
 struct ImportData {
@@ -103,10 +116,12 @@ struct ImportData {
   // with data, in Local State's order (the last used first).
   std::vector<SourceProfileData> profiles;
   // Whether each profile's per-profile data goes to its own Koan profile
-  // (#656), else all of it to Koan's Default.
+  // (#656), else all of it to Koan's Default. With real profiles (#758),
+  // all of its data.
   bool routed = false;
   // Asked for (kSettingsImportItem, #647): every profile's, merged (shared
-  // by every Koan profile).
+  // by every Koan profile). With real profiles, each profile's own instead
+  // (SourceProfileData::settings).
   std::optional<BrowserSettings> settings;
   // Asked for (kSpacesImportItem) and found (Arc), or a Space per profile
   // (another browser's "All profiles").
@@ -276,7 +291,11 @@ SourceProfileData ReadSourceProfile(const ProfileDir& dir,
 // profile's folder or, for "All profiles", the "User Data" folder (every
 // profile with data, in one run; Arc's #481, every Chromium browser's #631),
 // profile by profile (#656).
-ImportData ReadImport(const base::FilePath& source_path, uint16_t items) {
+// `real`: Koan's real profiles are on (#758): the main source profile goes
+// to Koan's Default, each other one wholly into its own Koan profile.
+ImportData ReadImport(const base::FilePath& source_path,
+                      uint16_t items,
+                      bool real) {
   ImportData data;
   const KnownBrowser* browser = FindBrowser(SearchRoot(), source_path);
   const bool all_profiles = IsAllProfilesPath(source_path);
@@ -301,9 +320,12 @@ ImportData ReadImport(const base::FilePath& source_path, uint16_t items) {
   // profiles: each source profile's per-profile items go to its Koan profile
   // (#656), as its Space does (#481, #607), when the import asks for one.
   const bool arc = browser && browser->arc_sidebar;
-  data.routed = browser && (all_profiles || arc) && (items & kPerProfileItems);
+  data.routed =
+      browser && (all_profiles || arc) && (real || (items & kPerProfileItems));
+  // With real profiles, Koan's Default can take the main profile's site
+  // storage (at a restart, koan_site_storage_restart.h), as Arc's.
   const MainProfile main =
-      arc ? MainProfile::kToKoanDefault : MainProfile::kOwnProfile;
+      arc || real ? MainProfile::kToKoanDefault : MainProfile::kOwnProfile;
   SafeStorageKeys keys(browser);
   for (size_t i = 0; i < profiles.size(); ++i) {
     data.profiles.push_back(
@@ -316,7 +338,13 @@ ImportData ReadImport(const base::FilePath& source_path, uint16_t items) {
   // single settings of the first profile that has them (the last used
   // first), every profile's site exceptions, zoom levels, addresses and
   // cards.
-  if (items & kSettingsImportItem) {
+  if ((items & kSettingsImportItem) && real) {
+    // Each profile's into its own Koan profile.
+    for (size_t i = 0; i < profiles.size(); ++i) {
+      data.profiles[i].settings =
+          ReadBrowserSettings(profiles[i].path, [&] { return keys.Get(); });
+    }
+  } else if (items & kSettingsImportItem) {
     BrowserSettings settings;
     for (const ProfileDir& profile : profiles) {
       MergeBrowserSettings(
@@ -354,7 +382,7 @@ ImportData ReadImport(const base::FilePath& source_path, uint16_t items) {
   // Their open tabs come in those Spaces too.
   if (all_profiles && browser && !browser->arc_sidebar &&
       (items & (kSpacesImportItem | kOpenTabsImportItem))) {
-    data.spaces = ChromiumProfileSpaces(source_profiles);
+    data.spaces = ChromiumProfileSpaces(source_profiles, main);
   }
   // Open tabs (#646), a source profile at a time: for "All profiles" in its
   // Space (ChromiumProfileSpaces()'s, by folder) and Koan profile; else the
@@ -412,12 +440,61 @@ struct ImportRun {
   ImportData data;
   // The target of each of `data.profiles` (targets.targets), in order.
   ImportTargets targets;
+  // Koan's real profiles are on (#758): each target is a profile of its
+  // own (ImportTarget::profile_dir), written through its own ProfileWriter.
+  bool real = false;
+  // With real profiles: the new profiles' folders filled so far.
+  std::set<std::string> filled;
+  // With real profiles: each source profile's Koan profile folder by its
+  // name (the Spaces' import, koan_space_import.h).
+  RealProfileDirs real_profile_dirs;
 };
+
+// With real profiles (#758): runs `write` with a bridge to source profile
+// `i`'s Koan profile (a ProfileWriter of its own, upstream's per-Profile
+// writer; the import's own for Koan's Default), unless that profile went
+// away.
+template <typename Write>
+void WithTargetBridge(ImportRun& run, size_t i, Write write) {
+  Profile* host = run.profile.get();
+  Profile* target =
+      host ? TargetProfileOf(host, run.targets.targets[i]) : nullptr;
+  if (!target) {
+    return;
+  }
+  if (target == host) {
+    write(*run.bridge);
+    return;
+  }
+  // (The bridge holds the writer weakly.)
+  auto writer = base::MakeRefCounted<ProfileWriter>(target);
+  auto bridge =
+      base::MakeRefCounted<InProcessImporterBridge>(writer.get(), run.host);
+  write(*bridge);
+}
+
+// With real profiles: the distinct Koan profiles the import writes into
+// that are still there, the host (Koan's Default) included if it is one.
+std::vector<Profile*> TargetProfiles(const ImportRun& run) {
+  std::vector<Profile*> profiles;
+  Profile* host = run.profile.get();
+  if (!host) {
+    return profiles;
+  }
+  for (const ImportTarget& target : run.targets.targets) {
+    Profile* profile = TargetProfileOf(host, target);
+    if (profile && !std::ranges::contains(profiles, profile)) {
+      profiles.push_back(profile);
+    }
+  }
+  return profiles;
+}
 
 // An open tabs write (#646): one source profile's tabs, and the Koan
 // profile (Serialize()d user container, its import target) of their Space.
 struct OpenTabsWrite {
   raw_ref<const ImportedSpace> tabs;
+  // With real profiles, its real profile's folder instead.
   std::string container;
 };
 
@@ -432,18 +509,19 @@ void WriteSpaces(const scoped_refptr<ImporterBridge>& bridge,
                  const base::WeakPtr<Profile>& profile,
                  uint16_t items,
                  const ImportedSpaces* plan,
-                 base::span<const OpenTabsWrite> open_tabs = {}) {
+                 base::span<const OpenTabsWrite> open_tabs = {},
+                 const RealProfileDirs* real_profiles = nullptr) {
   const bool as_item = !(items & user_data_importer::FAVORITES);
   if (as_item) {
     bridge->NotifyItemStarted(user_data_importer::FAVORITES);
   }
   if (profile && plan) {
-    const size_t count = ImportSpaces(profile.get(), *plan);
+    const size_t count = ImportSpaces(profile.get(), *plan, real_profiles);
     VLOG(1) << "Koan import: " << count << " Spaces";
   }
   for (const OpenTabsWrite& write : open_tabs) {
     if (profile) {
-      WriteOpenTabs(profile.get(), *write.tabs, write.container);
+      WriteOpenTabs(profile.get(), *write.tabs, write.container, real_profiles);
     }
   }
   if (as_item && host) {
@@ -616,7 +694,9 @@ void WriteBookmarks(ImportRun& run) {
 // shares (one a source profile before brought is already there, so each
 // comes once, the first profile's state winning), then turned off in each
 // Koan profile whose source profiles didn't have them
-// (TurnOffMissingExtensions()); then the summary and the import's end.
+// (TurnOffMissingExtensions()); then the summary and the import's end. With
+// real profiles (#758), each source profile's into its own Koan profile,
+// nothing turned off.
 struct ExtensionsWrite {
   std::unique_ptr<ImportRun> run;
   // The next source profile to write.
@@ -653,16 +733,25 @@ void WriteNextExtensions(std::unique_ptr<ExtensionsWrite> write,
   add(written.installed_ids, result.installed_ids);
   ImportRun& run = *write->run;
   Profile* profile = run.profile.get();
-  if (profile && write->next < run.data.profiles.size()) {
-    ImportedExtensions next =
-        std::move(run.data.profiles[write->next].extensions);
-    ++write->next;
+  while (profile && write->next < run.data.profiles.size()) {
+    const size_t i = write->next++;
+    // With real profiles, into the source profile's own Koan profile.
+    Profile* target =
+        run.real ? TargetProfileOf(profile, run.targets.targets[i]) : profile;
+    if (!target) {
+      continue;
+    }
+    ImportedExtensions next = std::move(run.data.profiles[i].extensions);
     const std::string browser_name = base::UTF16ToUTF8(run.browser_name);
-    WriteExtensions(profile, std::move(next), browser_name,
+    WriteExtensions(target, std::move(next), browser_name,
                     base::BindOnce(&WriteNextExtensions, std::move(write)));
     return;
   }
-  if (profile) {
+  if (profile && run.real) {
+    // Each Koan profile has its own extensions: none to turn off.
+    ShowExtensionImportSummary(profile, std::move(result),
+                               std::move(write->tab_closer));
+  } else if (profile) {
     // Only those this import installed: one the user had stays as it was
     // in every Koan profile.
     std::vector<std::set<std::string>> installed;
@@ -703,27 +792,39 @@ void WriteExtensionsThenEnd(std::unique_ptr<ImportRun> run) {
     run->bridge->NotifyItemStarted(user_data_importer::FAVORITES);
   }
   // uBlock Origin is shared too: one restore, the first source profile's
-  // (Local State's order: the last used first).
-  bool ublock = false;
+  // (Local State's order: the last used first). With real profiles, one per
+  // Koan profile, each has its own.
+  std::set<Profile*> ublock;
   // The pages of those the import installs (not those Koan has) are closed.
   std::map<std::string, std::string> installing;
-  const extensions::ExtensionRegistry* registry =
-      extensions::ExtensionRegistry::Get(run->profile.get());
-  for (SourceProfileData& source : run->data.profiles) {
+  Profile* host = run->profile.get();
+  for (size_t i = 0; i < run->data.profiles.size(); ++i) {
+    SourceProfileData& source = run->data.profiles[i];
+    Profile* target =
+        run->real ? TargetProfileOf(host, run->targets.targets[i]) : host;
     std::set<std::string>& ids = write->source_ids.emplace_back();
+    if (!target) {
+      continue;
+    }
+    const extensions::ExtensionRegistry* registry =
+        extensions::ExtensionRegistry::Get(target);
     for (const ImportedExtension& extension : source.extensions.store) {
       ids.insert(extension.id);
       if (!registry->GetInstalledExtension(extension.id)) {
         installing.emplace(extension.id, extension.name);
       }
     }
-    if (ublock) {
+    if (ublock.contains(target)) {
       source.extensions.ublock.reset();
     }
-    ublock = ublock || source.extensions.ublock.has_value();
+    if (source.extensions.ublock) {
+      ublock.insert(target);
+    }
   }
   write->tab_closer =
-      CloseTabsOpenedOnInstall(run->profile.get(), std::move(installing));
+      run->real ? CloseTabsOpenedOnInstall(TargetProfiles(*run),
+                                           std::move(installing))
+                : CloseTabsOpenedOnInstall(host, std::move(installing));
   write->run = std::move(run);
   WriteNextExtensions(std::move(write), ExtensionImportResult());
 }
@@ -745,6 +846,15 @@ void WriteCookiesThenEnd(std::unique_ptr<ImportRun> run) {
   for (size_t i = 0; i < run->data.profiles.size(); ++i) {
     if (std::optional<ProfileSiteData>& data = run->data.profiles[i].site_data;
         data && !data->cookies.empty()) {
+      if (run->real) {
+        // Into the default partition of the source profile's own.
+        if (Profile* target =
+                TargetProfileOf(profile, run->targets.targets[i])) {
+          writes.emplace_back(target->GetDefaultStoragePartition(),
+                              std::move(data->cookies));
+        }
+        continue;
+      }
       writes.emplace_back(profile->GetStoragePartition(PartitionConfigOf(
                               profile, run->targets.targets[i])),
                           std::move(data->cookies));
@@ -765,10 +875,121 @@ void WriteCookiesThenEnd(std::unique_ptr<ImportRun> run) {
   }
 }
 
+// With real profiles (#758), on the UI thread once the Spaces are made:
+// each source profile's items into its own Koan profile, through that
+// profile's ProfileWriter (WithTargetBridge()), item by item as WriteItems()
+// reports them. No visit tags and no bookmarks per Space: a Koan profile's
+// history and bookmarks are its own.
+void WriteRealProfileItems(std::unique_ptr<ImportRun> run) {
+  ImportRun& r = *run;
+  const auto write = [&](ImportItem item, auto add) {
+    if (!r.host || !(r.items & item)) {
+      return;
+    }
+    r.bridge->NotifyItemStarted(item);
+    add();
+    if (r.host) {
+      r.bridge->NotifyItemEnded(item);
+    }
+  };
+  const size_t count = r.data.profiles.size();
+  // History first, as Chromium's importers do.
+  write(user_data_importer::HISTORY, [&] {
+    for (size_t i = 0; i < count; ++i) {
+      const std::vector<user_data_importer::ImporterURLRow>& history =
+          r.data.profiles[i].history;
+      if (!history.empty()) {
+        WithTargetBridge(r, i, [&](ImporterBridge& bridge) {
+          bridge.SetHistoryItems(
+              history, user_data_importer::VISIT_SOURCE_SAFARI_IMPORTED);
+        });
+      }
+    }
+  });
+  // As Chromium's importer writes one profile's: the bar's on an empty bar,
+  // else in "Imported from <browser>".
+  write(user_data_importer::FAVORITES, [&] {
+    const std::u16string folder_name = u"Imported from " + r.browser_name;
+    for (size_t i = 0; i < count; ++i) {
+      const std::vector<user_data_importer::ImportedBookmarkEntry>& bookmarks =
+          r.data.profiles[i].bookmarks;
+      if (!bookmarks.empty()) {
+        WithTargetBridge(r, i, [&](ImporterBridge& bridge) {
+          bridge.AddBookmarks(bookmarks, folder_name);
+        });
+      }
+    }
+  });
+  write(user_data_importer::PASSWORDS, [&] {
+    for (size_t i = 0; i < count; ++i) {
+      WithTargetBridge(r, i, [&](ImporterBridge& bridge) {
+        for (const user_data_importer::ImportedPasswordForm& form :
+             r.data.profiles[i].passwords) {
+          bridge.SetPasswordForm(form);
+        }
+      });
+    }
+  });
+  write(user_data_importer::SEARCH_ENGINES, [&] {
+    for (size_t i = 0; i < count; ++i) {
+      const std::vector<user_data_importer::SearchEngineInfo>& engines =
+          r.data.profiles[i].search_engines;
+      if (!engines.empty()) {
+        WithTargetBridge(r, i, [&](ImporterBridge& bridge) {
+          // Not one with the host and path of one Koan has (its own Google).
+          bridge.SetKeywords(engines, /*unique_on_host_and_path=*/true);
+        });
+      }
+    }
+  });
+  write(user_data_importer::AUTOFILL_FORM_DATA, [&] {
+    for (size_t i = 0; i < count; ++i) {
+      std::vector<ImporterAutofillFormDataEntry> entries;
+      for (FormEntry& entry : r.data.profiles[i].form_entries) {
+        ImporterAutofillFormDataEntry& out = entries.emplace_back();
+        out.name = std::move(entry.name);
+        out.value = std::move(entry.value);
+        out.times_used = entry.times_used;
+        out.first_used = entry.first_used;
+        out.last_used = entry.last_used;
+      }
+      if (!entries.empty()) {
+        WithTargetBridge(r, i, [&](ImporterBridge& bridge) {
+          bridge.SetAutofillFormData(entries);
+        });
+      }
+    }
+  });
+  // After the search engines, so that an imported one can be the default;
+  // each source profile's into its own Koan profile.
+  if (r.host && (r.items & kSettingsImportItem)) {
+    const bool as_item = !(r.items & user_data_importer::ALL);
+    if (as_item) {
+      r.bridge->NotifyItemStarted(user_data_importer::SEARCH_ENGINES);
+    }
+    for (size_t i = 0; i < count; ++i) {
+      Profile* host = r.profile.get();
+      Profile* target =
+          host ? TargetProfileOf(host, r.targets.targets[i]) : nullptr;
+      if (target && r.data.profiles[i].settings) {
+        WriteBrowserSettings(target, *r.data.profiles[i].settings);
+      }
+    }
+    if (as_item && r.host) {
+      r.bridge->NotifyItemEnded(user_data_importer::SEARCH_ENGINES);
+    }
+  }
+  WriteCookiesThenEnd(std::move(run));
+}
+
 // On the UI thread, once the Spaces are made: hands each source profile's
 // data to its Koan profile, item by item, as Chromium's utility process
 // importers report theirs (one import, every profile in each item's step).
 void WriteItems(std::unique_ptr<ImportRun> run) {
+  if (run->real) {
+    WriteRealProfileItems(std::move(run));
+    return;
+  }
   ImportRun& r = *run;
   const auto write = [&](ImportItem item, auto add) {
     if (!r.host || !(r.items & item)) {
@@ -870,8 +1091,33 @@ void WriteImport(std::unique_ptr<ImportRun> run) {
   if (!run->host) {
     return;
   }
-  if (Profile* profile = run->profile.get()) {
-    ListNewKoanProfiles(profile, run->targets);
+  Profile* host = run->profile.get();
+  if (host && !run->real) {
+    ListNewKoanProfiles(host, run->targets);
+  }
+  if (host && run->real) {
+    std::vector<std::pair<base::FilePath, base::FilePath>> open_targets;
+    for (size_t i = 0; i < run->data.profiles.size(); ++i) {
+      const ImportTarget& target = run->targets.targets[i];
+      run->real_profile_dirs.emplace(target.koan_profile, target.profile_dir);
+      // A Koan profile that was open already (Default, or one the user had)
+      // takes its site storage at a restart (#661); a new one was filled
+      // before it first loaded. Like a new one's, it is the first source
+      // profile's of those that go to it (a folder takes one staging).
+      if (target.profile_dir.empty() ||
+          !run->filled.contains(target.profile_dir)) {
+        Profile* profile = TargetProfileOf(host, target);
+        if (profile && std::ranges::none_of(open_targets, [&](const auto& t) {
+              return t.second == profile->GetPath();
+            })) {
+          open_targets.emplace_back(run->data.profiles[i].dir.path,
+                                    profile->GetPath());
+        }
+      }
+    }
+    if (run->items & user_data_importer::COOKIES) {
+      SetSiteStorageTargetsForRestart(host, std::move(open_targets));
+    }
   }
   // Spaces asked for, or the Spaces open tabs go in ("All profiles").
   const ImportedSpaces* plan =
@@ -883,16 +1129,225 @@ void WriteImport(std::unique_ptr<ImportRun> run) {
   for (size_t i = 0; i < run->data.profiles.size(); ++i) {
     if (const std::optional<ImportedSpace>& tabs =
             run->data.profiles[i].open_tabs) {
-      open_tabs.push_back({.tabs = raw_ref(*tabs),
-                           .container = run->targets.targets[i].container});
+      const ImportTarget& target = run->targets.targets[i];
+      open_tabs.push_back(
+          {.tabs = raw_ref(*tabs),
+           .container = run->real ? target.profile_dir : target.container});
     }
   }
   if (plan || !open_tabs.empty()) {
     WriteSpaces(run->bridge, run->host, run->profile, run->items, plan,
-                open_tabs);
+                open_tabs, run->real ? &run->real_profile_dirs : nullptr);
   }
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(&WriteItems, std::move(run)));
+}
+
+// Runs `done` once `profile`'s bookmarks and search engines are loaded,
+// which ProfileWriter needs (ExternalProcessImporterHost waits for the
+// host's only; a new real profile loads them as it starts), or once the
+// profile goes. Deletes itself.
+class ProfileModelsWaiter : public bookmarks::BaseBookmarkModelObserver,
+                            public ProfileObserver {
+ public:
+  static void Start(Profile* profile, base::OnceClosure done) {
+    (new ProfileModelsWaiter(profile, std::move(done)))->Check();
+  }
+
+  ProfileModelsWaiter(const ProfileModelsWaiter&) = delete;
+  ProfileModelsWaiter& operator=(const ProfileModelsWaiter&) = delete;
+
+ private:
+  ProfileModelsWaiter(Profile* profile, base::OnceClosure done)
+      : done_(std::move(done)),
+        bookmarks_(BookmarkModelFactory::GetForBrowserContext(profile)),
+        search_engines_(TemplateURLServiceFactory::GetForProfile(profile)) {
+    // A profile that goes first (deleted meanwhile) ends the wait.
+    profile_observation_.Observe(profile);
+    if (bookmarks_ && !bookmarks_->loaded()) {
+      observation_.Observe(bookmarks_);
+    }
+    if (search_engines_) {
+      search_engines_->Load();
+      if (!search_engines_->loaded()) {
+        subscription_ =
+            search_engines_->RegisterOnLoadedCallback(base::BindOnce(
+                &ProfileModelsWaiter::Check, base::Unretained(this)));
+      }
+    }
+  }
+  ~ProfileModelsWaiter() override = default;
+
+  void Check() {
+    if ((bookmarks_ && !bookmarks_->loaded()) ||
+        (search_engines_ && !search_engines_->loaded())) {
+      return;
+    }
+    Finish();
+  }
+
+  void Finish() {
+    base::OnceClosure done = std::move(done_);
+    delete this;
+    std::move(done).Run();
+  }
+
+  // bookmarks::BaseBookmarkModelObserver:
+  void BookmarkModelChanged() override {}
+  void BookmarkModelLoaded(bool ids_reassigned) override { Check(); }
+  void BookmarkModelBeingDeleted() override { Finish(); }
+
+  // ProfileObserver:
+  void OnProfileWillBeDestroyed(Profile* profile) override { Finish(); }
+
+  base::OnceClosure done_;
+  const raw_ptr<bookmarks::BookmarkModel> bookmarks_;
+  const raw_ptr<TemplateURLService> search_engines_;
+  base::ScopedObservation<bookmarks::BookmarkModel,
+                          bookmarks::BaseBookmarkModelObserver>
+      observation_{this};
+  base::CallbackListSubscription subscription_;
+  base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
+};
+
+// With real profiles: once every Koan profile written into has loaded its
+// bookmarks and search engines, the writes.
+void WaitForTargetModels(std::unique_ptr<ImportRun> run) {
+  if (!run->host) {
+    return;
+  }
+  const std::vector<Profile*> profiles = TargetProfiles(*run);
+  base::RepeatingClosure ready = base::BarrierClosure(
+      profiles.size(), base::BindOnce(&WriteImport, std::move(run)));
+  for (Profile* profile : profiles) {
+    ProfileModelsWaiter::Start(profile, ready);
+  }
+}
+
+// With real profiles: the source profiles of `run` that went to the new
+// profile `dir` go to Koan's Default instead (it couldn't be made).
+void ToDefaultInstead(ImportRun& run, const std::string& dir) {
+  for (ImportTarget& target : run.targets.targets) {
+    if (target.profile_dir == dir) {
+      target.profile_dir.clear();
+      target.is_new = false;
+      if (Profile* host = run.profile.get()) {
+        target.storage_dir = host->GetPath();
+      }
+    }
+  }
+  run.filled.erase(dir);
+}
+
+// With real profiles, once their folders are filled: the new Koan profiles
+// are made (real_profiles::CreateProfileAt()) and loaded; one that couldn't
+// be takes Koan's Default's place.
+void MakeNewRealProfiles(std::unique_ptr<ImportRun> run) {
+  std::vector<std::pair<std::string, std::u16string>> to_make;
+  for (const ImportTarget& target : run->targets.targets) {
+    if (target.is_new) {
+      to_make.emplace_back(target.profile_dir, target.koan_profile);
+    }
+  }
+  // Owned by the barrier until every profile is made or given up.
+  ImportRun* r = run.get();
+  base::RepeatingClosure made = base::BarrierClosure(
+      to_make.size(), base::BindOnce(&WaitForTargetModels, std::move(run)));
+  for (const auto& [dir, name] : to_make) {
+    auto [loaded, refused] = base::SplitOnceCallback(base::BindOnce(
+        [](ImportRun* run, const std::string& dir,
+           const base::RepeatingClosure& made, Profile* profile) {
+          if (!profile) {
+            LOG(WARNING) << "Koan import: couldn't make " << dir
+                         << "; its data goes to Default";
+            ToDefaultInstead(*run, dir);
+          }
+          made.Run();
+        },
+        base::Unretained(r), dir, made));
+    if (!real_profiles::CreateProfileAt(dir, name, std::move(loaded))) {
+      std::move(refused).Run(nullptr);
+    }
+  }
+}
+
+// A new real profile's folder to fill before it is made.
+struct NewRealProfile {
+  std::string dir;
+  base::FilePath source_profile_dir;
+  base::FilePath profile_dir;
+};
+
+// On the thread pool: fills each new real profile's folder
+// (PrepareNewRealProfile()); returns those whose folder was there already
+// (a leftover), left alone.
+std::vector<std::string> FillRealProfiles(uint16_t items,
+                                          std::vector<NewRealProfile> fills) {
+  std::vector<std::string> taken;
+  for (const NewRealProfile& fill : fills) {
+    if (!PrepareNewRealProfile(items, fill.source_profile_dir,
+                               fill.profile_dir)) {
+      taken.push_back(fill.dir);
+    }
+  }
+  return taken;
+}
+
+void FillNewRealProfiles(std::unique_ptr<ImportRun> run, int tries);
+
+// With real profiles: a new profile whose folder was taken gets another, a
+// few times, then goes to Koan's Default.
+void OnRealProfilesFilled(std::unique_ptr<ImportRun> run,
+                          int tries,
+                          std::vector<std::string> taken) {
+  if (!run->host) {
+    return;
+  }
+  constexpr int kMaxTries = 3;
+  for (const std::string& dir : taken) {
+    run->filled.erase(dir);
+    const std::optional<std::string> next =
+        tries < kMaxTries ? real_profiles::NextProfileDirCandidate()
+                          : std::nullopt;
+    if (!next) {
+      ToDefaultInstead(*run, dir);
+      continue;
+    }
+    for (ImportTarget& target : run->targets.targets) {
+      if (target.profile_dir == dir) {
+        target.profile_dir = *next;
+        target.storage_dir = real_profiles::PathOf(*next);
+      }
+    }
+  }
+  FillNewRealProfiles(std::move(run), tries + 1);
+}
+
+// With real profiles (#758), on the UI thread: the new Koan profiles'
+// folders are filled on the thread pool before they are made (the site
+// storage, PrepareNewKoanProfile()), then they are made.
+void FillNewRealProfiles(std::unique_ptr<ImportRun> run, int tries) {
+  std::vector<NewRealProfile> fills;
+  for (size_t i = 0; i < run->targets.targets.size(); ++i) {
+    const ImportTarget& target = run->targets.targets[i];
+    if (target.is_new && run->filled.insert(target.profile_dir).second) {
+      fills.push_back({.dir = target.profile_dir,
+                       .source_profile_dir = run->data.profiles[i].dir.path,
+                       .profile_dir = target.storage_dir});
+    }
+  }
+  if (fills.empty()) {
+    MakeNewRealProfiles(std::move(run));
+    return;
+  }
+  const uint16_t items = run->items;
+  // As the containers' pre-open steps: one started is finished.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE,
+      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
+       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
+      base::BindOnce(&FillRealProfiles, items, std::move(fills)),
+      base::BindOnce(&OnRealProfilesFilled, std::move(run), tries));
 }
 
 // On the UI thread, once read: each source profile's Koan profile
@@ -903,6 +1358,15 @@ void OnImportRead(std::unique_ptr<ImportRun> run, ImportData data) {
     return;
   }
   run->data = std::move(data);
+  if (run->real) {
+    std::vector<std::u16string> koan_profiles;
+    for (const SourceProfileData& source : run->data.profiles) {
+      koan_profiles.push_back(source.koan_profile);
+    }
+    run->targets = PlanRealProfileTargets(koan_profiles);
+    FillNewRealProfiles(std::move(run), /*tries=*/0);
+    return;
+  }
   std::vector<std::pair<base::FilePath, base::FilePath>> new_profiles;
   if (Profile* profile = run->profile.get()) {
     std::vector<std::u16string> koan_profiles;
@@ -973,7 +1437,9 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
     if (items & kSettingsImportItem) {
       PrepareSettingsImport(profile);
     }
+    const bool real = real_profiles::IsEnabled();
     auto run = std::make_unique<ImportRun>();
+    run->real = real;
     run->bridge = base::MakeRefCounted<InProcessImporterBridge>(writer, host);
     run->host = std::move(host);
     run->writer = base::WrapRefCounted(writer);
@@ -986,7 +1452,8 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
     base::ThreadPool::CreateSingleThreadTaskRunner(
         kReadTraits, base::SingleThreadTaskRunnerThreadMode::DEDICATED)
         ->PostTaskAndReplyWithResult(
-            FROM_HERE, base::BindOnce(&ReadImport, source.source_path, items),
+            FROM_HERE,
+            base::BindOnce(&ReadImport, source.source_path, items, real),
             base::BindOnce(&OnImportRead, std::move(run)));
     return true;
   }

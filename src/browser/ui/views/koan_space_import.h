@@ -47,7 +47,18 @@ struct ImportedSpaces;
 // unless the active Space got open tabs with a selected one.
 // Returns how many Spaces it made or took; 0 without a window to make them
 // in.
-size_t ImportSpaces(Profile* profile, const importer::ImportedSpaces& plan);
+//
+// With real profiles (#758, features::kKoanRealProfiles), `real_profiles`
+// gives the folder of each imported profile's Koan profile by its name
+// (ImportedSpace::profile, ImportedItem::profile; the import's targets,
+// koan/browser/importer/koan_import_targets.h): the Spaces store it
+// (SpaceData::profile) and their tabs restore into it
+// (kTabProfileSessionKey), in place of user containers. A name it doesn't
+// have, and the empty name, are Default's (the host). Null with the flag off.
+using RealProfileDirs = std::map<std::u16string, std::string>;
+size_t ImportSpaces(Profile* profile,
+                    const importer::ImportedSpaces& plan,
+                    const RealProfileDirs* real_profiles = nullptr);
 
 // The open tabs of one source profile (#646; `space`: its items and tabs
 // from importer::ReadOpenTabs(), its name and profile) in `target`'s window,
@@ -61,10 +72,13 @@ size_t ImportSpaces(Profile* profile, const importer::ImportedSpaces& plan);
 //   koan/browser/importer/koan_import_targets.h: a Serialize()d user
 //   container, empty for Koan's Default), else in a new Space made as
 //   ImportSpaces() makes it, in that Koan profile.
+// With `real_profiles` (ImportSpaces()), `container` is the target's real
+// profile folder instead (empty for Default).
 // Returns whether there was a window to write them in.
 bool WriteOpenTabs(Profile* target,
                    const importer::ImportedSpace& space,
-                   const std::string& container);
+                   const std::string& container,
+                   const RealProfileDirs* real_profiles = nullptr);
 
 // The window sync ids (window_sync::SpaceRecord::id, the same in every
 // window) of `profile`'s Spaces by their profile (a Space's container,

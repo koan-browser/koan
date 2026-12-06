@@ -54,7 +54,9 @@
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/common/chrome_switches.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
@@ -83,6 +85,7 @@
 #include "extensions/browser/api/storage/storage_area_namespace.h"
 #include "extensions/browser/api/storage/storage_frontend.h"
 #include "extensions/browser/crx_installer.h"
+#include "extensions/browser/extension_creator.h"
 #include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/test_extension_registry_observer.h"
@@ -733,6 +736,137 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationAllBrowserTest,
           kExtensionId));
   EXPECT_FALSE(extensions::ExtensionRegistry::Get(play)->GetInstalledExtension(
       kExtensionId));
+}
+
+// --- An extension that opens a page on install (#799) ---
+
+// The URLs of the tabs added to a tab strip, as they are added.
+class AddedTabs : public TabStripModelObserver {
+ public:
+  explicit AddedTabs(TabStripModel* model) { model->AddObserver(this); }
+
+  bool Saw(const GURL& url) const { return urls_.contains(url); }
+
+ private:
+  // TabStripModelObserver:
+  void OnTabStripModelChanged(
+      TabStripModel* model,
+      const TabStripModelChange& change,
+      const TabStripSelectionChange& selection) override {
+    if (change.type() != TabStripModelChange::kInserted) {
+      return;
+    }
+    for (const TabStripModelChange::ContentsWithIndex& inserted :
+         change.GetInsert()->contents) {
+      urls_.insert(inserted.contents->GetVisibleURL());
+    }
+  }
+
+  std::set<GURL> urls_;
+};
+
+// The store extension is one that opens its page on install (as Dark Reader
+// opens its help): the user installed nothing when the migration installs
+// it into each profile, so the page it opens there closes at once.
+class KoanProfileMigrationWelcomeBrowserTest
+    : public KoanProfileMigrationAllBrowserTest {
+ public:
+  // Before the base's, which starts serving the store (a migration's
+  // download waits for it): the CRX needs the extension system's client,
+  // which only exists once the browser has started.
+  void SetUpOnMainThread() override {
+    WriteWelcomeCrx();
+    KoanProfileMigrationAllBrowserTest::SetUpOnMainThread();
+  }
+
+ protected:
+  // Signed with the test store's key: the same id as kExtensionId.
+  void WriteWelcomeCrx() {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    base::ScopedTempDir source;
+    ASSERT_TRUE(source.CreateUniqueTempDir());
+    ASSERT_TRUE(base::WriteFile(source.GetPath().AppendASCII("manifest.json"),
+                                R"({"name": "Welcome Test", "version": "1.0",
+                            "manifest_version": 3,
+                            "background": {"service_worker": "sw.js"}})"));
+    ASSERT_TRUE(base::WriteFile(source.GetPath().AppendASCII("welcome.html"),
+                                "Welcome!"));
+    ASSERT_TRUE(
+        base::WriteFile(source.GetPath().AppendASCII("sw.js"),
+                        R"(chrome.runtime.onInstalled.addListener(details => {
+             if (details.reason === 'install') {
+               chrome.tabs.create({url: 'welcome.html'});
+             }
+           });)"));
+    base::FilePath source_root;
+    ASSERT_TRUE(
+        base::PathService::Get(base::DIR_SRC_TEST_DATA_ROOT, &source_root));
+    extensions::ExtensionCreator creator;
+    ASSERT_TRUE(creator.Run(
+        source.GetPath(), Crx(),
+        source_root.AppendASCII("chrome/test/data/extensions/api_test/"
+                                "webstore_inline_install/"
+                                "extension_with_host_permissions.pem"),
+        base::FilePath(), extensions::ExtensionCreator::kOverwriteCRX))
+        << creator.error_message();
+  }
+
+  static GURL WelcomeUrl() {
+    return GURL(
+        base::StrCat({"chrome-extension://", kExtensionId, "/welcome.html"}));
+  }
+
+  bool HasWelcomeTab() {
+    for (int i = 0; i < tabs()->count(); ++i) {
+      if (tabs()->GetWebContentsAt(i)->GetVisibleURL() == WelcomeUrl()) {
+        return true;
+      }
+    }
+    return false;
+  }
+};
+
+// The user installs it in the host (its page opens, and they close it), and
+// has the two containers, with the flag off.
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationWelcomeBrowserTest,
+                       PRE_PRE_ClosesTheTabsOpenedOnInstall) {
+  AddedTabs added(tabs());
+  ASSERT_NO_FATAL_FAILURE(SetUpHostData());
+  ASSERT_TRUE(base::test::RunUntil([&] { return added.Saw(WelcomeUrl()); }));
+  for (int i = tabs()->count() - 1; i >= 0; --i) {
+    if (tabs()->GetWebContentsAt(i)->GetVisibleURL() == WelcomeUrl()) {
+      tabs()->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
+    }
+  }
+  ASSERT_FALSE(HasWelcomeTab());
+  ASSERT_NO_FATAL_FAILURE(SetUpContainers());
+}
+
+// The migration installs it into each profile: its page opens in each
+// profile's Space and closes at once.
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationWelcomeBrowserTest,
+                       PRE_ClosesTheTabsOpenedOnInstall) {
+  AddedTabs added(tabs());
+  ASSERT_NO_FATAL_FAILURE(WaitForMigration());
+  Profile* work = real_profiles::GetLoadedProfile(kWorkDir);
+  ASSERT_TRUE(work);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return extensions::ExtensionRegistry::Get(work)
+        ->enabled_extensions()
+        .Contains(kExtensionId);
+  }));
+  ASSERT_TRUE(base::test::RunUntil([&] { return added.Saw(WelcomeUrl()); }));
+  EXPECT_TRUE(base::test::RunUntil([&] { return !HasWelcomeTab(); }));
+  // A while later, none came back.
+  Wait(base::Seconds(2));
+  EXPECT_FALSE(HasWelcomeTab());
+}
+
+// The next start has none either (none was in the session).
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationWelcomeBrowserTest,
+                       ClosesTheTabsOpenedOnInstall) {
+  ASSERT_NO_FATAL_FAILURE(WaitForMigration());
+  EXPECT_FALSE(HasWelcomeTab());
 }
 
 // --- A start killed between the moves resumes ---
