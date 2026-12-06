@@ -33,9 +33,9 @@ screenshots.
 ## Also learnt
 
 - The result rows' shape (flag-shaped, 16px short of the right edge, a selection bar) is in `cr-searchbox-match`'s
-  shadow CSS with no variables. `shell/src/searchbox_rows.ts` adopts a small stylesheet into each row's shadow root,
-  leaving the upstream component unpatched. The bar's upstream selector beats a plain `#focusIndicator`, hence
-  `!important` there.
+  shadow CSS with no variables. Koan's rows are now a fork (`shell/src/searchbox_match.ts`, 2026-12-06, for
+  [typing latency](omnibox-latency-2026-12-05.md)) whose styles add a small sheet after upstream's. The bar's
+  upstream selector beats a plain `#focusIndicator`, hence `!important` there.
 - Linux native menus (tab context menu) follow the GTK theme, not Chrome's: with GTK dark and Koan forced light the
   menu is dark. Same as Chrome; not fixed.
 - Light mode frame is Chrome's default blue-tinted `--color-frame-active`; a neutral or shadcn look is a theme

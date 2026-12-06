@@ -28,12 +28,13 @@ values in AGENTS.md:
   Tab that enters no keyword moves through the results (Shift+Tab back), so focus never leaves the bar. In keyword mode
   the bar shows upstream's chip (`cr-searchbox-input`'s `inputKeywordModel`): "Search Microsoft Bing" in the
   floating bar, the keyword ("bing.com") in the narrow sidebar bar. Narrow rows cut the description before the
-  query (`shell/src/searchbox_rows.ts`).
+  query (`shell/src/searchbox_match.ts`).
 - An edit in progress survives the page loading or retitling (Webium overwrote it on every tab update); closing the
   bar drops what was typed and shows the address again.
 
 Code: `shell/src/app.ts` (floating bar, Ctrl+T, running commands), `shell/src/webui_browser_searchbox.ts` (new-tab
 mode, Enter switches, command keys and rows), `shell/src/omnibox_commands.ts` (the list and scoring),
-`shell/src/searchbox_rows.ts` (row shape), `src/browser/koan_shell_events.cc` (Ctrl+T from the core, the command
+`shell/src/searchbox_match.ts` and `searchbox_dropdown.ts` (rows: a fork of upstream's, for typing latency), `src/browser/koan_shell_events.cc` (Ctrl+T from the core, the command
 allow-list), the `webui_browser_ui.cc` patch (command callbacks), patches in `webui_browser_window.cc` (Ctrl+T) and
-`chrome/browser/ui/omnibox/omnibox_controller.cc` (open-tab suggestions).
+`chrome/browser/ui/omnibox/omnibox_controller.cc` (open-tab suggestions; since 2026-12-06 the URL bar's handler
+builds its own controller with the same setting, `koan_searchbox_handler.cc`).

@@ -35,6 +35,47 @@ Verified (Linux, CDP, light and dark): Ctrl+= / Ctrl+- / Ctrl+0 show 110%, 90%, 
 switches and comes back after a shell reload; a click resets to 100% (chip goes at once). The pill showed the
 placeholder after a shell reload without the fix and the page's URL with it.
 
+**New shell, 2026-12-06 (typing latency, [#740](https://github.com/koan-browser/koan/issues/740)):** measured in
+the [finding](../findings/omnibox-latency-2026-12-05.md).
+
+- **Autocomplete without the edit model.** Upstream's `WebUISearchboxWithoutModelController` is on
+  (`koan_feature_overrides.cc`): the URL bar's handler runs its own `AutocompleteController`, so a key no longer
+  runs a second, synchronous autocomplete through `OmniboxEditModel::SetUserText` → `AutocompleteClassifier`. That
+  controller is built from upstream's default config, which lacks Koan's unscoped open-tab matches (the
+  `omnibox_controller.cc` patch only reaches the edit model's controller), so `koan_searchbox_handler.cc` rebuilds it
+  with `unscoped_open_tab_suggestions` in its constructor, before any query. No new patch.
+- **Rows are Koan's.** `shell/src/searchbox_match.ts` forks `cr-searchbox-match`: the same DOM, ids, attributes,
+  events and handler calls, and upstream's CSS (its own tag name in selectors swapped for `koan-searchbox-match`),
+  but the text's fragments are Lit bindings instead of HTML run through `sanitizeInnerHtml` on every update.
+  `shell/src/searchbox_dropdown.ts` subclasses upstream's `cr-searchbox-dropdown` (selection, groups, sides
+  unchanged) to draw those rows in a keyed list. Diff both against upstream's files when Chromium updates. The row
+  shape sheet that `searchbox_rows.ts` adopted into each row is now in the row's own styles.
+- **At most one result per frame.** `webui_browser_searchbox.ts` draws the first result after a quiet frame at once
+  and holds a later one in the same frame (a newer one replaces it), drawn in its own task after that frame.
+
+Verified (Linux, CDP, flag on and off, same script, clean profile): typed URL and search Enter, Enter before the
+results arrive, Shift+Enter (new window), Ctrl+T then Enter (new tab), Enter and click on a "Switch to this tab"
+row, the open-tab row for a query matching an open tab, a click on a row, the remove button, Tab into keyword mode
+(`bing.com`) and Enter, commands (Tab on an empty bar). Same tabs and windows both ways. The rows' pixels match
+the old ones exactly (dark; the colours are unchanged CSS variables). Not checked: light theme by eye, the
+narrow-pill description cut with a long query, IME composition, paste.
+
+Agent decisions, owner to review:
+
+- Fork `cr-searchbox-match` rather than style it: upstream's sanitizer runs inside the element's `willUpdate`
+  with no hook, and it was the biggest single cost per key. The fork stays upstream's file minus the HTML path.
+- Rows are keyed by address for pages and by order for searches (a search's address holds the query, which every
+  key changes; keying it built every search row again per key, which cost more than the sanitizer saved).
+- In keyword mode the bar now lists the keyword engine's suggestions (Bing for `bing.com`), as Chrome's omnibox
+  does; through the edit model it listed only the one "Search Bing" row. Kept, since entering the keyword already
+  sends the query there on Enter.
+- Not re-measured on a release build: a separate non-DCHECK out dir is a full ~2 h build; the comparison is
+  relative, on the DCHECK build.
+
+Not changed, seen while checking: Ctrl+Enter opens the default match in a background tab (`ui::DispositionFromClick`)
+instead of adding www./.com, the same with the flag off; the shell's searchbox doesn't opt into upstream's
+`shouldAppendDotComOnCtrlEnter`.
+
 Zen's URL bar on top of Chromium's real omnibox: the address is edited over the sidebar's URL pill or in a floating
 card centred on the window; ⌘T opens the bar instead of a tab; the empty bar lists open tabs and top sites with no
 search-engine request; a new tab page is an empty card. Koan has it because the single-toolbar layout hides Chromium's
@@ -185,7 +226,9 @@ Tests:
 
 ## Open questions
 
-- Typing lags with realistic history on Mac 0.0.4 (https://github.com/koan-browser/koan/issues/740).
+- Typing lags with realistic history on Mac 0.0.4 (https://github.com/koan-browser/koan/issues/740): shell rows and
+  the second autocomplete fixed 2026-12-06; row building on open, whole-document frames and history matching on the
+  UI thread remain ([finding](../findings/omnibox-latency-2026-12-05.md)).
 - Floating bar opens over the welcome when first run starts on `about:blank` (https://github.com/koan-browser/koan/issues/665).
 - Should dragging page content behind the open bar move the window (Mac) (https://github.com/koan-browser/koan/issues/428).
 - Bookmarks per Space in suggestions still open as an enhancement (https://github.com/koan-browser/koan/issues/480).
