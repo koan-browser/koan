@@ -92,7 +92,9 @@ Links go to notes on the current build (what it does today, what went wrong), fo
 - [ ] Themes and look ([current](../features/themes-look.md))
 - [ ] Settings ([current](../features/settings.md))
 - [ ] Welcome and onboarding ([current](../features/welcome.md))
-- [ ] Library: history, downloads ([current](../features/library.md))
+- [x] Library: history, downloads: Chrome's pages and keys for history, downloads and clearing data; a footer
+  downloads button and list from Chrome's bubble model; closing with downloads asks ([note](../features/library.md),
+  [decision](../decisions/2026-12-06-library-downloads-history.md))
 - [ ] Media controls, toasts, notifications ([current](../features/media-notifications.md))
 - [x] Session restore, tab auto-close, unload: upstream restore and loading policy, the shell no longer loads every
   restored tab or shows discarded tabs dead, auto-close dropped for now ([note](../features/session-restore.md),
