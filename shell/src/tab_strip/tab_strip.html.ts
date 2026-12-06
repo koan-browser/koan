@@ -38,7 +38,8 @@ export function getHtml(this: TabStripElement) {
         split="${row.split ?? nothing}"
         group-color="${row.groupId ? groupColorName(row.groupColor!) : nothing}"
         @tab-close-click="${this.onTabCloseClick}"
-        @tab-reset-click="${this.onTabResetClick_}">
+        @tab-reset-click="${this.onTabResetClick_}"
+        @tab-mute-click="${this.onTabMuteClick_}">
     </webui-browser-tab>` : html`${row.type === 'spacer' ? html`
     <div class="spacer" style="height: ${row.height}px"></div>` : html`${
     row.type === 'group' ? html`

@@ -29,6 +29,8 @@
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/bookmarks/bookmark_utils_desktop.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_muted_utils.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
@@ -211,6 +213,10 @@ class ShellEventsHandler
     web_ui()->RegisterMessageCallback(
         "koanResetPinnedTab",
         base::BindRepeating(&ShellEventsHandler::HandleResetPinnedTab,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanSetTabMuted",
+        base::BindRepeating(&ShellEventsHandler::HandleSetTabMuted,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
         "koanSetSplitRatio",
@@ -573,6 +579,18 @@ class ShellEventsHandler
     tabs::TabInterface* tab = args.empty() ? nullptr : FindTab(args[0]);
     if (tab && tab->IsPinned()) {
       koan::ResetPinnedTab(tab);
+    }
+  }
+
+  // [id, muted]: the speaker on a tab row, as Chrome's tab audio indicator
+  // (the tab's alert states then say kAudioMuting).
+  void HandleSetTabMuted(const base::ListValue& args) {
+    tabs::TabInterface* tab = args.size() < 2 ? nullptr : FindTab(args[0]);
+    std::optional<bool> muted =
+        args.size() < 2 ? std::nullopt : args[1].GetIfBool();
+    if (tab && muted && tab->GetContents()) {
+      SetTabAudioMuted(tab->GetContents(), *muted,
+                       TabMutedReason::kAudioIndicator, std::string());
     }
   }
 

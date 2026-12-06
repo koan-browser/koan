@@ -256,6 +256,7 @@ source_set("shell_events") {
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/tabs",
     "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/tabs:utils",
     "//chrome/browser/ui/zoom:browser_window_zoom_observer",
     "//chrome/common",
     "//components/bookmarks/browser",

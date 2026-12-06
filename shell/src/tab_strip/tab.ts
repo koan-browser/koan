@@ -8,7 +8,7 @@ import type {Tab as TabData} from '/tab_strip_api/tab_strip_api_data_model.mojom
 import {TabStripUIController} from '/tab_strip_api/tab_strip_ui_controller.mojom-webui.js';
 import type {TabStripUIControllerRemote} from '/tab_strip_api/tab_strip_ui_controller.mojom-webui.js';
 
-import {TabNetworkState} from '../tabs.mojom-webui.js';
+import {TabAlertState, TabNetworkState} from '../tabs.mojom-webui.js';
 
 import {getCss} from './tab.css.js';
 import {getHtml} from './tab.html.js';
@@ -73,6 +73,8 @@ export class TabElement extends CrLitElement {
         type: Boolean,
         reflect: true,
       },
+      mutePending_: {state: true, type: Boolean},
+      pendingMuted_: {state: true, type: Boolean},
     };
   }
 
@@ -96,6 +98,10 @@ export class TabElement extends CrLitElement {
   protected accessor away = false;
   protected accessor tile = false;
   protected accessor agent = false;
+  // The mute just clicked, shown until the core's next update for this tab
+  // confirms it (input never waits on the round trip).
+  protected accessor mutePending_ = false;
+  protected accessor pendingMuted_ = false;
 
   // Listeners go on once, in the constructor: a row moved in the list is
   // disconnected and connected again.
@@ -132,6 +138,7 @@ export class TabElement extends CrLitElement {
 
     if (changedProperties.has('tabData' as keyof TabElement)) {
       this.active = this.tabData.isActive;
+      this.mutePending_ = false;
     }
   }
 
@@ -166,6 +173,65 @@ export class TabElement extends CrLitElement {
   // A tile shows no title, so its tooltip does.
   protected tooltip_(): string {
     return this.tile ? this.title_() : '';
+  }
+
+  // Chrome's tab alert states (TabAlertController), which the tab strip API
+  // sends with every tab. Note: .agents/notes/features/media-notifications.md
+  private hasAlert_(...states: TabAlertState[]): boolean {
+    return this.tabData.alertStates.some(state => states.includes(state));
+  }
+
+  // Sound: playing, or muted while the page plays. The speaker toggles it.
+  protected audible_(): boolean {
+    return this.mutePending_ ||
+        this.hasAlert_(TabAlertState.kAudioPlaying, TabAlertState.kAudioMuting);
+  }
+
+  protected muted_(): boolean {
+    return this.mutePending_ ? this.pendingMuted_ :
+                               this.hasAlert_(TabAlertState.kAudioMuting);
+  }
+
+  protected muteLabel_(): string {
+    return this.muted_() ? 'Unmute tab' : 'Mute tab';
+  }
+
+  // The site is using the camera, microphone or a screen right now. Shown
+  // whatever else the row shows; not buttons (page info changes them).
+  protected camera_(): boolean {
+    return this.hasAlert_(
+        TabAlertState.kVideoRecording, TabAlertState.kMediaRecording);
+  }
+
+  protected mic_(): boolean {
+    return this.hasAlert_(
+        TabAlertState.kAudioRecording, TabAlertState.kMediaRecording);
+  }
+
+  protected screen_(): boolean {
+    return this.hasAlert_(
+        TabAlertState.kDesktopCapturing, TabAlertState.kTabCapturing);
+  }
+
+  protected capturing_(): boolean {
+    return this.camera_() || this.mic_() || this.screen_();
+  }
+
+  protected captureLabel_(): string {
+    const uses = [
+      this.camera_() ? 'camera' : '',
+      this.mic_() ? 'microphone' : '',
+      this.screen_() ? 'screen' : '',
+    ].filter(use => use);
+    return `Using your ${uses.join(' and ')}`;
+  }
+
+  protected onMuteClick_(e: Event) {
+    e.stopPropagation();
+    const muted = !this.muted_();
+    this.mutePending_ = true;
+    this.pendingMuted_ = muted;
+    this.fire('tab-mute-click', {id: this.tabData.id, muted});
   }
 
   protected onCloseClick() {

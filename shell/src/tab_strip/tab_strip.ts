@@ -906,6 +906,11 @@ export class TabStripElement extends CrLitElement implements
     this.activateTab(e.detail.id);
   }
 
+  protected onTabMuteClick_(e: CustomEvent<{id: string, muted: boolean}>) {
+    // eslint-disable-next-line no-restricted-properties
+    chrome.send('koanSetTabMuted', [tabHandle(e.detail.id), e.detail.muted]);
+  }
+
   private onPinnedTabs_(tabs: PinnedTabInfo[]) {
     this.pinnedInfo_ = new Map(tabs.map(tab => [tab.id, tab]));
     this.closing_.clear();

@@ -148,6 +148,76 @@
       transform var(--koan-dur-base) var(--koan-ease-out);
 }
 
+/* Sound in the tab: a speaker that mutes it, always shown while the page
+ * plays (or is muted), as in Chrome's tab strip. It springs in when sound
+ * starts; the icon swaps in the click's frame. */
+.mute {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: -8px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.75;
+  animation: koan-indicator-in var(--koan-dur-base) var(--koan-ease-spring);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.mute:hover {
+  opacity: 1;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.mute:active {
+  transform: scale(0.9);
+}
+
+.mute[aria-pressed='true'] {
+  opacity: 0.5;
+}
+
+.mute svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
+/* Camera, microphone or screen in use: the theme's error colour, like
+ * Chrome's recording dot, so it reads at a glance in a long list. */
+#capture {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  color: var(--color-sys-error, #d93025);
+  animation: koan-indicator-in var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+#capture svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
+@keyframes koan-indicator-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+:host([tile]) .mute,
+:host([tile]) #capture {
+  display: none;
+}
+
 /* The close button shows on hover and on the active tab. */
 .close {
   display: flex;

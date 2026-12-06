@@ -43,6 +43,7 @@ struct BrowserCommands {
 // "koanSetSidebarCollapsed" [collapsed], "koanOpenBookmark" [id, disposition]
 // from the bookmarks panel, "koanClosePinnedTab" [id], "koanResetPinnedTab"
 // [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h),
+// "koanSetTabMuted" [id, muted] (a tab row's speaker),
 // "koanDownloadCommand" [id, command] (koan_downloads.h),
 // "koanSetSplitRatio" [id, ratio] (koan_split_view.h). Only
 // the commands named in koan_shell_events.cc can be run this way.

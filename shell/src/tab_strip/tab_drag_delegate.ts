@@ -90,11 +90,13 @@ export class TabDragDelegate {
       return;
     }
     const path = e.composedPath();
-    // The row's own buttons (close, back to the pinned page) don't drag.
+    // The row's own buttons (close, back to the pinned page, mute) don't
+    // drag.
     if (path.some(
             el => el instanceof Element &&
                 (el.classList.contains('close') ||
-                 el.classList.contains('reset')))) {
+                 el.classList.contains('reset') ||
+                 el.classList.contains('mute')))) {
       return;
     }
     const tabElement = this.findTabElement_(e);
