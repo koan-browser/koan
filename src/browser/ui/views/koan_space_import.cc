@@ -260,13 +260,16 @@ class SpaceImport {
   // `name` (ImportedSpace::profile): the user's container of that name,
   // made the first time (as Zen's containerIdForArcProfile()); nullopt for
   // a source that names none. With real profiles, its Koan profile's
-  // folder (`real_profiles_`; empty for Default).
+  // folder (`real_profiles_`; empty for Default, and for a name it doesn't
+  // list).
   std::optional<std::string> ContainerFor(
       const std::optional<std::u16string>& name) {
     if (!name) {
       return std::nullopt;
     }
-    if (name->empty()) {
+    // (With real profiles, the main profile's (empty) name may map to the
+    // Koan profile that takes Default's place, #816.)
+    if (name->empty() && !real_profiles_) {
       return std::string();
     }
     if (const auto it = containers_.find(*name); it != containers_.end()) {
