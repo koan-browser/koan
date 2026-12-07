@@ -913,8 +913,7 @@ IN_PROC_BROWSER_TEST_F(KoanProfileExtensionTabsBrowserTest,
         continue;
       }
       for (const sessions::SerializedNavigationEntry& navigation :
-           static_cast<const sessions::tab_restore::Tab&>(*entry)
-               .navigations) {
+           static_cast<const sessions::tab_restore::Tab&>(*entry).navigations) {
         if (navigation.virtual_url().query() == "work-tab") {
           return entry->id.id();
         }

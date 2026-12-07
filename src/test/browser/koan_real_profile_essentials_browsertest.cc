@@ -749,8 +749,8 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsDeleteBrowserTest,
     base::ScopedAllowBlockingForTesting allow_blocking;
     base::FilePath user_data;
     ASSERT_TRUE(base::PathService::Get(chrome::DIR_USER_DATA, &user_data));
-    ASSERT_TRUE(base::WriteFile(user_data.AppendASCII(kDeletedMarker),
-                                work_dir));
+    ASSERT_TRUE(
+        base::WriteFile(user_data.AppendASCII(kDeletedMarker), work_dir));
   }
   ASSERT_TRUE(base::test::RunUntil([&] {
     base::ScopedAllowBlockingForTesting allow_blocking;
@@ -765,14 +765,14 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsDeleteBrowserTest,
     base::ScopedAllowBlockingForTesting allow_blocking;
     base::FilePath user_data;
     ASSERT_TRUE(base::PathService::Get(chrome::DIR_USER_DATA, &user_data));
-    ASSERT_TRUE(
-        base::ReadFileToString(user_data.AppendASCII(kDeletedMarker), &work_dir));
+    ASSERT_TRUE(base::ReadFileToString(user_data.AppendASCII(kDeletedMarker),
+                                       &work_dir));
   }
   ASSERT_FALSE(work_dir.empty());
   // Only Default's Essential, in Default.
-  ASSERT_TRUE(base::test::RunUntil(
-      [&] { return tabs()->IndexOfFirstNonPinnedTab() >= 1; }))
-      << TabsText(browser());
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return tabs()->IndexOfFirstNonPinnedTab() >= 1;
+  })) << TabsText(browser());
   // The start opened every tab it would before the test body; a left-out
   // entry would be there by now.
   base::RunLoop().RunUntilIdle();
