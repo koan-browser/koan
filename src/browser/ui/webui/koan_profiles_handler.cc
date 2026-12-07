@@ -19,11 +19,13 @@
 #include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 #include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
 #include "chrome/browser/ui/webui/extensions/extension_icon_source.h"
+#include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url_service.h"
 #include "components/search_engines/template_url_service_observer.h"
@@ -109,6 +111,30 @@ class KoanProfilesHandler::EnginesWatcher : public TemplateURLServiceObserver {
   const base::RepeatingClosure changed_;
   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
       observation_{this};
+};
+
+// Tells the handler when a profile's downloads folder changes (also in that
+// profile's own chrome://settings, #816), until the profile goes.
+class KoanProfilesHandler::DownloadsWatcher : public ProfileObserver {
+ public:
+  DownloadsWatcher(Profile* profile, const base::RepeatingClosure& changed) {
+    observation_.Observe(profile);
+    registrar_.Init(profile->GetPrefs());
+    registrar_.Add(::prefs::kDownloadDefaultDirectory, changed);
+  }
+  DownloadsWatcher(const DownloadsWatcher&) = delete;
+  DownloadsWatcher& operator=(const DownloadsWatcher&) = delete;
+  ~DownloadsWatcher() override = default;
+
+  // ProfileObserver:
+  void OnProfileWillBeDestroyed(Profile* profile) override {
+    registrar_.Reset();
+    observation_.Reset();
+  }
+
+ private:
+  PrefChangeRegistrar registrar_;
+  base::ScopedObservation<Profile, ProfileObserver> observation_{this};
 };
 
 KoanProfilesHandler::KoanProfilesHandler(Profile& profile)
@@ -198,6 +224,7 @@ void KoanProfilesHandler::OnJavascriptDisallowed() {
   profile_manager_observation_.Reset();
   spaces_subscriptions_.clear();
   engines_watchers_.clear();
+  downloads_watchers_.clear();
   // Replies still on their way were for the page that went.
   weak_factory_.InvalidateWeakPtrs();
   profiles_changed_scheduled_ = false;
@@ -433,6 +460,7 @@ void KoanProfilesHandler::ScheduleProfilesChanged() {
 void KoanProfilesHandler::WatchShownProfiles() {
   spaces_subscriptions_.clear();
   engines_watchers_.clear();
+  downloads_watchers_.clear();
   if (!IsJavascriptAllowed() ||
       !SpaceProfileOf(&*profile_, kDefaultSpaceProfileId)) {
     return;
@@ -462,6 +490,10 @@ void KoanProfilesHandler::WatchShownProfiles() {
   }
   for (const std::string& id : ids) {
     Profile* target = SpaceProfileOf(&*profile_, id);
+    if (target) {
+      downloads_watchers_.push_back(
+          std::make_unique<DownloadsWatcher>(target, changed));
+    }
     TemplateURLService* engines =
         target ? TemplateURLServiceFactory::GetForProfile(target) : nullptr;
     if (!engines) {

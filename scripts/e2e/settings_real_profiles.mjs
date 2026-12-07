@@ -12,6 +12,9 @@
 //   Space still uses its profile;
 // - each row, and a Default row first, has its own search engine and
 //   downloads folder (#759): changing Day job's engine leaves Default's;
+// - a downloads folder set in Day job's own chrome://settings (its
+//   Downloads section's Change…, on the private desktop only) shows in its
+//   row at once, while Profiles stays open in another tab (#816);
 // - Delete Profile… (#759, Arc's rule) opens a dialog: on Home, which no
 //   Space uses, Arc's wording and Delete take it out; on Day job, which
 //   Office uses, the dialog lists Office with Delete off; Move to Default
@@ -145,6 +148,7 @@ const defaultRow = () => evalIn(settings, `(() => {
   const r = koanSettingsRoot.querySelector('.row.profile-default');
   return r && {name: r.querySelector('.profile-default-name')?.textContent,
                engine: r.querySelector('select[id^=profile-engine-]')?.value,
+               downloads: r.querySelector('[id^=profile-downloads-]')?.textContent,
                remove: !!r.querySelector('button.destructive')};
 })()`);
 const defaults = await defaultRow();
@@ -263,6 +267,62 @@ list = await waitFor(async () => {
 check('Day job\'s row says Office uses it', list[0]?.summary?.includes('Used by “Office”'),
       JSON.stringify(list));
 await look(LOOK_MS * 2);
+
+// --- A downloads folder changed in the profile's own settings (#816).
+// Its Downloads section's Change… opens the folder picker, a real window: on
+// the private desktop (RD) only, where the portal's picker runs; off-screen
+// runs skip the step (the browser test covers the pref).
+if (process.env.RD) {
+  step('Day job\'s own chrome://settings: Downloads, Change…, another folder');
+  const ownFolder = '/tmp/koan-e2e-816-downloads';
+  fs.mkdirSync(ownFolder, { recursive: true });
+  const defaultsBefore = await defaultRow();
+  // Its row's Manage… > Addresses: a settings page of Day job, in Office.
+  await evalIn(settings, `import('chrome://resources/js/cr.js').then(
+      cr => cr.sendWithPromise('koanShowProfilePage', 'Profile 1', 'autofill'))`);
+  const own = await waitFor(async () => (await pages()).find(
+      p => p.url.startsWith('chrome://settings/autofill')), 8000);
+  check('Day job\'s settings page opens', !!own);
+  // Chromium's Downloads section, in that page.
+  const CHANGE = `(function find(root) {
+    const hit = root.querySelector('#changeDownloadsPath');
+    if (hit) return hit;
+    for (const e of root.querySelectorAll('*')) {
+      const inner = e.shadowRoot && find(e.shadowRoot);
+      if (inner) return inner;
+    }
+    return null;
+  })(document)`;
+  if (own) {
+    await evalIn(own, `import('chrome://settings/settings.js').then(
+        m => m.Router.getInstance().navigateTo(m.routes.DOWNLOADS))`);
+    await waitFor(() => evalIn(own, `!!${CHANGE}`), 5000);
+    await clickIn(own, CHANGE);
+    execFileSync('python3', ['-I', process.env.RD, 'wait:1.5', 'key:Shift_L', 'wait:0.5',
+                             'key:Control_L+l', 'wait:0.6', `type:${ownFolder}/`, 'wait:0.8',
+                             'key:Return', 'wait:1.5'], { stdio: 'inherit' });
+  }
+  const shown = r => r[0]?.downloads === ownFolder;
+  if (!shown(await rows(settings))) {
+    // (The picker may need a second Return: the folder, then Select.)
+    execFileSync('python3', ['-I', process.env.RD, 'key:Return', 'wait:1.5'], { stdio: 'inherit' });
+  }
+  list = await waitFor(async () => {
+    const r = await rows(settings);
+    return shown(r) && r;
+  }, 5000) || await rows(settings);
+  check('Profiles, open in another tab, shows Day job\'s new folder at once', shown(list),
+        JSON.stringify(list));
+  const defaultsNow = await defaultRow();
+  check('...and Default\'s did not change', !!defaultsBefore?.downloads &&
+        defaultsNow?.downloads === defaultsBefore.downloads,
+        JSON.stringify([defaultsBefore, defaultsNow]));
+  await look(LOOK_MS * 2);
+  if (own) await browserCall('Target.closeTarget', { targetId: own.id });
+} else {
+  console.log('SKIP  Day job\'s own Downloads Change…: needs the private desktop\'s folder ' +
+              'picker (RD)');
+}
 
 // --- Restart.
 const args = process.env.KOAN_CHROME_ARGS.split('\n').filter(Boolean);
