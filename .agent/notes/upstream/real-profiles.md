@@ -43,8 +43,9 @@ is behind `features::kKoanRealProfiles` (off by default, chrome://flags
   `SpaceRecord::profile`. The old `"container"` field is still read and written
   for the migration (#757). Picking a real profile clears the Space's container.
 - **Settings > Tab Management > Profiles** lists the real profiles with the flag
-  on (rename, colour, Clear Data, Delete, and a New Profile row); proxy and
-  extension rows are a container's and are left out.
+  on (rename, colour, Clear Data, Delete, and a New Profile row); the
+  extension row is a container's and is left out; the proxy row is the
+  profile's own since #795.
 
 ## Decisions
 
@@ -457,9 +458,9 @@ file open, and the UI thread may block):
    containers (`koan.containers.user`), their extension off-lists (#473),
    its Chrome Web Store extensions that are on (#645's `ReadExtensions()`)
    and whether Koan's uBlock Origin is on. A container with a proxy of its
-   own (#445, an SSH tunnel #470) is **kept** as a container: a real profile
-   has no per-profile proxy setting yet (#795), and moving it would send its
-   traffic outside the proxy.
+   own (#445, an SSH tunnel #470) was **kept** as a container by version 1;
+   from version 2 (#795) it moves with its proxy ("A proxy per profile"
+   below).
 2. Pick a folder per container with `ProfileManager::
    GenerateNextProfileDirectoryPath()` (as `CreateMultiProfileAsync()`;
    never one with an attributes entry, a folder or a pending deletion) and
@@ -544,7 +545,8 @@ closed, for each `"<container>": "Profile N"` in Local State's
 Settings`, `Sync Extension Settings`) back to
 `Default/Storage/ext/koanuser<id>/def`; put the container back in
 `Default/Preferences` `koan.containers.user` (`{"id": "<id>", "name":
-..., "color": ...}`); then delete `koan.profiles.migration` and the
+..., "color": ...}`, with the `"proxy"` of the profile's
+`koan.profiles.real` entry, #795); then delete `koan.profiles.migration` and the
 profile's entries in `koan.profiles.real` and `profile.info_cache`. The
 moved history stays in `Profile N/History` (tagged with the container's
 app_id).
@@ -698,7 +700,7 @@ delete steps of `KoanRealProfilesBrowserTest.DeleteClosesItsTabsAndStaysGone`,
 `KoanRealProfileSessionBrowserTest.RecentlyClosedDropsADeletedProfilesTab`,
 `KoanActiveProfileBrowserTest.DeletingTheShownProfileGoesBackToTheHost`.
 
-Left out: the per-profile proxy (#795).
+The per-profile proxy is #795's, "A proxy per profile" below.
 
 **#816.** Settings > Import from a settings page of a Koan profile P (its
 Addresses and cards, or chrome://settings typed in its tab) imports into P:
@@ -714,6 +716,94 @@ the host with Default. Settings > Profiles watches each shown profile's
 `download.default_directory` (`KoanProfilesHandler::DownloadsWatcher`, a
 `ProfileObserver` that stops with the profile), so a folder changed in P's
 own chrome://settings shows at once (`DownloadFolderChangedInItsSettingsShowsLive`).
+
+## A proxy per profile (#795)
+
+Date: 2026-12-07. A Koan profile has a proxy of its own with a container's
+rules (#445, `space-proxy.md`), so that #757's migration can move a
+container with a proxy (version 2). Code: `koan_profile_proxy_setting.h`
+(pure: the setting in Koan's list), `koan_profile_proxy.h` (the browser
+side), `koan/browser/containers/koan_proxy_relay.h` (the relay, shared with
+the containers). No new patch: the containers' hook in
+`profile_network_context_service.cc.patch` already runs for every
+partition of every profile.
+
+**The setting** is in the profile's `koan.profiles.real` entry (local
+state): `{"dir", "name", "color", "proxy": {"server": ...} or {"ssh":
+...}}`, read and validated as a container's (`ProxySettingFromValue()`). In
+local state, not the profile's prefs, so that the migration can give a
+container's proxy to its profile in `PreProfileInit()` (`Register()`, in the
+same write that lists it), before the profile loads: its first network
+context already goes through it.
+
+**The relay.** `InterposeContainerProxy()` (the hook) sends every partition
+of a profile that isn't the host (`ProfileProxy::For()`: flag on,
+`IsProfileDir()` of its original profile's folder, regular) to its
+`ProfileProxy`, which puts a `ProxyRelay` between upstream's
+`ProxyConfigMonitor` and the context, as `ContainerProxies` does for a user
+container's partition. So the default partition (tabs, service and shared
+workers, extensions' pages and service workers, the loading predictor's
+preconnects, search prefetch, the extension updater and downloads, which
+all use the profile's default partition), any other partition of the
+profile (an agent's container in it, #760; a `<webview>`'s), and its OTR
+profile's go through it. A profile that isn't listed yet gets a relay too
+(it passes upstream's config on), so a proxy set later reaches it. One
+listed with a proxy that leaves the list (deleted) is disconnected until it
+goes.
+
+| Upstream piece | Verdict | Why |
+|---|---|---|
+| A profile's `proxy` pref (`ProxyConfigDictionary`, `PrefProxyConfigTracker`) | **not used** | it ranks below an extension's `chrome.proxy` and the ProxySettings policy, so either could take the profile off its proxy; it has no "disconnected" (a PAC or `fixed_servers` config bypasses loopback or falls back), and an SSH tunnel's port is only known at runtime. Koan's relay holds while the profile has a proxy, as for a container |
+| `ProxyConfigMonitor` per profile | **reuse** through the relay | upstream's config still reaches a profile without a proxy |
+| `ProfileNetworkContextService::ConfigureNetworkContextParamsInternal()` for each partition | **reuse** (the #445 hook) | `profile_` is the partition's profile; nothing returns before the hook |
+| Loading predictor, search prefetch, `<link rel=prefetch>`, preconnect | **reuse** | unlike a container's tab (which needed "no default-partition preconnects" and "no search prefetch"), a profile's own predictor and prefetch service use its own default partition, so its proxy; the preconnect manager skips DNS when a proxy is set (disconnected too) |
+| Speculation rules prefetch (`PrefetchService`) | **reuse** | upstream doesn't start one while a proxy applies (`kPrefetchIneligibleExistingProxy`); never direct |
+| WebRTC UDP | **not covered** (as a container's) | `webrtc.ip_handling_policy` is per profile here, so a follow-up could set `disable_non_proxied_udp` while the profile has a proxy |
+| Safe Browsing real-time lookups, SCT auditing | **not covered; metadata only** (as a container's) | Safe Browsing's own network contexts (`safe_browsing::NetworkContextService`, the service's, each with its own `ProxyConfigMonitor`) and the system one, not the profile's partitions |
+
+**SSH tunnels.** A profile's tabs are in the host's windows, so the host's
+`KoanSpaceTunnels` runs them, keyed by the profile's folder (a container's
+key is its `Serialize()`d id, which has a `:`): it counts each tab by its
+container or else its listed profile (`TunnelKeyOf()`), in the host's
+windows and each profile's own (popups, app windows), watches the list in
+local state, and sets the runtime state on the profile's `ProfileProxy`.
+ssh's questions show in the host's window. The Space header's dot and
+Connect over SSH… follow a Space's profile; Settings' row has the kind
+(Direct, Proxy server, SSH tunnel), the server or host, Save, the tunnel's
+state and Reconnect (`SetSpaceProfileProxy()`,
+`ReconnectSpaceProfileProxy()`).
+
+**Migration version 2.** `ReadHostContainers()` moves every container, each
+with its proxy. `kVersion` is 2: a start whose migration was done at 1 runs
+again, and the host's list then has only the containers 1 kept (plus any
+made since with the flag off), which move now. The journal has versions of
+its own: 1 as #757 wrote it (still written when no entry has a proxy), 2
+once one has; a build before this one reads only 1, so it leaves a journal
+with a proxy alone ("unreadable journal; nothing done") instead of moving a
+container without its proxy. A journal entry whose proxy doesn't read, or a
+proxy in a version 1 journal, makes the journal unreadable: never guessed.
+The journal also names the migration version that planned it
+(`"migration"`, none in #757's): a version 1 journal finished by this build
+marks the migration done at 1 only, so the next start plans the
+containers with a proxy.
+A build before this one started on a profile with a proxy doesn't know the
+setting (the profile's tabs go direct there): downgrades aren't supported.
+
+The `--koan-container-proxy` switch names containers only.
+
+Tests: `KoanRealProfileProxyBrowserTest.*` (a local HTTP proxy that answers
+everything: the profile's tab, a host name only the proxy knows, a service
+worker's script and fetch, a `<link rel=prefetch>`, an extension service
+worker's fetch, all through it, none direct; disconnected is
+`ERR_NO_SUPPORTED_PROXIES`, a stopped proxy `ERR_PROXY_CONNECTION_FAILED`;
+`FakeSshTunnelPlatform`'s tunnel port picked up when it connects and
+dropped when ssh exits; Settings' validation),
+`KoanRealProfileProxyFlagOffBrowserTest.NothingChanges`,
+`KoanProfileMigrationProxyBrowserTest.MovesAContainerWithItsProxy` (version
+1 done with a proxied container kept → moved with its proxy at 2; the next
+start changes nothing), `KoanProfileProxySettingTest.*`,
+`KoanProfileMigrationTest.ReadsTheHostsContainersWithTheirProxies`,
+`KoanProfileMigrationTest.JournalKeepsProxiesInItsOwnVersion`.
 
 ## Not in this step
 

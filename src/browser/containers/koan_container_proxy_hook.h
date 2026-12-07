@@ -27,8 +27,11 @@ namespace koan::containers {
 // proxy configuration: for a user container's partition
 // (`relative_partition_path`), puts ContainerProxies between the monitor and
 // the network context, so that the container's own proxy, when it has one,
-// replaces the profile's, now and on every later change. Does nothing for
-// any other partition.
+// replaces the profile's, now and on every later change. With
+// kKoanRealProfiles on, every partition of a Koan profile (not the host's)
+// goes through the profile's own proxy the same way (#795,
+// koan/browser/profiles/koan_profile_proxy.h). Does nothing for any other
+// partition.
 void InterposeContainerProxy(Profile* profile,
                              const base::FilePath& relative_partition_path,
                              network::mojom::NetworkContextParams* params);

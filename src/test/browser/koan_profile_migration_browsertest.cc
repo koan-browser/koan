@@ -94,19 +94,28 @@
 #include "extensions/common/verifier_formats.h"
 #include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/containers/koan_container_partition.h"
+#include "koan/browser/containers/koan_container_proxies.h"
+#include "koan/browser/containers/koan_container_proxy.h"
 #include "koan/browser/containers/koan_history_profiles.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/profiles/koan_profile_migration.h"
 #include "koan/browser/profiles/koan_profile_migration_files.h"
+#include "koan/browser/profiles/koan_profile_proxy.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_essentials_profiles.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
+#include "mojo/public/cpp/bindings/receiver.h"
+#include "net/base/net_errors.h"
+#include "net/base/network_anonymization_key.h"
+#include "net/proxy_resolution/proxy_info.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
+#include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/proxy_lookup_client.mojom.h"
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
 
@@ -993,6 +1002,124 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationRollbackBrowserTest,
   EXPECT_TRUE(containers::ContainerOf(SiteTab("work")));
   EXPECT_EQ(Persistent(StoredFor("work")), Persistent(ReadSite("work")));
   EXPECT_EQ(Persistent(StoredFor("play")), Persistent(ReadSite("play")));
+}
+
+// --- A container with a proxy keeps it (#795) ---
+
+// What a request for `url` goes through in `partition`, as a PAC string.
+std::string LookUpProxy(content::StoragePartition* partition, const GURL& url) {
+  class Lookup : public network::mojom::ProxyLookupClient {
+   public:
+    void OnProxyLookupComplete(
+        int32_t net_error,
+        const std::optional<net::ProxyInfo>& proxy_info) override {
+      result.SetValue(net_error != net::OK || !proxy_info
+                          ? "error"
+                          : proxy_info->proxy_list().ToPacString());
+    }
+    mojo::Receiver<network::mojom::ProxyLookupClient> receiver{this};
+    base::test::TestFuture<std::string> result;
+  } lookup;
+  partition->GetNetworkContext()->LookUpProxyForURL(
+      url, net::NetworkAnonymizationKey(),
+      lookup.receiver.BindNewPipeAndPassRemote());
+  return lookup.result.Get();
+}
+
+constexpr char kTunnelProxy[] = "socks5://127.0.0.1:1080";
+
+// A "User Data" whose migration was done at version 1 (#757), which kept the
+// container with a proxy of its own: version 2 migrates it with its proxy.
+class KoanProfileMigrationProxyBrowserTest
+    : public KoanProfileMigrationBrowserTest {
+ protected:
+  base::DictValue MigrationPref() {
+    return g_browser_process->local_state()
+        ->GetDict(prefs::kProfileMigration)
+        .Clone();
+  }
+
+  // The profile the Tunnel container became, checked; and with `done`, the
+  // migration marked done at version 2 (a run that copied history is done
+  // at the next start, as #757's).
+  void ExpectTunnelProfile(bool done) {
+    ASSERT_EQ(1u, real_profiles::GetProfiles().size());
+    const real_profiles::KoanProfile listed = real_profiles::GetProfiles()[0];
+    EXPECT_EQ("Tunnel", listed.name);
+    EXPECT_EQ(containers::ProxySetting{.server = kTunnelProxy},
+              real_profiles::ProfileProxy::ProxySettingOf(listed.dir));
+    Profile* tunnel = real_profiles::GetLoadedProfile(listed.dir);
+    ASSERT_TRUE(tunnel);
+    // Its network context goes through it, loopback included.
+    EXPECT_EQ("SOCKS5 127.0.0.1:1080",
+              LookUpProxy(tunnel->GetDefaultStoragePartition(),
+                          GURL("http://localhost:3000/")));
+    EXPECT_EQ(real_profiles::migration::ContainerProfiles(
+                  {{tunnel_container_, listed.dir}}),
+              real_profiles::MigratedContainerProfiles());
+    // Its Space uses the profile; the host keeps no container.
+    ASSERT_TRUE(base::test::RunUntil(
+        [&] { return SpaceNamed(u"Tunnel").has_value(); }));
+    const std::optional<KoanWorkspaceController::SpaceInfo> space =
+        SpaceNamed(u"Tunnel");
+    ASSERT_TRUE(space);
+    EXPECT_EQ(listed.dir, space->profile);
+    // Its tab is the profile's.
+    ASSERT_TRUE(
+        base::test::RunUntil([&] { return SiteTab("tunnel") != nullptr; }));
+    EXPECT_EQ(tunnel, ProfileOf(SiteTab("tunnel")));
+    EXPECT_TRUE(host()->GetPrefs()->GetList(prefs::kUserContainers).empty());
+    if (done) {
+      EXPECT_EQ(real_profiles::migration::kVersion,
+                MigrationPref().FindInt(real_profiles::migration::kVersionKey));
+      EXPECT_FALSE(
+          Exists(real_profiles::migration::JournalPath(UserDataDir())));
+    }
+  }
+
+  std::string tunnel_container_;
+};
+
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
+                       PRE_PRE_MovesAContainerWithItsProxy) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  const std::string tunnel = AddContainer(u"Tunnel");
+  ASSERT_FALSE(tunnel.empty());
+  ASSERT_TRUE(containers::ContainerProxies::For(host())->SetProxySetting(
+      *containers::SpaceContainerFromString(tunnel),
+      containers::ProxySetting{.server = kTunnelProxy}));
+  NewSpace(u"Tunnel", tunnel);
+  // A tab of it (as #757's tests have one in each container's Space): it
+  // fails, nothing listens at the proxy, but it is kept.
+  ui_test_utils::NavigateToURLWithDisposition(
+      browser(), SiteUrl("tunnel"), WindowOpenDisposition::kNewForegroundTab,
+      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
+  ASSERT_TRUE(SiteTab("tunnel"));
+  ASSERT_EQ(containers::SpaceContainerFromString(tunnel),
+            containers::ContainerOf(SiteTab("tunnel")));
+  // As #757 left it: done, the container with a proxy kept.
+  g_browser_process->local_state()->SetDict(
+      prefs::kProfileMigration,
+      base::DictValue().Set(real_profiles::migration::kVersionKey, 1));
+  FlushSession(browser());
+}
+
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
+                       PRE_MovesAContainerWithItsProxy) {
+  ASSERT_NO_FATAL_FAILURE(WaitForMigration());
+  ASSERT_EQ(1u, real_profiles::MigratedContainerProfiles().size());
+  tunnel_container_ = real_profiles::MigratedContainerProfiles().begin()->first;
+  ASSERT_NO_FATAL_FAILURE(ExpectTunnelProfile(/*done=*/false));
+  FlushSession(browser());
+}
+
+// A start after it changes nothing.
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
+                       MovesAContainerWithItsProxy) {
+  ASSERT_NO_FATAL_FAILURE(WaitForMigration());
+  ASSERT_EQ(1u, real_profiles::MigratedContainerProfiles().size());
+  tunnel_container_ = real_profiles::MigratedContainerProfiles().begin()->first;
+  ASSERT_NO_FATAL_FAILURE(ExpectTunnelProfile(/*done=*/true));
 }
 
 }  // namespace

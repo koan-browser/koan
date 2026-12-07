@@ -770,7 +770,8 @@ belongs to a Space, and new tabs open in the active one.
   with the profile; `=ssh:<host>` sets an SSH host, `=none` removes it,
   `=disconnected` makes the Space's pages fail for that run). `http://` and
   `https://` proxies work too; SOCKS4 doesn't (it would resolve names on
-  this Mac).
+  this Mac). With real profiles on, set a profile's proxy in its Profiles
+  row instead (#795): the switch names only the older profiles.
 - **Extensions per profile.** Right-click the header > **Extensions…**
   (or right-click the URL pill's sliders button > **Extensions in This
   Space…**) lists your extensions with a switch each for the Space's
@@ -836,7 +837,18 @@ belongs to a Space, and new tabs open in the active one.
   (**Change…** picks a folder), and **Manage…** for its **Extensions**
   (its chrome://extensions), **Passwords** (chrome://password-manager) and
   **Addresses and cards** (its chrome://settings/autofill), each opened as
-  a tab of that profile in a Space of it (#759). **Delete Profile…** follows
+  a tab of that profile in a Space of it (#759). A profile's **Proxy** row
+  (#795) sends everything in it through a proxy of its own: **Proxy server**
+  (`socks5://`, `http://` or `https://` with a host and port, e.g.
+  `socks5://127.0.0.1:1080` for `ssh -D 1080 host`) or **SSH tunnel** (a
+  host Koan runs `ssh -D` to while the profile has tabs, as Connect over
+  SSH… in its Space's menu sets; not in the Flatpak), then **Save**;
+  **Direct** removes it. As a Space proxy does, it covers the profile's
+  tabs, service workers, extensions, prefetches and name lookups, localhost
+  included (it is the proxy's), never goes around the proxy, and while the
+  proxy can't be reached (an SSH tunnel down, or a proxy that stopped)
+  nothing in the profile loads. The row shows the tunnel's state, with
+  **Reconnect**. **Delete Profile…** follows
   Arc's rule: Default can't be deleted, and while a Space uses the profile
   the dialog lists those Spaces, each with a profile to move it to and
   **Move** (which asks, as Set Profile does, before its tabs reopen there);
@@ -947,8 +959,9 @@ belongs to a Space, and new tabs open in the active one.
   and it gets a copy of Default's passwords, addresses and cards and
   bookmarks (from then on each keeps its own). Its Spaces, Essentials, open
   tabs, synced windows and closed tabs then use the new profile. A profile
-  with a proxy of its own (Space proxies, SSH tunnels) stays as it was: real
-  profiles have no proxy setting yet (#795). It happens once; if Koan is stopped in
+  with a proxy of its own (a Space proxy, an SSH tunnel) keeps it as the new
+  profile's proxy (#795; one an earlier start left as it was moves at the
+  first start with this). It happens once; if Koan is stopped in
   the middle it carries on at the next start, and if a step fails
   everything is put back and your profiles keep working as before (Koan
   tries again at the next two starts). Turning the flag off again doesn't

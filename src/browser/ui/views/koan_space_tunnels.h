@@ -21,6 +21,7 @@
 #include "chrome/browser/profiles/profile_observer.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/tab_groups/tab_group_id.h"
+#include "koan/browser/containers/koan_container_proxy.h"
 #include "koan/browser/remote/koan_ssh_tunnel.h"
 
 namespace koan::remote {
@@ -28,11 +29,12 @@ class SshTunnelPlatform;
 }  // namespace koan::remote
 
 // The SSH tunnels of a profile's Spaces (#445, #470): a Space's profile (a
-// user container) whose proxy setting is an SSH host ("proxy": {"ssh": ...},
-// koan_container_proxy.h) gets a tunnel Koan runs itself
+// user container, or with kKoanRealProfiles a real profile, #795) whose proxy
+// setting is an SSH host ("proxy": {"ssh": ...}, koan_container_proxy.h,
+// koan_profile_proxy_setting.h) gets a tunnel Koan runs itself
 // (koan/browser/remote/koan_ssh_tunnel.h), and its tabs go through the
 // tunnel's SOCKS port while it is up, and nowhere while it isn't
-// (ContainerProxies::SetRuntimeProxy()).
+// (ContainerProxies::SetRuntimeProxy(), ProfileProxy::SetRuntimeProxy()).
 //
 // - On demand: a tunnel starts when the profile has a tab (not a Space's
 //   hidden empty tab) and stops kStopAfterLastTab after its last tab closes,
@@ -100,12 +102,14 @@ class KoanSpaceTunnels : public base::SupportsUserData::Data,
   KoanSpaceTunnels& operator=(const KoanSpaceTunnels&) = delete;
   ~KoanSpaceTunnels() override;
 
-  // The tunnel of the profile (Serialize()d container id) `container`, or
-  // nullopt if its proxy isn't an SSH host. A stopped one too (no tabs).
-  std::optional<Status> StatusFor(const std::string& container) const;
+  // The tunnel of the profile `key`, or nullopt if its proxy isn't an SSH
+  // host. A stopped one too (no tabs). `key` is a user container's
+  // Serialize()d id, or with kKoanRealProfiles a real profile's folder
+  // (#795), whose tabs are in this (the host's) windows.
+  std::optional<Status> StatusFor(const std::string& key) const;
   // The user's Reconnect: starts a stopped or failed tunnel, or a fresh
   // attempt now.
-  void Reconnect(const std::string& container);
+  void Reconnect(const std::string& key);
 
   void AddObserver(Observer* observer);
   void RemoveObserver(Observer* observer);
@@ -129,7 +133,11 @@ class KoanSpaceTunnels : public base::SupportsUserData::Data,
   // tabs.
   void Recount();
   void OnEntryChanged(Entry* entry, bool connected_now);
-  void ReloadFailedTabs(const std::string& container);
+  // Sets the runtime proxy of the profile `key`: a user container's
+  // (ContainerProxies) or a real profile's (ProfileProxy).
+  void SetRuntimeProxy(const std::string& key,
+                       std::optional<containers::RuntimeProxy> proxy);
+  void ReloadFailedTabs(const std::string& key);
   void NotifyObservers();
   remote::SshTunnelPlatform* platform();
 
@@ -138,13 +146,16 @@ class KoanSpaceTunnels : public base::SupportsUserData::Data,
 
   raw_ptr<Profile> profile_;
   PrefChangeRegistrar registrar_;
+  // Koan's real profiles (#795), in local state.
+  PrefChangeRegistrar local_state_registrar_;
   base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
   base::ObserverList<Observer> observers_;
   bool recount_pending_ = false;
 
   raw_ptr<remote::SshTunnelPlatform> platform_for_testing_ = nullptr;
   std::unique_ptr<remote::SshTunnelPlatform> platform_;
-  // By container id. After platform_: a tunnel goes before its platform.
+  // By key (StatusFor()). After platform_: a tunnel goes before its
+  // platform.
   std::map<std::string, std::unique_ptr<Entry>> entries_;
 
   base::WeakPtrFactory<KoanSpaceTunnels> weak_factory_{this};

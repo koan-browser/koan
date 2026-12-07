@@ -113,6 +113,8 @@ settings_profiles timeout=300
 settings_real_profiles timeout=300
 # A window's extensions follow the front tab's real profile (#753).
 real_profile_extensions timeout=300
+# A real profile's proxy from Settings, and it failing closed (#795).
+real_profile_proxy timeout=300
 # Each behaviour row's effect, Chromium's rows Koan overrides, two restarts
 # (docs/SETTINGS_AUDIT.md).
 settings_effects_behaviour timeout=900

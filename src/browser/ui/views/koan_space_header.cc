@@ -16,6 +16,7 @@
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/color/koan_color_id.h"
 #include "koan/browser/ui/views/koan_essentials_promo.h"
 #include "koan/browser/ui/views/koan_sidebar_metrics.h"
@@ -160,7 +161,14 @@ void KoanSpaceHeaderView::Update(const std::u16string& icon,
 std::string KoanSpaceHeaderView::ActiveContainer() const {
   const std::optional<tab_groups::TabGroupId> space =
       controller_->GetActiveSpace();
-  return space ? controller_->GetSpaceContainer(*space) : std::string();
+  if (!space) {
+    return std::string();
+  }
+  // A real profile's tunnel is known by its folder (#795).
+  const std::string profile = real_profiles::IsEnabled()
+                                  ? controller_->GetSpaceProfile(*space)
+                                  : std::string();
+  return profile.empty() ? controller_->GetSpaceContainer(*space) : profile;
 }
 
 void KoanSpaceHeaderView::OnSpaceTunnelsChanged() {

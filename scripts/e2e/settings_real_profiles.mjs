@@ -71,7 +71,7 @@ const rows = page => evalIn(page, `(() => {
       name: r.querySelector('input.profile-name')?.value,
       color: r.querySelector('button.profile-color[aria-checked=true]')?.title,
       summary: summary?.textContent,
-      proxy: !!r.querySelector('[id^=profile-proxy-]'),
+      proxy: r.querySelector('select[id^=profile-proxy-kind-]')?.value,
       engine: r.querySelector('select[id^=profile-engine-]')?.value,
       engines: r.querySelector('select[id^=profile-engine-]')?.options.length,
       downloads: r.querySelector('[id^=profile-downloads-]')?.textContent,
@@ -141,8 +141,8 @@ list = await waitFor(async () => {
   const r = await rows(settings);
   return r[0]?.engines > 1 && r;
 }, 8000) || list;
-check('...with no container proxy row, and its own search engine and downloads folder',
-      list[0] && !list[0].proxy && list[0].engines > 1 && !!list[0].downloads,
+check('...with its own proxy (Direct, #795), search engine and downloads folder',
+      list[0] && list[0].proxy === 'direct' && list[0].engines > 1 && !!list[0].downloads,
       JSON.stringify(list));
 const defaultRow = () => evalIn(settings, `(() => {
   const r = koanSettingsRoot.querySelector('.row.profile-default');

@@ -27,6 +27,8 @@ class NetworkContextParams;
 
 namespace koan::containers {
 
+class ProxyRelay;
+
 // The proxies of a profile's user containers (#445, koan_container_proxy.h):
 // it sits between upstream's ProxyConfigMonitor and each user container's
 // network context (InterposeContainerProxy(), koan_container_proxy_hook.h)
@@ -82,13 +84,18 @@ class ContainerProxies : public base::SupportsUserData::Data,
                  network::mojom::NetworkContextParams* params);
 
  private:
-  class Relay;
+  // One per user container network context (a partition gets a new one when
+  // the network service restarts).
+  struct Relay {
+    ContainerId container;
+    std::unique_ptr<ProxyRelay> relay;
+  };
 
   // --koan-container-proxy (koan_switches.h), once per profile.
   void ApplySwitch();
   // Sends every network context its container's proxy, where it changed.
   void Update();
-  void OnRelayDisconnected(Relay* relay);
+  void OnRelayDisconnected(ProxyRelay* relay);
 
   // ProfileObserver:
   void OnProfileWillBeDestroyed(Profile* profile) override;
@@ -101,9 +108,7 @@ class ContainerProxies : public base::SupportsUserData::Data,
   // The containers --koan-container-proxy disconnected for this run, by
   // ContainerId::id (EffectiveProxy()'s `disconnected_for_run`).
   std::set<std::string> disconnected_for_run_;
-  // One per user container network context (a partition gets a new one when
-  // the network service restarts).
-  std::vector<std::unique_ptr<Relay>> relays_;
+  std::vector<Relay> relays_;
 };
 
 }  // namespace koan::containers

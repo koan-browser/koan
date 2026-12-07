@@ -22,6 +22,7 @@
 #include "content/public/browser/web_ui_message_handler.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_registry_observer.h"
+#include "koan/browser/ui/views/koan_space_tunnels.h"
 #include "ui/shell_dialogs/select_file_dialog.h"
 
 class Profile;
@@ -51,15 +52,22 @@ namespace koan {
 //   koanMoveSpaceToProfile(space, id) -> bool: a Space that uses a profile
 //                                       to be deleted moves first (Arc's
 //                                       rule; asks as Set Profile does)
+//   koanSetProfileProxy(id, kind, text) -> bool: its proxy (#795): kind
+//                                       'direct', 'server' (text: the
+//                                       server) or 'ssh' (text: the host);
+//                                       false for one that is refused
+//   koanReconnectProfileProxy(id)    -> bool: Reconnect for its SSH tunnel
 // and the event "koan-profiles-changed" (Profiles()) when a profile is made,
 // renamed, recoloured, deleted, or given another proxy or extension list
 // anywhere (the Create-a-Space form, a Space's menu, another settings tab),
 // when an extension is installed, removed or updated (the names of the
 // ones that are off), and with real profiles when a Space or a profile's
-// search engines or downloads folder change.
+// search engines or downloads folder change, or a profile's SSH tunnel
+// does.
 class KoanProfilesHandler : public content::WebUIMessageHandler,
                             public extensions::ExtensionRegistryObserver,
                             public ProfileManagerObserver,
+                            public KoanSpaceTunnels::Observer,
                             public ui::SelectFileDialog::Listener {
  public:
   // `profile`: the regular profile whose profiles are shown.
@@ -86,6 +94,9 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
   void OnProfileAdded(Profile* profile) override;
   void OnProfileManagerDestroying() override;
 
+  // KoanSpaceTunnels::Observer:
+  void OnSpaceTunnelsChanged() override;
+
   // ui::SelectFileDialog::Listener:
   void FileSelected(const ui::SelectedFileInfo& file, int index) override;
   void FileSelectionCanceled() override;
@@ -106,6 +117,8 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
   void HandleChooseDownloadFolder(const base::ListValue& args);
   void HandleShowPage(const base::ListValue& args);
   void HandleMoveSpace(const base::ListValue& args);
+  void HandleSetProxy(const base::ListValue& args);
+  void HandleReconnectProxy(const base::ListValue& args);
 
   void OnSizes(base::Value callback_id,
                base::flat_map<std::string, int64_t> sizes);
@@ -125,8 +138,9 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
   std::vector<std::string> SpacesKey();
 
   // {profiles: [{id, name, color, real, spaces: [name], openTabs,
-  //               essentials, pinnedTabs, proxy: {server, disconnected} or
-  //               null, extensionsOff: [{id, name, icon}]}],
+  //               essentials, pinnedTabs, proxy: {server, ssh, state,
+  //               disconnected} or null, extensionsOff: [{id, name,
+  //               icon}]}],
   //  colors: [{color, name, css}],
   //  real: kKoanRealProfiles is on (#749): the profiles are real ones,
   //        and New Profile is in Settings,
@@ -145,6 +159,8 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
       extension_registry_observation_{this};
   base::ScopedObservation<ProfileManager, ProfileManagerObserver>
       profile_manager_observation_{this};
+  base::ScopedObservation<KoanSpaceTunnels, KoanSpaceTunnels::Observer>
+      tunnels_observation_{this};
   std::vector<base::CallbackListSubscription> spaces_subscriptions_;
   std::vector<std::string> shown_spaces_;
   std::vector<std::unique_ptr<EnginesWatcher>> engines_watchers_;

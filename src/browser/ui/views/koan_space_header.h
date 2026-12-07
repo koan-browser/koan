@@ -108,7 +108,8 @@ class KoanSpaceHeaderView : public views::View,
   // The "..." button shows while the header is hovered or has focus.
   void UpdateActionsVisibility();
   bool IsHighlighted() const;
-  // The active Space's profile, Serialize()d, or empty.
+  // The active Space's tunnel key (KoanSpaceTunnels::StatusFor()): its real
+  // profile's folder, else its container, Serialize()d; or empty.
   std::string ActiveContainer() const;
   // Shows the tunnel's state in remote_.
   void UpdateRemote();

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/strings/strcat.h"
 #include "base/values.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -56,7 +57,7 @@ Journal TwoEntries() {
   return journal;
 }
 
-TEST(KoanProfileMigrationTest, ReadsTheHostsContainersButThoseWithAProxy) {
+TEST(KoanProfileMigrationTest, ReadsTheHostsContainersWithTheirProxies) {
   const HostContainers host = ReadHostContainers(
       HostPreferences(base::StrCat({R"([
         {"id": "swork", "name": "Work", "color": 4},
@@ -64,10 +65,11 @@ TEST(KoanProfileMigrationTest, ReadsTheHostsContainersButThoseWithAProxy) {
                                     kExtensionB, R"(", "not an id"]},
         {"id": "sproxied", "name": "Tunnel",
          "proxy": {"server": "socks5://127.0.0.1:1080"}},
+        {"id": "sbox", "name": "Box", "proxy": {"ssh": "me@box"}},
         {"id": "tthrowaway", "name": "Agent"},
         {"id": "swork", "name": "Again"},
         {"name": "No id"}])"})));
-  ASSERT_EQ(2u, host.migrate.size());
+  ASSERT_EQ(4u, host.migrate.size());
   EXPECT_EQ("user:swork", host.migrate[0].container);
   EXPECT_EQ("koanuserswork", host.migrate[0].domain);
   EXPECT_EQ("Work", host.migrate[0].name);
@@ -75,8 +77,13 @@ TEST(KoanProfileMigrationTest, ReadsTheHostsContainersButThoseWithAProxy) {
   EXPECT_TRUE(host.migrate[0].extensions_off.empty());
   EXPECT_EQ("user:splay", host.migrate[1].container);
   EXPECT_EQ(std::set<std::string>{kExtensionB}, host.migrate[1].extensions_off);
-  // A proxy of its own: stays a container.
-  EXPECT_EQ(std::vector<std::string>{"Tunnel"}, host.kept);
+  EXPECT_FALSE(host.migrate[0].proxy);
+  // A proxy of its own goes with it (#795): a fixed server, an SSH host.
+  EXPECT_EQ("user:sproxied", host.migrate[2].container);
+  EXPECT_EQ(containers::ProxySetting{.server = "socks5://127.0.0.1:1080"},
+            host.migrate[2].proxy);
+  EXPECT_EQ("user:sbox", host.migrate[3].container);
+  EXPECT_EQ(containers::ProxySetting{.ssh = "me@box"}, host.migrate[3].proxy);
 }
 
 TEST(KoanProfileMigrationTest, NoContainersInPreferencesThatArentThere) {
@@ -95,6 +102,52 @@ TEST(KoanProfileMigrationTest, JournalRoundTrips) {
   EXPECT_EQ(journal, *read);
   journal.stage = Stage::kMoving;
   EXPECT_EQ(journal, JournalFromJson(JournalToJson(journal)));
+}
+
+// A journal with a container's proxy is version 2, so that a build that
+// would move the container without it (#757's, which reads only 1) leaves it
+// alone; one without is 1, as #757 wrote it, and both are read.
+TEST(KoanProfileMigrationTest, JournalKeepsProxiesInItsOwnVersion) {
+  const Journal plain = TwoEntries();
+  const std::string plain_json = JournalToJson(plain);
+  EXPECT_EQ(kJournalVersion, DictOf(plain_json).FindInt("version"));
+  EXPECT_EQ(plain, JournalFromJson(plain_json));
+
+  Journal proxied = TwoEntries();
+  proxied.entries[0].container.proxy =
+      containers::ProxySetting{.server = "socks5://127.0.0.1:1080"};
+  proxied.entries[1].container.proxy = containers::ProxySetting{.ssh = "box"};
+  const std::string proxied_json = JournalToJson(proxied);
+  EXPECT_EQ(kJournalVersionWithProxies,
+            DictOf(proxied_json).FindInt("version"));
+  EXPECT_EQ(proxied, JournalFromJson(proxied_json));
+
+  // A proxy that can't be read, or in a journal of version 1, is never
+  // guessed: the journal isn't acted on.
+  base::DictValue bad = DictOf(proxied_json);
+  bad.FindList("entries")->front().GetDict().Set(
+      "proxy", base::DictValue().Set("server", "socks4://127.0.0.1:1080"));
+  EXPECT_FALSE(JournalFromJson(*base::WriteJson(bad)));
+  base::DictValue old = DictOf(proxied_json);
+  old.Set("version", kJournalVersion);
+  EXPECT_FALSE(JournalFromJson(*base::WriteJson(old)));
+}
+
+// A journal #757's build left has no "migration": it is version 1's, so
+// finishing it marks the migration done at 1 and the next start plans the
+// containers with a proxy (#795). A later build's isn't acted on.
+TEST(KoanProfileMigrationTest, JournalKnowsTheVersionThatPlannedIt) {
+  EXPECT_EQ(kVersion, TwoEntries().migration_version);
+  base::DictValue old = DictOf(JournalToJson(TwoEntries()));
+  ASSERT_TRUE(old.Remove("migration"));
+  const std::optional<Journal> read = JournalFromJson(*base::WriteJson(old));
+  ASSERT_TRUE(read);
+  EXPECT_EQ(1, read->migration_version);
+  EXPECT_EQ(TwoEntries().entries, read->entries);
+
+  base::DictValue later = DictOf(JournalToJson(TwoEntries()));
+  later.Set("migration", kVersion + 1);
+  EXPECT_FALSE(JournalFromJson(*base::WriteJson(later)));
 }
 
 // The journal names the folders a rollback moves and deletes: anything but a
@@ -122,7 +175,7 @@ TEST(KoanProfileMigrationTest, JournalRefusesFoldersItMustNotTouch) {
   agent.entries[0].container.container = "agent:swork";
   EXPECT_FALSE(JournalFromJson(JournalToJson(agent)));
   EXPECT_FALSE(JournalFromJson(""));
-  EXPECT_FALSE(JournalFromJson(R"({"version": 2, "stage": "moving",
+  EXPECT_FALSE(JournalFromJson(R"({"version": 3, "stage": "moving",
                                   "entries": []})"));
   EXPECT_FALSE(JournalFromJson(R"({"version": 1, "stage": "done",
                                   "entries": []})"));

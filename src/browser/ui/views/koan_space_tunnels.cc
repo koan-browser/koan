@@ -24,6 +24,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/timer/timer.h"
 #include "build/build_config.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
@@ -42,6 +43,8 @@
 #include "koan/browser/containers/koan_container_proxy.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_profile_proxy.h"
+#include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/remote/koan_ssh_askpass.h"
 #include "koan/browser/remote/koan_ssh_command.h"
 #include "koan/browser/remote/koan_ssh_failure.h"
@@ -69,6 +72,46 @@ DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kSshHostFieldId);
 
 bool HasSpaceProfiles(Profile* profile) {
   return profile && !profile->IsOffTheRecord() && profile->IsRegularProfile();
+}
+
+// Whether `profile`'s tunnels include its real profiles' (#795): it is the
+// host of Koan's windows, with kKoanRealProfiles on. Their tabs are in its
+// windows, and its windows ask ssh's questions.
+bool HostsRealProfiles(Profile* profile) {
+  return real_profiles::IsEnabled() && real_profiles::DirOf(profile).empty();
+}
+
+// Runs `visit` for each window whose tabs `profile`'s tunnels count: its
+// own, and with real profiles each loaded Koan profile's (its popups and app
+// windows, #751; its other tabs are in the host's windows).
+template <typename Visit>
+void ForEachTunnelWindow(Profile* profile, Visit visit) {
+  std::vector<Profile*> profiles = {profile};
+  if (HostsRealProfiles(profile)) {
+    for (const real_profiles::KoanProfile& listed :
+         real_profiles::GetProfiles()) {
+      if (Profile* loaded = real_profiles::GetLoadedProfile(listed.dir)) {
+        profiles.push_back(loaded);
+      }
+    }
+  }
+  for (Profile* each : profiles) {
+    ProfileBrowserCollection::GetForProfile(each)->ForEach(visit);
+  }
+}
+
+// The tunnel `contents` uses, by KoanSpaceTunnels' key: its user
+// container's (Serialize()d), else its real profile's folder; empty for
+// none.
+std::string TunnelKeyOf(content::WebContents* contents) {
+  if (std::optional<containers::ContainerId> container =
+          containers::ContainerOf(contents)) {
+    return containers::Serialize(*container);
+  }
+  return real_profiles::IsEnabled()
+             ? real_profiles::DirOf(
+                   Profile::FromBrowserContext(contents->GetBrowserContext()))
+             : std::string();
 }
 
 // What a failure means to the user, for a tunnel that is `retrying` or has
@@ -132,12 +175,16 @@ std::u16string DescribeFailure(remote::SshFailure failure, bool retrying) {
 // "Connect over SSH…" (ShowSpaceRemoteDialog()).
 class RemoteDialogDelegate : public ui::DialogModelDelegate {
  public:
+  // For `container`, or with kKoanRealProfiles for the real profile
+  // `profile_dir` (#795).
   RemoteDialogDelegate(base::WeakPtr<KoanWorkspaceController> controller,
                        tab_groups::TabGroupId space,
-                       containers::ContainerId container)
+                       std::optional<containers::ContainerId> container,
+                       std::string profile_dir)
       : controller_(std::move(controller)),
         space_(space),
-        container_(std::move(container)) {}
+        container_(std::move(container)),
+        profile_dir_(std::move(profile_dir)) {}
 
   void OnSave() {
     if (!controller_) {
@@ -166,15 +213,22 @@ class RemoteDialogDelegate : public ui::DialogModelDelegate {
       }
       setting = containers::ProxySetting{.ssh = std::move(*host)};
     }
-    Profile* profile = controller_->browser_view()->GetProfile();
-    containers::ContainerProxies::For(profile)->SetProxySetting(container_,
-                                                                setting);
+    if (!profile_dir_.empty()) {
+      real_profiles::ProfileProxy::SetProxySetting(profile_dir_, setting);
+      return;
+    }
+    if (container_) {
+      Profile* profile = controller_->browser_view()->GetProfile();
+      containers::ContainerProxies::For(profile)->SetProxySetting(*container_,
+                                                                  setting);
+    }
   }
 
  private:
   base::WeakPtr<KoanWorkspaceController> controller_;
   const tab_groups::TabGroupId space_;
-  const containers::ContainerId container_;
+  const std::optional<containers::ContainerId> container_;
+  const std::string profile_dir_;
 };
 
 }  // namespace
@@ -191,15 +245,30 @@ void ShowSpaceRemoteDialog(KoanWorkspaceController* controller,
   const std::optional<containers::ContainerId> container =
       containers::SpaceContainerFromString(
           controller->GetSpaceContainer(space));
-  std::optional<containers::UserContainer> user;
-  if (container) {
+  // What it connects: the Space's real profile (#795), else its user
+  // container; its name and proxy.
+  std::string profile_dir;
+  std::string name;
+  std::optional<containers::ProxySetting> proxy;
+  if (real_profiles::IsEnabled()) {
+    if (std::optional<real_profiles::KoanProfile> listed =
+            real_profiles::FindProfile(controller->GetSpaceProfile(space))) {
+      profile_dir = listed->dir;
+      name = listed->name;
+      proxy = real_profiles::ProfileProxy::ProxySettingOf(profile_dir);
+    }
+  }
+  bool found = !profile_dir.empty();
+  if (!found && container) {
     for (containers::UserContainer& candidate : GetUserContainers(profile)) {
       if (candidate.id == *container) {
-        user = std::move(candidate);
+        name = candidate.name;
+        proxy = candidate.proxy;
+        found = true;
       }
     }
   }
-  if (!user) {
+  if (!found) {
     ui::DialogModel::Builder builder;
     builder.SetTitle(u"Give this Space a profile first")
         .AddParagraph(ui::DialogModelLabel(
@@ -211,26 +280,27 @@ void ShowSpaceRemoteDialog(KoanWorkspaceController* controller,
     chrome::ShowBrowserModal(browser_view->browser(), builder.Build());
     return;
   }
-  const std::u16string current = user->proxy && user->proxy->is_ssh()
-                                     ? base::UTF8ToUTF16(user->proxy->ssh)
+  const std::u16string current = proxy && proxy->is_ssh()
+                                     ? base::UTF8ToUTF16(proxy->ssh)
                                      : std::u16string();
   auto delegate = std::make_unique<RemoteDialogDelegate>(
-      controller->GetWeakPtr(), space, user->id);
+      controller->GetWeakPtr(), space,
+      profile_dir.empty() ? container : std::nullopt, profile_dir);
   RemoteDialogDelegate* raw = delegate.get();
   ui::DialogModel::Builder builder(std::move(delegate));
   builder
-      .SetTitle(base::StrCat(
-          {u"Connect “", base::UTF8ToUTF16(user->name), u"” over SSH"}))
+      .SetTitle(
+          base::StrCat({u"Connect “", base::UTF8ToUTF16(name), u"” over SSH"}))
       .AddParagraph(ui::DialogModelLabel(
           u"The profile's tabs go through an SSH tunnel to this host, so "
           u"localhost is the host's. Give it as you would to ssh: box, "
           u"me@203.0.113.5, or a Host from your ~/.ssh/config; your own keys, "
           u"agent and config apply. While the tunnel is down, nothing in the "
           u"profile loads. Leave it empty to connect directly."));
-  if (user->proxy && !user->proxy->is_ssh()) {
-    builder.AddParagraph(ui::DialogModelLabel(base::StrCat(
-        {u"It goes through ", base::UTF8ToUTF16(user->proxy->server),
-         u" now; a host replaces that."})));
+  if (proxy && !proxy->is_ssh()) {
+    builder.AddParagraph(ui::DialogModelLabel(
+        base::StrCat({u"It goes through ", base::UTF8ToUTF16(proxy->server),
+                      u" now; a host replaces that."})));
   }
   if (KoanSpaceTunnels::IsSandboxed()) {
     builder.AddParagraph(ui::DialogModelLabel(
@@ -265,11 +335,12 @@ class KoanSpaceTunnels::Entry : public remote::SshTunnel::Observer,
                                 public remote::SshPromptDelegate {
  public:
   // `platform` null: no tunnels here (the Flatpak), the entry is failed.
+  // `key`: whose tunnel it is (KoanSpaceTunnels' key).
   Entry(KoanSpaceTunnels* owner,
-        containers::ContainerId container,
+        std::string key,
         std::string host,
         remote::SshTunnelPlatform* platform)
-      : owner_(owner), container_(std::move(container)), host_(host) {
+      : owner_(owner), key_(std::move(key)), host_(host) {
     std::optional<remote::SshDestination> destination =
         remote::ParseSshDestination(host_);
     // The setting was read canonical, so it parses.
@@ -294,7 +365,7 @@ class KoanSpaceTunnels::Entry : public remote::SshTunnel::Observer,
     CloseAllPrompts();
   }
 
-  const containers::ContainerId& container() const { return container_; }
+  const std::string& key() const { return key_; }
   const std::string& host() const { return host_; }
 
   Status GetStatus() const {
@@ -535,7 +606,7 @@ class KoanSpaceTunnels::Entry : public remote::SshTunnel::Observer,
   }
 
   const raw_ptr<KoanSpaceTunnels> owner_;
-  const containers::ContainerId container_;
+  const std::string key_;
   const std::string host_;
   bool was_connected_ = false;
   std::map<int, OpenPrompt> prompts_;
@@ -590,6 +661,14 @@ KoanSpaceTunnels::KoanSpaceTunnels(Profile* profile) : profile_(profile) {
   registrar_.Add(prefs::kUserContainers,
                  base::BindRepeating(&KoanSpaceTunnels::ScheduleRecount,
                                      base::Unretained(this)));
+  if (HostsRealProfiles(profile)) {
+    // The real profiles' proxy settings (#795).
+    local_state_registrar_.Init(g_browser_process->local_state());
+    local_state_registrar_.Add(
+        prefs::kRealProfiles,
+        base::BindRepeating(&KoanSpaceTunnels::ScheduleRecount,
+                            base::Unretained(this)));
+  }
 }
 
 KoanSpaceTunnels::~KoanSpaceTunnels() {
@@ -598,16 +677,16 @@ KoanSpaceTunnels::~KoanSpaceTunnels() {
 }
 
 std::optional<KoanSpaceTunnels::Status> KoanSpaceTunnels::StatusFor(
-    const std::string& container) const {
-  auto it = entries_.find(container);
+    const std::string& key) const {
+  auto it = entries_.find(key);
   if (it == entries_.end()) {
     return std::nullopt;
   }
   return it->second->GetStatus();
 }
 
-void KoanSpaceTunnels::Reconnect(const std::string& container) {
-  auto it = entries_.find(container);
+void KoanSpaceTunnels::Reconnect(const std::string& key) {
+  auto it = entries_.find(key);
   if (it != entries_.end()) {
     it->second->Reconnect();
   }
@@ -675,41 +754,53 @@ void KoanSpaceTunnels::Recount() {
   }
   // Each profile's tabs, in every window (not a Space's hidden empty tab).
   std::map<std::string, int> counts;
-  ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
-      [&](BrowserWindowInterface* browser) {
-        TabStripModel* tab_strip = browser->GetTabStripModel();
-        if (!tab_strip) {
-          return true;
-        }
-        // One pass (by index it was quadratic in the tabs, #674).
-        for (const tabs::TabInterface* tab : *tab_strip) {
-          if (IsEmptyTab(tab)) {
-            continue;
-          }
-          if (std::optional<containers::ContainerId> container =
-                  containers::ContainerOf(tab->GetContents())) {
-            ++counts[containers::Serialize(*container)];
-          }
-        }
-        return true;
-      });
-  bool changed = false;
-  std::set<std::string> wanted;
+  ForEachTunnelWindow(profile_, [&](BrowserWindowInterface* browser) {
+    TabStripModel* tab_strip = browser->GetTabStripModel();
+    if (!tab_strip) {
+      return true;
+    }
+    // One pass (by index it was quadratic in the tabs, #674).
+    for (const tabs::TabInterface* tab : *tab_strip) {
+      if (IsEmptyTab(tab)) {
+        continue;
+      }
+      const std::string key = TunnelKeyOf(tab->GetContents());
+      if (!key.empty()) {
+        ++counts[key];
+      }
+    }
+    return true;
+  });
+  // The SSH hosts, by key: the user containers', and the host's real
+  // profiles' (#795).
+  std::map<std::string, std::string> hosts;
   for (const containers::UserContainer& container :
        GetUserContainers(profile_)) {
-    if (!container.proxy || !container.proxy->is_ssh()) {
-      continue;
+    if (container.proxy && container.proxy->is_ssh()) {
+      hosts[containers::Serialize(container.id)] = container.proxy->ssh;
     }
-    const std::string key = containers::Serialize(container.id);
+  }
+  if (HostsRealProfiles(profile_)) {
+    for (const real_profiles::KoanProfile& listed :
+         real_profiles::GetProfiles()) {
+      const std::optional<containers::ProxySetting> proxy =
+          real_profiles::ProfileProxy::ProxySettingOf(listed.dir);
+      if (proxy && proxy->is_ssh()) {
+        hosts[listed.dir] = proxy->ssh;
+      }
+    }
+  }
+  bool changed = false;
+  std::set<std::string> wanted;
+  for (const auto& [key, host] : hosts) {
     wanted.insert(key);
     std::unique_ptr<Entry>& entry = entries_[key];
-    if (!entry || entry->host() != container.proxy->ssh) {
+    if (!entry || entry->host() != host) {
       // A new host is a new tunnel. Until it is up, nothing: not the old
       // tunnel's port, which another program could take once ssh is gone.
       entry.reset();
-      containers::ContainerProxies::For(profile_)->SetRuntimeProxy(
-          container.id, containers::RuntimeProxy::Disconnected());
-      entry = std::make_unique<Entry>(this, container.id, container.proxy->ssh,
+      SetRuntimeProxy(key, containers::RuntimeProxy::Disconnected());
+      entry = std::make_unique<Entry>(this, key, host,
                                       IsSandboxed() ? nullptr : platform());
       changed = true;
     }
@@ -721,8 +812,7 @@ void KoanSpaceTunnels::Recount() {
       continue;
     }
     // The setting is gone (or no longer SSH): so is the runtime state.
-    containers::ContainerProxies::For(profile_)->SetRuntimeProxy(
-        it->second->container(), std::nullopt);
+    SetRuntimeProxy(it->first, std::nullopt);
     it = entries_.erase(it);
     changed = true;
   }
@@ -736,47 +826,60 @@ void KoanSpaceTunnels::OnEntryChanged(Entry* entry, bool connected_now) {
     return;
   }
   // Fail closed: any state but connected is no connection at all.
-  containers::ContainerProxies::For(profile_)->SetRuntimeProxy(
-      entry->container(),
-      entry->connected() ? containers::RuntimeProxy::LocalSocks5(entry->port())
-                         : containers::RuntimeProxy::Disconnected());
+  SetRuntimeProxy(entry->key(),
+                  entry->connected()
+                      ? containers::RuntimeProxy::LocalSocks5(entry->port())
+                      : containers::RuntimeProxy::Disconnected());
   if (connected_now) {
     // Posted: after the network contexts took the new proxy.
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&KoanSpaceTunnels::ReloadFailedTabs,
-                                  weak_factory_.GetWeakPtr(),
-                                  containers::Serialize(entry->container())));
+                                  weak_factory_.GetWeakPtr(), entry->key()));
   }
   NotifyObservers();
 }
 
-void KoanSpaceTunnels::ReloadFailedTabs(const std::string& container) {
+void KoanSpaceTunnels::SetRuntimeProxy(
+    const std::string& key,
+    std::optional<containers::RuntimeProxy> proxy) {
+  if (std::optional<containers::ContainerId> container =
+          containers::Parse(key)) {
+    containers::ContainerProxies::For(profile_)->SetRuntimeProxy(
+        *container, std::move(proxy));
+    return;
+  }
+  // A real profile's folder (#795): it is loaded while it is listed.
+  real_profiles::ProfileProxy* profile_proxy =
+      real_profiles::ProfileProxy::For(real_profiles::GetLoadedProfile(key));
+  if (profile_proxy) {
+    profile_proxy->SetRuntimeProxy(std::move(proxy));
+  }
+}
+
+void KoanSpaceTunnels::ReloadFailedTabs(const std::string& key) {
   if (!profile_) {
     return;
   }
   // Tabs opened before the tunnel was up show an error page: load them now.
-  ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
-      [&](BrowserWindowInterface* browser) {
-        TabStripModel* tab_strip = browser->GetTabStripModel();
-        if (!tab_strip) {
-          return true;
-        }
-        for (const tabs::TabInterface* tab : *tab_strip) {
-          content::WebContents* contents = tab->GetContents();
-          const std::optional<containers::ContainerId> of =
-              containers::ContainerOf(contents);
-          if (!of || containers::Serialize(*of) != container) {
-            continue;
-          }
-          content::NavigationEntry* last =
-              contents->GetController().GetLastCommittedEntry();
-          if (last && last->GetPageType() == content::PAGE_TYPE_ERROR) {
-            contents->GetController().Reload(content::ReloadType::NORMAL,
-                                             /*check_for_repost=*/true);
-          }
-        }
-        return true;
-      });
+  ForEachTunnelWindow(profile_, [&](BrowserWindowInterface* browser) {
+    TabStripModel* tab_strip = browser->GetTabStripModel();
+    if (!tab_strip) {
+      return true;
+    }
+    for (const tabs::TabInterface* tab : *tab_strip) {
+      content::WebContents* contents = tab->GetContents();
+      if (TunnelKeyOf(contents) != key) {
+        continue;
+      }
+      content::NavigationEntry* last =
+          contents->GetController().GetLastCommittedEntry();
+      if (last && last->GetPageType() == content::PAGE_TYPE_ERROR) {
+        contents->GetController().Reload(content::ReloadType::NORMAL,
+                                         /*check_for_repost=*/true);
+      }
+    }
+    return true;
+  });
 }
 
 void KoanSpaceTunnels::NotifyObservers() {
@@ -802,6 +905,7 @@ void KoanSpaceTunnels::OnProfileWillBeDestroyed(Profile* profile) {
   // ssh stops with its tunnel; the prefs go after this.
   entries_.clear();
   registrar_.RemoveAll();
+  local_state_registrar_.RemoveAll();
   profile_observation_.Reset();
   profile_ = nullptr;
   NotifyObservers();

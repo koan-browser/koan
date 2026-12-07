@@ -54,9 +54,11 @@
 #include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_container_proxies.h"
+#include "koan/browser/containers/koan_container_proxy.h"
 #include "koan/browser/containers/koan_containers.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_prefs.h"
+#include "koan/browser/profiles/koan_profile_proxy.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_page_notifications.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
@@ -209,6 +211,31 @@ std::vector<KoanWorkspaceController*> SpacesWindows(
   return windows;
 }
 
+// The proxy of the real profile `info` (#795): its setting, its tunnel's
+// state in the host `host`'s tunnels, and whether it is disconnected now.
+void FillRealProfileProxy(Profile* host, SpaceProfileInfo& info) {
+  const std::optional<containers::ProxySetting> setting =
+      real_profiles::ProfileProxy::ProxySettingOf(info.id);
+  if (setting && setting->is_ssh()) {
+    info.proxy_ssh = setting->ssh;
+    const KoanSpaceTunnels* tunnels = KoanSpaceTunnels::Find(host);
+    if (const std::optional<KoanSpaceTunnels::Status> status =
+            tunnels ? tunnels->StatusFor(info.id) : std::nullopt) {
+      info.proxy_state = KoanSpaceTunnels::DescribeState(*status);
+    }
+  } else if (setting) {
+    info.proxy = setting->server;
+  }
+  // (None before its first network context: then what it would use.)
+  const real_profiles::ProfileProxy* proxy = real_profiles::ProfileProxy::Find(
+      real_profiles::GetLoadedProfile(info.id));
+  const std::optional<containers::RuntimeProxy> now =
+      proxy ? proxy->Current()
+            : containers::EffectiveProxy(setting, std::nullopt,
+                                         /*disconnected_for_run=*/false);
+  info.proxy_disconnected = now && !now->connected();
+}
+
 std::vector<SpaceProfileInfo> GetRealSpaceProfiles(
     Profile* profile,
     content::WebContents* first) {
@@ -220,6 +247,7 @@ std::vector<SpaceProfileInfo> GetRealSpaceProfiles(
     info.name = listed.name;
     info.color = static_cast<int>(listed.color);
     info.real = true;
+    FillRealProfileProxy(profile, info);
     profiles.push_back(std::move(info));
   }
   const auto find = [&profiles](const std::string& id) -> SpaceProfileInfo* {
@@ -892,6 +920,49 @@ bool MoveSpaceToProfile(Profile* profile,
     }
   });
   return moved;
+}
+
+bool SetSpaceProfileProxy(Profile* profile,
+                          const std::string& id,
+                          SpaceProfileProxyKind kind,
+                          const std::string& text) {
+  const std::optional<std::string> dir = ListedRealProfile(profile, id);
+  if (!dir) {
+    return false;
+  }
+  std::optional<containers::ProxySetting> setting;
+  switch (kind) {
+    case SpaceProfileProxyKind::kDirect:
+      break;
+    case SpaceProfileProxyKind::kServer: {
+      std::optional<std::string> server =
+          containers::CanonicalProxyServer(text);
+      if (!server) {
+        return false;
+      }
+      setting = containers::ProxySetting{.server = std::move(*server)};
+      break;
+    }
+    case SpaceProfileProxyKind::kSsh: {
+      std::optional<std::string> host = containers::CanonicalSshHost(text);
+      if (!host) {
+        return false;
+      }
+      setting = containers::ProxySetting{.ssh = std::move(*host)};
+      break;
+    }
+  }
+  return real_profiles::ProfileProxy::SetProxySetting(*dir, setting);
+}
+
+bool ReconnectSpaceProfileProxy(Profile* profile, const std::string& id) {
+  const std::optional<std::string> dir = ListedRealProfile(profile, id);
+  KoanSpaceTunnels* tunnels = dir ? KoanSpaceTunnels::Find(profile) : nullptr;
+  if (!tunnels || !tunnels->StatusFor(*dir)) {
+    return false;
+  }
+  tunnels->Reconnect(*dir);
+  return true;
 }
 
 }  // namespace koan

@@ -883,6 +883,7 @@ source_set("impl") {
     "//koan/browser/importer:spaces",
     "//koan/browser/omnibox:hooks",
     "//koan/browser/profiles",
+    "//koan/browser/profiles:proxy",
     "//koan/browser/remote",
     "//koan/browser/remote:platform",
     "//koan/browser/remote:system_events",
