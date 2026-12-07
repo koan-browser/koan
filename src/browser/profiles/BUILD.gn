@@ -97,6 +97,7 @@ source_set("profiles") {
     "//extensions/browser",
     "//extensions/common",
     "//koan/browser:features",
+    "//koan/browser:host_prefs",
     "//koan/browser:prefs",
     "//koan/browser/containers:partition",
     "//koan/browser/containers:user_containers",

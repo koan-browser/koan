@@ -39,7 +39,6 @@
 #include "components/prefs/pref_service.h"
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tabs/public/tab_interface.h"
-#include "components/user_prefs/user_prefs.h"
 #include "components/vector_icons/vector_icons.h"
 #include "components/zoom/page_zoom.h"
 #include "components/zoom/zoom_controller.h"
@@ -55,6 +54,7 @@
 #include "content/public/common/referrer.h"
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_host_prefs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/koan_renderer_switches.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
@@ -178,8 +178,9 @@ gfx::Transform MapBoundsToRect(const gfx::Rect& bounds, const gfx::Rect& rect) {
 }
 
 const PrefService* PrefsFor(content::WebContents* contents) {
-  // Incognito's prefs read through to the regular profile's.
-  return user_prefs::UserPrefs::Get(contents->GetBrowserContext());
+  // Incognito's prefs read through to the regular profile's, and a tab of
+  // one of Koan's real profiles reads the host's (#759).
+  return &KoanPrefsOf(contents->GetBrowserContext());
 }
 
 // Glance on in chrome://flags and in Koan's settings.

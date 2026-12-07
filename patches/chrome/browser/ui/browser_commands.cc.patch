@@ -136,3 +136,14 @@ diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_c
    BrowserWindow::FromBrowser(browser)->SetFocusToLocationBar(true);
    ActivateWindowAfterFocusCommand(browser);
  }
+@@ -2934,8 +2965,9 @@
+ }
+ 
+ void ClearCache(BrowserWindowInterface* browser) {
++  // Koan: the active tab's profile's cache (koan_active_profile.h).
+   content::BrowsingDataRemover* remover =
+-      browser->GetProfile()->GetBrowsingDataRemover();
++      koan::TabDataProfile(browser, nullptr)->GetBrowsingDataRemover();
+   remover->Remove(base::Time(), base::Time::Max(),
+                   content::BrowsingDataRemover::DATA_TYPE_CACHE,
+                   content::BrowsingDataRemover::ORIGIN_TYPE_UNPROTECTED_WEB);

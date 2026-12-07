@@ -5,6 +5,7 @@
 #include "koan/browser/ui/views/koan_space_profiles.h"
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -17,17 +18,31 @@
 #include "base/functional/callback.h"
 #include "base/i18n/case_conversion.h"
 #include "base/location.h"
+#include "base/scoped_observation.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/search_engines/template_url_service_factory.h"
+#include "chrome/browser/sessions/tab_restore_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_group_theme.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/common/webui_url_constants.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
+#include "components/search_engines/choice_made_location.h"
+#include "components/search_engines/template_url.h"
+#include "components/search_engines/template_url_service.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
+#include "components/sessions/core/tab_restore_service.h"
+#include "components/sessions/core/tab_restore_service_observer.h"
+#include "components/sessions/core/tab_restore_types.h"
 #include "components/tab_groups/tab_group_color.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/storage_partition.h"
@@ -45,6 +60,8 @@
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_page_notifications.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
+#include "koan/browser/ui/views/koan_profile_windows.h"
+#include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_extensions.h"
 #include "koan/browser/ui/views/koan_space_profile_menu.h"
 #include "koan/browser/ui/views/koan_space_tunnels.h"
@@ -52,6 +69,9 @@
 #include "koan/browser/ui/views/koan_tab_auto_closer.h"
 #include "koan/browser/ui/views/koan_window_sync.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "ui/base/page_transition_types.h"
+#include "ui/base/window_open_disposition.h"
+#include "url/gurl.h"
 
 namespace koan {
 
@@ -166,7 +186,32 @@ std::string RealProfileOf(content::WebContents* contents) {
       Profile::FromBrowserContext(contents->GetBrowserContext()));
 }
 
-std::vector<SpaceProfileInfo> GetRealSpaceProfiles(Profile* profile) {
+// The windows of `profile` with Spaces, the window of `first` (a tab's page)
+// first.
+std::vector<KoanWorkspaceController*> SpacesWindows(
+    Profile* profile,
+    content::WebContents* first) {
+  std::vector<KoanWorkspaceController*> windows;
+  ForEachSpacesWindow(profile, [&windows](KoanWorkspaceController& spaces) {
+    windows.push_back(&spaces);
+  });
+  tabs::TabInterface* tab =
+      first ? tabs::TabInterface::MaybeGetFromContents(first) : nullptr;
+  BrowserWindowInterface* own =
+      tab ? tab->GetBrowserWindowInterface() : nullptr;
+  KoanWorkspaceController* own_spaces =
+      own ? KoanWorkspaceController::FromTabStrip(own->GetTabStripModel())
+          : nullptr;
+  std::ranges::stable_partition(windows,
+                                [own_spaces](KoanWorkspaceController* spaces) {
+                                  return spaces == own_spaces;
+                                });
+  return windows;
+}
+
+std::vector<SpaceProfileInfo> GetRealSpaceProfiles(
+    Profile* profile,
+    content::WebContents* first) {
   std::vector<SpaceProfileInfo> profiles;
   for (const real_profiles::KoanProfile& listed :
        real_profiles::GetProfiles()) {
@@ -185,14 +230,19 @@ std::vector<SpaceProfileInfo> GetRealSpaceProfiles(Profile* profile) {
     }
     return nullptr;
   };
-  ForEachSpacesWindow(profile, [&](KoanWorkspaceController& spaces) {
-    for (const KoanWorkspaceController::SpaceInfo& space : spaces.GetSpaces()) {
+  for (KoanWorkspaceController* spaces : SpacesWindows(profile, first)) {
+    for (const KoanWorkspaceController::SpaceInfo& space :
+         spaces->GetSpaces()) {
       SpaceProfileInfo* info = find(space.profile);
-      if (info && !std::ranges::contains(info->spaces, space.name)) {
+      // (An agent's Space of the profile, #760, is the agent's, for its
+      // task: not one the user moves.)
+      if (info && !IsAgentSpace(space.id) &&
+          !std::ranges::contains(info->spaces, space.name)) {
         info->spaces.push_back(space.name);
+        info->space_ids.push_back(space.id.ToString());
       }
     }
-  });
+  }
   // (None until a Space's tabs open in its profile, #750.)
   ProfileBrowserCollection::GetForProfile(profile)->ForEach(
       [&](BrowserWindowInterface* browser) {
@@ -215,20 +265,133 @@ std::vector<SpaceProfileInfo> GetRealSpaceProfiles(Profile* profile) {
   return profiles;
 }
 
+// The navigations of the closed tabs of the profile `dir` in `service`'s
+// list (#752's kTabProfileSessionKey), alone or in a closed window, group or
+// split.
+std::set<const sessions::SerializedNavigationEntry*> ClosedTabNavigationsOf(
+    const sessions::TabRestoreService& service,
+    const std::string& dir) {
+  std::set<const sessions::SerializedNavigationEntry*> navigations;
+  const auto add = [&](const sessions::tab_restore::Tab& tab) {
+    const auto stored = tab.extra_data.find(kTabProfileSessionKey);
+    if (stored != tab.extra_data.end() && stored->second == dir) {
+      for (const sessions::SerializedNavigationEntry& navigation :
+           tab.navigations) {
+        navigations.insert(&navigation);
+      }
+    }
+  };
+  const auto add_all =
+      [&](const std::vector<std::unique_ptr<sessions::tab_restore::Tab>>&
+              tabs) {
+        for (const std::unique_ptr<sessions::tab_restore::Tab>& tab : tabs) {
+          add(*tab);
+        }
+      };
+  for (const std::unique_ptr<sessions::tab_restore::Entry>& entry :
+       service.entries()) {
+    switch (entry->type) {
+      case sessions::tab_restore::Type::TAB:
+        add(static_cast<const sessions::tab_restore::Tab&>(*entry));
+        break;
+      case sessions::tab_restore::Type::WINDOW:
+        add_all(static_cast<const sessions::tab_restore::Window&>(*entry).tabs);
+        break;
+      case sessions::tab_restore::Type::GROUP:
+        add_all(static_cast<const sessions::tab_restore::Group&>(*entry).tabs);
+        break;
+      case sessions::tab_restore::Type::SPLIT:
+        add_all(static_cast<const sessions::tab_restore::Split&>(*entry).tabs);
+        break;
+    }
+  }
+  return navigations;
+}
+
+// Takes the closed tabs of a deleted profile `dir` out of the host's
+// Recently Closed (#781: they would restore as dropped tabs), once the list
+// is loaded (the last session's entries too), then goes. Through
+// DeleteNavigationEntries(), which takes a closed tab with all its
+// navigations out (out of its window, group or split too) and rewrites the
+// list on disk; its predicate sees the entries themselves, so they are
+// matched by address.
+class ClosedTabsPruner : public sessions::TabRestoreServiceObserver {
+ public:
+  static void Prune(sessions::TabRestoreService* service, std::string dir) {
+    if (!service) {
+      return;
+    }
+    if (service->IsLoaded()) {
+      PruneLoaded(*service, dir);
+      return;
+    }
+    // Owns itself until the list is loaded or goes.
+    new ClosedTabsPruner(service, std::move(dir));
+    service->LoadTabsFromLastSession();
+  }
+
+  ClosedTabsPruner(const ClosedTabsPruner&) = delete;
+  ClosedTabsPruner& operator=(const ClosedTabsPruner&) = delete;
+  ~ClosedTabsPruner() override = default;
+
+  // sessions::TabRestoreServiceObserver:
+  void TabRestoreServiceLoaded(sessions::TabRestoreService* service) override {
+    observation_.Reset();
+    PruneLoaded(*service, dir_);
+    delete this;
+  }
+  void TabRestoreServiceDestroyed(
+      sessions::TabRestoreService* service) override {
+    observation_.Reset();
+    delete this;
+  }
+
+ private:
+  ClosedTabsPruner(sessions::TabRestoreService* service, std::string dir)
+      : dir_(std::move(dir)) {
+    observation_.Observe(service);
+  }
+
+  static void PruneLoaded(sessions::TabRestoreService& service,
+                          const std::string& dir) {
+    const std::set<const sessions::SerializedNavigationEntry*> navigations =
+        ClosedTabNavigationsOf(service, dir);
+    if (navigations.empty()) {
+      return;
+    }
+    service.DeleteNavigationEntries(base::BindRepeating(
+        [](const std::set<const sessions::SerializedNavigationEntry*>*
+               navigations,
+           const sessions::SerializedNavigationEntry& navigation) {
+          return navigations->contains(&navigation);
+        },
+        base::Unretained(&navigations)));
+  }
+
+  const std::string dir_;
+  base::ScopedObservation<sessions::TabRestoreService,
+                          sessions::TabRestoreServiceObserver>
+      observation_{this};
+};
+
 bool DeleteRealSpaceProfile(Profile* profile,
                             const std::string& dir,
                             base::OnceClosure done) {
-  // 1. Its Spaces go back to Default in every window.
+  // Arc's rule (#759): not while a Space uses it. Settings moves each first.
+  bool used = false;
   ForEachSpacesWindow(profile, [&](KoanWorkspaceController& spaces) {
     for (const KoanWorkspaceController::SpaceInfo& space : spaces.GetSpaces()) {
-      if (space.profile == dir) {
-        spaces.SetSpaceProfile(space.id, std::string(),
-                               KoanWorkspaceController::SpaceTabs::kKeep);
-      }
+      used |= space.profile == dir && !IsAgentSpace(space.id);
     }
   });
-  // 2. Its tabs in Koan's windows close, without a Recently Closed entry:
-  // their profile is going.
+  if (used) {
+    return false;
+  }
+  // 1. Its tabs left in Koan's windows (Essentials, a tab in another
+  // profile's Space, an agent's, window sync's copies) go, without a
+  // Recently Closed entry and without asking: the profile is deleted next,
+  // and DeleteProfileHelper closes only its own windows
+  // (delete_profile_helper.cc), so none of its pages may stay behind.
   std::vector<tabs::TabHandle> tabs;
   ProfileBrowserCollection::GetForProfile(profile)->ForEach(
       [&](BrowserWindowInterface* browser) {
@@ -250,9 +413,12 @@ bool DeleteRealSpaceProfile(Profile* profile,
     TabStripModel* tab_strip = browser->GetTabStripModel();
     const int index = tab_strip->GetIndexOfTab(tab);
     if (index != TabStripModel::kNoTab) {
-      tab_strip->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
+      tab_strip->DetachAndDeleteWebContentsAt(index);
     }
   }
+  // 2. Its closed tabs leave Recently Closed (#781).
+  ClosedTabsPruner::Prune(TabRestoreServiceFactory::GetForProfile(profile),
+                          dir);
   // 3. Out of the list, and Chromium deletes it, folder and all.
   if (!real_profiles::DeleteProfile(dir)) {
     return false;
@@ -260,6 +426,25 @@ bool DeleteRealSpaceProfile(Profile* profile,
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
                                                            std::move(done));
   return true;
+}
+
+// The Default Space of `window` to show the host's own page in: the active
+// one if it is a Default Space, else the first. Nullopt for none.
+std::optional<tab_groups::TabGroupId> DefaultSpaceOf(
+    KoanWorkspaceController& spaces) {
+  std::optional<tab_groups::TabGroupId> found;
+  for (const KoanWorkspaceController::SpaceInfo& space : spaces.GetSpaces()) {
+    if (!space.profile.empty() || IsAgentSpace(space.id)) {
+      continue;
+    }
+    if (space.active) {
+      return space.id;
+    }
+    if (!found) {
+      found = space.id;
+    }
+  }
+  return found;
 }
 
 }  // namespace
@@ -270,13 +455,21 @@ SpaceProfileInfo& SpaceProfileInfo::operator=(const SpaceProfileInfo&) =
     default;
 SpaceProfileInfo::~SpaceProfileInfo() = default;
 
-std::vector<SpaceProfileInfo> GetSpaceProfiles(Profile* profile) {
+SpaceProfileSettings::SpaceProfileSettings() = default;
+SpaceProfileSettings::SpaceProfileSettings(const SpaceProfileSettings&) =
+    default;
+SpaceProfileSettings& SpaceProfileSettings::operator=(
+    const SpaceProfileSettings&) = default;
+SpaceProfileSettings::~SpaceProfileSettings() = default;
+
+std::vector<SpaceProfileInfo> GetSpaceProfiles(Profile* profile,
+                                               content::WebContents* first) {
   std::vector<SpaceProfileInfo> profiles;
   if (!HasSpaceProfiles(profile)) {
     return profiles;
   }
   if (HasRealProfiles(profile)) {
-    return GetRealSpaceProfiles(profile);
+    return GetRealSpaceProfiles(profile, first);
   }
   const base::ListValue& list =
       profile->GetPrefs()->GetList(prefs::kUserContainers);
@@ -548,6 +741,157 @@ bool DeleteSpaceProfile(Profile* profile,
   ForgetSpaceProfileHistory(profile, serialized);
   containers::DeleteUserContainerData(profile, *container, std::move(done));
   return true;
+}
+
+Profile* SpaceProfileOf(Profile* profile, const std::string& id) {
+  if (!HasRealProfiles(profile) || profile != real_profiles::GetHostProfile()) {
+    return nullptr;
+  }
+  if (id == kDefaultSpaceProfileId) {
+    return profile;
+  }
+  return ListedRealProfile(profile, id) ? real_profiles::GetLoadedProfile(id)
+                                        : nullptr;
+}
+
+std::optional<SpaceProfileSettings> GetSpaceProfileSettings(
+    Profile* profile,
+    const std::string& id) {
+  Profile* target = SpaceProfileOf(profile, id);
+  if (!target) {
+    return std::nullopt;
+  }
+  SpaceProfileSettings settings;
+  if (TemplateURLService* engines =
+          TemplateURLServiceFactory::GetForProfile(target)) {
+    settings.search_engine_managed = engines->is_default_search_managed();
+    const TemplateURL* current = engines->GetDefaultSearchProvider();
+    if (current) {
+      settings.search_engine = current->sync_guid();
+    }
+    if (engines->loaded()) {
+      for (const TemplateURL* engine : engines->GetTemplateURLs()) {
+        if (engine == current || (engines->ShowInDefaultList(engine) &&
+                                  engines->CanMakeDefault(engine))) {
+          settings.search_engines.push_back(
+              {.id = engine->sync_guid(), .name = engine->short_name()});
+        }
+      }
+      // The default first, then Chromium's order.
+      std::ranges::stable_partition(
+          settings.search_engines,
+          [&settings](const SpaceProfileSettings::SearchEngine& engine) {
+            return engine.id == settings.search_engine;
+          });
+    }
+  }
+  if (DownloadPrefs* downloads = DownloadPrefs::FromBrowserContext(target)) {
+    settings.download_folder = downloads->DownloadPath();
+    settings.download_folder_managed = downloads->IsDownloadPathManaged();
+  }
+  return settings;
+}
+
+bool SetSpaceProfileSearchEngine(Profile* profile,
+                                 const std::string& id,
+                                 const std::string& engine) {
+  Profile* target = SpaceProfileOf(profile, id);
+  TemplateURLService* engines =
+      target ? TemplateURLServiceFactory::GetForProfile(target) : nullptr;
+  if (!engines || !engines->loaded() || engines->is_default_search_managed()) {
+    return false;
+  }
+  TemplateURL* picked = engines->GetTemplateURLForGUID(engine);
+  if (!picked || !engines->CanMakeDefault(picked)) {
+    return false;
+  }
+  engines->SetUserSelectedDefaultSearchProvider(
+      picked, search_engines::ChoiceMadeLocation::kSearchSettings);
+  return true;
+}
+
+bool SetSpaceProfileDownloadFolder(Profile* profile,
+                                   const std::string& id,
+                                   const base::FilePath& folder) {
+  Profile* target = SpaceProfileOf(profile, id);
+  DownloadPrefs* downloads =
+      target ? DownloadPrefs::FromBrowserContext(target) : nullptr;
+  if (!downloads || downloads->IsDownloadPathManaged() || folder.empty()) {
+    return false;
+  }
+  // As Chromium's Settings: Save Page As goes there too.
+  downloads->SetDownloadPath(folder);
+  return true;
+}
+
+GURL SpaceProfilePageURL(SpaceProfilePage page) {
+  switch (page) {
+    case SpaceProfilePage::kExtensions:
+      return GURL(chrome::kChromeUIExtensionsURL);
+    case SpaceProfilePage::kPasswords:
+      return GURL(chrome::kChromeUIPasswordManagerURL);
+    case SpaceProfilePage::kAutofill:
+      return GURL(chrome::kChromeUISettingsURL)
+          .Resolve(chrome::kAutofillSubPage);
+  }
+}
+
+content::WebContents* ShowSpaceProfilePage(Profile* profile,
+                                           content::WebContents* from,
+                                           const std::string& id,
+                                           SpaceProfilePage page) {
+  Profile* target = SpaceProfileOf(profile, id);
+  if (!target) {
+    return nullptr;
+  }
+  const GURL url = SpaceProfilePageURL(page);
+  if (target != profile) {
+    return OpenTabInProfileSpace(target, url);
+  }
+  // Default's: in a Default Space of the settings page's window (a new tab
+  // is its Space's profile's, #750), or that window's active Space if it
+  // has none.
+  tabs::TabInterface* tab =
+      from ? tabs::TabInterface::MaybeGetFromContents(from) : nullptr;
+  BrowserWindowInterface* window =
+      tab ? tab->GetBrowserWindowInterface() : nullptr;
+  if (!window) {
+    return OpenTabInProfileSpace(target, url);
+  }
+  NavigateParams params(window, url, ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  params.disposition = WindowOpenDisposition::kNewForegroundTab;
+  if (KoanWorkspaceController* spaces =
+          KoanWorkspaceController::FromTabStrip(window->GetTabStripModel())) {
+    if (const std::optional<tab_groups::TabGroupId> space =
+            DefaultSpaceOf(*spaces)) {
+      spaces->SwitchTo(*space);
+      params.group = space;
+    }
+  }
+  Navigate(&params);
+  return params.navigated_or_inserted_contents;
+}
+
+bool MoveSpaceToProfile(Profile* profile,
+                        const std::string& space,
+                        const std::string& target) {
+  if (!HasRealProfiles(profile) || (target != kDefaultSpaceProfileId &&
+                                    !ListedRealProfile(profile, target))) {
+    return false;
+  }
+  const std::string dir =
+      target == kDefaultSpaceProfileId ? std::string() : target;
+  bool moved = false;
+  ForEachSpacesWindow(profile, [&](KoanWorkspaceController& spaces) {
+    for (const KoanWorkspaceController::SpaceInfo& info : spaces.GetSpaces()) {
+      if (!moved && info.id.ToString() == space && info.profile != dir &&
+          !IsAgentSpace(info.id)) {
+        spaces.ChangeSpaceProfile(info.id, dir);
+        moved = true;
+      }
+    }
+  });
+  return moved;
 }
 
 }  // namespace koan

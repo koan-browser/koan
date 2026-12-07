@@ -830,8 +830,26 @@ belongs to a Space, and new tabs open in the active one.
   cookies, site data, history, passwords, bookmarks and extensions. Make one
   with **New Profile** in Settings > Tab Management > Profiles (type a name,
   press Return or the button) or with New Profile… in a Space's Set Profile
-  menu; rename, recolour, Clear Data… and Delete Profile… work as above
-  (deleting removes the whole folder, bookmarks and passwords included). Set
+  menu; rename, recolour and Clear Data… work as above. Each profile's row,
+  and a **Default** row first, also has the profile's own **Search engine**
+  (its default; Chromium keeps one per profile), **Downloads** folder
+  (**Change…** picks a folder), and **Manage…** for its **Extensions**
+  (its chrome://extensions), **Passwords** (chrome://password-manager) and
+  **Addresses and cards** (its chrome://settings/autofill), each opened as
+  a tab of that profile in a Space of it (#759). **Delete Profile…** follows
+  Arc's rule: Default can't be deleted, and while a Space uses the profile
+  the dialog lists those Spaces, each with a profile to move it to and
+  **Move** (which asks, as Set Profile does, before its tabs reopen there);
+  Delete is enabled once no Space uses it. Deleting then "will permanently
+  remove any cookies, history, preferences, and logins that belong to this
+  Profile": its whole folder goes, bookmarks, passwords and extensions
+  included, its tabs left in Koan's windows (an Essential, say) close
+  without asking, and its closed tabs leave Recently Closed. Koan's own
+  settings (Look and Feel, Glance, close on back, the throbber, renaming
+  tabs, pinned tabs, the new tab page, shortcuts and the rest of Koan's
+  panes) are one set for every profile, Default's: they apply in every
+  profile's tabs, and Koan's panes edit them from any profile's settings
+  page. Set
   Profile and the Create-a-Space form list these profiles, and the Space
   remembers its profile across restarts. Every profile loads when Koan
   starts and stays loaded; none shows in Chromium's own profile menus or
@@ -841,9 +859,9 @@ belongs to a Space, and new tabs open in the active one.
   and `chrome.tabs.create()` all open there, and a link keeps the profile of
   its page (with its `window.opener` and referrer). An extension's new tab
   opens in a Space of the extension's profile. A tab unloaded (Memory Saver,
-  Unload, Unload Space) reloads in its profile. chrome://settings stays
-  Default's for now (per-profile settings are #759), and so does the Space's
-  hidden empty tab, which keeps the Space across a restart (a page opened
+  Unload, Unload Space) reloads in its profile. chrome://settings opens as
+  Default's (a profile's own settings are in its Profiles row, above), and
+  so does the Space's hidden empty tab, which keeps the Space across a restart (a page opened
   from it opens in a new tab of the profile). The window follows the
   active Space's profile (#755): the URL bar suggests only that profile's
   history, bookmarks, past picks, most visited sites and open tabs (Switch

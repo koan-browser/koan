@@ -505,8 +505,9 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileBrowserTest,
   EXPECT_TRUE(side_panel->GetExtensionCoordinatorForTesting(extension->id()));
 }
 
-// Deleting the profile the window shows hands everything back to the host
-// before the profile's services go.
+// Moving the shown profile's Space to Default and deleting the profile (Arc's
+// rule, #759: a Space's profile can't be deleted) hands everything back to
+// the host before the profile's services go.
 IN_PROC_BROWSER_TEST_F(KoanActiveProfileBrowserTest,
                        DeletingTheShownProfileGoesBackToTheHost) {
   ASSERT_EQ(work(), OmniboxProfile());
@@ -515,6 +516,9 @@ IN_PROC_BROWSER_TEST_F(KoanActiveProfileBrowserTest,
   spaces_->SwitchTo(office_);
   ASSERT_EQ(work(), OmniboxProfile());
 
+  EXPECT_FALSE(DeleteSpaceProfile(host(), work_dir_, base::DoNothing()));
+  spaces_->SetSpaceProfile(office_, std::string(),
+                           KoanWorkspaceController::SpaceTabs::kKeep);
   base::test::TestFuture<void> deleted;
   ASSERT_TRUE(DeleteSpaceProfile(host(), work_dir_, deleted.GetCallback()));
   ASSERT_TRUE(deleted.Wait());

@@ -45,6 +45,7 @@
 #include "koan/browser/containers/koan_container_partition.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_host_prefs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/color/koan_color_id.h"
 #include "koan/browser/ui/vector_icons/vector_icons.h"
@@ -828,11 +829,9 @@ bool ShowsTabHoverCards() {
 }
 
 bool ShowsTabThrobber(content::BrowserContext* context) {
+  // The host's setting for a tab of one of Koan's real profiles (#759).
   return !features::IsSidebarEnabled() || !context ||
-         !Profile::FromBrowserContext(context)
-              ->GetOriginalProfile()
-              ->GetPrefs()
-              ->GetBoolean(prefs::kHideTabThrobber);
+         !KoanPrefsOf(context).GetBoolean(prefs::kHideTabThrobber);
 }
 
 #if BUILDFLAG(IS_LINUX)

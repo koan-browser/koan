@@ -39,6 +39,7 @@
 #include "components/sessions/core/serialized_navigation_entry.h"
 #include "components/sessions/core/serialized_user_agent_override.h"
 #include "components/sessions/core/tab_restore_service.h"
+#include "components/sessions/core/tab_restore_types.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
@@ -82,6 +83,36 @@ GURL CreditsUrl() {
 Profile* ProfileOf(content::WebContents* contents) {
   return contents ? Profile::FromBrowserContext(contents->GetBrowserContext())
                   : nullptr;
+}
+
+// Whether `service`'s Recently Closed has a tab at `url` on its own or in a
+// closed window.
+bool HasClosedTab(const sessions::TabRestoreService& service, const GURL& url) {
+  const auto at = [&url](const sessions::tab_restore::Tab& tab) {
+    for (const sessions::SerializedNavigationEntry& navigation :
+         tab.navigations) {
+      if (navigation.virtual_url() == url) {
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const std::unique_ptr<sessions::tab_restore::Entry>& entry :
+       service.entries()) {
+    if (entry->type == sessions::tab_restore::Type::TAB &&
+        at(static_cast<const sessions::tab_restore::Tab&>(*entry))) {
+      return true;
+    }
+    if (entry->type == sessions::tab_restore::Type::WINDOW) {
+      for (const std::unique_ptr<sessions::tab_restore::Tab>& tab :
+           static_cast<const sessions::tab_restore::Window&>(*entry).tabs) {
+        if (at(*tab)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 class KoanRealProfileSessionBrowserTest : public InProcessBrowserTest {
@@ -372,15 +403,16 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
   EXPECT_EQ(work, ProfileOf(reopened));
 }
 
-// A closed tab of a profile deleted since: Recently Closed (from the last
-// session's list) doesn't bring it back, in its profile or the host's.
+// A closed tab of a profile deleted since: the delete takes it out of
+// Recently Closed (#759), on disk too, so the last session's list doesn't
+// bring it back, in its profile or the host's.
 IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
                        PRE_RecentlyClosedDropsADeletedProfilesTab) {
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
   std::string dir;
   Profile* gone = Create(u"Gone", &dir);
   ASSERT_TRUE(gone);
-  NewSpace(browser(), u"Temp", dir);
+  const tab_groups::TabGroupId temp = NewSpace(browser(), u"Temp", dir);
   content::WebContents* tab = OpenTab(browser(), CreditsUrl());
   ASSERT_TRUE(tab);
   ASSERT_EQ(gone, ProfileOf(tab));
@@ -391,9 +423,15 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
                              TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
   ASSERT_TRUE(
       base::test::RunUntil([&] { return !TabAt(browser(), CreditsUrl()); }));
+  sessions::TabRestoreService* service =
+      TabRestoreServiceFactory::GetForProfile(host());
+  ASSERT_TRUE(HasClosedTab(*service, CreditsUrl()));
+  // Arc's rule (#759): its Space is Default's before it can go.
+  GetSpaces(browser())->SetSpaceProfile(temp, std::string());
   base::test::TestFuture<void> deleted;
   ASSERT_TRUE(DeleteSpaceProfile(host(), dir, deleted.GetCallback()));
   ASSERT_TRUE(deleted.Wait());
+  EXPECT_FALSE(HasClosedTab(*service, CreditsUrl()));
   FlushSession(browser());
 }
 
@@ -406,16 +444,10 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
   service->LoadTabsFromLastSession();
   TabRestoreServiceLoadWaiter waiter(service);
   waiter.Wait();
-  ASSERT_FALSE(service->entries().empty());
-  const size_t entries = service->entries().size();
-  const int count = tabs()->count();
-  chrome::RestoreTab(browser());
-  // The entry was taken (the tab was restored, not skipped).
-  EXPECT_EQ(entries - 1, service->entries().size());
-  // Restored blank in the window's profile, then closed.
-  EXPECT_TRUE(base::test::RunUntil([&] {
-    return tabs()->count() == count && !TabAt(browser(), CreditsUrl());
-  }));
+  EXPECT_FALSE(HasClosedTab(*service, CreditsUrl()));
+  if (!service->entries().empty()) {
+    chrome::RestoreTab(browser());
+  }
   base::RunLoop().RunUntilIdle();
   EXPECT_FALSE(TabAt(browser(), CreditsUrl()));
 }

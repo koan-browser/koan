@@ -12,6 +12,7 @@
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/render_process_host.h"
 #include "ipc/ipc_channel_proxy.h"
+#include "koan/browser/koan_host_prefs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/common/koan_glance_trigger.h"
 #include "koan/common/koan_renderer_settings.mojom.h"
@@ -21,13 +22,14 @@ namespace koan {
 
 namespace {
 
-// The prefs of `process`'s profile, if it has any. Incognito's read through
-// to the regular profile's.
+// The prefs Koan's settings for `process`'s profile are in, if it has any:
+// its own, or the host's for one of Koan's real profiles (#759, so Glance's
+// Alt-click works in its tabs). Incognito's read through to the regular
+// profile's.
 const PrefService* PrefsOf(content::RenderProcessHost& process) {
   content::BrowserContext* context = process.GetBrowserContext();
-  return user_prefs::UserPrefs::IsInitialized(context)
-             ? user_prefs::UserPrefs::Get(context)
-             : nullptr;
+  return user_prefs::UserPrefs::IsInitialized(context) ? &KoanPrefsOf(context)
+                                                       : nullptr;
 }
 
 std::string GlanceActivationMethod(const PrefService& prefs) {

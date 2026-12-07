@@ -27,6 +27,20 @@ source_set("flag_entries") {
   ]
 }
 
+# Where Koan's own settings are read for a profile (koan_host_prefs.h): the
+# host's, for a tab of one of Koan's real profiles (#759).
+source_set("host_prefs") {
+  sources = [
+    "koan_host_prefs.cc",
+    "koan_host_prefs.h",
+  ]
+  deps = [
+    "//components/prefs",
+    "//components/user_prefs",
+    "//content/public/browser",
+  ]
+}
+
 # Koan profile prefs, and Koan's defaults for upstream local-state prefs.
 source_set("prefs") {
   sources = [
@@ -80,6 +94,7 @@ source_set("new_tab_page") {
   ]
   deps = [
     ":features",
+    ":host_prefs",
     ":prefs",
     "//components/prefs",
     "//koan/common:url_constants",
@@ -232,11 +247,11 @@ source_set("sad_tab") {
     "koan_sad_tab.h",
   ]
   deps = [
+    ":host_prefs",
     ":prefs",
     ":sad_tab_tip",
     "//components/prefs",
     "//components/strings:components_strings_grit",
-    "//components/user_prefs",
     "//content/public/browser",
     "//ui/base",
   ]
@@ -259,10 +274,10 @@ source_set("tab_hooks") {
   public_deps = [ "//base" ]
   deps = [
     ":features",
+    ":host_prefs",
     ":prefs",
     "//chrome/common:constants",
     "//components/prefs",
-    "//components/user_prefs",
     "//content/public/browser",
     "//koan/browser/ui/views",
   ]
@@ -294,6 +309,7 @@ source_set("renderer_switches") {
   public_deps = [ "//base" ]
   deps = [
     ":features",
+    ":host_prefs",
     ":prefs",
     "//components/prefs",
     "//components/user_prefs",

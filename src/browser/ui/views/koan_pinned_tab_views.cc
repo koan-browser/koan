@@ -34,6 +34,7 @@
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_host_prefs.h"
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/ui/color/koan_color_id.h"
 #include "koan/browser/ui/views/koan_essentials_audio_badge.h"
@@ -107,20 +108,14 @@ KoanTabRow* RowFor(const tabs::TabInterface* tab) {
   return it == Rows().end() ? nullptr : it->second.get();
 }
 
-// Zen's zen.tabs.rename-tabs (prefs::kRenameTabs).
-// The window's setting: a tab of a Space's real profile (#780) is in a
-// window of the host, whose settings Koan's are until #759.
+// Zen's zen.tabs.rename-tabs (prefs::kRenameTabs): Koan's setting, the
+// host's for a tab of one of Koan's real profiles (#759).
 bool RenameTabsEnabled(const tabs::TabInterface* tab) {
   if (!tab || !tab->GetContents()) {
     return false;
   }
-  const BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
-  const Profile* profile = window
-                               ? window->GetProfile()
-                               : Profile::FromBrowserContext(
-                                     tab->GetContents()->GetBrowserContext());
-  return profile->GetOriginalProfile()->GetPrefs()->GetBoolean(
-      prefs::kRenameTabs);
+  return KoanPrefsOf(tab->GetContents()->GetBrowserContext())
+      .GetBoolean(prefs::kRenameTabs);
 }
 
 // "Back to pinned url" under the label while the reset button is hovered.

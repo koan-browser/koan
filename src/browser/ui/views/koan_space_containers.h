@@ -55,7 +55,8 @@ scoped_refptr<content::SiteInstance> SiteInstanceForNewTab(
 
 // The profile a new tab of `space` in `window` is created in: the Space's
 // real profile once it is loaded, else the window's. chrome://settings stays
-// the window's (Koan's settings are the host's until #759). For the tabs Koan
+// the window's (a profile's own settings are opened from Settings >
+// Profiles, #759). For the tabs Koan
 // makes outside Navigate(): Glance, the quick window. (Not the Space's empty
 // tab, the window's: ProfileForNavigation().)
 Profile* ProfileForSpaceTab(BrowserWindowInterface* window,
