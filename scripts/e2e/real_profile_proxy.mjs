@@ -171,12 +171,21 @@ await evalIn(settings, `(() => {
   name.dispatchEvent(new Event('input', {bubbles: true}));
   koanSettingsRoot.getElementById('profile-create').click();
 })()`);
+if (process.env.PRTEST_STEPS) {
+  // A published video: the downloads folders' paths name the home folder.
+  await evalIn(settings, `(() => {
+    const style = document.createElement('style');
+    style.textContent = '.profile-folder { filter: blur(6px); }';
+    koanSettingsRoot.appendChild(style);
+  })()`);
+}
 check('The profile Work is made ("Profile 1")', !!await waitFor(
     () => fs.existsSync(path.join(process.env.KOAN_PROFILE, 'Profile 1')), 10000));
-let shown = await waitFor(async () => {
-  const r = await proxyRow(settings, 'Profile 1').catch(() => null);
-  return r?.kind && r;
-}, 10000);
+// (The row is drawn again once its search engines load: act after that.)
+await waitFor(() => evalIn(settings, `(${row('Profile 1')})
+    .querySelector('select[id^=profile-engine-]')?.options.length > 1`), 10000);
+await sleep(500);
+let shown = await proxyRow(settings, 'Profile 1').catch(() => null);
 check('Work\'s row has a Proxy row, Direct', shown?.kind === 'direct', JSON.stringify(shown));
 await look();
 
@@ -184,21 +193,27 @@ step(`Work's Proxy: Proxy server ${PROXY}, then Save`);
 const KIND = `${row('Profile 1')}.querySelector('select[id^=profile-proxy-kind-]')`;
 const TEXT = `${row('Profile 1')}.querySelector('input[id^=profile-proxy-text-]')`;
 const SAVE = `${row('Profile 1')}.querySelector('button[id^=profile-proxy-save-]')`;
-if (process.env.RD) {
-  // The select's list, then the next option (Proxy server) with the keys.
-  await clickIn(settings, KIND);
-  rd('wait:0.5', 'key:Down', 'wait:0.4', 'key:Return', 'wait:0.6');
+const fields = () => evalIn(settings, `[${KIND}.value, ${TEXT}.value]`);
+for (let attempt = 0; attempt < 3; attempt++) {
+  if (process.env.RD && attempt === 0) {
+    // The select's list, then the next option (Proxy server) with the keys.
+    await clickIn(settings, KIND);
+    rd('wait:0.5', 'key:Down', 'wait:0.4', 'key:Return', 'wait:0.6');
+  }
+  if (await evalIn(settings, `${KIND}.value`) !== 'server') {
+    await evalIn(settings, `(() => {
+      const k = ${KIND};
+      k.value = 'server';
+      k.dispatchEvent(new Event('change'));
+    })()`);
+  }
+  await clickIn(settings, TEXT);
+  await evalIn(settings, `(() => { const t = ${TEXT}; t.focus(); t.select(); })()`);
+  await typeText(settings, PROXY);
+  const [kind, text] = await fields();
+  if (kind === 'server' && text === PROXY) break;
+  console.log(`retrying the proxy fields: ${JSON.stringify([kind, text])}`);
 }
-if (await evalIn(settings, `${KIND}.value`) !== 'server') {
-  await evalIn(settings, `(() => {
-    const k = ${KIND};
-    k.value = 'server';
-    k.dispatchEvent(new Event('change'));
-  })()`);
-}
-await clickIn(settings, TEXT);
-await evalIn(settings, `(() => { const t = ${TEXT}; t.focus(); t.select(); })()`);
-await typeText(settings, PROXY);
 await look();
 await clickIn(settings, SAVE);
 shown = await waitFor(async () => {
