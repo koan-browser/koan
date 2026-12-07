@@ -238,6 +238,8 @@ class KoanRealProfileProxyBrowserTest : public InProcessBrowserTest {
   }
 
   net::EmbeddedTestServer proxy_;
+  // Outlives the browser's teardown, which ends the tunnel that uses it.
+  remote::FakeSshTunnelPlatform ssh_platform_;
   raw_ptr<KoanWorkspaceController> spaces_ = nullptr;
   tab_groups::TabGroupId office_ = tab_groups::TabGroupId::CreateEmpty();
   std::string work_dir_;
@@ -381,7 +383,9 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileProxyBrowserTest,
                        PicksUpTheTunnelsPortAtRuntime) {
   KoanSpaceTunnels* tunnels = KoanSpaceTunnels::For(host());
   ASSERT_TRUE(tunnels);
-  remote::FakeSshTunnelPlatform platform;
+  // (The fixture's: the tunnel may retry until the profile goes, after the
+  // test's body.)
+  remote::FakeSshTunnelPlatform& platform = ssh_platform_;
   platform.set_socks_ready(true);
   tunnels->set_platform_for_testing(&platform);
 
@@ -416,7 +420,6 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileProxyBrowserTest,
   }));
   EXPECT_EQ("", LookUpInWork(Site("/")));
   EXPECT_TRUE(DirectRequests().empty());
-  tunnels->set_platform_for_testing(nullptr);
 }
 
 // Settings' Proxy row (#795): what it saves is the profile's, validated, and

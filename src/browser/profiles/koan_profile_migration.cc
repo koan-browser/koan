@@ -307,10 +307,12 @@ void RecordFailedAttempt() {
               update->FindInt(migration::kFailedAttemptsKey).value_or(0) + 1);
 }
 
-void MarkDone() {
+// Done at `version`: kVersion, or for a journal just finished the version of
+// the build that planned it (Journal::migration_version).
+void MarkDone(int version) {
   {
     ScopedDictPrefUpdate update(LocalState(), prefs::kProfileMigration);
-    update->Set(migration::kVersionKey, migration::kVersion);
+    update->Set(migration::kVersionKey, version);
     update->Remove(migration::kFailedAttemptsKey);
     update->Remove(migration::kHistoryCopiedKey);
   }
@@ -560,7 +562,9 @@ class Finisher {
   Finisher(Profile* host,
            const base::FilePath& user_data_dir,
            const Journal& journal)
-      : host_(host->GetWeakPtr()), user_data_dir_(user_data_dir) {
+      : host_(host->GetWeakPtr()),
+        user_data_dir_(user_data_dir),
+        migration_version_(journal.migration_version) {
     for (const Entry& entry : journal.entries) {
       if (!FindProfile(entry.dir)) {
         // Deleted since its folder moved: nothing left to do for it.
@@ -770,7 +774,7 @@ class Finisher {
   }
 
   void OnWritten() {
-    MarkDone();
+    MarkDone(migration_version_);
     base::ThreadPool::PostTaskAndReply(
         FROM_HERE,
         {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
@@ -783,6 +787,8 @@ class Finisher {
 
   const base::WeakPtr<Profile> host_;
   const base::FilePath user_data_dir_;
+  // Journal::migration_version: what the migration is done at.
+  const int migration_version_;
   std::vector<Entry> entries_;
   std::vector<base::WeakPtr<Profile>> profiles_;
   // Not all done: step 2 runs again at the next start.
@@ -842,7 +848,7 @@ void MigrateContainersBeforeProfilesLoad() {
       return;
     }
     if (journal->entries.empty()) {
-      MarkDone();
+      MarkDone(migration::kVersion);
       return;
     }
     // Before anything moves: a crash from here on resumes from it.

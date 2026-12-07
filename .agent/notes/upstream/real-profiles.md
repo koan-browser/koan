@@ -759,12 +759,13 @@ goes.
 | Loading predictor, search prefetch, `<link rel=prefetch>`, preconnect | **reuse** | unlike a container's tab (which needed "no default-partition preconnects" and "no search prefetch"), a profile's own predictor and prefetch service use its own default partition, so its proxy; the preconnect manager skips DNS when a proxy is set (disconnected too) |
 | Speculation rules prefetch (`PrefetchService`) | **reuse** | upstream doesn't start one while a proxy applies (`kPrefetchIneligibleExistingProxy`); never direct |
 | WebRTC UDP | **not covered** (as a container's) | `webrtc.ip_handling_policy` is per profile here, so a follow-up could set `disable_non_proxied_udp` while the profile has a proxy |
-| Safe Browsing real-time lookups, SCT auditing | **not covered; metadata only** (as a container's) | the system network context |
+| Safe Browsing real-time lookups, SCT auditing | **not covered; metadata only** (as a container's) | Safe Browsing's own network contexts (`safe_browsing::NetworkContextService`, the service's, each with its own `ProxyConfigMonitor`) and the system one, not the profile's partitions |
 
 **SSH tunnels.** A profile's tabs are in the host's windows, so the host's
 `KoanSpaceTunnels` runs them, keyed by the profile's folder (a container's
 key is its `Serialize()`d id, which has a `:`): it counts each tab by its
-container or else its listed profile (`TunnelKeyOf()`), watches the list in
+container or else its listed profile (`TunnelKeyOf()`), in the host's
+windows and each profile's own (popups, app windows), watches the list in
 local state, and sets the runtime state on the profile's `ProfileProxy`.
 ssh's questions show in the host's window. The Space header's dot and
 Connect over SSH… follow a Space's profile; Settings' row has the kind
@@ -781,6 +782,10 @@ once one has; a build before this one reads only 1, so it leaves a journal
 with a proxy alone ("unreadable journal; nothing done") instead of moving a
 container without its proxy. A journal entry whose proxy doesn't read, or a
 proxy in a version 1 journal, makes the journal unreadable: never guessed.
+The journal also names the migration version that planned it
+(`"migration"`, none in #757's): a version 1 journal finished by this build
+marks the migration done at 1 only, so the next start plans the
+containers with a proxy.
 A build before this one started on a profile with a proxy doesn't know the
 setting (the profile's tabs go direct there): downgrades aren't supported.
 

@@ -133,6 +133,23 @@ TEST(KoanProfileMigrationTest, JournalKeepsProxiesInItsOwnVersion) {
   EXPECT_FALSE(JournalFromJson(*base::WriteJson(old)));
 }
 
+// A journal #757's build left has no "migration": it is version 1's, so
+// finishing it marks the migration done at 1 and the next start plans the
+// containers with a proxy (#795). A later build's isn't acted on.
+TEST(KoanProfileMigrationTest, JournalKnowsTheVersionThatPlannedIt) {
+  EXPECT_EQ(kVersion, TwoEntries().migration_version);
+  base::DictValue old = DictOf(JournalToJson(TwoEntries()));
+  ASSERT_TRUE(old.Remove("migration"));
+  const std::optional<Journal> read = JournalFromJson(*base::WriteJson(old));
+  ASSERT_TRUE(read);
+  EXPECT_EQ(1, read->migration_version);
+  EXPECT_EQ(TwoEntries().entries, read->entries);
+
+  base::DictValue later = DictOf(JournalToJson(TwoEntries()));
+  later.Set("migration", kVersion + 1);
+  EXPECT_FALSE(JournalFromJson(*base::WriteJson(later)));
+}
+
 // The journal names the folders a rollback moves and deletes: anything but a
 // plain new profile folder and a well-formed container partition is refused.
 TEST(KoanProfileMigrationTest, JournalRefusesFoldersItMustNotTouch) {

@@ -146,6 +146,11 @@ struct Journal {
 
   Stage stage = Stage::kMoving;
   std::vector<Entry> entries;
+  // The migration version that planned it (kVersion). A journal #757's
+  // build left (version 1, without the key) is finished as it is, and the
+  // migration is then marked done at 1 only: the next start plans version
+  // 2's moves (the containers with a proxy).
+  int migration_version = kVersion;
 
   friend bool operator==(const Journal&, const Journal&) = default;
 };

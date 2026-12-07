@@ -81,6 +81,25 @@ bool HostsRealProfiles(Profile* profile) {
   return real_profiles::IsEnabled() && real_profiles::DirOf(profile).empty();
 }
 
+// Runs `visit` for each window whose tabs `profile`'s tunnels count: its
+// own, and with real profiles each loaded Koan profile's (its popups and app
+// windows, #751; its other tabs are in the host's windows).
+template <typename Visit>
+void ForEachTunnelWindow(Profile* profile, Visit visit) {
+  std::vector<Profile*> profiles = {profile};
+  if (HostsRealProfiles(profile)) {
+    for (const real_profiles::KoanProfile& listed :
+         real_profiles::GetProfiles()) {
+      if (Profile* loaded = real_profiles::GetLoadedProfile(listed.dir)) {
+        profiles.push_back(loaded);
+      }
+    }
+  }
+  for (Profile* each : profiles) {
+    ProfileBrowserCollection::GetForProfile(each)->ForEach(visit);
+  }
+}
+
 // The tunnel `contents` uses, by KoanSpaceTunnels' key: its user
 // container's (Serialize()d), else its real profile's folder; empty for
 // none.
@@ -735,24 +754,23 @@ void KoanSpaceTunnels::Recount() {
   }
   // Each profile's tabs, in every window (not a Space's hidden empty tab).
   std::map<std::string, int> counts;
-  ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
-      [&](BrowserWindowInterface* browser) {
-        TabStripModel* tab_strip = browser->GetTabStripModel();
-        if (!tab_strip) {
-          return true;
-        }
-        // One pass (by index it was quadratic in the tabs, #674).
-        for (const tabs::TabInterface* tab : *tab_strip) {
-          if (IsEmptyTab(tab)) {
-            continue;
-          }
-          const std::string key = TunnelKeyOf(tab->GetContents());
-          if (!key.empty()) {
-            ++counts[key];
-          }
-        }
-        return true;
-      });
+  ForEachTunnelWindow(profile_, [&](BrowserWindowInterface* browser) {
+    TabStripModel* tab_strip = browser->GetTabStripModel();
+    if (!tab_strip) {
+      return true;
+    }
+    // One pass (by index it was quadratic in the tabs, #674).
+    for (const tabs::TabInterface* tab : *tab_strip) {
+      if (IsEmptyTab(tab)) {
+        continue;
+      }
+      const std::string key = TunnelKeyOf(tab->GetContents());
+      if (!key.empty()) {
+        ++counts[key];
+      }
+    }
+    return true;
+  });
   // The SSH hosts, by key: the user containers', and the host's real
   // profiles' (#795).
   std::map<std::string, std::string> hosts;
@@ -843,26 +861,25 @@ void KoanSpaceTunnels::ReloadFailedTabs(const std::string& key) {
     return;
   }
   // Tabs opened before the tunnel was up show an error page: load them now.
-  ProfileBrowserCollection::GetForProfile(profile_)->ForEach(
-      [&](BrowserWindowInterface* browser) {
-        TabStripModel* tab_strip = browser->GetTabStripModel();
-        if (!tab_strip) {
-          return true;
-        }
-        for (const tabs::TabInterface* tab : *tab_strip) {
-          content::WebContents* contents = tab->GetContents();
-          if (TunnelKeyOf(contents) != key) {
-            continue;
-          }
-          content::NavigationEntry* last =
-              contents->GetController().GetLastCommittedEntry();
-          if (last && last->GetPageType() == content::PAGE_TYPE_ERROR) {
-            contents->GetController().Reload(content::ReloadType::NORMAL,
-                                             /*check_for_repost=*/true);
-          }
-        }
-        return true;
-      });
+  ForEachTunnelWindow(profile_, [&](BrowserWindowInterface* browser) {
+    TabStripModel* tab_strip = browser->GetTabStripModel();
+    if (!tab_strip) {
+      return true;
+    }
+    for (const tabs::TabInterface* tab : *tab_strip) {
+      content::WebContents* contents = tab->GetContents();
+      if (TunnelKeyOf(contents) != key) {
+        continue;
+      }
+      content::NavigationEntry* last =
+          contents->GetController().GetLastCommittedEntry();
+      if (last && last->GetPageType() == content::PAGE_TYPE_ERROR) {
+        contents->GetController().Reload(content::ReloadType::NORMAL,
+                                         /*check_for_repost=*/true);
+      }
+    }
+    return true;
+  });
 }
 
 void KoanSpaceTunnels::NotifyObservers() {

@@ -42,6 +42,7 @@ constexpr char kDirKey[] = "dir";
 constexpr char kExtensionsKey[] = "extensions";
 constexpr char kUBlockOnKey[] = "ublock_on";
 constexpr char kProxyKey[] = "proxy";
+constexpr char kMigrationVersionKey[] = "migration";
 
 // prefs::kWindowSyncState's lists and their records' keys
 // (koan_window_sync_model.cc).
@@ -212,6 +213,7 @@ std::string JournalToJson(const Journal& journal) {
              base::DictValue()
                  .Set(kJournalVersionKey,
                       proxies ? kJournalVersionWithProxies : kJournalVersion)
+                 .Set(kMigrationVersionKey, journal.migration_version)
                  .Set(kStageKey, journal.stage == Stage::kMoved ? kStageMoved
                                                                 : kStageMoving)
                  .Set(kEntriesKey, std::move(entries)))
@@ -231,8 +233,14 @@ std::optional<Journal> JournalFromJson(std::string_view json) {
   if (!stage || (*stage != kStageMoving && *stage != kStageMoved) || !entries) {
     return std::nullopt;
   }
+  // (None in #757's: version 1. One of a later build's isn't acted on.)
+  const int migration_version = dict->FindInt(kMigrationVersionKey).value_or(1);
+  if (migration_version < 1 || migration_version > kVersion) {
+    return std::nullopt;
+  }
   Journal journal;
   journal.stage = *stage == kStageMoved ? Stage::kMoved : Stage::kMoving;
+  journal.migration_version = migration_version;
   std::set<std::string> dirs;
   std::set<std::string> containers_seen;
   for (const base::Value& value : *entries) {
