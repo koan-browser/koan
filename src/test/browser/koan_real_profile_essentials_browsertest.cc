@@ -666,7 +666,7 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsBrowserTest,
 // then deletes Work (Arc's rule: its Space moves to Default first). The next
 // start opens Default's only, also when the list still has Work's (as a
 // crash before the list is written again would leave it), and Work stays
-// gone.
+// gone. With window sync off, as Chromium's list opens only then (#811).
 class KoanRealProfileEssentialsDeleteBrowserTest
     : public KoanRealProfileEssentialsBrowserTest {
  protected:
@@ -711,6 +711,7 @@ class KoanRealProfileEssentialsDeleteBrowserTest
 
 IN_PROC_BROWSER_TEST_F(KoanRealProfileEssentialsDeleteBrowserTest,
                        PRE_PinnedListLeavesOutADeletedProfile) {
+  host()->GetPrefs()->SetBoolean(prefs::kWindowSyncEnabled, false);
   SessionStartupPref::SetStartupPref(
       host(), SessionStartupPref(SessionStartupPref::DEFAULT));
   ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
