@@ -700,7 +700,7 @@ delete steps of `KoanRealProfilesBrowserTest.DeleteClosesItsTabsAndStaysGone`,
 `KoanRealProfileSessionBrowserTest.RecentlyClosedDropsADeletedProfilesTab`,
 `KoanActiveProfileBrowserTest.DeletingTheShownProfileGoesBackToTheHost`.
 
-Left out: the per-profile proxy (#795).
+The per-profile proxy is #795's, "A proxy per profile" below.
 
 **#816.** Settings > Import from a settings page of a Koan profile P (its
 Addresses and cards, or chrome://settings typed in its tab) imports into P:
