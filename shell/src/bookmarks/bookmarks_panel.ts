@@ -15,6 +15,8 @@ import {CrLitElement, nothing} from '//resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {PermanentFolderType} from '../bookmarks_api.mojom-webui.js';
+import {placePopover, pointAnchor} from '../popover_place.js';
+import type {PopoverAnchor} from '../popover_place.js';
 
 import {getCss} from './bookmarks_panel.css.js';
 import {getHtml} from './bookmarks_panel.html.js';
@@ -569,7 +571,7 @@ export class BookmarksPanelElement extends CrLitElement {
     const row = this.rowFromEvent_(e);
     if (row) {
       this.focusedId_ = row.item.id;
-      this.openMenu_(row, {x: e.clientX, y: e.clientY});
+      this.openMenu_(row, pointAnchor(e.clientX, e.clientY));
     }
   }
 
@@ -579,7 +581,7 @@ export class BookmarksPanelElement extends CrLitElement {
     if (row) {
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
       this.focusedId_ = row.item.id;
-      this.openMenu_(row, {x: rect.left, y: rect.bottom + 4});
+      this.openMenu_(row, rect, 4);
     }
   }
 
@@ -588,23 +590,21 @@ export class BookmarksPanelElement extends CrLitElement {
     e.stopPropagation();
   }
 
-  private async openMenu_(row: BookmarkRow, at: {x: number, y: number}|null) {
+  private async openMenu_(
+      row: BookmarkRow, anchor: PopoverAnchor|null, gap = 0) {
     this.menuRow_ = row;
     await this.updateComplete;
     const menu = this.shadowRoot.querySelector<HTMLElement>('#menu')!;
-    if (!at) {
+    if (!anchor) {
+      // From the keyboard: under the row's start, a little in.
       const el = this.shadowRoot.querySelector<HTMLElement>(
           `.row[data-id="${CSS.escape(row.item.id)}"]`);
       const rect = el?.getBoundingClientRect();
-      at = {x: (rect?.left ?? 0) + 24, y: (rect?.bottom ?? 0) + 2};
+      anchor = pointAnchor((rect?.left ?? 0) + 24, rect?.bottom ?? 0);
+      gap = 2;
     }
     menu.showPopover();
-    // Keep it inside the window: measure once, then place.
-    const {width, height} = menu.getBoundingClientRect();
-    const x = Math.max(4, Math.min(at.x, window.innerWidth - width - 4));
-    const y = at.y + height > window.innerHeight - 4 ? at.y - height : at.y;
-    menu.style.left = `${x}px`;
-    menu.style.top = `${Math.max(4, y)}px`;
+    placePopover(menu, anchor, {gap});
     menu.querySelector<HTMLElement>('button')?.focus();
   }
 

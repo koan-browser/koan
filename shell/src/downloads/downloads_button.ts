@@ -17,6 +17,8 @@ import '//resources/cr_elements/cr_icon/cr_icon.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
+import {placePopover} from '../popover_place.js';
+
 import {getCss} from './downloads_button.css.js';
 import {getHtml} from './downloads_button.html.js';
 
@@ -179,11 +181,13 @@ export class DownloadsButtonElement extends CrLitElement {
     const rect = button.getBoundingClientRect();
     const sidebar = this.closest('#sidebarFooter')?.getBoundingClientRect();
     const card = this.card_;
-    card.style.left = `${(sidebar?.left ?? rect.left) + 6}px`;
-    card.style.bottom = `${window.innerHeight - rect.top + 6}px`;
     if (!card.matches(':popover-open')) {
       card.showPopover();
     }
+    const left = (sidebar?.left ?? rect.left) + 6;
+    placePopover(
+        card, {left, top: rect.top, right: left, bottom: rect.bottom},
+        {prefer: 'above', gap: 6});
     this.rows_()[0]?.focus();
   }
 

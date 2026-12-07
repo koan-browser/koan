@@ -35,6 +35,7 @@ build_webui("build") {
     "extensions_bar.ts",
     "icons.html.ts",
     "omnibox_commands.ts",
+    "popover_place.ts",
     "searchbox_dropdown.html.ts",
     "searchbox_dropdown.ts",
     "searchbox_match.html.ts",

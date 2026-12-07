@@ -15,6 +15,7 @@ import '//resources/cr_elements/cr_icon/cr_icon.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {PermanentFolderType} from '../bookmarks_api.mojom-webui.js';
+import {placePopover, pointAnchor} from '../popover_place.js';
 
 import {getCss} from './bookmark_editor.css.js';
 import {getHtml} from './bookmark_editor.html.js';
@@ -82,15 +83,15 @@ export class BookmarkEditorElement extends CrLitElement {
     this.resolve_();
     await this.updateComplete;
     const card = this.card_;
-    if (at) {
-      card.style.left = `${at.x}px`;
-      card.style.top = `${at.y}px`;
-    } else {
-      card.style.left = '';
-      card.style.top = '';
+    if (!at) {
+      card.removeAttribute('style');
+      delete card.dataset['side'];
     }
     if (!card.matches(':popover-open')) {
       card.showPopover();
+    }
+    if (at) {
+      placePopover(card, pointAnchor(at.x, at.y));
     }
     const name = this.shadowRoot.querySelector<HTMLInputElement>('#name')!;
     name.focus();

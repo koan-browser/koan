@@ -149,6 +149,7 @@
   position: fixed;
   inset: auto;
   width: 320px;
+  max-width: calc(100vw - 12px);
   max-height: min(440px, 70vh);
   margin: 0;
   padding: 8px;
@@ -168,10 +169,22 @@
   animation: koan-card-in var(--koan-dur-base) var(--koan-ease-spring);
 }
 
+/* Flipped below its button (no room above): it drops instead. */
+#card[data-side='below']:popover-open {
+  animation-name: koan-card-in-below;
+}
+
 @keyframes koan-card-in {
   from {
     opacity: 0;
     transform: scale(0.94) translateY(4px);
+  }
+}
+
+@keyframes koan-card-in-below {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-4px);
   }
 }
 

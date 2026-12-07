@@ -440,7 +440,10 @@ kbd {
   inset: auto;
   margin: 0;
   min-width: 190px;
+  max-width: calc(100vw - 12px);
   padding: 4px;
+  box-sizing: border-box;
+  overflow-y: auto;
   border: none;
   border-radius: var(--koan-radius-card);
   background-color: var(--color-toolbar);
@@ -464,6 +467,7 @@ kbd {
 }
 
 #menu button {
+  flex-shrink: 0;
   height: 30px;
   padding-inline: 10px;
   border: none;
