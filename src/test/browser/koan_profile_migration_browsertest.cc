@@ -107,6 +107,7 @@
 #include "koan/browser/ui/views/koan_essentials_profiles.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
+#include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
 #include "mojo/public/cpp/bindings/receiver.h"
@@ -1064,10 +1065,6 @@ class KoanProfileMigrationProxyBrowserTest
         SpaceNamed(u"Tunnel");
     ASSERT_TRUE(space);
     EXPECT_EQ(listed.dir, space->profile);
-    // Its tab is the profile's.
-    ASSERT_TRUE(
-        base::test::RunUntil([&] { return SiteTab("tunnel") != nullptr; }));
-    EXPECT_EQ(tunnel, ProfileOf(SiteTab("tunnel")));
     EXPECT_TRUE(host()->GetPrefs()->GetList(prefs::kUserContainers).empty());
     if (done) {
       EXPECT_EQ(real_profiles::migration::kVersion,
@@ -1088,20 +1085,14 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
   ASSERT_TRUE(containers::ContainerProxies::For(host())->SetProxySetting(
       *containers::SpaceContainerFromString(tunnel),
       containers::ProxySetting{.server = kTunnelProxy}));
+  // Its Space holds only its empty tab: it must still be there at the third
+  // start (#819).
   NewSpace(u"Tunnel", tunnel);
-  // A tab of it (as #757's tests have one in each container's Space): it
-  // fails, nothing listens at the proxy, but it is kept.
-  ui_test_utils::NavigateToURLWithDisposition(
-      browser(), SiteUrl("tunnel"), WindowOpenDisposition::kNewForegroundTab,
-      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
-  ASSERT_TRUE(SiteTab("tunnel"));
-  ASSERT_EQ(containers::SpaceContainerFromString(tunnel),
-            containers::ContainerOf(SiteTab("tunnel")));
   // As #757 left it: done, the container with a proxy kept.
   g_browser_process->local_state()->SetDict(
       prefs::kProfileMigration,
       base::DictValue().Set(real_profiles::migration::kVersionKey, 1));
-  FlushSession(browser());
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
 }
 
 IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
@@ -1110,7 +1101,7 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
   ASSERT_EQ(1u, real_profiles::MigratedContainerProfiles().size());
   tunnel_container_ = real_profiles::MigratedContainerProfiles().begin()->first;
   ASSERT_NO_FATAL_FAILURE(ExpectTunnelProfile(/*done=*/false));
-  FlushSession(browser());
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
 }
 
 // A start after it changes nothing.
@@ -1120,6 +1111,73 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
   ASSERT_EQ(1u, real_profiles::MigratedContainerProfiles().size());
   tunnel_container_ = real_profiles::MigratedContainerProfiles().begin()->first;
   ASSERT_NO_FATAL_FAILURE(ExpectTunnelProfile(/*done=*/true));
+}
+
+// --- A migrated Space with only its empty tab (#819) ---
+
+// A container's Space that holds only its hidden empty tab, with the flag
+// off; then three starts with the flag on: the first migrates it, and the
+// Space is there after each, with the profile, its one tab the empty tab,
+// which is the host's (real-profiles.md, "The Space's empty tab stays the
+// host's").
+class KoanProfileMigrationEmptySpaceBrowserTest
+    : public KoanProfileMigrationBrowserTest {
+ public:
+  KoanProfileMigrationEmptySpaceBrowserTest()
+      : KoanProfileMigrationBrowserTest("PRE_PRE_PRE_") {}
+
+ protected:
+  // The Space, with the profile Plain became and only its empty tab, the
+  // host's.
+  void ExpectEmptySpace() {
+    ASSERT_NO_FATAL_FAILURE(WaitForMigration());
+    ASSERT_EQ(1u, real_profiles::GetProfiles().size());
+    const std::string dir = real_profiles::GetProfiles()[0].dir;
+    const auto only_empty_tab = [&] {
+      const std::optional<KoanWorkspaceController::SpaceInfo> space =
+          SpaceNamed(u"Plain");
+      if (!space) {
+        return false;
+      }
+      const std::vector<int> indices = TabsOfSpace(tabs(), space->id);
+      if (indices.size() != 1u) {
+        return false;
+      }
+      content::WebContents* contents = tabs()->GetWebContentsAt(indices[0]);
+      return IsEmptyTab(tabs()->GetTabAtIndex(indices[0])) &&
+             ProfileOf(contents) == host() &&
+             !containers::ContainerOf(contents);
+    };
+    ASSERT_TRUE(base::test::RunUntil(only_empty_tab))
+        << base::JoinString(SpaceNames(browser()), u", ");
+    EXPECT_EQ(dir, SpaceNamed(u"Plain")->profile);
+  }
+};
+
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationEmptySpaceBrowserTest,
+                       PRE_PRE_PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  const std::string plain = AddContainer(u"Plain");
+  ASSERT_FALSE(plain.empty());
+  NewSpace(u"Plain", plain);
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationEmptySpaceBrowserTest,
+                       PRE_PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(ExpectEmptySpace());
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationEmptySpaceBrowserTest,
+                       PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(ExpectEmptySpace());
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanProfileMigrationEmptySpaceBrowserTest,
+                       EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(ExpectEmptySpace());
 }
 
 }  // namespace

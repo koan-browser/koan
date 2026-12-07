@@ -525,6 +525,23 @@ data is rewritten as it is restored (`koan.tab_profile`, and its Space's
 they come back in their profile and so in its grid (#780 keys grids by a
 tab's profile, PR #791; nothing else stored).
 
+A migrated Space's hidden empty tab comes back in the new profile, and the
+first update after the restore swaps it for a new empty tab of the host
+(`MatchEmptyTabsToSpaceContainers()`, "The Space's empty tab stays the
+host's"). Until that new tab's New Tab page commits, the session has no
+navigation for it, and upstream's restore skips a tab with none
+(`session_service_commands.cc`), so a quit in those few milliseconds would
+lose a Space that has only that tab. That is what #818's browser test hit
+(#819): it quit right after its checks, and its empty "Tunnel" Space was
+gone at the third start. A user can't quit that fast. The tests now end
+each start with `QuitLikeAUser()` (CONTRIBUTING.md), and an empty Space
+survives three starts migrated
+(`KoanProfileMigrationEmptySpaceBrowserTest.EmptySpaceSurvivesThreeStarts`),
+made with the flag on
+(`KoanRealProfileSessionBrowserTest.EmptySpaceSurvivesThreeStarts`) and with
+the flag off
+(`KoanRealProfileSessionOffEmptySpaceBrowserTest.EmptySpaceSurvivesThreeStarts`).
+
 | Upstream piece | Verdict | Why |
 |---|---|---|
 | A partition's folder layout = a profile folder's | **reuse** | `StoragePartitionImplMap` puts a partition at `<profile>/Storage/ext/<domain>/def` and a profile's default partition at the profile folder, and every partition file is relative to that path: `Network/` (`Cookies`, `Network Persistent State`, `Trust Tokens`, `Reporting and NEL`, `TransportSecurity`, `Device Bound Sessions`; `ProfileNetworkContextService::ConfigureNetworkContextParamsInternal`), `Local Storage`, `Session Storage`, `IndexedDB`, `Service Worker`, `File System`, `WebStorage`, `blob_storage`, `Shared Dictionary`, `Platform Notifications`, `CdmStorage.db`. The HTTP cache and the code cache are under `GetUserCacheDirectory()` of each path (`GetGeneratedCodeCacheSettings`, `StoragePartitionImpl::Initialize`). Session cookies aren't persisted in a partition (`persist_session_cookies` false) |

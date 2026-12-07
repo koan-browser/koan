@@ -412,6 +412,15 @@ same profile and with "continue where I left off" set), as
 `koan_session_restore_browsertest.cc` does. Use `chrome://` pages, which load
 without a server.
 
+End each `PRE_` run with `QuitLikeAUser()` (`koan_browser_test_utils.h`),
+not a bare `FlushSession()`. A test quits within milliseconds, sooner than a
+user could. A tab that hasn't committed its first navigation yet (a Space's
+empty tab that Koan has just made or swapped in) has no navigation in the
+session, the restore skips it, and a Space whose only tab it was is gone at
+the next start (#819). And the browser test's own launch tab (`about:blank`)
+joins the Space the session shows: `QuitLikeAUser()` shows the first Space,
+so a Space under test keeps only its own tabs.
+
 Both targets also build for macOS (`is_mac`), and the macOS CI can compile
 them. Keep platform code in them behind `BUILDFLAG(IS_MAC)` too.
 

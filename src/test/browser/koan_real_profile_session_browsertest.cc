@@ -36,6 +36,8 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
+#include "components/prefs/pref_service.h"
+#include "components/prefs/scoped_user_pref_update.h"
 #include "components/sessions/core/serialized_navigation_entry.h"
 #include "components/sessions/core/serialized_user_agent_override.h"
 #include "components/sessions/core/tab_restore_service.h"
@@ -46,11 +48,15 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
+#include "koan/browser/containers/koan_container_partition.h"
+#include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/koan_features.h"
+#include "koan/browser/koan_prefs.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_pinned_tabs.h"
 #include "koan/browser/ui/views/koan_session_data.h"
 #include "koan/browser/ui/views/koan_space_profiles.h"
+#include "koan/browser/ui/views/koan_spaces.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "koan/test/browser/koan_browser_test_utils.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
@@ -563,6 +569,81 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
   }
 }
 
+// --- A Space with only its empty tab survives restarts (#819) ---
+
+namespace {
+
+// The one container the user has, Serialize()d.
+std::string SoleContainer(BrowserWindowInterface* browser) {
+  const std::vector<containers::UserContainer> listed =
+      containers::ParseUserContainers(
+          browser->GetProfile()->GetPrefs()->GetList(prefs::kUserContainers));
+  return listed.size() == 1 ? containers::Serialize(listed[0].id)
+                            : std::string();
+}
+
+// The Space named `name` in `browser`, once it is there, holding only its
+// empty tab, which is the window's profile's.
+void ExpectOnlyEmptyTab(BrowserWindowInterface* browser,
+                        const std::u16string& name,
+                        const std::string& space_profile,
+                        const std::string& space_container) {
+  const auto find = [&]() -> std::optional<KoanWorkspaceController::SpaceInfo> {
+    for (const auto& space : GetSpaces(browser)->GetSpaces()) {
+      if (space.name == name) {
+        return space;
+      }
+    }
+    return std::nullopt;
+  };
+  ASSERT_TRUE(base::test::RunUntil([&] { return find().has_value(); }));
+  const std::optional<KoanWorkspaceController::SpaceInfo> space = find();
+  EXPECT_EQ(space_profile, space->profile);
+  EXPECT_EQ(space_container, space->container);
+  TabStripModel* model = browser->GetTabStripModel();
+  const std::vector<int> indices = TabsOfSpace(model, space->id);
+  ASSERT_EQ(1u, indices.size());
+  EXPECT_TRUE(IsEmptyTab(model->GetTabAtIndex(indices[0])));
+  EXPECT_EQ(browser->GetProfile(),
+            ProfileOf(model->GetWebContentsAt(indices[0])));
+}
+
+}  // namespace
+
+// A Space of a real profile made in Settings' way, holding only its empty
+// tab: back after each of three starts.
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
+                       PRE_PRE_PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  std::string dir;
+  ASSERT_TRUE(Create(u"Work", &dir));
+  ASSERT_EQ(kWorkDir, dir);
+  NewSpace(browser(), u"Office", dir);
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectOnlyEmptyTab(browser(), u"Office", kWorkDir, std::string()));
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
+                       PRE_PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectOnlyEmptyTab(browser(), u"Office", kWorkDir, std::string()));
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
+                       PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectOnlyEmptyTab(browser(), u"Office", kWorkDir, std::string()));
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionBrowserTest,
+                       EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectOnlyEmptyTab(browser(), u"Office", kWorkDir, std::string()));
+}
+
 // Off, nothing changes: a tab's session is its own profile's, no profile is
 // recorded, and a restored tab is the window's whatever its data says.
 class KoanRealProfileSessionOffBrowserTest : public InProcessBrowserTest {
@@ -586,6 +667,57 @@ IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionOffBrowserTest, NothingChanges) {
   EXPECT_FALSE(GetTabSessionData(contents).contains(kTabProfileSessionKey));
   EXPECT_EQ(profile,
             ProfileOfRestoredTab(profile, {{kTabProfileSessionKey, kWorkDir}}));
+}
+
+// Off: a container's Space with only its empty tab is back after each of
+// three starts too.
+class KoanRealProfileSessionOffEmptySpaceBrowserTest
+    : public KoanRealProfileSessionOffBrowserTest {
+ public:
+  void SetUpOnMainThread() override {
+    KoanRealProfileSessionOffBrowserTest::SetUpOnMainThread();
+    SessionStartupPref::SetStartupPref(
+        browser()->GetProfile(), SessionStartupPref(SessionStartupPref::LAST));
+  }
+};
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionOffEmptySpaceBrowserTest,
+                       PRE_PRE_PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  std::optional<containers::UserContainer> container;
+  {
+    ScopedListPrefUpdate update(browser()->GetProfile()->GetPrefs(),
+                                prefs::kUserContainers);
+    container = containers::AddUserContainer(update.Get(), u"Work");
+  }
+  ASSERT_TRUE(container);
+  KoanWorkspaceController* spaces = GetSpaces(browser());
+  spaces->CreateSpace(u"Office", u"", {}, containers::Serialize(container->id));
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectOnlyEmptyTab(browser(), u"Office", std::string(),
+                         containers::Serialize(container->id)));
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionOffEmptySpaceBrowserTest,
+                       PRE_PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(ExpectOnlyEmptyTab(
+      browser(), u"Office", std::string(), SoleContainer(browser())));
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionOffEmptySpaceBrowserTest,
+                       PRE_EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(ExpectOnlyEmptyTab(
+      browser(), u"Office", std::string(), SoleContainer(browser())));
+  ASSERT_NO_FATAL_FAILURE(QuitLikeAUser(browser()));
+}
+
+IN_PROC_BROWSER_TEST_F(KoanRealProfileSessionOffEmptySpaceBrowserTest,
+                       EmptySpaceSurvivesThreeStarts) {
+  ASSERT_NO_FATAL_FAILURE(ExpectOnlyEmptyTab(
+      browser(), u"Office", std::string(), SoleContainer(browser())));
 }
 
 }  // namespace koan
