@@ -9,6 +9,7 @@
 
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/containers/span.h"
@@ -117,8 +118,12 @@ ImportTargets PlanImportTargets(Profile* profile,
 // whole folder) and is made once it is filled. A name a profile can't take
 // is Koan's Default's, as the containers' import does. Several source
 // profiles of one name share the first's target, new for the first only.
+// `default_dir` is the folder of the Koan profile that takes Koan's
+// Default's place, or empty for Default itself: an import started from the
+// settings page of one of Koan's profiles goes into that profile (#816).
 ImportTargets PlanRealProfileTargets(
-    base::span<const std::u16string> koan_profiles);
+    base::span<const std::u16string> koan_profiles,
+    std::string_view default_dir);
 
 // With real profiles: the profile `target` writes into: its loaded Koan
 // profile, `host` for Koan's Default; null if its profile went away.

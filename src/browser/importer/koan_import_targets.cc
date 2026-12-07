@@ -91,7 +91,8 @@ ImportTargets PlanImportTargets(
 }
 
 ImportTargets PlanRealProfileTargets(
-    base::span<const std::u16string> koan_profiles) {
+    base::span<const std::u16string> koan_profiles,
+    std::string_view default_dir) {
   ImportTargets plan;
   // By the name as a profile takes it (trimmed), so " Work" and "Work" are
   // one profile.
@@ -117,6 +118,9 @@ ImportTargets PlanRealProfileTargets(
         target.profile_dir = *dir;
         target.is_new = true;
       }
+    }
+    if (target.profile_dir.empty()) {
+      target.profile_dir = std::string(default_dir);
     }
     if (target.profile_dir.empty()) {
       target.storage_dir = real_profiles::PathOf(chrome::kInitialProfile);

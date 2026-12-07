@@ -448,6 +448,9 @@ struct ImportRun {
   // With real profiles: each source profile's Koan profile folder by its
   // name (the Spaces' import, koan_space_import.h).
   RealProfileDirs real_profile_dirs;
+  // With real profiles: the folder of the Koan profile whose settings page
+  // started the import, which takes Koan's Default's place (#816), or empty.
+  std::string default_dir;
 };
 
 // With real profiles (#758): runs `write` with a bridge to source profile
@@ -1363,7 +1366,7 @@ void OnImportRead(std::unique_ptr<ImportRun> run, ImportData data) {
     for (const SourceProfileData& source : run->data.profiles) {
       koan_profiles.push_back(source.koan_profile);
     }
-    run->targets = PlanRealProfileTargets(koan_profiles);
+    run->targets = PlanRealProfileTargets(koan_profiles, run->default_dir);
     FillNewRealProfiles(std::move(run), /*tries=*/0);
     return;
   }
@@ -1427,6 +1430,22 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
                           Profile* profile,
                           ProfileWriter* writer,
                           base::WeakPtr<ExternalProcessImporterHost> host) {
+  // Started from the settings page of one of Koan's real profiles (#816):
+  // that profile takes Koan's Default's place among the targets (#758's
+  // per-profile path), and Koan's own state (Spaces, open tabs, the saved
+  // source) is the host's, as for every other import. (Upstream's own
+  // importers write through `writer`, the page's profile's.)
+  Profile* const page_profile = profile;
+  std::string default_dir;
+  if (real_profiles::IsEnabled()) {
+    default_dir = real_profiles::DirOf(profile);
+    Profile* const host_profile = real_profiles::GetHostProfile();
+    if (!default_dir.empty() && host_profile) {
+      profile = host_profile;
+    } else {
+      default_dir.clear();
+    }
+  }
   // Every import from a browser, from the welcome or Settings, remembers it
   // (#648, #655).
   if (!BundleIdOf(source).empty()) {
@@ -1435,11 +1454,12 @@ bool MaybeStartKoanImport(const user_data_importer::SourceProfile& source,
   }
   if (IsChromiumProfileSource(source)) {
     if (items & kSettingsImportItem) {
-      PrepareSettingsImport(profile);
+      PrepareSettingsImport(page_profile);
     }
     const bool real = real_profiles::IsEnabled();
     auto run = std::make_unique<ImportRun>();
     run->real = real;
+    run->default_dir = std::move(default_dir);
     run->bridge = base::MakeRefCounted<InProcessImporterBridge>(writer, host);
     run->host = std::move(host);
     run->writer = base::WrapRefCounted(writer);

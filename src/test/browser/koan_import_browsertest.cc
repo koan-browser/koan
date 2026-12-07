@@ -656,10 +656,15 @@ class KoanImportBrowserTest : public InProcessBrowserTest {
 
   // Imports `items` from `source` as the import dialog does
   // (ImportDataHandler::StartImport), and waits for the end.
+  // As Settings > Import starts it (ImportDataHandler::StartImport()), from
+  // a settings page of `profile`: the window's unless given.
   std::vector<user_data_importer::ImportItem> Import(
       const SourceProfile& source,
-      uint16_t items) {
-    Profile* profile = browser()->GetProfile();
+      uint16_t items,
+      Profile* profile = nullptr) {
+    if (!profile) {
+      profile = browser()->GetProfile();
+    }
     bookmarks::test::WaitForBookmarkModelToLoad(
         BookmarkModelFactory::GetForBrowserContext(profile));
     base::RunLoop run_loop;
@@ -2759,6 +2764,63 @@ IN_PROC_BROWSER_TEST_F(KoanHeliumRealProfilesImportBrowserTest,
   EXPECT_TRUE(real_profiles::GetProfiles().empty());
   EXPECT_TRUE(BookmarksOf(profile())->IsBookmarked(GURL(kWorkBookmark)));
   EXPECT_TRUE(InHistoryOf(profile(), kWorkHistory));
+}
+
+// Started from the settings page of a Koan profile (#816): one profile
+// picked goes into that profile, not Default, and none is made.
+IN_PROC_BROWSER_TEST_F(KoanHeliumRealProfilesImportBrowserTest,
+                       FromAProfilesSettingsIntoIt) {
+  Profile* mine = MakeRealProfile(u"Mine");
+  ASSERT_TRUE(mine);
+  SourceProfile work;
+  for (const SourceProfile& source : Detect()) {
+    if (source.importer_name == u"Helium" && source.profile == u"Work") {
+      work = source;
+    }
+  }
+  ASSERT_FALSE(work.source_path.empty());
+  Import(work, user_data_importer::FAVORITES | user_data_importer::HISTORY,
+         mine);
+  ASSERT_EQ(1u, real_profiles::GetProfiles().size());
+  EXPECT_EQ(real_profiles::DirOf(mine), real_profiles::GetProfiles()[0].dir);
+  EXPECT_TRUE(BookmarksOf(mine)->IsBookmarked(GURL(kWorkBookmark)));
+  EXPECT_TRUE(InHistoryOf(mine, kWorkHistory));
+  EXPECT_FALSE(BookmarksOf(profile())->IsBookmarked(GURL(kWorkBookmark)));
+  EXPECT_FALSE(InHistoryOf(profile(), kWorkHistory));
+}
+
+// "All profiles" from it: the main profile (Personal) goes into it in
+// Default's place, Work into the profile made for it, as #758 routes them.
+// The Spaces are the host's window's, Personal's in that profile.
+IN_PROC_BROWSER_TEST_F(KoanHeliumRealProfilesImportBrowserTest,
+                       AllProfilesFromAProfilesSettings) {
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 1));
+  Profile* mine = MakeRealProfile(u"Mine");
+  ASSERT_TRUE(mine);
+  Import(AllProfiles(),
+         user_data_importer::HISTORY | user_data_importer::FAVORITES |
+             importer::kSpacesImportItem,
+         mine);
+  ASSERT_EQ(2u, real_profiles::GetProfiles().size());
+  Profile* work = RealProfileNamed(u"Work");
+  ASSERT_TRUE(work);
+  ASSERT_NE(mine, work);
+  EXPECT_TRUE(InHistoryOf(mine, kPersonalHistory));
+  EXPECT_FALSE(InHistoryOf(mine, kWorkHistory));
+  EXPECT_TRUE(InHistoryOf(work, kWorkHistory));
+  EXPECT_FALSE(InHistoryOf(profile(), kPersonalHistory));
+  EXPECT_TRUE(BookmarksOf(mine)->IsBookmarked(GURL(kPersonalBookmark)));
+  EXPECT_FALSE(BookmarksOf(profile())->IsBookmarked(GURL(kPersonalBookmark)));
+
+  ASSERT_TRUE(WaitForSpaceCount(browser(), 2));
+  std::optional<std::string> personal_profile;
+  for (const KoanWorkspaceController::SpaceInfo& info :
+       GetSpaces(browser())->GetSpaces()) {
+    if (info.name == u"Personal") {
+      personal_profile = info.profile;
+    }
+  }
+  EXPECT_EQ(real_profiles::DirOf(mine), personal_profile);
 }
 
 namespace {
