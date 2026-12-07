@@ -836,14 +836,54 @@ bool KoanUrlBarController::TakeGlanceEdit() {
 }
 
 void KoanUrlBarController::OnAddedToWidget() {
+  // On Wayland the window is shown, and activated, only later: until then the
+  // bar can't take the focus and doesn't open (StartNewTabSession()), and the
+  // focus that comes with the activation then floats the omnibox for the
+  // page, showing "about:blank" over a start on about:blank (#779). So try
+  // again on the first activation.
+  if (views::Widget* widget = browser_view_->GetWidget();
+      widget && !widget->IsActive() &&
+      !first_activation_observation_.IsObserving()) {
+    first_activation_observation_.Observe(widget);
+  }
   // After the window has been laid out and shown (and the welcome has had its
   // say).
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(&KoanUrlBarController::OpenOnStartup,
-                                weak_factory_.GetWeakPtr()));
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<KoanUrlBarController> self) {
+                       // Tried again only if the bar is wanted but couldn't
+                       // open.
+                       if (self && self->OpenOnStartup(/*retry=*/false) !=
+                                       StartupOpen::kCouldNotOpen) {
+                         self->first_activation_observation_.Reset();
+                       }
+                     },
+                     weak_factory_.GetWeakPtr()));
 }
 
-void KoanUrlBarController::OpenOnStartup() {
+void KoanUrlBarController::OnWidgetActivationChanged(views::Widget* widget,
+                                                     bool active) {
+  if (!active) {
+    return;
+  }
+  first_activation_observation_.Reset();
+  // Once the activation's own focus changes are done.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<KoanUrlBarController> self) {
+                       if (self) {
+                         self->OpenOnStartup(/*retry=*/true);
+                       }
+                     },
+                     weak_factory_.GetWeakPtr()));
+}
+
+void KoanUrlBarController::OnWidgetDestroying(views::Widget* widget) {
+  first_activation_observation_.Reset();
+}
+
+KoanUrlBarController::StartupOpen KoanUrlBarController::OpenOnStartup(
+    bool retry) {
   Profile* profile = browser_view_->GetProfile();
   BrowserWindowInterface* browser = browser_view_->browser();
   const KoanWelcome* welcome =
@@ -853,34 +893,42 @@ void KoanUrlBarController::OpenOnStartup() {
       !profile->GetPrefs()->GetBoolean(prefs::kUrlBarReplaceNewTab) ||
       (welcome && welcome->is_pending()) ||
       SessionRestore::IsRestoring(profile) || !browser_view_->GetWidget()) {
-    return;
+    return StartupOpen::kNotWanted;
   }
   // Only a window that starts on a new tab page: its only tab, on the empty
-  // page.
+  // page. (No tab yet: it comes later in this start.)
   const TabStripModel* model = browser->GetTabStripModel();
+  if (model->empty()) {
+    return StartupOpen::kCouldNotOpen;
+  }
   if (model->count() != 1) {
-    return;
+    return StartupOpen::kNotWanted;
   }
   content::WebContents* contents = model->GetWebContentsAt(0);
   // The window's own first tab, not one adopted from another window (a tab
   // dragged out, "Move to new window", chrome.windows.create({tabId})): that
   // one has committed pages already, where a tab made with the window is
   // still on its initial navigation. Zen opens the bar only on its own empty
-  // tab. This relies on the task running before the first navigation commits;
-  // if that order ever changes the bar just does not open on startup. (Not
-  // during a tab drag either.)
+  // tab. This relies on the first try running before the first navigation
+  // commits; if that order ever changes the bar just does not open on
+  // startup. The first activation's try (on Wayland) can come after the
+  // launch page (about:blank) committed: then the tab is still the window's
+  // own if that is its only page. (Not during a tab drag either.)
   if (TabDragController::IsActive() ||
-      !contents->GetController().IsInitialBlankNavigation()) {
-    return;
+      !(contents->GetController().IsInitialBlankNavigation() ||
+        (retry && contents->GetController().GetEntryCount() == 1))) {
+    return StartupOpen::kNotWanted;
   }
   const GURL& url = contents->GetVisibleURL();
   const bool empty_page =
       url.IsAboutBlank() || (url.SchemeIs(content::kChromeUIScheme) &&
                              (url.host() == chrome::kChromeUINewTabHost ||
                               url.host() == kNewTabHost));
-  if (empty_page && !is_open()) {
-    OpenForNewTab();
+  if (!empty_page || new_tab_ || (!retry && is_open())) {
+    return StartupOpen::kNotWanted;
   }
+  // An omnibox the activation's focus floated becomes the New Tab bar.
+  return OpenForNewTab() ? StartupOpen::kOpened : StartupOpen::kCouldNotOpen;
 }
 
 void KoanUrlBarController::Close() {

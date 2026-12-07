@@ -361,7 +361,8 @@ shows at once. It is `chrome://koan-newtab`, a page with no content and no
 script. ⌘T still opens the URL bar instead of a tab. A new window that
 starts on the empty page opens the New Tab bar at once (Zen's
 `zen.urlbar.open-on-startup`), except the first-run welcome and a restored
-session.
+session. A start on about:blank counts as the empty page: the bar opens
+empty, with its placeholder, as ⌘T's does, never showing "about:blank".
 
 Koan's settings (⌘,), Look and Feel > New tab page > New tabs, choose
 between **Blank page** (Koan's, the default; pref `koan.newtab.page`) and

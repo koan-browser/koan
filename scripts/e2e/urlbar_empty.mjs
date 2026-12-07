@@ -10,9 +10,18 @@
 // has the same bounds, the location bar shows no focus ring, and the input's
 // text stays where it is.
 //
+// Then a start on about:blank (#779): the bar that opens for the launch's
+// empty tab is empty, with its placeholder, as Ctrl+T's is, not
+// "about:blank" selected. (On Wayland the window activates after the first
+// try to open it, which couldn't take the focus; the omnibox then floated
+// for the page. Headless Ozone's window has the focus at once, so this fails
+// before the fix only on a real Wayland desktop: run it there with prtest.)
+//
 //   scripts/e2e/run.sh urlbar_empty
-import { ACCEL, browserCall, check, evalIn, finish, key, keyToView, keyToWidget, pages, setKoanPref,
-         sleep, typeInto, viewTree, waitFor } from './lib/koan.mjs';
+import { spawn } from 'node:child_process';
+import { openSync, readFileSync, writeFileSync } from 'node:fs';
+import { ACCEL, CDP_PORT, browserCall, check, connect, evalIn, finish, key, keyToView, keyToWidget,
+         pages, setKoanPref, sleep, typeInto, viewTree, waitFor } from './lib/koan.mjs';
 
 const VK = { T: 84, L: 76, ESC: 27, BACKSPACE: 8 };
 const [page] = await pages();
@@ -116,4 +125,37 @@ for (const look of ['shadcn', 'zen']) {
   await keyToWidget('BrowserView', VK.ESC);
   await sleep(800);
 }
+
+// ---- A start on about:blank (#779), on the same profile.
+const up = async () => !!await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).catch(() => null);
+const version = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json();
+const browser = await connect(version.webSocketDebuggerUrl);
+await browser.send('Browser.close');
+browser.close();
+for (let i = 0; i < 60 && await up(); i++) await sleep(500);
+await sleep(2000);
+// The launch URL only, not the last session (5: the New Tab page or the
+// launch URLs).
+const prefsFile = `${process.env.KOAN_PROFILE}/Default/Preferences`;
+const prefs = JSON.parse(readFileSync(prefsFile, 'utf8'));
+prefs.session = { ...prefs.session, restore_on_startup: 5 };
+writeFileSync(prefsFile, JSON.stringify(prefs));
+const args = process.env.KOAN_CHROME_ARGS.split('\n').filter(Boolean);
+const log = process.env.KOAN_LOG ? openSync(process.env.KOAN_LOG, 'a') : 'ignore';
+const koan = spawn(args[0], [...args.slice(1), 'about:blank'], { stdio: ['ignore', log, log] });
+process.on('exit', () => koan.kill());
+for (let i = 0; i < 60 && !await up(); i++) await sleep(500);
+const blank = await waitFor(async () => (await pages()).find(p => p.url === 'about:blank'), 10000);
+// Its page loaded, and a moment for the window to settle (the revert came
+// with its activation).
+if (blank) await waitFor(() => evalIn(blank, 'document.readyState === "complete"'), 10000);
+await sleep(2000);
+const startup = await card(false);
+check('A start on about:blank opens the URL bar', !!startup.card,
+      JSON.stringify((await pages()).map(p => p.url)));
+check('...empty, with its placeholder (not "about:blank")',
+      startup.text?.props.Text === '' && !!startup.text?.props.PlaceholderText,
+      `text ${JSON.stringify(startup.text?.props.Text)}, selected ` +
+          `${JSON.stringify(startup.text?.props.SelectedText)}, placeholder ` +
+          JSON.stringify(startup.text?.props.PlaceholderText));
 finish();
