@@ -260,6 +260,14 @@ class KoanUrlBarController
   // empty, and when the text goes back to empty (OnOmniboxChanged()).
   void ScheduleEmptyListRetry(int retries_left);
   void RetryEmptyList(int retries_left);
+  // Empties the new-tab bar and asks for its empty list (the open tabs and
+  // the most visited sites).
+  void ShowEmptyNewTabText();
+  // A new-tab bar shows no page's address: if a tab update put the page's
+  // address back (the omnibox reverts to it when the page commits while
+  // nothing has been typed, e.g. a start on about:blank, #779), empties it
+  // again.
+  void EmptyRevertedNewTabText();
   void OpenOnStartup();
   void FloatIfOpenInPill();
   // After a pill click: select the whole address (Zen's clickSelectsAll).

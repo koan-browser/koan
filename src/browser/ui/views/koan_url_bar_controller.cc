@@ -717,21 +717,37 @@ bool KoanUrlBarController::StartNewTabSession() {
   // it lists the open tabs and the most visited sites at once
   // (koan_zero_suggest.h).
   if (text.empty()) {
-    bar->omnibox_view()->SetUserText(text, /*update_popup=*/false);
-    OmniboxController* omnibox_controller = bar->GetOmniboxController();
-    omnibox_controller->StopAutocomplete(/*clear_result=*/true);
-    omnibox_controller->edit_model()->StartZeroSuggestRequest(
-        /*user_clobbered_permanent_text=*/true);
-    // Upstream drops that request while the page has no entry yet (a window's
-    // first tab, still starting) or the popup is still closing: ask again
-    // until the list is up.
-    text_was_empty_ = true;
-    ScheduleEmptyListRetry(kZeroSuggestRetries);
+    ShowEmptyNewTabText();
   } else {
     text_was_empty_ = false;
     bar->omnibox_view()->SetUserText(text, /*update_popup=*/true);
   }
   return true;
+}
+
+void KoanUrlBarController::ShowEmptyNewTabText() {
+  LocationBarView* bar = location_bar();
+  bar->omnibox_view()->SetUserText(std::u16string(), /*update_popup=*/false);
+  OmniboxController* omnibox_controller = bar->GetOmniboxController();
+  omnibox_controller->StopAutocomplete(/*clear_result=*/true);
+  omnibox_controller->edit_model()->StartZeroSuggestRequest(
+      /*user_clobbered_permanent_text=*/true);
+  // Upstream drops that request while the page has no entry yet (a window's
+  // first tab, still starting) or the popup is still closing: ask again
+  // until the list is up.
+  text_was_empty_ = true;
+  ScheduleEmptyListRetry(kZeroSuggestRetries);
+}
+
+void KoanUrlBarController::EmptyRevertedNewTabText() {
+  LocationBarView* bar = location_bar();
+  if (!new_tab_ || !bar || !bar->omnibox_view() ||
+      !bar->omnibox_view()->HasFocus() ||
+      bar->GetOmniboxController()->edit_model()->user_input_in_progress() ||
+      bar->omnibox_view()->GetText().empty()) {
+    return;
+  }
+  ShowEmptyNewTabText();
 }
 
 void KoanUrlBarController::ScheduleEmptyListRetry(int retries_left) {
@@ -1158,6 +1174,14 @@ void KoanUrlBarController::OnOmniboxChanged(bool user_input_in_progress) {
       ScheduleEmptyListRetry(kZeroSuggestRetries);
     }
     text_was_empty_ = empty;
+  }
+  // The new-tab bar's empty text was reverted to the page's address (a tab
+  // update while nothing is typed): empty it again, once the change is done.
+  if (new_tab_ && !user_input_in_progress && features::IsUrlBarEnabled()) {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&KoanUrlBarController::EmptyRevertedNewTabText,
+                       weak_factory_.GetWeakPtr()));
   }
   if ((!is_open() && !new_tab_) ||
       user_input_in_progress == user_input_in_progress_) {
