@@ -122,6 +122,23 @@ source_set("proxy") {
   deps = [ "//koan/browser/remote" ]
 }
 
+# Koan's own proxy between upstream's ProxyConfigMonitor and one network
+# context (koan_proxy_relay.h): a user container's (:proxies) and a real
+# profile's (//koan/browser/profiles:proxy, #795).
+source_set("proxy_relay") {
+  sources = [
+    "koan_proxy_relay.cc",
+    "koan_proxy_relay.h",
+  ]
+  public_deps = [
+    ":proxy",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
+  ]
+}
+
 # The hook in chrome/browser/net/profile_network_context_service.cc
 # (koan_container_proxy_hook.h). Header-only, with no dependencies, so the
 # upstream target can depend on it without a cycle; the definition is in
@@ -147,9 +164,11 @@ source_set("proxies") {
   ]
   deps = [
     ":proxy_hook",
+    ":proxy_relay",
     ":user_containers",
     "//koan/browser:features",
     "//koan/browser:prefs",
+    "//koan/browser/profiles:proxy",
     "//mojo/public/cpp/bindings",
     "//net",
     "//services/network/public/mojom",

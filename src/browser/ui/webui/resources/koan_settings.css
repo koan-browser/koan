@@ -620,6 +620,13 @@ button.reset-button.destructive {
   font-weight: 600;
 }
 
+/* A real profile's proxy (#795): its server or SSH host, after the kind. */
+.profile-proxy-text {
+  flex: 1 1 16em;
+  min-width: 0;
+  font-family: ui-monospace, 'Geist Mono', monospace;
+}
+
 /* Delete Profile… with real profiles (#759): a modal dialog, shaped like
  * shadcn's AlertDialog (the card's radius and colours). */
 dialog.koan-dialog {

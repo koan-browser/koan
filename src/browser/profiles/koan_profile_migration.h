@@ -20,8 +20,10 @@ class Profile;
 // name and colour, its cookies and site storage, its history, the
 // extensions that were on in it (with their chrome.storage), and a copy of
 // the host's passwords, autofill and bookmarks; its Spaces, Essentials and
-// open tabs follow. A container with a proxy of its own stays a container.
-// Off, nothing here runs.
+// open tabs follow. A container with a proxy of its own (#445, #470) takes
+// it to its profile (#795, koan_profile_proxy.h), from version 2 on: a
+// start whose migration was done at version 1, which kept those as
+// containers, migrates them then. Off, nothing here runs.
 //
 // It is crash-safe and runs once (prefs::kProfileMigration):
 // 1. Before any profile loads (MigrateContainersBeforeProfilesLoad()):

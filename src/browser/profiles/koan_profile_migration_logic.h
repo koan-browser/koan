@@ -14,6 +14,7 @@
 
 #include "base/values.h"
 #include "components/tab_groups/tab_group_color.h"
+#include "koan/browser/containers/koan_container_proxy.h"
 
 // The migration of the user's containers to real profiles (#757, tracker
 // #742, .agent/notes/upstream/real-profiles.md "Migration"): with
@@ -27,7 +28,18 @@
 namespace koan::real_profiles::migration {
 
 // The migration's version, in prefs::kProfileMigration once it is done.
-inline constexpr int kVersion = 1;
+// 1 (#757) left the containers with a proxy of their own; 2 (#795) moves
+// them too, each with its proxy, now that a real profile has one: a start
+// whose migration was done at 1 migrates them then (the host's list has
+// only them left).
+inline constexpr int kVersion = 2;
+
+// The journal's own versions: 1 as #757 wrote it, and 2 once it has a
+// container with a proxy, so that a build before #795 (which reads only 1
+// and would move it without its proxy) leaves such a journal alone. A
+// journal without a proxy is still 1, as before.
+inline constexpr int kJournalVersion = 1;
+inline constexpr int kJournalVersionWithProxies = 2;
 
 // A start whose file phase failed rolls it back; after this many the
 // containers are left as they are.
@@ -70,6 +82,8 @@ struct Container {
   tab_groups::TabGroupColorId color = tab_groups::TabGroupColorId::kBlue;
   // The extensions that are off in it (#473).
   std::set<std::string> extensions_off;
+  // Its proxy (#445, #470), which its profile gets (#795).
+  std::optional<containers::ProxySetting> proxy;
 
   friend bool operator==(const Container&, const Container&) = default;
 };
@@ -82,12 +96,9 @@ struct HostContainers {
   HostContainers& operator=(HostContainers&&);
   ~HostContainers();
 
-  // Those that become profiles, in the list's order.
+  // Those that become profiles, in the list's order: all of them, those
+  // with a proxy of their own too (#795).
   std::vector<Container> migrate;
-  // The names of those that stay containers: they go through a proxy of
-  // their own (#445), which a real profile has no setting for yet, so
-  // moving them would send their traffic outside it.
-  std::vector<std::string> kept;
 };
 HostContainers ReadHostContainers(std::string_view preferences_json);
 

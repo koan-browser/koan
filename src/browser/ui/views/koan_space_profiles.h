@@ -45,7 +45,8 @@ struct SpaceProfileInfo {
   std::string name;
   // A tab_groups::TabGroupColorId, one of GetSpaceProfileColors().
   int color = 0;
-  // A real profile (#749): no proxy or extension list of a container.
+  // A real profile (#749): no extension list of a container; its proxy is
+  // its own (#795).
   bool real = false;
   // The Spaces that use it, by name, each once, in sidebar order.
   std::vector<std::u16string> spaces;
@@ -235,6 +236,21 @@ content::WebContents* ShowSpaceProfilePage(Profile* profile,
 bool MoveSpaceToProfile(Profile* profile,
                         const std::string& space,
                         const std::string& target);
+
+// A real profile's proxy (#795, koan/browser/profiles/koan_profile_proxy.h),
+// with kKoanRealProfiles on: none (its tabs connect as Default's do), a proxy
+// server `text` (socks5://, http:// or https://host:port,
+// containers::CanonicalProxyServer()), or an SSH host `text` Koan runs a
+// tunnel to (containers::CanonicalSshHost()). Its tabs switch at once. False
+// (nothing changed) for a refused server or host, or a profile the list
+// doesn't have. SpaceProfileInfo's proxy fields show it.
+enum class SpaceProfileProxyKind { kDirect, kServer, kSsh };
+bool SetSpaceProfileProxy(Profile* profile,
+                          const std::string& id,
+                          SpaceProfileProxyKind kind,
+                          const std::string& text);
+// Reconnect for a real profile's SSH tunnel. False if it has none.
+bool ReconnectSpaceProfileProxy(Profile* profile, const std::string& id);
 
 }  // namespace koan
 

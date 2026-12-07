@@ -39,6 +39,7 @@ source_set("migration_logic") {
     ":list",
     "//base",
     "//components/tab_groups",
+    "//koan/browser/containers:proxy",
   ]
   deps = [
     "//koan/browser/containers:user_containers",
@@ -72,6 +73,7 @@ source_set("profiles") {
     ":list",
     ":main_parts",
     ":migration_logic",
+    ":proxy_setting",
     "//base",
     "//components/tab_groups",
   ]
@@ -107,5 +109,45 @@ source_set("profiles") {
     "//koan/browser/ublock:ids",
     "//ui/base",
     "//url",
+  ]
+}
+
+# A real profile's proxy setting in Koan's list (#795,
+# koan_profile_proxy_setting.h). Pure logic, for koan_unittests and the
+# migration.
+source_set("proxy_setting") {
+  sources = [
+    "koan_profile_proxy_setting.cc",
+    "koan_profile_proxy_setting.h",
+  ]
+  public_deps = [
+    "//base",
+    "//koan/browser/containers:proxy",
+  ]
+  deps = [ ":list" ]
+}
+
+# A real profile's proxy between upstream's ProxyConfigMonitor and its
+# network contexts (#795, koan_profile_proxy.h), for the hook
+# //koan/browser/containers:proxies defines, the SSH tunnels and Settings.
+source_set("proxy") {
+  sources = [
+    "koan_profile_proxy.cc",
+    "koan_profile_proxy.h",
+  ]
+  public_deps = [
+    ":proxy_setting",
+    "//base",
+    "//chrome/browser/profiles:profile",
+    "//components/prefs",
+    "//koan/browser/containers:proxy",
+  ]
+  deps = [
+    ":list",
+    "//chrome/browser:browser_process",
+    "//koan/browser:features",
+    "//koan/browser:prefs",
+    "//koan/browser/containers:proxy_relay",
+    "//services/network/public/mojom",
   ]
 }

@@ -36,6 +36,7 @@
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ui/views/koan_space_profiles.h"
+#include "koan/browser/ui/views/koan_space_tunnels.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/color_utils.h"
@@ -85,6 +86,22 @@ std::optional<SpaceProfilePage> PageArg(const std::string* page) {
   }
   if (*page == "autofill") {
     return SpaceProfilePage::kAutofill;
+  }
+  return std::nullopt;
+}
+
+std::optional<SpaceProfileProxyKind> ProxyKindArg(const std::string* kind) {
+  if (!kind) {
+    return std::nullopt;
+  }
+  if (*kind == "direct") {
+    return SpaceProfileProxyKind::kDirect;
+  }
+  if (*kind == "server") {
+    return SpaceProfileProxyKind::kServer;
+  }
+  if (*kind == "ssh") {
+    return SpaceProfileProxyKind::kSsh;
   }
   return std::nullopt;
 }
@@ -195,6 +212,14 @@ void KoanProfilesHandler::RegisterMessages() {
       "koanMoveSpaceToProfile",
       base::BindRepeating(&KoanProfilesHandler::HandleMoveSpace,
                           base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "koanSetProfileProxy",
+      base::BindRepeating(&KoanProfilesHandler::HandleSetProxy,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "koanReconnectProfileProxy",
+      base::BindRepeating(&KoanProfilesHandler::HandleReconnectProxy,
+                          base::Unretained(this)));
 }
 
 void KoanProfilesHandler::OnJavascriptAllowed() {
@@ -214,6 +239,10 @@ void KoanProfilesHandler::OnJavascriptAllowed() {
         prefs::kRealProfiles,
         base::BindRepeating(&KoanProfilesHandler::OnProfilesChanged,
                             base::Unretained(this)));
+    // A profile's SSH tunnel connecting or failing (#795).
+    if (KoanSpaceTunnels* tunnels = KoanSpaceTunnels::For(&*profile_)) {
+      tunnels_observation_.Observe(tunnels);
+    }
   }
 }
 
@@ -222,6 +251,7 @@ void KoanProfilesHandler::OnJavascriptDisallowed() {
   local_state_registrar_.Reset();
   extension_registry_observation_.Reset();
   profile_manager_observation_.Reset();
+  tunnels_observation_.Reset();
   spaces_subscriptions_.clear();
   engines_watchers_.clear();
   downloads_watchers_.clear();
@@ -400,6 +430,30 @@ void KoanProfilesHandler::HandleMoveSpace(const base::ListValue& args) {
   ResolveJavascriptCallback(
       args[0],
       space && target && MoveSpaceToProfile(&*profile_, *space, *target));
+}
+
+void KoanProfilesHandler::HandleSetProxy(const base::ListValue& args) {
+  CHECK_EQ(args.size(), 4u);
+  AllowJavascript();
+  const std::string* id = StringArg(args, 1);
+  const std::optional<SpaceProfileProxyKind> kind =
+      ProxyKindArg(StringArg(args, 2));
+  const std::string* text = StringArg(args, 3);
+  ResolveJavascriptCallback(
+      args[0], id && kind && text &&
+                   SetSpaceProfileProxy(&*profile_, *id, *kind, *text));
+}
+
+void KoanProfilesHandler::HandleReconnectProxy(const base::ListValue& args) {
+  CHECK_EQ(args.size(), 2u);
+  AllowJavascript();
+  const std::string* id = StringArg(args, 1);
+  ResolveJavascriptCallback(args[0],
+                            id && ReconnectSpaceProfileProxy(&*profile_, *id));
+}
+
+void KoanProfilesHandler::OnSpaceTunnelsChanged() {
+  ScheduleProfilesChanged();
 }
 
 void KoanProfilesHandler::OnExtensionInstalled(

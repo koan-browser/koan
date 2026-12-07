@@ -1026,6 +1026,81 @@ function profileSettings(profile) {
       ...page('Addresses and cards', 'autofill'))];
 }
 
+// A real profile's proxy (#795): none, a proxy server, or an SSH host Koan
+// runs a tunnel to, set here. A container's rules: everything in the
+// profile goes through it, and while it can't be reached nothing loads.
+function profileProxySetting(profile) {
+  const id = profile.id;
+  const proxy = profile.proxy;
+  const kind = h(
+      'select', {
+        id: `profile-proxy-kind-${id}`,
+        'aria-label': `Proxy of “${profile.name}”`,
+      },
+      h('option', {value: 'direct'}, 'Direct'),
+      h('option', {value: 'server'}, 'Proxy server'),
+      h('option', {value: 'ssh'}, 'SSH tunnel'));
+  kind.value = proxy?.ssh ? 'ssh' : proxy?.server ? 'server' : 'direct';
+  const text = h('input', {
+    type: 'text',
+    class: 'container-name profile-proxy-text',
+    id: `profile-proxy-text-${id}`,
+    'aria-label': `Proxy server or SSH host of “${profile.name}”`,
+    value: proxy?.ssh || proxy?.server || '',
+  });
+  const save = h('button', {
+    class: 'profile-change',
+    id: `profile-proxy-save-${id}`,
+    'aria-label': `Save the proxy of “${profile.name}”`,
+    onclick: async () => {
+      if (await sendWithPromise('koanSetProfileProxy', id, kind.value,
+                                text.value.trim())) {
+        sayInProfiles(`Saved the proxy of “${profile.name}”.`);
+      } else if (kind.value === 'ssh') {
+        sayInProfiles('That isn’t a host ssh can connect to. Use host, ' +
+                          'user@host or user@host:port.',
+                      true);
+      } else {
+        sayInProfiles('Use socks5://, http:// or https:// with a host and ' +
+                          'port, e.g. socks5://127.0.0.1:1080.',
+                      true);
+      }
+    },
+  }, 'Save');
+  const showKind = () => {
+    text.hidden = kind.value === 'direct';
+    text.placeholder = kind.value === 'ssh' ?
+        'host, user@host, or a Host from ~/.ssh/config' :
+        'socks5://127.0.0.1:1080';
+  };
+  kind.addEventListener('change', showKind);
+  showKind();
+  const value = h('span', {class: 'profile-detail-value'},
+                  h('span', {class: 'select'}, kind), text, save);
+  if (proxy?.ssh) {
+    value.append(h('button', {
+      class: 'profile-change',
+      id: `profile-proxy-reconnect-${id}`,
+      'aria-label': `Reconnect the SSH tunnel of “${profile.name}”`,
+      onclick: () => sendWithPromise('koanReconnectProfileProxy', id),
+    }, 'Reconnect'));
+  }
+  const state = proxy?.ssh ? proxy.state :
+                             (proxy?.disconnected ? 'Disconnected' : '');
+  return [h(
+      'div', {class: 'profile-details'},
+      h('span', {class: 'profile-detail-label'}, 'Proxy'), value,
+      ...(state ? [
+        h('span', {class: 'profile-detail-label'}),
+        h('span', {
+          class: `profile-detail-value${
+              proxy?.disconnected ? ' profile-proxy-down' : ''}`,
+          id: `profile-proxy-state-${id}`,
+        }, state),
+      ] :
+                  []))];
+}
+
 // Default, the host, with real profiles (#759): its own settings; it has no
 // name or colour of Koan's and can't be deleted.
 function renderDefaultProfile(profile) {
@@ -1236,8 +1311,10 @@ function renderProfile(profile) {
       h('p', {class: 'description', id: `profile-summary-${profile.id}`},
         profileSummary(profile)),
       // A container's proxy and extensions; a real profile (#749) has
-      // neither (its extensions are its own), but settings of its own (#759).
-      ...(profile.real ? profileSettings(profile) :
+      // settings of its own (#759) and its own proxy (#795), and its
+      // extensions are its own.
+      ...(profile.real ? [...profileSettings(profile),
+                          ...profileProxySetting(profile)] :
                          [h('div', {class: 'profile-details'},
                             ...profileProxy(profile),
                             ...profileExtensions(profile))]),

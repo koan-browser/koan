@@ -64,6 +64,7 @@
 #include "koan/browser/koan_prefs.h"
 #include "koan/browser/profiles/koan_profile_list.h"
 #include "koan/browser/profiles/koan_profile_migration_files.h"
+#include "koan/browser/profiles/koan_profile_proxy_setting.h"
 #include "koan/browser/profiles/koan_real_profiles.h"
 #include "koan/browser/ublock/koan_ublock_ids.h"
 #include "ui/base/page_transition_types.h"
@@ -157,10 +158,6 @@ std::optional<Journal> Plan(ProfileManager* manager,
       host_dir.Append(chrome::kPreferencesFilename), &preferences,
       kMaxPreferencesBytes);
   migration::HostContainers host = migration::ReadHostContainers(preferences);
-  for (const std::string& name : host.kept) {
-    LOG(WARNING) << "Koan profile migration: \"" << name
-                 << "\" has a proxy of its own and stays a container";
-  }
   Journal journal;
   if (host.migrate.empty()) {
     return journal;
@@ -293,6 +290,11 @@ void Register(ProfileManager* manager,
         AddProfile(list.Get(), entry.dir, name, Palette())) {
       real_profiles::SetProfileColor(list.Get(), entry.dir,
                                      entry.container.color);
+      // Its proxy (#795), listed with it in the same write, so that its
+      // first network context already goes through it.
+      if (entry.container.proxy) {
+        SetProfileProxySetting(list.Get(), entry.dir, entry.container.proxy);
+      }
     }
     migration::AddMigratedContainer(migration_pref.Get(),
                                     entry.container.container, entry.dir);

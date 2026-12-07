@@ -12,6 +12,7 @@
 #include "base/strings/strcat.h"
 #include "koan/browser/containers/koan_container_extensions.h"
 #include "koan/browser/containers/koan_container_partition.h"
+#include "koan/browser/containers/koan_container_proxy.h"
 #include "koan/browser/containers/koan_partition_domain.h"
 #include "koan/browser/containers/koan_user_containers.h"
 #include "koan/browser/profiles/koan_profile_list.h"
@@ -40,6 +41,7 @@ constexpr char kExtensionsOffKey[] = "extensions_off";
 constexpr char kDirKey[] = "dir";
 constexpr char kExtensionsKey[] = "extensions";
 constexpr char kUBlockOnKey[] = "ublock_on";
+constexpr char kProxyKey[] = "proxy";
 
 // prefs::kWindowSyncState's lists and their records' keys
 // (koan_window_sync_model.cc).
@@ -172,10 +174,6 @@ HostContainers ReadHostContainers(std::string_view preferences_json) {
   }
   for (const containers::UserContainer& container :
        containers::ParseUserContainers(*list)) {
-    if (container.proxy) {
-      host.kept.push_back(container.name);
-      continue;
-    }
     Container migrate;
     migrate.container = containers::Serialize(container.id);
     migrate.domain =
@@ -183,6 +181,7 @@ HostContainers ReadHostContainers(std::string_view preferences_json) {
     migrate.name = container.name;
     migrate.color = container.color;
     migrate.extensions_off = containers::ExtensionsOffIn(*list, container.id);
+    migrate.proxy = container.proxy;
     host.migrate.push_back(std::move(migrate));
   }
   return host;
@@ -190,8 +189,9 @@ HostContainers ReadHostContainers(std::string_view preferences_json) {
 
 std::string JournalToJson(const Journal& journal) {
   base::ListValue entries;
+  bool proxies = false;
   for (const Entry& entry : journal.entries) {
-    entries.Append(
+    base::DictValue dict =
         base::DictValue()
             .Set(kContainerKey, entry.container.container)
             .Set(kDomainKey, entry.container.domain)
@@ -200,21 +200,30 @@ std::string JournalToJson(const Journal& journal) {
             .Set(kExtensionsOffKey, ToList(entry.container.extensions_off))
             .Set(kDirKey, entry.dir)
             .Set(kExtensionsKey, ToList(entry.extensions))
-            .Set(kUBlockOnKey, entry.ublock_on));
+            .Set(kUBlockOnKey, entry.ublock_on);
+    if (entry.container.proxy) {
+      dict.Set(kProxyKey,
+               containers::ProxySettingToValue(*entry.container.proxy));
+      proxies = true;
+    }
+    entries.Append(std::move(dict));
   }
-  return base::WriteJson(base::DictValue()
-                             .Set(kJournalVersionKey, kVersion)
-                             .Set(kStageKey, journal.stage == Stage::kMoved
-                                                 ? kStageMoved
-                                                 : kStageMoving)
-                             .Set(kEntriesKey, std::move(entries)))
+  return base::WriteJson(
+             base::DictValue()
+                 .Set(kJournalVersionKey,
+                      proxies ? kJournalVersionWithProxies : kJournalVersion)
+                 .Set(kStageKey, journal.stage == Stage::kMoved ? kStageMoved
+                                                                : kStageMoving)
+                 .Set(kEntriesKey, std::move(entries)))
       .value_or(std::string());
 }
 
 std::optional<Journal> JournalFromJson(std::string_view json) {
   const std::optional<base::DictValue> dict =
       base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
-  if (!dict || dict->FindInt(kJournalVersionKey) != kVersion) {
+  const std::optional<int> version =
+      dict ? dict->FindInt(kJournalVersionKey) : std::nullopt;
+  if (version != kJournalVersion && version != kJournalVersionWithProxies) {
     return std::nullopt;
   }
   const std::string* stage = dict->FindString(kStageKey);
@@ -257,6 +266,14 @@ std::optional<Journal> JournalFromJson(std::string_view json) {
     parsed.dir = *dir;
     parsed.extensions = StringsOf(entry->FindList(kExtensionsKey));
     parsed.ublock_on = entry->FindBool(kUBlockOnKey).value_or(true);
+    // Never a container's proxy guessed: one the journal has and can't be
+    // read is a journal not to act on.
+    if (const base::Value* proxy = entry->Find(kProxyKey)) {
+      parsed.container.proxy = containers::ProxySettingFromValue(proxy);
+      if (!parsed.container.proxy || version != kJournalVersionWithProxies) {
+        return std::nullopt;
+      }
+    }
     journal.entries.push_back(std::move(parsed));
   }
   return journal;
