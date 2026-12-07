@@ -56,7 +56,7 @@ namespace koan {
 // anywhere (the Create-a-Space form, a Space's menu, another settings tab),
 // when an extension is installed, removed or updated (the names of the
 // ones that are off), and with real profiles when a Space or a profile's
-// search engines change.
+// search engines or downloads folder change.
 class KoanProfilesHandler : public content::WebUIMessageHandler,
                             public extensions::ExtensionRegistryObserver,
                             public ProfileManagerObserver,
@@ -92,6 +92,7 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
 
  private:
   class EnginesWatcher;
+  class DownloadsWatcher;
 
   void HandleGet(const base::ListValue& args);
   void HandleGetSizes(const base::ListValue& args);
@@ -114,7 +115,7 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
   // watchers below, which Profiles() makes anew.
   void ScheduleProfilesChanged();
   // With real profiles: watches what Profiles() showed (each window's
-  // Spaces, each profile's search engines).
+  // Spaces, each profile's search engines and downloads folder).
   void WatchShownProfiles();
   // A window's Spaces changed: ScheduleProfilesChanged() if a Space was
   // made, renamed, removed or given another profile (not for a Space
@@ -147,6 +148,7 @@ class KoanProfilesHandler : public content::WebUIMessageHandler,
   std::vector<base::CallbackListSubscription> spaces_subscriptions_;
   std::vector<std::string> shown_spaces_;
   std::vector<std::unique_ptr<EnginesWatcher>> engines_watchers_;
+  std::vector<std::unique_ptr<DownloadsWatcher>> downloads_watchers_;
   bool profiles_changed_scheduled_ = false;
   // Change... of a profile's downloads folder: the dialog, and for which
   // profile and reply.

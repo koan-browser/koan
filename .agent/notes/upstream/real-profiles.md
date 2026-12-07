@@ -685,7 +685,7 @@ page's profile).
 | `TemplateURLService` per profile | **reuse** | Settings > Profiles lists `ShowInDefaultList()` engines and sets `SetUserSelectedDefaultSearchProvider(..., kSearchSettings)`, as Chromium's search page; a managed default is read only |
 | `DownloadPrefs::SetDownloadPath()` + `ChromeSelectFilePolicy` folder dialog | **reuse** | as `settings::DownloadsHandler` (Save Page As follows) |
 | chrome://extensions, chrome://password-manager, chrome://settings/autofill of a profile | **reuse** | opened with `OpenTabInProfileSpace()` (#751) as a tab of the profile; chrome://settings normally opens in the host whatever Space it is in, so `NavigateInHostWindow()` keeps the named profile when `OpenTabInProfileSpace()` asks (`g_in_named_profile`); `MustReopenInSpaceProfile()` never reopens a chrome:// page, so it stays. Default's open in a Default Space of the settings window |
-| `DevToolsWindow::AllowDevToolsFor(profile(), ...)` (`browser_command_controller.cc:950, 975`) | **override** (grown patch) | the tab's profile's policy (`TabDataProfile()`) |
+| `DevToolsWindow::AllowDevToolsFor(profile(), ...)` (`browser_command_controller.cc:950, 975`; on the action route Koan runs, `browser_actions.cc:3836, 5013`, #816) | **override** (grown patch; new patch) | the tab's profile's policy (`TabDataProfile()`); DevTools themselves already take the page's profile (`KoanProfileSettingsBrowserTest.DevToolsPolicyIsTheTabsProfiles`) |
 | `chrome::ClearCache()` (`browser_commands.cc:2938`) | **override** (grown patch) | the active tab's profile's remover |
 | `DeleteProfileHelper` (`delete_profile_helper.cc:178`) | **reuse**, after Koan's step | Arc's rule: refused while a Space (not an agent's, #760) uses the profile; Settings' dialog lists the Spaces and moves each through `ChangeSpaceProfile()` (#756's question). Then the profile's tabs left in Koan's windows go with `DetachAndDeleteWebContentsAt()` (no beforeunload: no page may outlive the profile), its Recently Closed entries go (`DeleteNavigationEntries()` with the entries matched by address, which also takes them out of closed windows, groups and splits and rewrites the list on disk; `RemoveEntryById()` would not persist), then `MaybeScheduleProfileForDeletion()` |
 | `TabRestoreService::DeleteNavigationEntries()` needs a loaded list | **reuse** | the prune waits for `LoadTabsFromLastSession()` when it isn't |
@@ -698,11 +698,22 @@ delete steps of `KoanRealProfilesBrowserTest.DeleteClosesItsTabsAndStaysGone`,
 `KoanRealProfileSessionBrowserTest.RecentlyClosedDropsADeletedProfilesTab`,
 `KoanActiveProfileBrowserTest.DeletingTheShownProfileGoesBackToTheHost`.
 
-Left out: the per-profile proxy (#795); an import started from a profile's
-settings page (Chromium's Import dialog there imports for that profile);
-the downloads folder changed in a profile's own chrome://settings shows in
-Profiles when the page is shown again (no pref observer on another
-profile's prefs, which go with it).
+Left out: the per-profile proxy (#795).
+
+**#816.** Settings > Import from a settings page of a Koan profile P (its
+Addresses and cards, or chrome://settings typed in its tab) imports into P:
+`MaybeStartKoanImport()` runs the import in the host and gives P Koan's
+Default's place among #758's targets (`PlanRealProfileTargets(...,
+default_dir)`), so the one profile picked, or the main one of "All
+profiles", goes into P, every other source profile to its own, and the
+Spaces (the host's) take P (`KoanHeliumRealProfilesImportBrowserTest.
+FromAProfilesSettingsIntoIt`, `AllProfilesFromAProfilesSettings`). A
+Firefox-format import there (Firefox, Zen) runs in upstream's utility
+process with the page's ProfileWriter, so into P already; Zen's Spaces go to
+the host with Default. Settings > Profiles watches each shown profile's
+`download.default_directory` (`KoanProfilesHandler::DownloadsWatcher`, a
+`ProfileObserver` that stops with the profile), so a folder changed in P's
+own chrome://settings shows at once (`DownloadFolderChangedInItsSettingsShowsLive`).
 
 ## Not in this step
 

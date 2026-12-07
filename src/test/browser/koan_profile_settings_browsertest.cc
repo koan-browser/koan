@@ -26,6 +26,7 @@
 #include "base/test/scoped_feature_list.h"
 #include "base/test/test_future.h"
 #include "base/threading/thread_restrictions.h"
+#include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/profiles/profile.h"
@@ -38,9 +39,12 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/common/pref_names.h"
+#include "chrome/common/webui_url_constants.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/search_test_utils.h"
 #include "chrome/test/base/ui_test_utils.h"
+#include "components/policy/core/browser/developer_tools_availability.h"
 #include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_service.h"
@@ -49,9 +53,11 @@
 #include "components/sessions/core/tab_restore_types.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browsing_data_remover.h"
+#include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/common/url_constants.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
 #include "koan/browser/koan_features.h"
@@ -486,6 +492,123 @@ IN_PROC_BROWSER_TEST_F(KoanProfileSettingsBrowserTest,
             DownloadPrefs::FromBrowserContext(host())->DownloadPath());
   EXPECT_FALSE(
       SetSpaceProfileDownloadFolder(host(), "Profile 99", folder.GetPath()));
+}
+
+// A downloads folder changed in the profile's own chrome://settings
+// (Chromium's Downloads section sets the pref) shows in Settings > Profiles
+// at once (#816), and the watch ends with the profile.
+IN_PROC_BROWSER_TEST_F(KoanProfileSettingsBrowserTest,
+                       DownloadFolderChangedInItsSettingsShowsLive) {
+  std::string dir;
+  Profile* work = Create(u"Work", &dir);
+  ASSERT_TRUE(work);
+  // (Made and deleted on this thread.)
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  base::ScopedTempDir folder;
+  ASSERT_TRUE(folder.CreateUniqueTempDir());
+  content::WebContents* page = OpenTab(GURL(chrome::kChromeUISettingsURL));
+  ASSERT_TRUE(page);
+  ASSERT_EQ(host(), ProfileOf(page));
+
+  // Profiles as shown, then a promise of a refresh with the new folder.
+  ASSERT_EQ(true, content::EvalJs(
+                      page, content::JsReplace(
+                                R"(
+      import('chrome://resources/js/cr.js').then(cr => {
+        window.koanTestFolder = new Promise(resolve => {
+          cr.addWebUiListener('koan-profiles-changed', list => {
+            const row = list.profiles.find(p => p.id === $1);
+            if (row && row.settings.downloadFolder === $2) {
+              resolve(true);
+            }
+          });
+        });
+        return cr.sendWithPromise('koanGetProfiles');
+      }).then(list => list.profiles.some(p => p.id === $1)))",
+                                dir, folder.GetPath().LossyDisplayName())));
+  // As Chromium's Downloads section does (settings::DownloadsHandler).
+  work->GetPrefs()->SetFilePath(::prefs::kDownloadDefaultDirectory,
+                                folder.GetPath());
+  EXPECT_EQ(true, content::EvalJs(page, "window.koanTestFolder"));
+
+  // The profile goes (no Space uses it); the page keeps working.
+  base::test::TestFuture<void> deleted;
+  ASSERT_TRUE(DeleteSpaceProfile(host(), dir, deleted.GetCallback()));
+  ASSERT_TRUE(deleted.Wait());
+  const base::FilePath path = real_profiles::PathOf(dir);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return !g_browser_process->profile_manager()->GetProfileByPath(path);
+  }));
+  EXPECT_EQ(false, content::EvalJs(page, content::JsReplace(R"(
+      import('chrome://resources/js/cr.js').then(
+          cr => cr.sendWithPromise('koanGetProfiles')).then(
+              list => list.profiles.some(p => p.id === $1)))",
+                                                            dir)));
+}
+
+// View Source and DevTools follow the active tab's profile's
+// DeveloperToolsAvailability policy (#812, the browser_actions.cc patch for
+// View Source; DevTools take the page's profile upstream), not the window's.
+IN_PROC_BROWSER_TEST_F(KoanProfileSettingsBrowserTest,
+                       DevToolsPolicyIsTheTabsProfiles) {
+  std::string dir;
+  Profile* work = Create(u"Work", &dir);
+  ASSERT_TRUE(work);
+  // Work's policy blocks them; the host's allows them.
+  work->GetPrefs()->SetInteger(
+      ::prefs::kDevToolsAvailability,
+      static_cast<int>(policy::DeveloperToolsAvailability::kDisallowed));
+  host()->GetPrefs()->SetInteger(
+      ::prefs::kDevToolsAvailability,
+      static_cast<int>(policy::DeveloperToolsAvailability::kAllowed));
+  const auto view_source_tabs = [&] {
+    int count = 0;
+    for (int i = 0; i < tabs()->count(); ++i) {
+      if (tabs()->GetWebContentsAt(i)->GetVisibleURL().SchemeIs(
+              content::kViewSourceScheme)) {
+        ++count;
+      }
+    }
+    return count;
+  };
+
+  const tab_groups::TabGroupId office = NewSpace(u"Office", dir);
+  content::WebContents* work_tab = OpenTab(PageUrl());
+  ASSERT_EQ(work, ProfileOf(work_tab));
+  chrome::ExecuteCommand(browser(), IDC_VIEW_SOURCE);
+  chrome::ExecuteCommand(browser(), IDC_DEV_TOOLS);
+  base::RunLoop().RunUntilIdle();
+  EXPECT_EQ(0, view_source_tabs());
+  EXPECT_FALSE(content::DevToolsAgentHost::IsDebuggerAttached(work_tab));
+
+  // A tab of the host, in the same window: both work.
+  spaces()->SwitchTo(spaces()->GetSpaces()[0].id);
+  content::WebContents* host_tab = OpenTab(PageUrl());
+  ASSERT_EQ(host(), ProfileOf(host_tab));
+  chrome::ExecuteCommand(browser(), IDC_VIEW_SOURCE);
+  EXPECT_TRUE(base::test::RunUntil([&] { return view_source_tabs() == 1; }));
+  ASSERT_TRUE(content::WaitForLoadStop(tabs()->GetActiveWebContents()));
+  EXPECT_EQ(host(), ProfileOf(tabs()->GetActiveWebContents()));
+  tabs()->ActivateTabAt(tabs()->GetIndexOfWebContents(host_tab));
+  chrome::ExecuteCommand(browser(), IDC_DEV_TOOLS);
+  EXPECT_TRUE(base::test::RunUntil([&] {
+    return content::DevToolsAgentHost::IsDebuggerAttached(host_tab);
+  }));
+
+  // The other way round: Work allows them, the window's profile doesn't.
+  work->GetPrefs()->SetInteger(
+      ::prefs::kDevToolsAvailability,
+      static_cast<int>(policy::DeveloperToolsAvailability::kAllowed));
+  host()->GetPrefs()->SetInteger(
+      ::prefs::kDevToolsAvailability,
+      static_cast<int>(policy::DeveloperToolsAvailability::kDisallowed));
+  // (A new tab: the first one shows the policy's dialog.)
+  spaces()->SwitchTo(office);
+  ASSERT_EQ(work, ProfileOf(OpenTab(PageUrl())));
+  chrome::ExecuteCommand(browser(), IDC_VIEW_SOURCE);
+  EXPECT_TRUE(base::test::RunUntil([&] { return view_source_tabs() == 2; }));
+  ASSERT_TRUE(content::WaitForLoadStop(tabs()->GetActiveWebContents()));
+  EXPECT_EQ(work, ProfileOf(tabs()->GetActiveWebContents()));
 }
 
 // Clear Cache (chrome::ClearCache()) on a tab of a profile clears that

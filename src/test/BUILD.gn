@@ -329,6 +329,7 @@ source_set("browsertests_impl") {
     "//components/performance_manager",
     "//components/permissions",
     "//components/permissions:test_support",
+    "//components/policy/core/browser",
     "//components/prefs",
     "//components/push_messaging",
     "//components/query_parser",

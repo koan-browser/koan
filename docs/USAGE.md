@@ -893,7 +893,11 @@ belongs to a Space, and new tabs open in the active one.
   its own profile) (#803, #797). On the Mac, the menu bar's Bookmarks and
   History follow the profile the front window shows, as the ⋮ menu does.
   An import from another browser brings each of its profiles into one Koan
-  profile (#758, Importing below).
+  profile (#758, Importing below); Settings > Import on a settings page of
+  a profile (its Addresses and cards) brings the profile picked, or the
+  other browser's main one, into that profile instead of Default (#816). A
+  downloads folder changed on that page shows in Profiles at once, and View
+  Source and DevTools follow that profile's DevTools policy.
   A profile has no windows of its own (#751): whatever would open
   one (a page's notification, a download opened in Koan, a chrome:// page
   or a tab an extension of the profile opens, `--profile-directory`) opens
