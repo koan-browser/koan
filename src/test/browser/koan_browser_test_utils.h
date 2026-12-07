@@ -44,6 +44,21 @@ std::vector<std::u16string> SpaceNames(BrowserWindowInterface* browser);
 // and a browser closed first would lose the last changes.
 void FlushSession(BrowserWindowInterface* browser);
 
+// Waits until every tab of the window has committed its first navigation.
+// The session saves no navigation for a tab that hasn't, and a restore skips
+// a tab with none (upstream's session_service_commands.cc), so a test that
+// quits sooner than a user could loses such a tab, and with it a Space whose
+// only tab it is (#819). Returns false on a timeout.
+[[nodiscard]] bool WaitForTabsToCommit(BrowserWindowInterface* browser);
+
+// Ends a run of a restart test (PRE_Foo) as a user would: on the window's
+// first Space, with every tab's first navigation committed
+// (WaitForTabsToCommit()), the session saved (FlushSession()). The first
+// Space, because the browser test's own launch tab (about:blank) joins the
+// Space the session shows at the next start, which would give a Space under
+// test a tab it never had.
+void QuitLikeAUser(BrowserWindowInterface* browser);
+
 // The indices of the tabs of `space` in the tab strip.
 std::vector<int> TabsOfSpace(TabStripModel* tab_strip,
                              const tab_groups::TabGroupId& space);

@@ -14,9 +14,13 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "components/tabs/public/tab_group.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/web_contents.h"
 #include "koan/browser/ui/views/koan_browser_view_controller.h"
 #include "koan/browser/ui/views/koan_profile_move_question.h"
 #include "koan/browser/ui/views/koan_workspaces.h"
+#include "testing/gtest/include/gtest/gtest.h"
 #include "ui/views/controls/button/checkbox.h"
 #include "ui/views/test/button_test_api.h"
 #include "ui/views/view.h"
@@ -113,6 +117,30 @@ std::vector<std::u16string> SpaceNames(BrowserWindowInterface* browser) {
 
 void FlushSession(BrowserWindowInterface* browser) {
   SessionServiceTestHelper(browser->GetProfile()).SaveNow();
+}
+
+bool WaitForTabsToCommit(BrowserWindowInterface* browser) {
+  return base::test::RunUntil([browser] {
+    TabStripModel* model = browser->GetTabStripModel();
+    for (int i = 0; i < model->count(); ++i) {
+      const content::NavigationEntry* entry =
+          model->GetWebContentsAt(i)->GetController().GetLastCommittedEntry();
+      if (!entry || entry->IsInitialEntry()) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+void QuitLikeAUser(BrowserWindowInterface* browser) {
+  KoanWorkspaceController* spaces = GetSpaces(browser);
+  if (spaces && !spaces->GetSpaces().empty()) {
+    spaces->SwitchTo(spaces->GetSpaces().front().id);
+  }
+  EXPECT_TRUE(WaitForTabsToCommit(browser));
+  base::RunLoop().RunUntilIdle();
+  FlushSession(browser);
 }
 
 std::vector<int> TabsOfSpace(TabStripModel* tab_strip,
