@@ -1064,6 +1064,10 @@ class KoanProfileMigrationProxyBrowserTest
         SpaceNamed(u"Tunnel");
     ASSERT_TRUE(space);
     EXPECT_EQ(listed.dir, space->profile);
+    // Its tab is the profile's.
+    ASSERT_TRUE(
+        base::test::RunUntil([&] { return SiteTab("tunnel") != nullptr; }));
+    EXPECT_EQ(tunnel, ProfileOf(SiteTab("tunnel")));
     EXPECT_TRUE(host()->GetPrefs()->GetList(prefs::kUserContainers).empty());
     if (done) {
       EXPECT_EQ(real_profiles::migration::kVersion,
@@ -1085,6 +1089,14 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
       *containers::SpaceContainerFromString(tunnel),
       containers::ProxySetting{.server = kTunnelProxy}));
   NewSpace(u"Tunnel", tunnel);
+  // A tab of it (as #757's tests have one in each container's Space): it
+  // fails, nothing listens at the proxy, but it is kept.
+  ui_test_utils::NavigateToURLWithDisposition(
+      browser(), SiteUrl("tunnel"), WindowOpenDisposition::kNewForegroundTab,
+      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
+  ASSERT_TRUE(SiteTab("tunnel"));
+  ASSERT_EQ(containers::SpaceContainerFromString(tunnel),
+            containers::ContainerOf(SiteTab("tunnel")));
   // As #757 left it: done, the container with a proxy kept.
   g_browser_process->local_state()->SetDict(
       prefs::kProfileMigration,
