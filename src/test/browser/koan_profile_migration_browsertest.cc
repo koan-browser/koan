@@ -1058,6 +1058,8 @@ class KoanProfileMigrationProxyBrowserTest
                   {{tunnel_container_, listed.dir}}),
               real_profiles::MigratedContainerProfiles());
     // Its Space uses the profile; the host keeps no container.
+    ASSERT_TRUE(base::test::RunUntil(
+        [&] { return SpaceNamed(u"Tunnel").has_value(); }));
     const std::optional<KoanWorkspaceController::SpaceInfo> space =
         SpaceNamed(u"Tunnel");
     ASSERT_TRUE(space);
@@ -1096,6 +1098,7 @@ IN_PROC_BROWSER_TEST_F(KoanProfileMigrationProxyBrowserTest,
   ASSERT_EQ(1u, real_profiles::MigratedContainerProfiles().size());
   tunnel_container_ = real_profiles::MigratedContainerProfiles().begin()->first;
   ASSERT_NO_FATAL_FAILURE(ExpectTunnelProfile(/*done=*/false));
+  FlushSession(browser());
 }
 
 // A start after it changes nothing.
