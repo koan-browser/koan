@@ -12,9 +12,10 @@
 //
 // Then a start on about:blank (#779): the bar that opens for the launch's
 // empty tab is empty, with its placeholder, as Ctrl+T's is, not
-// "about:blank" selected. (The address came back on Wayland, where the
-// window's activation reverts the omnibox after the bar opened; headless
-// Ozone's window never activates, so there this guards the rest.)
+// "about:blank" selected. (On Wayland the window activates after the first
+// try to open it, which couldn't take the focus; the omnibox then floated
+// for the page. Headless Ozone's window has the focus at once, so this fails
+// before the fix only on a real Wayland desktop: run it there with prtest.)
 //
 //   scripts/e2e/run.sh urlbar_empty
 import { spawn } from 'node:child_process';

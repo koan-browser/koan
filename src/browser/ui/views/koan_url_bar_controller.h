@@ -28,6 +28,7 @@
 #include "ui/native_theme/native_theme_observer.h"
 #include "ui/views/view_observer.h"
 #include "ui/views/view_tracker.h"
+#include "ui/views/widget/widget_observer.h"
 
 class BrowserView;
 class GURL;
@@ -77,7 +78,8 @@ class KoanUrlBarController
     : public views::ViewObserver,
       public ui::EventHandler,
       public ui::NativeThemeObserver,
-      public web_modal::WebContentsModalDialogManager::Observer {
+      public web_modal::WebContentsModalDialogManager::Observer,
+      public views::WidgetObserver {
  public:
   enum class Placement { kNone, kInPill, kFloating };
 
@@ -132,7 +134,9 @@ class KoanUrlBarController
   // Called by KoanBrowserViewController once the window is in its widget.
   // Zen's zen.urlbar.open-on-startup (true): a window that starts on the
   // empty tab (a new window, the first launch; not a session restore) opens
-  // the New Tab bar at once.
+  // the New Tab bar at once. If the window isn't active yet, that is tried
+  // again when it first is: on Wayland the bar can't take the focus before
+  // (#779).
   void OnAddedToWidget();
   // Closes the omnibox without opening anything: the page (or the Glance
   // page it was opened over) gets focus back.
@@ -260,15 +264,14 @@ class KoanUrlBarController
   // empty, and when the text goes back to empty (OnOmniboxChanged()).
   void ScheduleEmptyListRetry(int retries_left);
   void RetryEmptyList(int retries_left);
-  // Empties the new-tab bar and asks for its empty list (the open tabs and
-  // the most visited sites).
-  void ShowEmptyNewTabText();
-  // A new-tab bar shows no page's address: if a tab update put the page's
-  // address back (the omnibox reverts to it when the page commits while
-  // nothing has been typed, e.g. a start on about:blank, #779), empties it
-  // again.
-  void EmptyRevertedNewTabText();
-  void OpenOnStartup();
+  // What OpenOnStartup() did: kCouldNotOpen is tried again on the window's
+  // first activation.
+  enum class StartupOpen { kNotWanted, kOpened, kCouldNotOpen };
+  // `retry`: the first activation's try, after one that couldn't open.
+  StartupOpen OpenOnStartup(bool retry);
+  // views::WidgetObserver, only until the window's first activation.
+  void OnWidgetActivationChanged(views::Widget* widget, bool active) override;
+  void OnWidgetDestroying(views::Widget* widget) override;
   void FloatIfOpenInPill();
   // After a pill click: select the whole address (Zen's clickSelectsAll).
   void SelectAllIfUntouched();
@@ -367,6 +370,10 @@ class KoanUrlBarController
   // Z23: the focus left with the window while the bar was open (Zen's
   // browser.urlbar.closeOnWindowBlur=false keeps its suggestions too).
   bool left_with_window_ = false;
+  // The window wasn't active when it was added to its widget: the startup bar
+  // is tried again on its first activation (OnAddedToWidget()).
+  base::ScopedObservation<views::Widget, views::WidgetObserver>
+      first_activation_observation_{this};
 
   base::WeakPtrFactory<KoanUrlBarController> weak_factory_{this};
 };
