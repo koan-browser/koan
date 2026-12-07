@@ -209,6 +209,18 @@ export async function waitFor(fn, timeout = 5000) {
   return value;
 }
 
+// Waits until `page` has finished loading a document (an error page counts),
+// and returns its text, or '' after `timeout` ms. With `since` (a value from
+// markDocument()), only a document loaded after that call counts: the one a
+// reload or navigation brings, not the old one.
+export const markDocument = async page =>
+  await evalIn(page, 'window.__koanMark = Math.random()');
+export async function waitLoaded(page, { since, timeout = 15000 } = {}) {
+  const old = since === undefined ? 'false' : `window.__koanMark === ${JSON.stringify(since)}`;
+  return await waitFor(() => evalIn(page, `!(${old}) && document.readyState === 'complete' &&
+      (document.body?.innerText ?? '')`), timeout) || '';
+}
+
 export async function front(page) {
   await onPage(page, c => c.send('Page.bringToFront'));
   await sleep(500);
