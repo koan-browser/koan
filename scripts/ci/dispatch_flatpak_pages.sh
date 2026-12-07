@@ -49,11 +49,35 @@ url="https://github.com/$GH_REPO/actions/runs/$run_id"
 echo "Deploying the Flatpak repositories in $url"
 echo "### Flatpak repositories: deployed by [$WORKFLOW run $run_id]($url)" >> "$summary"
 
-# It may wait for an earlier deploy (its concurrency group). Exits non-zero
-# when the run fails.
-if ! gh run watch "$run_id" --exit-status --interval 30 > /dev/null; then
-  echo "::error title=Pages deploy failed::$url" >&2
-  echo "The deploy failed: $url" >> "$summary"
+# A run just started can 404 for a few seconds (run 47794257525): wait
+# until the API serves it.
+for ((try = 0; try < 24; try++)); do
+  gh run view "$run_id" --json status > /dev/null 2>&1 && break
+  sleep 5
+done
+
+# The run's conclusion, once it has finished. It may wait for an earlier
+# deploy (its concurrency group). `gh run watch` failing is not the run
+# failing: ask for the conclusion itself.
+conclusion() {
+  gh run watch "$run_id" --interval 30 > /dev/null 2>&1 || true
+  gh run view "$run_id" --json conclusion --jq .conclusion 2> /dev/null || true
+}
+
+result="$(conclusion)"
+# deploy-pages sometimes fails on GitHub's side ("Fetching artifact metadata
+# failed ... re-run the deployment at a later time", run 47801674011): one
+# more attempt of the failed job.
+if [[ $result == failure ]]; then
+  echo "The deploy failed once; trying it again: $url"
+  sleep 60
+  gh run rerun "$run_id" --failed
+  sleep 10
+  result="$(conclusion)"
+fi
+if [[ $result != success ]]; then
+  echo "::error title=Pages deploy failed::$url (${result:-unknown})" >&2
+  echo "The deploy failed (${result:-unknown}): $url" >> "$summary"
   exit 1
 fi
 echo "Deployed: $url"
