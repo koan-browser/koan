@@ -319,6 +319,9 @@ if (process.env.RD) {
         JSON.stringify([defaultsBefore, defaultsNow]));
   await look(LOOK_MS * 2);
   if (own) await browserCall('Target.closeTarget', { targetId: own.id });
+  // Back to Profiles (its Space), as the restart below expects.
+  await onPage(settings, c => c.send('Page.bringToFront'));
+  await sleep(800);
 } else {
   console.log('SKIP  Day job\'s own Downloads Change…: needs the private desktop\'s folder ' +
               'picker (RD)');
