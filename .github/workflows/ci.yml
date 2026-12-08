@@ -82,12 +82,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      # The repository's Actions policy allows only GitHub-owned actions, so
+      # pnpm comes from npm, not pnpm/action-setup. shell/pnpm-lock.yaml
+      # (lockfileVersion 9.0) was written by pnpm 11.16.0.
+      - name: Install pnpm
+        run: npm install --global pnpm@11.16.0
       # The dev build (esbuild, tools/dev.mjs): every module and template
       # parses and every <if expr> resolves, for both platforms. The binary's
       # copy (build_webui: tsc, ESLint, Stylelint) only builds with Chromium.
