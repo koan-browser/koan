@@ -20,15 +20,10 @@ class PrefTransformerInterface;
 // Note: .agents/notes/features/remote-profiles.md
 namespace koan {
 
-// --koan-remote-profile=<ssh destination>: a dev switch until the shell can
-// connect a profile (#445 slice 2). Marks the profile Koan starts with (the
-// one --profile-directory names, else the last used) remote with that
-// destination, and it stays remote after the run; an empty value makes it
-// not remote again.
-inline constexpr char kRemoteProfileSwitch[] = "koan-remote-profile";
-
 // Runs a RemoteProfileController for every remote profile: tunnels, tab
-// counts, failed-tab reloads, and the dev switch. Called once from
+// counts, failed-tab reloads, extensions' control of the proxy prefs, and the
+// dev switch (remote::kRemoteProfileSwitch in koan_remote_prefs.h). Called
+// once from
 // ChromeBrowserMainParts::PreMainMessageLoopRunImpl().
 void StartRemoteProfiles();
 

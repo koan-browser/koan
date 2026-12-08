@@ -160,6 +160,34 @@ ProxyOverride FindProxyOverride(const PrefService& prefs,
 // "policy", "extension", "command line", "override rules"; empty for kNone.
 std::string_view ProxyOverrideName(ProxyOverride source);
 
+// --koan-remote-profile=<ssh destination>: a dev switch until the shell can
+// connect a profile (#445 slice 2). Marks the profile Koan starts with (the
+// one --profile-directory names, else the last used) remote with that
+// destination, and it stays remote after the run. Only an explicit empty
+// value (--koan-remote-profile=) makes it not remote again; the switch
+// without "=", or a value that isn't UTF-8, changes nothing.
+inline constexpr char kRemoteProfileSwitch[] = "koan-remote-profile";
+
+// What --koan-remote-profile asks for.
+struct RemoteProfileSwitch {
+  enum class Action {
+    // No switch.
+    kNone,
+    // Make the profile remote with `destination` (SetRemoteSsh() may still
+    // refuse it, and then nothing changes).
+    kSet,
+    // An explicit empty value: make the profile not remote.
+    kClear,
+    // A switch with no value, or a value that isn't UTF-8: change nothing.
+    kIgnore,
+  };
+  Action action = Action::kNone;
+  // For kSet, the value as UTF-8.
+  std::string destination;
+};
+RemoteProfileSwitch ReadRemoteProfileSwitch(
+    const base::CommandLine& command_line);
+
 }  // namespace koan::remote
 
 #endif  // KOAN_BROWSER_REMOTE_KOAN_REMOTE_PREFS_H_

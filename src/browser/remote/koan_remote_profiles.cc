@@ -232,8 +232,12 @@ class ProfileEntry {
   void OnSettingChanged() {
     PrefService* prefs = profile_->GetPrefs();
     if (!remote::IsRemote(*prefs)) {
-      // The destructor gives the prefs back what they held before.
+      // The destructor gives the prefs back what they held before. With no
+      // controller (the dev switch removed the setting before this entry
+      // existed, after the load hook wrote DOWN) the restore is done here; it
+      // does nothing when nothing was saved.
       controller_.reset();
+      remote::RestoreProxyPrefs(*prefs);
       return;
     }
     if (controller_) {
@@ -402,21 +406,31 @@ class RemoteProfiles : public ProfileManagerObserver,
   void ApplySwitch(Profile* profile) {
     const base::CommandLine& command_line =
         *base::CommandLine::ForCurrentProcess();
-    if (switch_applied_ || !command_line.HasSwitch(kRemoteProfileSwitch) ||
+    if (switch_applied_ ||
+        !command_line.HasSwitch(remote::kRemoteProfileSwitch) ||
         !IsSwitchTarget(profile)) {
       return;
     }
     switch_applied_ = true;
-    const std::string destination =
-        command_line.GetSwitchValueASCII(kRemoteProfileSwitch);
-    if (destination.empty()) {
-      remote::ClearRemote(*profile->GetPrefs());
-      return;
-    }
-    if (!remote::SetRemoteSsh(*profile->GetPrefs(), destination)) {
-      LOG(ERROR) << "--" << kRemoteProfileSwitch << ": \"" << destination
-                 << "\" isn't an ssh destination (host, user@host, "
-                    "host:port or a Host from ~/.ssh/config)";
+    const remote::RemoteProfileSwitch request =
+        remote::ReadRemoteProfileSwitch(command_line);
+    switch (request.action) {
+      case remote::RemoteProfileSwitch::Action::kNone:
+      case remote::RemoteProfileSwitch::Action::kIgnore:
+        return;  // Logged by ReadRemoteProfileSwitch().
+      case remote::RemoteProfileSwitch::Action::kClear:
+        // ProfileEntry restores the proxy and WebRTC values at once.
+        remote::ClearRemote(*profile->GetPrefs());
+        return;
+      case remote::RemoteProfileSwitch::Action::kSet:
+        if (!remote::SetRemoteSsh(*profile->GetPrefs(), request.destination)) {
+          LOG(ERROR) << "--" << remote::kRemoteProfileSwitch << ": \""
+                     << request.destination
+                     << "\" isn't an ssh destination (host, user@host, "
+                        "host:port or a Host from ~/.ssh/config); the "
+                        "profile is left as it was";
+        }
+        return;
     }
   }
 

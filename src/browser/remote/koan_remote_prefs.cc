@@ -309,4 +309,57 @@ std::string_view ProxyOverrideName(ProxyOverride source) {
   return std::string_view();
 }
 
+RemoteProfileSwitch ReadRemoteProfileSwitch(
+    const base::CommandLine& command_line) {
+  // The argv check below compares native strings with char ones.
+  static_assert(
+      std::is_same_v<base::CommandLine::StringType, std::string>,
+      "--koan-remote-profile is read as on POSIX (macOS and Linux only)");
+  RemoteProfileSwitch result;
+  if (!command_line.HasSwitch(kRemoteProfileSwitch)) {
+    return result;
+  }
+  // GetSwitchValueUTF8() is empty for a value that isn't UTF-8, so the
+  // native value tells that apart from an empty one.
+  const std::string native =
+      command_line.GetSwitchValueNative(kRemoteProfileSwitch);
+  const std::string utf8 =
+      command_line.GetSwitchValueUTF8(kRemoteProfileSwitch);
+  if (!utf8.empty()) {
+    result.action = RemoteProfileSwitch::Action::kSet;
+    result.destination = utf8;
+    return result;
+  }
+  if (!native.empty()) {
+    LOG(ERROR) << "--" << kRemoteProfileSwitch
+               << ": the value isn't UTF-8; the profile is left as it was";
+    result.action = RemoteProfileSwitch::Action::kIgnore;
+    return result;
+  }
+  // An empty value. Only "--koan-remote-profile=" written out removes the
+  // mark; the switch without "=" (a forgotten value) changes nothing.
+  // base::CommandLine stores both as "", so argv tells them apart. Arguments
+  // after "--" are not switches.
+  // The switch prefixes base::CommandLine accepts on POSIX.
+  constexpr std::array<std::string_view, 2> kSwitchPrefixes = {"--", "-"};
+  const base::CommandLine::StringVector& argv = command_line.argv();
+  for (size_t i = 1; i < argv.size(); ++i) {
+    if (argv[i] == "--") {
+      break;
+    }
+    for (std::string_view prefix : kSwitchPrefixes) {
+      if (argv[i] == base::StrCat({prefix, kRemoteProfileSwitch, "="})) {
+        result.action = RemoteProfileSwitch::Action::kClear;
+      }
+    }
+  }
+  if (result.action != RemoteProfileSwitch::Action::kClear) {
+    LOG(ERROR) << "--" << kRemoteProfileSwitch
+               << " has no value; the profile is left as it was (use --"
+               << kRemoteProfileSwitch << "= to make it not remote)";
+    result.action = RemoteProfileSwitch::Action::kIgnore;
+  }
+  return result;
+}
+
 }  // namespace koan::remote

@@ -516,6 +516,54 @@ TEST_F(KoanRemotePrefsTest, ProxySwitchesAreAnOverride) {
   }
 }
 
+// Upstream reads --proxy-bypass-list only with --proxy-server
+// (ChromeCommandLinePrefStore::ApplyProxyMode()).
+TEST_F(KoanRemotePrefsTest, ABypassListAloneIsNoOverride) {
+  WriteRemoteProxy(prefs_, std::nullopt);
+  base::CommandLine command_line(base::CommandLine::NO_PROGRAM);
+  command_line.AppendSwitchASCII(switches::kProxyBypassList, "*.corp");
+  EXPECT_EQ(FindProxyOverride(prefs_, command_line), ProxyOverride::kNone);
+  command_line.AppendSwitchASCII(switches::kProxyServer, "direct://");
+  EXPECT_EQ(FindProxyOverride(prefs_, command_line),
+            ProxyOverride::kCommandLine);
+}
+
+RemoteProfileSwitch ReadSwitch(base::CommandLine::StringVector argv) {
+  argv.insert(argv.begin(), "koan");
+  return ReadRemoteProfileSwitch(base::CommandLine(argv));
+}
+
+TEST(KoanRemoteProfileSwitchTest, OnlyAnExplicitEmptyValueClears) {
+  using Action = RemoteProfileSwitch::Action;
+  EXPECT_EQ(ReadSwitch({}).action, Action::kNone);
+  EXPECT_EQ(ReadSwitch({"--profile-directory=Default"}).action, Action::kNone);
+
+  RemoteProfileSwitch set = ReadSwitch({"--koan-remote-profile=me@box:2222"});
+  EXPECT_EQ(set.action, Action::kSet);
+  EXPECT_EQ(set.destination, "me@box:2222");
+  // UTF-8, not ASCII: the value reaches SetRemoteSsh(), which decides.
+  set =
+      ReadSwitch({"--koan-remote-profile=b\xC3\xBC"
+                  "cher"});
+  EXPECT_EQ(set.action, Action::kSet);
+  EXPECT_EQ(set.destination,
+            "b\xC3\xBC"
+            "cher");
+
+  EXPECT_EQ(ReadSwitch({"--koan-remote-profile="}).action, Action::kClear);
+  EXPECT_EQ(ReadSwitch({"-koan-remote-profile="}).action, Action::kClear);
+
+  // A forgotten value, or one that isn't UTF-8, changes nothing.
+  EXPECT_EQ(ReadSwitch({"--koan-remote-profile"}).action, Action::kIgnore);
+  EXPECT_EQ(ReadSwitch({"--koan-remote-profile=\xFF\xFE"}).action,
+            Action::kIgnore);
+  // After "--" nothing is a switch.
+  EXPECT_EQ(
+      ReadSwitch({"--koan-remote-profile", "--", "--koan-remote-profile="})
+          .action,
+      Action::kIgnore);
+}
+
 TEST_F(KoanRemotePrefsTest, OverrideNames) {
   EXPECT_EQ(ProxyOverrideName(ProxyOverride::kNone), "");
   EXPECT_EQ(ProxyOverrideName(ProxyOverride::kPolicy), "policy");
