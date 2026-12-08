@@ -43,9 +43,12 @@ and a detected-only `Overridden` state. Detail and source checks: #445.
 - **A user-store write by anyone else is rewritten**, not reported.
 - **Failed tabs are not reloaded while overridden**: they could load directly.
 - **The dev switch** is `--koan-remote-profile=<destination>`: it marks the profile Koan starts with (`--profile-directory`,
-  else the last used) and the mark persists; an explicit empty value (`--koan-remote-profile=`) removes it and
-  restores the previous proxy and WebRTC values at once. The switch without `=`, or a value that isn't UTF-8, changes
-  nothing (changed after the review).
+  else the last used) and the mark persists. It only sets: an empty or missing value, or one that isn't UTF-8, is
+  logged and changes nothing. A separate switch, `--koan-clear-remote-profile`, removes the mark and restores the
+  previous proxy and WebRTC values at once, with no controller needed; if both are given, the clear switch wins and
+  that is logged. Why a second switch: `base::CommandLine` stores `--koan-remote-profile=` and `--koan-remote-profile`
+  alike (an empty value adds no `=` to argv), so an explicit empty value cannot be detected (changed after the
+  re-check of #826).
 - **The slice's prompt delegate refuses everything**, posted: a secret is cancelled (the tunnel kills ssh, so ssh
   never sends an empty answer), a host key or question gets "no".
 - **Inside the Flatpak there is no tunnel yet** (`/.flatpak-info`, as the old build): the profile stays DOWN with
