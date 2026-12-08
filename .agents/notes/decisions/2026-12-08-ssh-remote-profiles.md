@@ -1,7 +1,8 @@
 # SSH remote profiles: a profile's own proxy pref carries the tunnel
 
 > Date: 2026-12-08 · Status: accepted (the owner's decisions); slice 1's implementation choices: agent decision,
-> owner to review · Decided by: owner (#445), agent (slice 1)
+> owner to review; the review's two decisions: orchestrator · Decided by: owner (#445), agent (slice 1),
+> orchestrator (after the review of #826)
 
 ## The owner's decisions (#445, "Decisions")
 
@@ -9,7 +10,8 @@
   profiles.
 - **The profile's own proxy pref, not a network hook.** Koan writes the profile's `proxy` pref (SOCKS5 on the
   tunnel's port, bypass `<-loopback>`) and a closed port while the tunnel is down. The old tunnel manager
-  (`src/browser/remote/`) is reused.
+  (`src/browser/remote/`) is reused. (How the pref is closed while the tunnel is down changed after the review: see
+  the last section.)
 - **One extension-side patch is accepted:** an extension can't override a remote profile's proxy.
 - **Linux is in scope**, the Flatpak included (#445 section 5, slice 3).
 - **A policy or a command-line proxy flag can only be detected**, shown as `Overridden`. Accepted as the limit of the
@@ -41,13 +43,35 @@ and a detected-only `Overridden` state. Detail and source checks: #445.
 - **A user-store write by anyone else is rewritten**, not reported.
 - **Failed tabs are not reloaded while overridden**: they could load directly.
 - **The dev switch** is `--koan-remote-profile=<destination>`: it marks the profile Koan starts with (`--profile-directory`,
-  else the last used) and the mark persists; an empty value removes it.
+  else the last used) and the mark persists; an explicit empty value (`--koan-remote-profile=`) removes it and
+  restores the previous proxy and WebRTC values at once. The switch without `=`, or a value that isn't UTF-8, changes
+  nothing (changed after the review).
 - **The slice's prompt delegate refuses everything**, posted: a secret is cancelled (the tunnel kills ssh, so ssh
   never sends an empty answer), a host key or question gets "no".
 - **Inside the Flatpak there is no tunnel yet** (`/.flatpak-info`, as the old build): the profile stays DOWN with
   `available` false until slice 3.
 - **The controller exists only while the profile is remote**; its destructor writes DOWN if the profile is still
   remote and restores the previous values if it isn't.
+
+## After the review of #826 (orchestrator, 2026-12-08)
+
+- **DOWN is not a port.** While a remote profile's tunnel is not proved, the `proxy` pref is `fixed_servers` with the
+  server `koan-tunnel-down://no-tunnel` (non-empty, an unknown scheme, so it parses as no proxy) and the bypass list
+  `<-loopback>`. At 159 that is a `PROXY_LIST` with an empty list, so every request fails with
+  `ERR_NO_SUPPORTED_PROXIES` and no connection is attempted. `kDownPort` (1) is gone. Why: port 1 was closed only
+  while nothing could listen there, and on macOS, or on a Linux with a lowered `ip_unprivileged_port_start`, a local
+  program might; whatever listened would have received every request of the remote profile. A browser test must pin
+  the behaviour once a build exists; if it fails, the fallback is a dead listener Koan holds itself (bind
+  `127.0.0.1:0`, never serve, write that port for the process's lifetime, DOWN at rest still rewritten at load).
+- **Failing closed wins over an extension's setting.** When an extension already controls `proxy`,
+  `webrtc.ip_handling_policy` or `proxy_override_rules` in a profile that is or becomes remote, Koan removes that
+  extension's control for the profile (regular and Incognito scopes) through
+  `ExtensionPrefsHelper::RemoveExtensionControlledPref()`, what `chrome.*.settings.clear()` calls, when the profile
+  becomes remote, when a remote profile loads, and whenever an extension takes control again. It records the extension
+  (id and name) in the controller's state for slice 2 to show. If the control cannot be removed, the tunnel is not
+  run, the state is `Overridden`, and the profile never reports connected. Policy and command-line overrides stay
+  detect-only. Why: the transformer only stops new `set()` calls; a proxy switcher left on "direct" before the
+  profile became remote would otherwise have sent every request of the profile from the laptop.
 
 Consequence / code: `src/browser/remote/`, `docs/REBASE.md` (the "SSH remote profiles" row), feature note
 [remote-profiles](../features/remote-profiles.md), issue #445.

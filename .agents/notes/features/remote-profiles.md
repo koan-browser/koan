@@ -29,15 +29,19 @@ profile's own proxy pref.
   drop, a wake or a network change, stops 30 s after the last tab closes and when Koan quits. Tabs that failed
   while it connected reload once it is up.
 - WebRTC in a remote profile never sends UDP outside the proxy (`disable_non_proxied_udp`).
-- An extension can't change a remote profile's proxy or WebRTC policy. A policy, a proxy command-line flag or proxy
-  override rules can't be stopped; Koan detects them and never calls such a profile connected.
+- An extension can't change a remote profile's proxy or WebRTC policy. An extension that already controlled the proxy,
+  the WebRTC policy or the proxy override rules loses that control when the profile becomes remote, when a remote
+  profile loads, and whenever it takes control again; Koan records which extension it was. If Koan can't remove the
+  control, the tunnel doesn't run and the profile is never called connected. A policy, a proxy command-line flag or
+  proxy override rules from a policy can't be stopped; Koan detects them and never calls such a profile connected.
 - Koan never answers one of ssh's questions for the user and never sends ssh an empty secret.
 
 ## Flow
 
 Slice 1 has no UI. To try it, start Koan with `--koan-remote-profile=<destination>`: the profile Koan starts with
 (the one `--profile-directory` names, else the last used) becomes remote and stays remote;
-`--koan-remote-profile=` (empty) makes it direct again. Until the shell's prompt dialog exists (slice 2), every
+`--koan-remote-profile=` (an explicit empty value) makes it direct again at once. The switch without `=`, or a value
+that isn't UTF-8, is logged and changes nothing. Until the shell's prompt dialog exists (slice 2), every
 question ssh asks is refused, so the host key must already be in `known_hosts` and the key must be usable without a
 passphrase prompt (in the agent). The state and any override are in the log (`--enable-logging=stderr`, `--v=1`
 for every state change).
@@ -52,14 +56,21 @@ Upstream audit: #445's first comment (Chromium 159.0.8154.59, file and line for 
 a user-store value of the profile's `proxy` pref precedes the system proxy and reaches every network context of the
 profile and its Incognito live; `fixed_servers` with one `socks5://` server and the bypass list `<-loopback>` sends
 loopback through the proxy and never falls back to direct; an empty server, PAC, per-scheme maps and bypass hits do
-go direct, so Koan writes none of them.
+go direct, so Koan writes none of them. A non-empty server that parses as no proxy is a proxy list with nothing in it,
+which fails every request (DOWN, below).
 
 - **The setting** (`koan_remote_prefs.h`): profile pref `koan.remote` = `{"ssh": "<destination as typed>"}`. Any
-  non-empty dict is remote (fail closed: a value Koan can't parse holds the DOWN port and starts no tunnel).
+  non-empty dict is remote (fail closed: a value Koan can't parse holds DOWN and starts no tunnel).
 - **The writer** (`WriteRemoteProxy()`): while remote, the user store holds `proxy` = `fixed_servers`,
   `socks5://127.0.0.1:<port>`, `bypass_list` `<-loopback>`, and `webrtc.ip_handling_policy` =
   `disable_non_proxied_udp`. `<port>` is the tunnel's only in `SshTunnelState::kConnected` (ssh printed the ready
-  line with the attempt's token, and the port answers SOCKS5); every other state, and any doubt, is `kDownPort` (1).
+  line with the attempt's token, and the port answers SOCKS5). Every other state, and any doubt, is DOWN: the same
+  value with the server `koan-tunnel-down://no-tunnel` (`kDownServer`). DOWN names no port, so no other program can
+  listen where it points. At 159 its unknown scheme makes `ProxyList::AddProxyChain()` drop the only entry, so
+  `ProxyRules::ParseFromString()` gives a `PROXY_LIST` with no proxy; those rules are not `empty()`, so `Apply()` hands
+  every URL the empty list instead of going direct, and `HttpStreamFactory::JobController` (and
+  `ProxyResolvingClientSocket`) fail the request with `ERR_NO_SUPPORTED_PROXIES` before any connection.
+  `PrefConfigToNetConfig()` and the Mojo traits of `ProxyRules` pass that type and empty list through unchanged.
   The values the user store held before are saved once in `koan.remote_saved` (never a value of Koan's own) and put
   back, or cleared, when the setting goes.
 - **At rest the pref never names a live port.** `ApplyRemotePrefsWhenLoaded()` runs from `CreateProfilePrefService()`
@@ -71,20 +82,36 @@ go direct, so Koan writes none of them.
   `webrtc.ip_handling_policy` or `proxy_override_rules` (of the profile and of each off-the-record profile), Koan
   looks for a store above the user's (managed or custodian: policy; extension; else the command line), a non-empty
   `proxy_override_rules`, and the switches `--proxy-server`, `--no-proxy-server`, `--proxy-pac-url`,
-  `--proxy-auto-detect`, `--proxy-bypass-list`. Any of them is `RemoteProfileStatus::overridden_by`; the profile is
-  then not `connected()` and failed tabs aren't reloaded. A user-store write by anyone else is rewritten.
+  `--proxy-auto-detect` (`--proxy-bypass-list` alone is not one: upstream reads it only with `--proxy-server`). Any
+  of them is `RemoteProfileStatus::overridden_by`; the profile is then not `connected()` and failed tabs aren't
+  reloaded. A user-store write by anyone else is rewritten.
 - **Extensions** (patch, `RegisterTransformers()`): the `proxy` pref's transformer is
   `koan::CreateProxyPrefTransformer()`, upstream's `ProxyPrefTransformer` with `IsExtensionModifiable()` false for a
   remote profile or its Incognito, so `chrome.proxy.settings.set` answers "not controllable"; WebRTC's policy gets
-  an identity transformer with the same rule. A value an extension set before the profile became remote is not
-  removed (only `SetFunction` asks the transformer at 159); it shows as an override.
+  an identity transformer with the same rule (`ExtensionsMayChangeProxyPrefs()` in `:prefs`). The transformer only
+  stops new `set()` calls (only `SetFunction` asks it at 159), so a value an extension set earlier, or one that comes
+  back when an extension is enabled again, is removed: whenever an extension's value is the effective one for
+  `proxy`, `webrtc.ip_handling_policy` or `proxy_override_rules` in the profile or its Incognito, the controller runs
+  the profiles code's `RemoveExtensionControl()`, which calls `ExtensionPrefsHelper::RemoveExtensionControlledPref()`
+  (what `chrome.*.settings.clear()` calls; it also drops the value from the Preferences file) in all four scopes for
+  each installed extension that controls one of them, until none does. The extensions' ids and names are in
+  `RemoteProfileStatus::removed_extensions` for the shell (slice 2). If the control is still there afterwards,
+  `blocked_by_extension` is set: no tunnel runs, the pref stays DOWN, `overridden_by` is `kExtension`, and the
+  extension's value is still the effective one until it goes. `proxyOverrideRulesPrivate`'s own transformer is not
+  wrapped: a value it sets is removed at once by the same path.
 - **The controller** (`RemoteProfileController`, no Views, no Profile): exists while the profile is remote; owns the
   `SshTunnel` (keyed by the profile: one per profile folder), its `SshTunnelSystemEvents`, the prompt delegate and
   the 30 s stop timer; a new host is a new tunnel, DOWN until it is proved. Prompt delegate for now:
-  `CancellingSshPromptDelegate` (a secret is cancelled, which kills ssh; a question gets "no").
+  `CancellingSshPromptDelegate` (a secret is cancelled, which kills ssh; a question gets "no"). `Update()` never drops
+  a call made while it runs (Koan's own write, an extension's control going, a status callback that reconnects or
+  changes the host): it runs again before it returns, and `Reconnect()` and a host change write DOWN at once. A host
+  change stops the old tunnel and destroys it in a later task, because it can happen inside that tunnel's own
+  notification. A status callback must not destroy the controller (or remove the setting, which makes the owner
+  destroy it); it must post that.
 - **The profiles** (`koan_remote_profiles.cc`, started from `ChromeBrowserMainParts::PreMainMessageLoopRunImpl()`
   next to pinned tabs and uBlock): an entry per regular profile (not guest, system or Incognito) that makes and
-  destroys the controller as `koan.remote` changes; tab count over `GlobalBrowserCollection` (any window of the
+  destroys the controller as `koan.remote` changes, and restores the saved values itself when the setting goes
+  while no controller exists (the dev switch at start); tab count over `GlobalBrowserCollection` (any window of the
   profile or its Incognito with a tab; posted, coalesced); failed tabs (`PAGE_TYPE_ERROR`) reloaded after connect;
   off-the-record profiles' prefs added to the controller; inside the Flatpak (`/.flatpak-info`) no platform, so the
   profile stays DOWN with `available` false.
@@ -92,10 +119,21 @@ go direct, so Koan writes none of them.
   for comments (`.agents/notes` paths). Design, OpenSSH facts and threat model: [remote-spaces](../upstream/remote-spaces.md).
 - **Tests**: `koan_remote_unittests` (`autoninja -C out/Koan koan/browser/remote:koan_remote_unittests`): the old
   tunnel, askpass, config, command, failure, platform and system-event tests; `koan_remote_prefs_unittest.cc` (the
-  value's shape, `PrefConfigToNetConfig` sending localhost and every host to the SOCKS5 proxy, DOWN at load,
-  save and restore, overrides); `koan_remote_profile_controller_unittest.cc` (DOWN until proved, live port, DOWN on
-  every loss, reload once, 30 s stop, new host, removal restores, unusable host, no platform, overrides, Incognito,
-  a cancelled password kills ssh). No browser test or e2e yet (#445 section 7).
+  value's shape, `PrefConfigToNetConfig` sending localhost and every host to the SOCKS5 proxy, DOWN through the same
+  net code as a `PROXY_LIST` with no proxy that is not `empty()` and gives every URL an empty `ProxyInfo`, DOWN at
+  load, the init-observer branch with prefs that load asynchronously, a missing registration is a CHECK, save and
+  restore, overrides, extension control found, the transformers' rule, the dev switch's reading);
+  `koan_remote_profile_controller_unittest.cc` (DOWN until proved, live port, DOWN on every loss, reload once, 30 s
+  stop, new host, removal restores, unusable host, no platform, overrides, an extension's earlier and later control
+  removed and recorded, control Koan can't remove keeps the tunnel off, Incognito, a status callback that reconnects
+  or changes the host, a cancelled password kills ssh). Not unit tested, because the unit target has no `Profile`
+  and no extension system: the glue in `koan_remote_profiles.cc` (`ProfileEntry`, tab counting, `ReloadFailedTabs`,
+  `ApplySwitch`, `RemoveExtensionControl()` against the real `ExtensionPrefValueMap`) and the two transformer classes
+  themselves. No browser test or e2e yet (#445 section 7).
+- **The browser test DOWN needs** (once a build exists): with a remote profile on DOWN, a page load fails with
+  `ERR_NO_SUPPORTED_PROXIES`, and a listener on `127.0.0.1` sees no connection. If that test fails, the fallback is a
+  dead listener Koan holds itself: bind `127.0.0.1:0`, never serve, write that port as DOWN for the process's
+  lifetime, and keep rewriting DOWN at rest at load.
 
 ## Decisions
 
@@ -104,11 +142,29 @@ go direct, so Koan writes none of them.
   error page while down; Koan owns the WebRTC policy while remote
   ([decision](../decisions/2026-12-08-ssh-remote-profiles.md), owner, #445).
 - 2026-12-08: slice 1's implementation choices, listed in the same decision file (agent, owner to review).
+- 2026-12-08, after the review of #826 (orchestrator): DOWN is a server that parses as no proxy, not a port; an
+  extension's control of a remote profile's proxy is removed, and if it can't be, the tunnel doesn't run. Same
+  decision file.
 
 ## Open questions
 
-- Whether an unprivileged process can bind `127.0.0.1:1` on macOS (the DOWN port); a browser test should try it (#445
-  rule 3).
+- Whether DOWN fails every request with no connection at run time (the browser test above; the fallback is the dead
+  listener). Any consumer of a resolved `ProxyInfo` other than the two read at 159 that calls `proxy_chain()` on an
+  empty list would CHECK.
+- No retry after a failed tunnel in slice 1: a cancelled sign-in or a changed host key waits for `Reconnect()`, which
+  nothing calls until slice 2 wires it to the shell.
+- The link path of `koan::CreateProxyPrefTransformer()` and `CreateWebRtcPrefTransformer()`: they are defined in
+  `:profiles`, which only `webui_browser:impl` pulls in; check that every binary linking
+  `chrome_extensions_browser_client` links them in the first build.
+- The remote setting lives only in the profile's Preferences file, the file it protects: a damaged or reset file makes
+  the profile direct with no warning. A Local State list of remote profile folders would catch it.
+- Between a profile's prefs loading and its controller existing (`StartRemoteProfiles()` for the start-up profile,
+  `OnProfileAdded()` for later ones), an extension's earlier proxy value is still the effective one. No tab loads
+  before then, but an extension's own background requests could.
+- Removing an extension's value runs inside `ExtensionPrefValueMap`'s change notification (the controller reacts to
+  the pref change synchronously); whether every upstream caller tolerates that is unconfirmed until a build runs it.
+- `webrtc.ip_handling_url` (a per-URL WebRTC policy that a user value, a policy or `chrome.privacy`'s
+  `webRTCIPHandlingUrl` can set) overrides the WebRTC policy for matching URLs; Koan doesn't watch it yet.
 - Whether WebRTC with `disable_non_proxied_udp` behind a SOCKS5 proxy gathers only TCP candidates, and whether
   Webium's tab WebContents get the profile's renderer preferences (#445 A8).
 - Open connections made through a previous port live until they close (#445 section 2).
