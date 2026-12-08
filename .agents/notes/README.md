@@ -61,6 +61,7 @@ Code wins. When a note and the code disagree, fix the note in the same change.
 | [agent-control](features/agent-control.md)           | Old build: agent gateway, agent containers, take-over, pairing          |
 | [koan-cli](features/koan-cli.md)                     | Old build: the `koan` tool and relay                                    |
 | [importer](features/importer.md)                     | Import from other browsers: Chrome's dialog; Chromium profiles next  |
+| [remote-profiles](features/remote-profiles.md)       | SSH remote profiles: a profile whose localhost is your Linux box        |
 | [updates](features/updates.md)                       | In-app updates on macOS and Linux                                       |
 | [ublock](features/ublock.md)                         | Built-in uBlock Origin                                                  |
 | [drm-video](features/drm-video.md)                   | Widevine and VMP signing                                                |

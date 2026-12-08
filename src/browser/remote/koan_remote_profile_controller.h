@@ -1,0 +1,200 @@
+// Copyright 2026 The Koan Authors
+// Use of this source code is governed by the MIT license that can be
+// found in the LICENSE file.
+
+#ifndef KOAN_BROWSER_REMOTE_KOAN_REMOTE_PROFILE_CONTROLLER_H_
+#define KOAN_BROWSER_REMOTE_KOAN_REMOTE_PROFILE_CONTROLLER_H_
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "base/callback_list.h"
+#include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/raw_ref.h"
+#include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
+#include "components/prefs/pref_change_registrar.h"
+#include "koan/browser/remote/koan_remote_prefs.h"
+#include "koan/browser/remote/koan_ssh_askpass.h"
+#include "koan/browser/remote/koan_ssh_tunnel.h"
+
+class PrefService;
+
+namespace base {
+class CommandLine;
+}
+
+namespace koan::remote {
+
+class SshTunnelSystemEvents;
+
+// A remote profile's state, for the shell and Settings (slice 2) and the log.
+struct RemoteProfileStatus {
+  RemoteProfileStatus();
+  RemoteProfileStatus(const RemoteProfileStatus&);
+  RemoteProfileStatus& operator=(const RemoteProfileStatus&);
+  ~RemoteProfileStatus();
+
+  // The setting's ssh destination, as the user typed it.
+  std::string host;
+  // `host` is a destination ParseSshDestination() accepts. When it isn't,
+  // there is no tunnel and the profile stays on the DOWN port.
+  bool valid = false;
+  // False where Koan can't run a tunnel (inside the Flatpak, until #445's
+  // third slice): no tunnel, the DOWN port.
+  bool available = true;
+  // The tunnel's own state; kFailed when there is no tunnel (`valid` or
+  // `available` false).
+  SshTunnelStatus tunnel;
+  // Who keeps the profile's effective proxy or WebRTC policy from being
+  // Koan's. While it isn't kNone the profile's traffic may go direct, and the
+  // profile is never reported connected.
+  ProxyOverride overridden_by = ProxyOverride::kNone;
+  // The port the profile's proxy pref names: the tunnel's while connected,
+  // else kDownPort.
+  uint16_t pref_port = kDownPort;
+
+  // Connected, and nothing overrides Koan's proxy.
+  bool connected() const;
+};
+
+// One remote profile (#445): runs its SSH tunnel while it has tabs, writes
+// its proxy and WebRTC prefs from the tunnel's state (koan_remote_prefs.h),
+// watches who else controls them, and owns the tunnel's prompt delegate.
+// No Views and no Profile: the owner (koan_remote_profiles.cc) gives it the
+// profile's PrefService, counts the profile's tabs and reloads its failed
+// tabs, so it is unit tested with the fakes.
+//
+// Exists exactly while the profile is remote. Its destructor leaves the
+// prefs at rest: the DOWN port if the profile is still remote (Koan quits,
+// the profile goes), or the values from before Koan took them if the setting
+// was removed.
+//
+// The tunnel starts when the profile has a tab (a blank new tab counts) and
+// stops kStopAfterLastTab after its last tab closes. A failed tunnel waits
+// for Reconnect() (a changed host key, a cancelled sign-in).
+class RemoteProfileController : public SshTunnel::Observer {
+ public:
+  // How long a tunnel stays up after the profile's last tab closed, so that
+  // closing one tab and opening another doesn't sign in again.
+  static constexpr base::TimeDelta kStopAfterLastTab = base::Seconds(30);
+
+  struct Params {
+    Params();
+    Params(Params&&);
+    Params& operator=(Params&&);
+    ~Params();
+
+    // The profile's prefs. Must outlive the controller.
+    raw_ptr<PrefService> prefs = nullptr;
+    // Null where Koan can't run tunnels (RemoteProfileStatus::available).
+    // Must outlive the controller.
+    raw_ptr<SshTunnelPlatform> platform = nullptr;
+    // ssh's questions. Never null.
+    std::unique_ptr<SshPromptDelegate> prompts;
+    // Reloads the profile's tabs that show an error page; run after the
+    // tunnel connects (posted).
+    base::RepeatingClosure reload_failed_tabs;
+    // The browser process's command line (proxy switches). Must outlive the
+    // controller.
+    raw_ptr<const base::CommandLine> command_line = nullptr;
+    // Whether to follow sleep, wake and network changes (off in unit tests
+    // of the controller itself).
+    bool system_events = true;
+  };
+
+  explicit RemoteProfileController(Params params);
+  RemoteProfileController(const RemoteProfileController&) = delete;
+  RemoteProfileController& operator=(const RemoteProfileController&) = delete;
+  ~RemoteProfileController() override;
+
+  const RemoteProfileStatus& status() const { return status_; }
+
+  // Runs `callback` after every change of status().
+  base::CallbackListSubscription AddStatusChangedCallback(
+      base::RepeatingClosure callback);
+
+  // Whether the profile (its windows, Incognito's included) has a tab.
+  void SetHasTabs(bool has_tabs);
+  // The user's Reconnect: starts a stopped or failed tunnel, or a fresh
+  // attempt now.
+  void Reconnect();
+
+  // An off-the-record profile of the profile: its prefs read the profile's
+  // proxy value, but its own extension store can override it, so it is
+  // watched too. `prefs` must stay valid until removed.
+  void AddOffTheRecordPrefs(PrefService* prefs);
+  void RemoveOffTheRecordPrefs(PrefService* prefs);
+
+  SshTunnel* tunnel_for_testing() { return tunnel_.get(); }
+
+ private:
+  // SshTunnel::Observer:
+  void OnSshTunnelStatusChanged(const SshTunnelStatus& status) override;
+
+  // The setting changed: a new host is a new tunnel.
+  void OnSettingChanged();
+  // Makes the tunnel for status_.host, or none.
+  void ResetTunnel();
+  // Writes the prefs for the tunnel's state and finds overrides.
+  void Update();
+  void StopTunnel();
+  void Notify();
+
+  const raw_ref<PrefService> prefs_;
+  const raw_ptr<SshTunnelPlatform> platform_;
+  std::unique_ptr<SshPromptDelegate> prompts_;
+  const base::RepeatingClosure reload_failed_tabs_;
+  const raw_ref<const base::CommandLine> command_line_;
+  const bool system_events_;
+
+  RemoteProfileStatus status_;
+  bool has_tabs_ = false;
+  bool was_connected_ = false;
+  // Guards against the pref observers re-entering Update() from its writes.
+  bool updating_ = false;
+
+  PrefChangeRegistrar registrar_;
+  std::map<raw_ptr<PrefService>, std::unique_ptr<PrefChangeRegistrar>>
+      otr_registrars_;
+  base::RepeatingClosureList status_callbacks_;
+  base::OneShotTimer stop_timer_;
+  // The tunnel calls prompts_ until it goes, so it is declared after it; the
+  // system events point at the tunnel, so they go first.
+  std::unique_ptr<SshTunnel> tunnel_;
+  std::unique_ptr<SshTunnelSystemEvents> events_;
+
+  base::WeakPtrFactory<RemoteProfileController> weak_factory_{this};
+};
+
+// The prompt UI until the shell has one (#445 slice 2): every question is
+// refused. A secret is cancelled, which makes the tunnel kill ssh, so ssh
+// never sends an empty password or code; a host key or yes/no question gets
+// "no". A remote profile then connects only with a key ssh can use without
+// asking (the agent, or a key without a passphrase) and a host key in
+// known_hosts.
+class CancellingSshPromptDelegate : public SshPromptDelegate {
+ public:
+  CancellingSshPromptDelegate();
+  CancellingSshPromptDelegate(const CancellingSshPromptDelegate&) = delete;
+  CancellingSshPromptDelegate& operator=(const CancellingSshPromptDelegate&) =
+      delete;
+  ~CancellingSshPromptDelegate() override;
+
+  // SshPromptDelegate:
+  void ShowSshPrompt(int id,
+                     std::string_view destination,
+                     const SshPrompt& prompt,
+                     SshPromptReplyCallback reply) override;
+  void CancelSshPrompt(int id) override;
+};
+
+}  // namespace koan::remote
+
+#endif  // KOAN_BROWSER_REMOTE_KOAN_REMOTE_PROFILE_CONTROLLER_H_

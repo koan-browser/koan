@@ -6,7 +6,9 @@ import("//testing/test.gni")
 
 # SSH remote profiles (#445): a profile's SSH tunnel. The system ssh runs as a
 # SOCKS5 proxy on loopback, with the user's own config, keys and agent; its
-# prompts come to Koan through an askpass helper. OpenSSH facts:
+# prompts come to Koan through an askpass helper. Koan writes the tunnel's
+# port into the profile's own proxy pref. Feature note:
+# .agents/notes/features/remote-profiles.md; OpenSSH facts:
 # .agents/notes/upstream/remote-spaces.md. Unit tested in
 # :koan_remote_unittests.
 
@@ -74,9 +76,83 @@ source_set("test_support") {
   ]
 }
 
+# The setting and the proxy and WebRTC prefs Koan derives from it
+# (koan_remote_prefs.h). Over PrefService only. The profile's
+# RegisterProfilePrefs() and CreateProfilePrefService() call it
+# (chrome/browser/profiles/BUILD.gn: profile_util_impl).
+source_set("prefs") {
+  sources = [
+    "koan_remote_prefs.cc",
+    "koan_remote_prefs.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    ":remote",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//components/proxy_config",
+    "//third_party/blink/public/common",
+  ]
+}
+
+# One remote profile's tunnel and prefs, without Profile or Views
+# (koan_remote_profile_controller.h).
+source_set("controller") {
+  sources = [
+    "koan_remote_profile_controller.cc",
+    "koan_remote_profile_controller.h",
+  ]
+  public_deps = [
+    ":prefs",
+    ":remote",
+    "//base",
+    "//components/prefs",
+  ]
+  deps = [
+    ":system_events",
+    "//chrome/common:constants",
+    "//components/proxy_config",
+  ]
+}
+
+# The header upstream's hooks include (ChromeBrowserMainParts,
+# RegisterTransformers()), so their targets need no Koan dependencies; the
+# definitions link through //chrome/browser/ui/webui_browser:impl.
+source_set("hooks") {
+  sources = [ "koan_remote_profiles.h" ]
+}
+
+# Every remote profile's controller, its tabs, the dev switch, and the
+# extension transformers (koan_remote_profiles.h).
+source_set("profiles") {
+  sources = [ "koan_remote_profiles.cc" ]
+  public_deps = [ ":hooks" ]
+  deps = [
+    ":controller",
+    ":platform",
+    ":prefs",
+    "//base",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/profiles:profile_manager",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//content/public/common",
+    "//extensions/browser",
+    "//extensions/browser/api/proxy",
+    "//extensions/buildflags",
+  ]
+}
+
 # autoninja -C out/Koan koan/browser/remote:koan_remote_unittests
 test("koan_remote_unittests") {
   sources = [
+    "koan_remote_prefs_unittest.cc",
+    "koan_remote_profile_controller_unittest.cc",
     "koan_ssh_askpass_server_unittest.cc",
     "koan_ssh_askpass_unittest.cc",
     "koan_ssh_command_unittest.cc",
@@ -87,15 +163,23 @@ test("koan_remote_unittests") {
     "koan_ssh_tunnel_unittest.cc",
   ]
   deps = [
+    ":controller",
     ":platform",
+    ":prefs",
     ":remote",
     ":system_events",
     ":test_support",
     "//base",
     "//base/test:run_all_unittests",
     "//base/test:test_support",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//components/prefs:test_support",
+    "//components/proxy_config",
     "//net",
     "//testing/gmock",
     "//testing/gtest",
+    "//third_party/blink/public/common",
+    "//url",
   ]
 }

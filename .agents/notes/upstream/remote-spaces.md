@@ -1,5 +1,9 @@
 # Remote Spaces (#445): the managed SSH tunnel
 
+> New base (2026-12-08): a profile, not a Space, is remote, and its own proxy pref replaces this note's
+> network hook; see [remote-profiles](../features/remote-profiles.md). The old build's design below is kept as
+> history; the OpenSSH facts still hold for `src/browser/remote/`.
+
 Date: 2026-11-27. OpenSSH sources read at tag `V_9_9_P1` (openssh/openssh-portable). Behaviour
 checked locally against OpenSSH 10.4p1 (a private `sshd` on 127.0.0.1 with throwaway keys and
 its own known_hosts; no remote host). Chromium 158.

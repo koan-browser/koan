@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
-index 10168a24552b0fdf20bc84858cfbaa062bdc626c..fb2903dc2ae2e969a18cf24fb44424f04d3798eb 100644
+index 10168a24552b0fdf20bc84858cfbaa062bdc626c..b34b778039c04a7f395af9dcdab15a93c6eb32a0 100644
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
 @@ -644,6 +644,7 @@ source_set("extensions") {
@@ -10,3 +10,11 @@ index 10168a24552b0fdf20bc84858cfbaa062bdc626c..fb2903dc2ae2e969a18cf24fb44424f0
      "//net",
      "//net:extras",
      "//services/device/public/mojom",
+@@ -1844,6 +1845,7 @@ source_set("chrome_extensions_browser_client") {
+     "//extensions/browser/api/content_settings",
+     "//extensions/browser/api/proxy",
+     "//extensions/browser/updater",
++    "//koan/browser/remote:hooks",
+   ]
+ 
+   if (is_android) {

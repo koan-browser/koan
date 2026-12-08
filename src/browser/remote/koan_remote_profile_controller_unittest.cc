@@ -1,0 +1,345 @@
+// Copyright 2026 The Koan Authors
+// Use of this source code is governed by the MIT license that can be
+// found in the LICENSE file.
+
+#include "koan/browser/remote/koan_remote_profile_controller.h"
+
+#include <memory>
+#include <optional>
+#include <utility>
+
+#include "base/command_line.h"
+#include "base/functional/bind.h"
+#include "base/memory/raw_ptr.h"
+#include "base/test/task_environment.h"
+#include "base/test/test_future.h"
+#include "base/values.h"
+#include "chrome/common/pref_names.h"
+#include "components/prefs/pref_registry_simple.h"
+#include "components/prefs/testing_pref_service.h"
+#include "components/proxy_config/pref_proxy_config_tracker_impl.h"
+#include "components/proxy_config/proxy_config_dictionary.h"
+#include "components/proxy_config/proxy_config_pref_names.h"
+#include "koan/browser/remote/koan_remote_prefs.h"
+#include "koan/browser/remote/koan_ssh_askpass.h"
+#include "koan/browser/remote/koan_ssh_failure.h"
+#include "koan/browser/remote/koan_ssh_test_fakes.h"
+#include "testing/gtest/include/gtest/gtest.h"
+#include "third_party/blink/public/common/peerconnection/webrtc_ip_handling_policy.h"
+
+namespace koan::remote {
+namespace {
+
+constexpr char kProxy[] = "proxy";
+constexpr char kWebRtc[] = "webrtc.ip_handling_policy";
+
+void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+  RegisterRemoteProfilePrefs(registry);
+  PrefProxyConfigTrackerImpl::RegisterProfilePrefs(registry);
+  registry->RegisterStringPref(::prefs::kWebRTCIPHandlingPolicy,
+                               blink::kWebRTCIPHandlingDefault);
+}
+
+SshPrompt Prompt(SshPromptKind kind) {
+  SshPrompt prompt;
+  prompt.kind = kind;
+  prompt.text = "(me@box) Password: ";
+  return prompt;
+}
+
+class KoanRemoteProfileControllerTest : public testing::Test {
+ protected:
+  KoanRemoteProfileControllerTest() {
+    RegisterProfilePrefs(prefs_.registry());
+    RegisterProfilePrefs(otr_prefs_.registry());
+  }
+
+  // A controller for the profile, made remote with `host` first.
+  void Create(const char* host = "box", bool available = true) {
+    if (host) {
+      ASSERT_TRUE(SetRemoteSsh(prefs_, host));
+    }
+    auto prompts = std::make_unique<FakeSshPromptDelegate>();
+    prompts_ = prompts.get();
+    RemoteProfileController::Params params;
+    params.prefs = &prefs_;
+    params.platform = available ? &platform_ : nullptr;
+    params.prompts = std::move(prompts);
+    params.reload_failed_tabs = base::BindRepeating(
+        [](int* reloads) { ++*reloads; }, base::Unretained(&reloads_));
+    params.command_line = &command_line_;
+    params.system_events = false;
+    controller_ = std::make_unique<RemoteProfileController>(std::move(params));
+  }
+
+  // Opens a tab, and ssh connects.
+  void Connect() {
+    controller_->SetHasTabs(true);
+    platform_.set_socks_ready(true);
+    platform_.EmitListening();
+    ASSERT_EQ(status().tunnel.state, SshTunnelState::kConnected);
+  }
+
+  const RemoteProfileStatus& status() { return controller_->status(); }
+  std::optional<uint16_t> pref_port() { return WrittenProxyPort(prefs_); }
+  uint16_t live_port() { return platform_.launched().back().port; }
+
+  base::test::TaskEnvironment task_environment_{
+      base::test::TaskEnvironment::TimeSource::MOCK_TIME};
+  TestingPrefServiceSimple prefs_;
+  TestingPrefServiceSimple otr_prefs_;
+  base::CommandLine command_line_{base::CommandLine::NO_PROGRAM};
+  FakeSshTunnelPlatform platform_;
+  int reloads_ = 0;
+  std::unique_ptr<RemoteProfileController> controller_;
+  raw_ptr<FakeSshPromptDelegate> prompts_ = nullptr;
+};
+
+TEST_F(KoanRemoteProfileControllerTest, DownUntilTheTunnelIsProved) {
+  Create();
+  EXPECT_EQ(status().host, "box");
+  EXPECT_TRUE(status().valid);
+  EXPECT_TRUE(status().available);
+  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
+  // No tab, no ssh.
+  EXPECT_TRUE(platform_.launched().empty());
+
+  controller_->SetHasTabs(true);
+  ASSERT_EQ(platform_.launched().size(), 1u);
+  EXPECT_EQ(platform_.launched()[0].destination.host, "box");
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kConnecting);
+  EXPECT_EQ(pref_port(), kDownPort);
+
+  // ssh authenticated and says it listens, but the port doesn't answer yet.
+  platform_.EmitListening();
+  EXPECT_NE(status().tunnel.state, SshTunnelState::kConnected);
+  EXPECT_EQ(pref_port(), kDownPort);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, ConnectedWritesTheLivePort) {
+  Create();
+  Connect();
+  EXPECT_EQ(pref_port(), live_port());
+  EXPECT_EQ(status().pref_port, live_port());
+  EXPECT_TRUE(status().connected());
+  EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
+}
+
+TEST_F(KoanRemoteProfileControllerTest, EveryLossWritesDown) {
+  Create();
+  Connect();
+  platform_.Exit(255);
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kRetrying);
+  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_FALSE(status().connected());
+
+  // The retry connects again, maybe on another port.
+  task_environment_.FastForwardBy(SshTunnel::kFirstRetryDelay);
+  platform_.EmitListening();
+  ASSERT_EQ(status().tunnel.state, SshTunnelState::kConnected);
+  EXPECT_EQ(pref_port(), live_port());
+
+  controller_->Reconnect();
+  EXPECT_EQ(pref_port(), kDownPort);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, FailedTabsReloadOnceConnected) {
+  Create();
+  Connect();
+  EXPECT_EQ(reloads_, 0);  // Posted.
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(reloads_, 1);
+  // Staying connected reloads nothing more.
+  controller_->SetHasTabs(true);
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(reloads_, 1);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, StopsThirtySecondsAfterTheLastTab) {
+  Create();
+  Connect();
+  controller_->SetHasTabs(false);
+  task_environment_.FastForwardBy(RemoteProfileController::kStopAfterLastTab -
+                                  base::Seconds(1));
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kConnected);
+  // A tab in time keeps it.
+  controller_->SetHasTabs(true);
+  controller_->SetHasTabs(false);
+  task_environment_.FastForwardBy(RemoteProfileController::kStopAfterLastTab -
+                                  base::Seconds(1));
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kConnected);
+  task_environment_.FastForwardBy(base::Seconds(2));
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kStopped);
+  EXPECT_FALSE(platform_.launched().back().alive);
+  EXPECT_EQ(pref_port(), kDownPort);
+
+  // The next tab starts it again.
+  controller_->SetHasTabs(true);
+  EXPECT_EQ(platform_.launched().size(), 2u);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, ANewHostIsANewTunnel) {
+  Create();
+  Connect();
+  ASSERT_TRUE(SetRemoteSsh(prefs_, "me@other:2222"));
+  EXPECT_EQ(status().host, "me@other:2222");
+  EXPECT_FALSE(platform_.launched()[0].alive);
+  ASSERT_EQ(platform_.launched().size(), 2u);
+  EXPECT_EQ(platform_.launched()[1].destination.host, "other");
+  EXPECT_EQ(platform_.launched()[1].destination.port, 2222);
+  EXPECT_EQ(pref_port(), kDownPort);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, GoingAwayLeavesTheDownPort) {
+  Create();
+  Connect();
+  controller_.reset();
+  EXPECT_FALSE(platform_.launched().back().alive);
+  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
+}
+
+TEST_F(KoanRemoteProfileControllerTest, RemovingTheSettingRestores) {
+  const base::DictValue users =
+      ProxyConfigDictionary::CreateFixedServers("http://proxy:8080", "");
+  prefs_.SetUserPref(kProxy, users.Clone());
+  Create();
+  Connect();
+  ClearRemote(prefs_);
+  // The owner destroys the controller of a profile that isn't remote.
+  controller_.reset();
+  EXPECT_FALSE(platform_.launched().back().alive);
+  ASSERT_TRUE(prefs_.GetUserPrefValue(kProxy));
+  EXPECT_EQ(*prefs_.GetUserPrefValue(kProxy), base::Value(users.Clone()));
+  EXPECT_FALSE(prefs_.GetUserPrefValue(kWebRtc));
+}
+
+TEST_F(KoanRemoteProfileControllerTest, AnUnusableHostHoldsDown) {
+  base::DictValue setting;
+  setting.Set(kRemoteSshKey, "-oProxyCommand=sh");
+  prefs_.SetUserPref(kRemotePref, std::move(setting));
+  Create(/*host=*/nullptr);
+  controller_->SetHasTabs(true);
+  EXPECT_FALSE(status().valid);
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kFailed);
+  EXPECT_TRUE(platform_.launched().empty());
+  EXPECT_EQ(pref_port(), kDownPort);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, NoTunnelsHereHoldsDown) {
+  Create("box", /*available=*/false);
+  controller_->SetHasTabs(true);
+  controller_->Reconnect();
+  EXPECT_FALSE(status().available);
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kFailed);
+  EXPECT_TRUE(platform_.launched().empty());
+  EXPECT_EQ(pref_port(), kDownPort);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, AnotherUserStoreWriteIsUndone) {
+  Create();
+  prefs_.SetUserPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  EXPECT_EQ(pref_port(), kDownPort);
+  prefs_.SetUserPref(kWebRtc, base::Value(blink::kWebRTCIPHandlingDefault));
+  EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
+}
+
+TEST_F(KoanRemoteProfileControllerTest, AnExtensionsProxyIsReported) {
+  Create();
+  Connect();
+  task_environment_.RunUntilIdle();
+  ASSERT_EQ(reloads_, 1);
+  prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kExtension);
+  EXPECT_FALSE(status().connected());
+
+  // Connecting again while overridden reloads nothing (it would load
+  // direct).
+  platform_.Exit(255);
+  task_environment_.FastForwardBy(SshTunnel::kFirstRetryDelay);
+  platform_.EmitListening();
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(reloads_, 1);
+
+  prefs_.RemoveExtensionPref(kProxy);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  EXPECT_TRUE(status().connected());
+}
+
+TEST_F(KoanRemoteProfileControllerTest, APolicyOrASwitchIsReported) {
+  command_line_.AppendSwitchASCII("proxy-server", "direct://");
+  Create();
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kCommandLine);
+  Connect();
+  EXPECT_FALSE(status().connected());
+}
+
+TEST_F(KoanRemoteProfileControllerTest, IncognitosExtensionValueIsReported) {
+  Create();
+  controller_->AddOffTheRecordPrefs(&otr_prefs_);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  otr_prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kExtension);
+  controller_->RemoveOffTheRecordPrefs(&otr_prefs_);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, StatusChangesAreAnnounced) {
+  Create();
+  int changes = 0;
+  base::CallbackListSubscription subscription =
+      controller_->AddStatusChangedCallback(base::BindRepeating(
+          [](int* changes) { ++*changes; }, base::Unretained(&changes)));
+  Connect();
+  EXPECT_GT(changes, 0);
+}
+
+// The prompt UI of this slice never gives ssh an answer to a secret: a
+// cancel ends the attempt and kills ssh.
+TEST(KoanCancellingSshPromptDelegateTest, RefusesEveryQuestion) {
+  base::test::TaskEnvironment task_environment;
+  CancellingSshPromptDelegate prompts;
+  for (SshPromptKind kind : {SshPromptKind::kSecret, SshPromptKind::kHostKey,
+                             SshPromptKind::kConfirm}) {
+    base::test::TestFuture<SshPromptReply> reply;
+    prompts.ShowSshPrompt(1, "box", Prompt(kind), reply.GetCallback());
+    EXPECT_FALSE(reply.IsReady());  // Posted.
+    SshPromptReply answer = reply.Take();
+    EXPECT_FALSE(answer.accepted);
+    EXPECT_TRUE(answer.secret.empty());
+    EXPECT_TRUE(EncodeAskpassAnswer(SshPromptKind::kSecret, answer).empty());
+  }
+  // A notice has no reply.
+  prompts.ShowSshPrompt(2, "box", Prompt(SshPromptKind::kNotice),
+                        SshPromptReplyCallback());
+  task_environment.RunUntilIdle();
+}
+
+TEST(KoanCancellingSshPromptDelegateTest, ACancelledPasswordKillsSsh) {
+  base::test::TaskEnvironment task_environment;
+  TestingPrefServiceSimple prefs;
+  RegisterProfilePrefs(prefs.registry());
+  ASSERT_TRUE(SetRemoteSsh(prefs, "box"));
+  FakeSshTunnelPlatform platform;
+  base::CommandLine command_line(base::CommandLine::NO_PROGRAM);
+  RemoteProfileController::Params params;
+  params.prefs = &prefs;
+  params.platform = &platform;
+  params.prompts = std::make_unique<CancellingSshPromptDelegate>();
+  params.command_line = &command_line;
+  params.system_events = false;
+  RemoteProfileController controller(std::move(params));
+  controller.SetHasTabs(true);
+  platform.EmitPrompt(Prompt(SshPromptKind::kSecret));
+  task_environment.RunUntilIdle();
+  EXPECT_EQ(controller.status().tunnel.state, SshTunnelState::kFailed);
+  EXPECT_EQ(controller.status().tunnel.failure, SshFailure::kCancelled);
+  EXPECT_FALSE(platform.launched().back().alive);
+  // ssh got no answer at all, so it never sent an empty password.
+  EXPECT_TRUE(platform.replies().empty());
+  EXPECT_EQ(WrittenProxyPort(prefs), kDownPort);
+}
+
+}  // namespace
+}  // namespace koan::remote

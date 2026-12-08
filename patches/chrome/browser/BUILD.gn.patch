@@ -1,14 +1,15 @@
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 5386c5281d85247270dedcfe6f7b78a38646b7fb..887dc48cf60690b83fd632930e925eba356c86ac 100644
+index 5386c5281d85247270dedcfe6f7b78a38646b7fb..7be79119a73179787347e342cff5115d78620c8c 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1434,6 +1434,10 @@ source_set("core") {
+@@ -1434,6 +1434,11 @@ source_set("core") {
      "//components/webui/chrome_urls",
      "//device/base",
      "//device/gamepad/public/cpp:switches",
 +    "//koan/browser:component_filter",
 +    "//koan/browser:feature_overrides",
 +    "//koan/browser:pinned_tabs_hooks",
++    "//koan/browser/remote:hooks",
 +    "//koan/browser/ublock:hooks",
      "//media/capture:capture_switches",
      "//media/midi",
