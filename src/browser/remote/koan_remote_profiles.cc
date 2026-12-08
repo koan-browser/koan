@@ -12,6 +12,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -44,7 +45,14 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/page_type.h"
 #include "extensions/browser/api/proxy/proxy_pref_transformer.h"
+#include "extensions/browser/extension_pref_value_map.h"
+#include "extensions/browser/extension_pref_value_map_factory.h"
+#include "extensions/browser/extension_prefs_helper.h"
+#include "extensions/browser/extension_registry.h"
 #include "extensions/browser/pref_transformer_interface.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/extension_id.h"
+#include "extensions/common/extension_set.h"
 #include "koan/browser/remote/koan_remote_prefs.h"
 #include "koan/browser/remote/koan_remote_profile_controller.h"
 #include "koan/browser/remote/koan_ssh_tunnel_platform_posix.h"
@@ -64,23 +72,20 @@ bool IsSandboxed() {
   return sandboxed;
 }
 
-// Whether `context` is a remote profile or one of its off-the-record
-// profiles (which read its proxy value).
-bool IsRemoteContext(content::BrowserContext* context) {
+// Whether an extension may set the proxy or WebRTC policy of `context`: not
+// in a remote profile or one of its off-the-record profiles (which read its
+// proxy value). The rule itself is tested in :prefs.
+bool ExtensionsMayChangeProxyPrefsIn(content::BrowserContext* context) {
   Profile* profile = context ? Profile::FromBrowserContext(context) : nullptr;
-  if (!profile) {
-    return false;
-  }
-  PrefService* prefs = profile->GetOriginalProfile()->GetPrefs();
-  return prefs && prefs->FindPreference(remote::kRemotePref) &&
-         remote::IsRemote(*prefs);
+  return remote::ExtensionsMayChangeProxyPrefs(
+      profile ? profile->GetOriginalProfile()->GetPrefs() : nullptr);
 }
 
 class RemoteProxyPrefTransformer : public extensions::ProxyPrefTransformer {
  public:
   // extensions::PrefTransformerInterface:
   bool IsExtensionModifiable(content::BrowserContext* context) const override {
-    return !IsRemoteContext(context) &&
+    return ExtensionsMayChangeProxyPrefsIn(context) &&
            extensions::ProxyPrefTransformer::IsExtensionModifiable(context);
   }
 };
@@ -103,9 +108,62 @@ class RemoteWebRtcPrefTransformer
     return browser_pref.Clone();
   }
   bool IsExtensionModifiable(content::BrowserContext* context) const override {
-    return !IsRemoteContext(context);
+    return ExtensionsMayChangeProxyPrefsIn(context);
   }
 };
+
+// Removes every installed extension's control of the remote prefs in
+// `profile` (a regular profile; the value map is shared with its Incognito),
+// in all four scopes, as chrome.*.settings.clear() does
+// (ExtensionPrefsHelper::RemoveExtensionControlledPref(), which also drops
+// the value from the Preferences file). Only an extension that controls a
+// pref is touched: ExtensionPrefValueMap CHECKs that an extension is
+// registered before removing its value, and a controlling one is. When one
+// goes, the next extension may take over, so it repeats until none controls
+// the pref, each extension once.
+std::vector<remote::RemovedExtension> RemoveExtensionControl(Profile* profile) {
+  using ChromeSettingScope =
+      extensions::ExtensionPrefsHelper::ChromeSettingScope;
+  std::vector<remote::RemovedExtension> removed;
+  ExtensionPrefValueMap* values =
+      ExtensionPrefValueMapFactory::GetForBrowserContext(profile);
+  extensions::ExtensionPrefsHelper* helper =
+      extensions::ExtensionPrefsHelper::Get(profile);
+  extensions::ExtensionRegistry* registry =
+      extensions::ExtensionRegistry::Get(profile);
+  if (!values || !helper || !registry) {
+    return removed;  // The controller then keeps the tunnel off.
+  }
+  const extensions::ExtensionSet installed =
+      registry->GenerateInstalledExtensionsSet();
+  for (const char* pref : remote::ExtensionBlockedRemotePrefs()) {
+    std::set<extensions::ExtensionId> done;
+    bool removed_one = true;
+    while (removed_one) {
+      removed_one = false;
+      for (const auto& extension : installed) {
+        bool from_incognito = false;
+        if (done.contains(extension->id()) ||
+            (!values->DoesExtensionControlPref(extension->id(), pref,
+                                               &from_incognito) &&
+             !values->DoesExtensionControlPref(extension->id(), pref,
+                                               nullptr))) {
+          continue;
+        }
+        for (ChromeSettingScope scope :
+             {ChromeSettingScope::kRegular, ChromeSettingScope::kRegularOnly,
+              ChromeSettingScope::kIncognitoPersistent,
+              ChromeSettingScope::kIncognitoSessionOnly}) {
+          helper->RemoveExtensionControlledPref(extension->id(), pref, scope);
+        }
+        done.insert(extension->id());
+        removed.push_back({extension->id(), extension->name()});
+        removed_one = true;
+      }
+    }
+  }
+  return removed;
+}
 
 // Whether `profile` is the one --koan-remote-profile is for: the folder
 // --profile-directory names, else the last used profile's.
@@ -192,6 +250,9 @@ class ProfileEntry {
     params.prompts = std::make_unique<remote::CancellingSshPromptDelegate>();
     params.reload_failed_tabs = base::BindRepeating(
         &ProfileEntry::ReloadFailedTabs, weak_factory_.GetWeakPtr());
+    // The entry owns the controller, so the profile outlives the callback.
+    params.remove_extension_control = base::BindRepeating(
+        &RemoveExtensionControl, base::Unretained(profile_.get()));
     controller_ = std::make_unique<RemoteProfileController>(std::move(params));
     for (PrefService* otr_prefs : otr_prefs_) {
       controller_->AddOffTheRecordPrefs(otr_prefs);

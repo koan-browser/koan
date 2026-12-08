@@ -4,6 +4,7 @@
 
 #include "koan/browser/remote/koan_remote_profile_controller.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "base/auto_reset.h"
@@ -84,6 +85,7 @@ RemoteProfileController::RemoteProfileController(Params params)
       platform_(params.platform),
       prompts_(std::move(params.prompts)),
       reload_failed_tabs_(std::move(params.reload_failed_tabs)),
+      remove_extension_control_(std::move(params.remove_extension_control)),
       command_line_(params.command_line
                         ? *params.command_line
                         : *base::CommandLine::ForCurrentProcess()),
@@ -134,7 +136,8 @@ void RemoteProfileController::SetHasTabs(bool has_tabs) {
     stop_timer_.Stop();
     // A failed tunnel waits for the user's Reconnect (a changed host key, a
     // cancelled sign-in): it doesn't start again by itself.
-    if (tunnel_->status().state == SshTunnelState::kStopped) {
+    if (tunnel_->status().state == SshTunnelState::kStopped &&
+        !status_.blocked_by_extension) {
       tunnel_->Start();
     }
     return;
@@ -148,7 +151,7 @@ void RemoteProfileController::SetHasTabs(bool has_tabs) {
 }
 
 void RemoteProfileController::Reconnect() {
-  if (!tunnel_) {
+  if (!tunnel_ || status_.blocked_by_extension) {
     return;
   }
   if (tunnel_->status().state == SshTunnelState::kStopped ||
@@ -157,6 +160,10 @@ void RemoteProfileController::Reconnect() {
   } else {
     tunnel_->Reconnect();
   }
+  // The old ssh is gone. Update() wrote DOWN already, unless this call came
+  // from inside it (a status callback) and Update() runs again later: DOWN
+  // now either way.
+  WriteDownNow();
 }
 
 void RemoteProfileController::AddOffTheRecordPrefs(PrefService* prefs) {
@@ -178,15 +185,7 @@ void RemoteProfileController::RemoveOffTheRecordPrefs(PrefService* prefs) {
 
 void RemoteProfileController::OnSshTunnelStatusChanged(
     const SshTunnelStatus& status) {
-  const bool connected = status.state == SshTunnelState::kConnected;
-  const bool connected_now = connected && !was_connected_;
-  was_connected_ = connected;
   Update();
-  if (connected_now && status_.connected() && reload_failed_tabs_) {
-    // Posted: after the profile's network contexts took the new port.
-    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, reload_failed_tabs_);
-  }
 }
 
 void RemoteProfileController::OnSettingChanged() {
@@ -196,12 +195,19 @@ void RemoteProfileController::OnSettingChanged() {
       GetRemoteSshText(prefs_.get()) == status_.host) {
     return;
   }
-  // A new host is a new tunnel. Until it is up the profile is on the DOWN
-  // port, not the old tunnel's, which another program could take once ssh
-  // is gone.
+  // A new host is a new tunnel. Until it is up the profile is DOWN, not on
+  // the old tunnel's port, which another program could take once ssh is
+  // gone. DOWN at once, also when this runs inside Update() (a status
+  // callback changed the host) and Update() runs again later.
   ResetTunnel();
+  WriteDownNow();
   Update();
   SetHasTabs(has_tabs_);
+}
+
+void RemoteProfileController::WriteDownNow() {
+  WriteRemoteProxy(prefs_.get(), std::nullopt);
+  status_.pref_port.reset();
 }
 
 void RemoteProfileController::ResetTunnel() {
@@ -209,7 +215,15 @@ void RemoteProfileController::ResetTunnel() {
   events_.reset();
   if (tunnel_) {
     tunnel_->RemoveObserver(this);
-    tunnel_.reset();
+    // This may run inside the old tunnel's own notification (a status
+    // callback changed the host), so it is not destroyed here: stopped now,
+    // which ends ssh, and destroyed in a later task.
+    tunnel_->Stop();
+    retired_tunnels_.push_back(std::move(tunnel_));
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&RemoteProfileController::DestroyRetiredTunnels,
+                       weak_factory_.GetWeakPtr()));
   }
   was_connected_ = false;
   status_.host = GetRemoteSshText(prefs_.get());
@@ -238,21 +252,96 @@ void RemoteProfileController::ResetTunnel() {
 
 void RemoteProfileController::Update() {
   if (updating_) {
-    return;  // Notified of Koan's own write.
+    // Koan's own write, an extension's control going, or a status callback
+    // acting on the controller: run again once this pass is done.
+    update_again_ = true;
+    return;
   }
   base::AutoReset<bool> updating(&updating_, true);
+  do {
+    do {
+      update_again_ = false;
+      UpdateOnce();
+    } while (update_again_);
+    // A status callback may call Reconnect() or change the host; that sets
+    // update_again_ and the prefs follow before Update() returns.
+    Notify();
+  } while (update_again_);
+}
+
+bool RemoteProfileController::AnyExtensionControl() const {
+  if (ExtensionControlsRemotePrefs(prefs_.get())) {
+    return true;
+  }
+  for (const auto& [otr_prefs, registrar] : otr_registrars_) {
+    if (ExtensionControlsRemotePrefs(*otr_prefs)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void RemoteProfileController::RemoveExtensionControl() {
+  if (!remove_extension_control_) {
+    return;
+  }
+  for (RemovedExtension& removed : remove_extension_control_.Run()) {
+    LOG(WARNING) << "Remote profile " << status_.host << ": removed extension "
+                 << removed.name << " (" << removed.id
+                 << ")'s control of its proxy or WebRTC policy";
+    if (!std::ranges::contains(status_.removed_extensions, removed)) {
+      status_.removed_extensions.push_back(std::move(removed));
+    }
+  }
+}
+
+void RemoteProfileController::StartTunnel() {
+  if (!tunnel_ || status_.blocked_by_extension || !has_tabs_) {
+    return;
+  }
+  if (tunnel_->status().state == SshTunnelState::kStopped) {
+    tunnel_->Start();
+  }
+}
+
+void RemoteProfileController::UpdateOnce() {
   const SshTunnelState old_state = status_.tunnel.state;
+
+  // Fail closed against extensions (decision 2): their control of the prefs
+  // goes, or the tunnel doesn't run.
+  if (AnyExtensionControl()) {
+    RemoveExtensionControl();
+  }
+  const bool blocked = AnyExtensionControl();
+  if (blocked != status_.blocked_by_extension) {
+    status_.blocked_by_extension = blocked;
+    if (blocked) {
+      LOG(ERROR) << "Remote profile " << status_.host
+                 << ": an extension controls its proxy or WebRTC policy and "
+                    "Koan could not remove it; the tunnel stays off";
+      stop_timer_.Stop();
+      if (tunnel_) {
+        // Notifies at once; the nested Update() runs after this pass.
+        tunnel_->Stop();
+      }
+    } else {
+      // Starts the tunnel again if the profile has a tab; a nested Update().
+      StartTunnel();
+    }
+  }
   if (tunnel_) {
     status_.tunnel = tunnel_->status();
   }
-  // Fail closed: any state but connected is the DOWN port.
+
+  // Fail closed: any state but connected, and any block, is DOWN.
   std::optional<uint16_t> live_port;
-  if (tunnel_ && status_.tunnel.state == SshTunnelState::kConnected &&
+  if (tunnel_ && !status_.blocked_by_extension &&
+      status_.tunnel.state == SshTunnelState::kConnected &&
       status_.tunnel.port != 0) {
     live_port = status_.tunnel.port;
   }
   WriteRemoteProxy(prefs_.get(), live_port);
-  status_.pref_port = live_port.value_or(kDownPort);
+  status_.pref_port = live_port;
 
   ProxyOverride overridden_by =
       FindProxyOverride(prefs_.get(), command_line_.get());
@@ -261,6 +350,11 @@ void RemoteProfileController::Update() {
       break;
     }
     overridden_by = FindProxyOverride(*otr_prefs, command_line_.get());
+  }
+  if (status_.blocked_by_extension && overridden_by == ProxyOverride::kNone) {
+    // An extension that holds Koan's own WebRTC value is no override by
+    // itself, but its control still keeps the tunnel off.
+    overridden_by = ProxyOverride::kExtension;
   }
   if (overridden_by != status_.overridden_by &&
       overridden_by != ProxyOverride::kNone) {
@@ -283,7 +377,20 @@ void RemoteProfileController::Update() {
               << StateName(status_.tunnel.state);
     }
   }
-  Notify();
+
+  // Tabs that failed while the profile wasn't connected load now. Not while
+  // overridden: they could load directly.
+  const bool connected = status_.connected();
+  if (connected && !was_connected_ && reload_failed_tabs_) {
+    // Posted: after the profile's network contexts took the new port.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, reload_failed_tabs_);
+  }
+  was_connected_ = connected;
+}
+
+void RemoteProfileController::DestroyRetiredTunnels() {
+  retired_tunnels_.clear();
 }
 
 void RemoteProfileController::StopTunnel() {

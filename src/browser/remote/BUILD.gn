@@ -145,6 +145,7 @@ source_set("profiles") {
     "//extensions/browser",
     "//extensions/browser/api/proxy",
     "//extensions/buildflags",
+    "//extensions/common",
   ]
 }
 

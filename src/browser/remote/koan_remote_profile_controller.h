@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "base/callback_list.h"
 #include "base/functional/callback.h"
@@ -34,6 +35,16 @@ namespace koan::remote {
 
 class SshTunnelSystemEvents;
 
+// An extension whose control of a remote profile's proxy, WebRTC policy or
+// proxy override rules Koan removed.
+struct RemovedExtension {
+  std::string id;
+  std::string name;
+
+  friend bool operator==(const RemovedExtension&,
+                         const RemovedExtension&) = default;
+};
+
 // A remote profile's state, for the shell and Settings (slice 2) and the log.
 struct RemoteProfileStatus {
   RemoteProfileStatus();
@@ -56,9 +67,16 @@ struct RemoteProfileStatus {
   // Koan's. While it isn't kNone the profile's traffic may go direct, and the
   // profile is never reported connected.
   ProxyOverride overridden_by = ProxyOverride::kNone;
+  // An extension controls the proxy, WebRTC policy or override rules and
+  // Koan could not remove that control: no tunnel runs, the profile stays
+  // DOWN, and overridden_by is kExtension.
+  bool blocked_by_extension = false;
+  // The extensions whose control of those prefs Koan removed while the
+  // profile was remote, oldest first, for the shell to show (slice 2).
+  std::vector<RemovedExtension> removed_extensions;
   // The port the profile's proxy pref names: the tunnel's while connected,
-  // else kDownPort.
-  uint16_t pref_port = kDownPort;
+  // else nullopt (the pref is DOWN, kDownServer).
+  std::optional<uint16_t> pref_port;
 
   // Connected, and nothing overrides Koan's proxy.
   bool connected() const;
@@ -79,6 +97,13 @@ struct RemoteProfileStatus {
 // The tunnel starts when the profile has a tab (a blank new tab counts) and
 // stops kStopAfterLastTab after its last tab closes. A failed tunnel waits
 // for Reconnect() (a changed host key, a cancelled sign-in).
+//
+// Fail closed against extensions: when an extension's value is the
+// effective one for the proxy, WebRTC policy or proxy override rules of the
+// profile or of its Incognito, the controller has Params'
+// remove_extension_control take it away and records the extension. If that
+// can't be done, no tunnel runs and the profile stays DOWN until the
+// extension's control is gone.
 class RemoteProfileController : public SshTunnel::Observer {
  public:
   // How long a tunnel stays up after the profile's last tab closed, so that
@@ -101,6 +126,12 @@ class RemoteProfileController : public SshTunnel::Observer {
     // Reloads the profile's tabs that show an error page; run after the
     // tunnel connects (posted).
     base::RepeatingClosure reload_failed_tabs;
+    // Removes every extension's control of ExtensionBlockedRemotePrefs() in
+    // the profile, regular and Incognito scopes, and returns the extensions
+    // it removed it from. Null means Koan can't: an extension's control then
+    // keeps the tunnel off. May change the prefs synchronously.
+    base::RepeatingCallback<std::vector<RemovedExtension>()>
+        remove_extension_control;
     // The browser process's command line (proxy switches). Must outlive the
     // controller.
     raw_ptr<const base::CommandLine> command_line = nullptr;
@@ -116,7 +147,10 @@ class RemoteProfileController : public SshTunnel::Observer {
 
   const RemoteProfileStatus& status() const { return status_; }
 
-  // Runs `callback` after every change of status().
+  // Runs `callback` after every change of status(). The callback may call
+  // Reconnect() or change the profile's host; it must not destroy the
+  // controller (nor remove the profile's setting, which makes the owner
+  // destroy it): post that.
   base::CallbackListSubscription AddStatusChangedCallback(
       base::RepeatingClosure callback);
 
@@ -142,8 +176,23 @@ class RemoteProfileController : public SshTunnel::Observer {
   void OnSettingChanged();
   // Makes the tunnel for status_.host, or none.
   void ResetTunnel();
-  // Writes the prefs for the tunnel's state and finds overrides.
+  void DestroyRetiredTunnels();
+  // Writes DOWN at once (the tunnel's old port is no longer ssh's).
+  void WriteDownNow();
+  // Writes the prefs for the tunnel's state, removes extensions' control and
+  // finds overrides, then announces the status. A call made while it runs
+  // (Koan's own pref write, an extension's control going, a status callback
+  // that calls Reconnect() or changes the host) is not dropped: Update()
+  // runs again once the current pass is done.
   void Update();
+  void UpdateOnce();
+  // Whether an extension controls the remote prefs of the profile or of one
+  // of its off-the-record profiles.
+  bool AnyExtensionControl() const;
+  // Asks remove_extension_control_ and records what it removed.
+  void RemoveExtensionControl();
+  // Starts the tunnel if it is stopped or failed and nothing blocks it.
+  void StartTunnel();
   void StopTunnel();
   void Notify();
 
@@ -151,14 +200,19 @@ class RemoteProfileController : public SshTunnel::Observer {
   const raw_ptr<SshTunnelPlatform> platform_;
   std::unique_ptr<SshPromptDelegate> prompts_;
   const base::RepeatingClosure reload_failed_tabs_;
+  const base::RepeatingCallback<std::vector<RemovedExtension>()>
+      remove_extension_control_;
   const raw_ref<const base::CommandLine> command_line_;
   const bool system_events_;
 
   RemoteProfileStatus status_;
   bool has_tabs_ = false;
+  // status_.connected() at the end of the last pass (failed tabs reload when
+  // it turns true).
   bool was_connected_ = false;
-  // Guards against the pref observers re-entering Update() from its writes.
+  // Update() is running; a nested call only sets update_again_.
   bool updating_ = false;
+  bool update_again_ = false;
 
   PrefChangeRegistrar registrar_;
   std::map<raw_ptr<PrefService>, std::unique_ptr<PrefChangeRegistrar>>
@@ -168,6 +222,8 @@ class RemoteProfileController : public SshTunnel::Observer {
   // The tunnel calls prompts_ until it goes, so it is declared after it; the
   // system events point at the tunnel, so they go first.
   std::unique_ptr<SshTunnel> tunnel_;
+  // Tunnels of a previous host, stopped, until a posted task destroys them.
+  std::vector<std::unique_ptr<SshTunnel>> retired_tunnels_;
   std::unique_ptr<SshTunnelSystemEvents> events_;
 
   base::WeakPtrFactory<RemoteProfileController> weak_factory_{this};

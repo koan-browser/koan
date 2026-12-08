@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -33,6 +34,10 @@ namespace {
 constexpr char kProxy[] = "proxy";
 constexpr char kWebRtc[] = "webrtc.ip_handling_policy";
 
+RemovedExtension Switcher() {
+  return {"abcdefghijklmnopabcdefghijklmnop", "Proxy Switcher"};
+}
+
 void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   RegisterRemoteProfilePrefs(registry);
   PrefProxyConfigTrackerImpl::RegisterProfilePrefs(registry);
@@ -48,14 +53,35 @@ SshPrompt Prompt(SshPromptKind kind) {
 }
 
 class KoanRemoteProfileControllerTest : public testing::Test {
+ public:
+  // Status callbacks of the re-entrancy tests: once connected, reconnect, or
+  // give the profile another host.
+  void ReconnectOnceConnected(bool* done) {
+    if (!*done && status().tunnel.state == SshTunnelState::kConnected) {
+      *done = true;
+      controller_->Reconnect();
+    }
+  }
+  void ChangeHostOnceConnected(bool* done) {
+    if (!*done && status().tunnel.state == SshTunnelState::kConnected) {
+      *done = true;
+      ASSERT_TRUE(SetRemoteSsh(prefs_, "me@other:2222"));
+    }
+  }
+
  protected:
   KoanRemoteProfileControllerTest() {
     RegisterProfilePrefs(prefs_.registry());
     RegisterProfilePrefs(otr_prefs_.registry());
   }
 
-  // A controller for the profile, made remote with `host` first.
-  void Create(const char* host = "box", bool available = true) {
+  // A controller for the profile, made remote with `host` first. With
+  // `can_remove_extensions`, Koan's removal of an extension's control works
+  // as the profiles glue's does on a real profile (here: the testing
+  // extension store of the profile and of its Incognito).
+  void Create(const char* host = "box",
+              bool available = true,
+              bool can_remove_extensions = true) {
     if (host) {
       ASSERT_TRUE(SetRemoteSsh(prefs_, host));
     }
@@ -69,7 +95,25 @@ class KoanRemoteProfileControllerTest : public testing::Test {
         [](int* reloads) { ++*reloads; }, base::Unretained(&reloads_));
     params.command_line = &command_line_;
     params.system_events = false;
+    if (can_remove_extensions) {
+      params.remove_extension_control = base::BindRepeating(
+          &KoanRemoteProfileControllerTest::RemoveExtensionControl,
+          base::Unretained(this));
+    }
     controller_ = std::make_unique<RemoteProfileController>(std::move(params));
+  }
+
+  std::vector<RemovedExtension> RemoveExtensionControl() {
+    std::vector<RemovedExtension> removed;
+    for (TestingPrefServiceSimple* prefs : {&prefs_, &otr_prefs_}) {
+      for (const char* path : ExtensionBlockedRemotePrefs()) {
+        if (prefs->FindPreference(path)->IsExtensionControlled()) {
+          prefs->RemoveExtensionPref(path);
+          removed.push_back(Switcher());
+        }
+      }
+    }
+    return removed;
   }
 
   // Opens a tab, and ssh connects.
@@ -81,7 +125,9 @@ class KoanRemoteProfileControllerTest : public testing::Test {
   }
 
   const RemoteProfileStatus& status() { return controller_->status(); }
+  // The live port the proxy pref names; nullopt for DOWN.
   std::optional<uint16_t> pref_port() { return WrittenProxyPort(prefs_); }
+  bool down() { return WrittenProxyIsDown(prefs_); }
   uint16_t live_port() { return platform_.launched().back().port; }
 
   base::test::TaskEnvironment task_environment_{
@@ -100,7 +146,7 @@ TEST_F(KoanRemoteProfileControllerTest, DownUntilTheTunnelIsProved) {
   EXPECT_EQ(status().host, "box");
   EXPECT_TRUE(status().valid);
   EXPECT_TRUE(status().available);
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
   EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
   // No tab, no ssh.
   EXPECT_TRUE(platform_.launched().empty());
@@ -109,12 +155,12 @@ TEST_F(KoanRemoteProfileControllerTest, DownUntilTheTunnelIsProved) {
   ASSERT_EQ(platform_.launched().size(), 1u);
   EXPECT_EQ(platform_.launched()[0].destination.host, "box");
   EXPECT_EQ(status().tunnel.state, SshTunnelState::kConnecting);
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
 
   // ssh authenticated and says it listens, but the port doesn't answer yet.
   platform_.EmitListening();
   EXPECT_NE(status().tunnel.state, SshTunnelState::kConnected);
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
 }
 
 TEST_F(KoanRemoteProfileControllerTest, ConnectedWritesTheLivePort) {
@@ -131,7 +177,7 @@ TEST_F(KoanRemoteProfileControllerTest, EveryLossWritesDown) {
   Connect();
   platform_.Exit(255);
   EXPECT_EQ(status().tunnel.state, SshTunnelState::kRetrying);
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
   EXPECT_FALSE(status().connected());
 
   // The retry connects again, maybe on another port.
@@ -141,7 +187,7 @@ TEST_F(KoanRemoteProfileControllerTest, EveryLossWritesDown) {
   EXPECT_EQ(pref_port(), live_port());
 
   controller_->Reconnect();
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
 }
 
 TEST_F(KoanRemoteProfileControllerTest, FailedTabsReloadOnceConnected) {
@@ -172,7 +218,7 @@ TEST_F(KoanRemoteProfileControllerTest, StopsThirtySecondsAfterTheLastTab) {
   task_environment_.FastForwardBy(base::Seconds(2));
   EXPECT_EQ(status().tunnel.state, SshTunnelState::kStopped);
   EXPECT_FALSE(platform_.launched().back().alive);
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
 
   // The next tab starts it again.
   controller_->SetHasTabs(true);
@@ -188,7 +234,7 @@ TEST_F(KoanRemoteProfileControllerTest, ANewHostIsANewTunnel) {
   ASSERT_EQ(platform_.launched().size(), 2u);
   EXPECT_EQ(platform_.launched()[1].destination.host, "other");
   EXPECT_EQ(platform_.launched()[1].destination.port, 2222);
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
 }
 
 TEST_F(KoanRemoteProfileControllerTest, GoingAwayLeavesTheDownPort) {
@@ -196,7 +242,7 @@ TEST_F(KoanRemoteProfileControllerTest, GoingAwayLeavesTheDownPort) {
   Connect();
   controller_.reset();
   EXPECT_FALSE(platform_.launched().back().alive);
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
   EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
 }
 
@@ -224,7 +270,7 @@ TEST_F(KoanRemoteProfileControllerTest, AnUnusableHostHoldsDown) {
   EXPECT_FALSE(status().valid);
   EXPECT_EQ(status().tunnel.state, SshTunnelState::kFailed);
   EXPECT_TRUE(platform_.launched().empty());
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
 }
 
 TEST_F(KoanRemoteProfileControllerTest, NoTunnelsHereHoldsDown) {
@@ -234,37 +280,93 @@ TEST_F(KoanRemoteProfileControllerTest, NoTunnelsHereHoldsDown) {
   EXPECT_FALSE(status().available);
   EXPECT_EQ(status().tunnel.state, SshTunnelState::kFailed);
   EXPECT_TRUE(platform_.launched().empty());
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
 }
 
 TEST_F(KoanRemoteProfileControllerTest, AnotherUserStoreWriteIsUndone) {
   Create();
   prefs_.SetUserPref(kProxy, ProxyConfigDictionary::CreateDirect());
-  EXPECT_EQ(pref_port(), kDownPort);
+  EXPECT_TRUE(down());
   prefs_.SetUserPref(kWebRtc, base::Value(blink::kWebRTCIPHandlingDefault));
   EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
 }
 
-TEST_F(KoanRemoteProfileControllerTest, AnExtensionsProxyIsReported) {
+// Decision 2: an extension that controlled the proxy before the profile
+// became remote loses that control, and the controller says which one.
+TEST_F(KoanRemoteProfileControllerTest, AnExtensionsEarlierProxyIsRemoved) {
+  prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  Create();
+  EXPECT_FALSE(prefs_.FindPreference(kProxy)->IsExtensionControlled());
+  EXPECT_EQ(status().removed_extensions,
+            std::vector<RemovedExtension>{Switcher()});
+  EXPECT_FALSE(status().blocked_by_extension);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  EXPECT_TRUE(down());
+  Connect();
+  EXPECT_TRUE(status().connected());
+  EXPECT_EQ(pref_port(), live_port());
+}
+
+// And one that takes control while the profile is remote (it was disabled,
+// then enabled again) loses it at once; the tunnel stays up. Each
+// extension is recorded once.
+TEST_F(KoanRemoteProfileControllerTest, AnExtensionsLaterValueIsRemoved) {
   Create();
   Connect();
   task_environment_.RunUntilIdle();
   ASSERT_EQ(reloads_, 1);
   prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  prefs_.SetExtensionPref(kWebRtc,
+                          base::Value(blink::kWebRTCIPHandlingDefault));
+  EXPECT_FALSE(prefs_.FindPreference(kProxy)->IsExtensionControlled());
+  EXPECT_FALSE(prefs_.FindPreference(kWebRtc)->IsExtensionControlled());
+  EXPECT_EQ(status().removed_extensions,
+            std::vector<RemovedExtension>{Switcher()});
+  EXPECT_TRUE(status().connected());
+  EXPECT_EQ(pref_port(), live_port());
+}
+
+// If Koan can't remove the control, the tunnel doesn't run: the profile is
+// DOWN, overridden and never connected, until the control is gone.
+TEST_F(KoanRemoteProfileControllerTest, ControlKoanCantRemoveKeepsItOff) {
+  prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  Create("box", /*available=*/true, /*can_remove_extensions=*/false);
+  EXPECT_TRUE(status().blocked_by_extension);
   EXPECT_EQ(status().overridden_by, ProxyOverride::kExtension);
+  EXPECT_TRUE(status().removed_extensions.empty());
+  controller_->SetHasTabs(true);
+  controller_->Reconnect();
+  EXPECT_TRUE(platform_.launched().empty());
+  EXPECT_TRUE(down());
   EXPECT_FALSE(status().connected());
 
-  // Connecting again while overridden reloads nothing (it would load
-  // direct).
-  platform_.Exit(255);
-  task_environment_.FastForwardBy(SshTunnel::kFirstRetryDelay);
-  platform_.EmitListening();
-  task_environment_.RunUntilIdle();
-  EXPECT_EQ(reloads_, 1);
-
+  // The extension goes (uninstalled): the tunnel starts for the open tab.
   prefs_.RemoveExtensionPref(kProxy);
+  EXPECT_FALSE(status().blocked_by_extension);
   EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  ASSERT_EQ(platform_.launched().size(), 1u);
+  platform_.set_socks_ready(true);
+  platform_.EmitListening();
   EXPECT_TRUE(status().connected());
+  EXPECT_EQ(pref_port(), live_port());
+
+  // It comes back while connected: ssh stops and the profile is DOWN.
+  prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  EXPECT_TRUE(status().blocked_by_extension);
+  EXPECT_FALSE(platform_.launched().back().alive);
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kStopped);
+  EXPECT_TRUE(down());
+  EXPECT_FALSE(status().connected());
+}
+
+// An extension's WebRTC value that equals Koan's is no override, but its
+// control is removed all the same, or keeps the tunnel off.
+TEST_F(KoanRemoteProfileControllerTest, AnExtensionsWebRtcControlCounts) {
+  prefs_.SetExtensionPref(
+      kWebRtc, base::Value(blink::kWebRTCIPHandlingDisableNonProxiedUdp));
+  Create("box", /*available=*/true, /*can_remove_extensions=*/false);
+  EXPECT_TRUE(status().blocked_by_extension);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kExtension);
 }
 
 TEST_F(KoanRemoteProfileControllerTest, APolicyOrASwitchIsReported) {
@@ -275,14 +377,27 @@ TEST_F(KoanRemoteProfileControllerTest, APolicyOrASwitchIsReported) {
   EXPECT_FALSE(status().connected());
 }
 
-TEST_F(KoanRemoteProfileControllerTest, IncognitosExtensionValueIsReported) {
+TEST_F(KoanRemoteProfileControllerTest, IncognitosExtensionValueIsRemoved) {
   Create();
   controller_->AddOffTheRecordPrefs(&otr_prefs_);
   EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
   otr_prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  EXPECT_FALSE(otr_prefs_.FindPreference(kProxy)->IsExtensionControlled());
+  EXPECT_EQ(status().removed_extensions,
+            std::vector<RemovedExtension>{Switcher()});
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+}
+
+TEST_F(KoanRemoteProfileControllerTest, IncognitosExtensionValueIsReported) {
+  Create("box", /*available=*/true, /*can_remove_extensions=*/false);
+  controller_->AddOffTheRecordPrefs(&otr_prefs_);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  otr_prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
   EXPECT_EQ(status().overridden_by, ProxyOverride::kExtension);
+  EXPECT_TRUE(status().blocked_by_extension);
   controller_->RemoveOffTheRecordPrefs(&otr_prefs_);
   EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  EXPECT_FALSE(status().blocked_by_extension);
 }
 
 TEST_F(KoanRemoteProfileControllerTest, StatusChangesAreAnnounced) {
@@ -293,6 +408,60 @@ TEST_F(KoanRemoteProfileControllerTest, StatusChangesAreAnnounced) {
           [](int* changes) { ++*changes; }, base::Unretained(&changes)));
   Connect();
   EXPECT_GT(changes, 0);
+}
+
+// Finding 3: a status callback that reconnects is not dropped. The old
+// port is gone from the pref at once, and DOWN holds until the new attempt
+// is proved.
+TEST_F(KoanRemoteProfileControllerTest, ACallbackThatReconnectsLeavesDown) {
+  Create();
+  bool reconnected = false;
+  base::CallbackListSubscription subscription =
+      controller_->AddStatusChangedCallback(base::BindRepeating(
+          &KoanRemoteProfileControllerTest::ReconnectOnceConnected,
+          base::Unretained(this), base::Unretained(&reconnected)));
+  controller_->SetHasTabs(true);
+  platform_.set_socks_ready(true);
+  platform_.EmitListening();
+  ASSERT_TRUE(reconnected);
+  ASSERT_EQ(platform_.launched().size(), 2u);
+  EXPECT_FALSE(platform_.launched()[0].alive);
+  EXPECT_NE(status().tunnel.state, SshTunnelState::kConnected);
+  EXPECT_FALSE(status().pref_port.has_value());
+  EXPECT_TRUE(down());
+
+  platform_.EmitListening();
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kConnected);
+  EXPECT_EQ(pref_port(), live_port());
+}
+
+// The same for a callback that changes the host: the old tunnel is stopped
+// inside its own notification, never destroyed there, and the pref is DOWN
+// until the new host's tunnel is proved.
+TEST_F(KoanRemoteProfileControllerTest, ACallbackThatChangesTheHostLeavesDown) {
+  Create();
+  bool changed = false;
+  base::CallbackListSubscription subscription =
+      controller_->AddStatusChangedCallback(base::BindRepeating(
+          &KoanRemoteProfileControllerTest::ChangeHostOnceConnected,
+          base::Unretained(this), base::Unretained(&changed)));
+  controller_->SetHasTabs(true);
+  platform_.set_socks_ready(true);
+  platform_.EmitListening();
+  ASSERT_TRUE(changed);
+  EXPECT_EQ(status().host, "me@other:2222");
+  ASSERT_EQ(platform_.launched().size(), 2u);
+  EXPECT_FALSE(platform_.launched()[0].alive);
+  EXPECT_EQ(platform_.launched()[1].destination.host, "other");
+  EXPECT_FALSE(status().pref_port.has_value());
+  EXPECT_TRUE(down());
+  // The old tunnel goes in a later task.
+  task_environment_.RunUntilIdle();
+  EXPECT_TRUE(down());
+
+  platform_.EmitListening();
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kConnected);
+  EXPECT_EQ(pref_port(), live_port());
 }
 
 // The prompt UI of this slice never gives ssh an answer to a secret: a
@@ -338,7 +507,7 @@ TEST(KoanCancellingSshPromptDelegateTest, ACancelledPasswordKillsSsh) {
   EXPECT_FALSE(platform.launched().back().alive);
   // ssh got no answer at all, so it never sent an empty password.
   EXPECT_TRUE(platform.replies().empty());
-  EXPECT_EQ(WrittenProxyPort(prefs), kDownPort);
+  EXPECT_TRUE(WrittenProxyIsDown(prefs));
 }
 
 }  // namespace

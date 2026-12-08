@@ -6,10 +6,13 @@
 
 #include <array>
 #include <string>
+#include <type_traits>
 #include <utility>
 
+#include "base/check.h"
 #include "base/command_line.h"
 #include "base/functional/bind.h"
+#include "base/logging.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -33,10 +36,41 @@ constexpr char kServerPrefix[] = "socks5://127.0.0.1:";
 constexpr char kSavedOwnedKey[] = "owned";
 
 // The proxy switches ChromeCommandLinePrefStore turns into a command-line
-// value of the proxy pref, which ranks above the user store.
-constexpr std::array<const char*, 5> kProxySwitches = {
+// value of the proxy pref, which ranks above the user store. Not
+// --proxy-bypass-list: ApplyProxyMode() reads it only with --proxy-server.
+constexpr std::array<const char*, 4> kProxySwitches = {
     switches::kProxyServer, switches::kNoProxyServer, switches::kProxyPacUrl,
-    switches::kProxyAutoDetect, switches::kProxyBypassList};
+    switches::kProxyAutoDetect};
+
+// The port of `value` if it is exactly RemoteProxyValue(port) for a live
+// port, else nullopt (DOWN included).
+std::optional<uint16_t> LivePortOf(const base::Value& value) {
+  if (!value.is_dict()) {
+    return std::nullopt;
+  }
+  const std::string* server = value.GetDict().FindString("server");
+  if (!server || !base::StartsWith(*server, kServerPrefix)) {
+    return std::nullopt;
+  }
+  unsigned port = 0;
+  if (!base::StringToUint(std::string_view(*server).substr(
+                              std::string_view(kServerPrefix).size()),
+                          &port) ||
+      port == 0 || port > 65535 ||
+      value.GetDict() != RemoteProxyValue(static_cast<uint16_t>(port))) {
+    return std::nullopt;
+  }
+  return static_cast<uint16_t>(port);
+}
+
+bool IsDownValue(const base::Value& value) {
+  return value.is_dict() && value.GetDict() == RemoteProxyValue(std::nullopt);
+}
+
+// Whether `value` is exactly RemoteProxyValue() of DOWN or of a live port.
+bool IsKoansProxyValue(const base::Value& value) {
+  return IsDownValue(value) || LivePortOf(value).has_value();
+}
 
 const base::Value* UserValue(const PrefService& prefs, const char* path) {
   return prefs.FindPreference(path) ? prefs.GetUserPrefValue(path) : nullptr;
@@ -50,10 +84,10 @@ void SaveUserValuesOnce(PrefService& prefs) {
   base::DictValue saved;
   saved.Set(kSavedOwnedKey, true);
   // A value Koan wrote itself (the setting was lost while Koan owned the
-  // prefs) is not the user's: restoring it would leave the profile on a
-  // dead port.
+  // prefs) is not the user's: restoring it would leave the profile on DOWN
+  // or on a dead port.
   if (const base::Value* proxy = UserValue(prefs, proxy_config::prefs::kProxy);
-      proxy && proxy->is_dict() && !WrittenProxyPort(prefs)) {
+      proxy && proxy->is_dict() && !IsKoansProxyValue(*proxy)) {
     saved.Set(kSavedProxyKey, proxy->Clone());
   }
   if (const base::Value* webrtc =
@@ -112,19 +146,18 @@ void ClearRemote(PrefService& prefs) {
   prefs.ClearPref(kRemotePref);
 }
 
-base::DictValue RemoteProxyValue(uint16_t port) {
-  if (port == 0) {
-    port = kDownPort;
-  }
-  // A non-empty server, so never CreateDirect().
-  return ProxyConfigDictionary::CreateFixedServers(
-      base::StrCat({kServerPrefix, base::NumberToString(port)}),
-      kRemoteBypassList);
+base::DictValue RemoteProxyValue(std::optional<uint16_t> live_port) {
+  // A non-empty server either way, so never CreateDirect().
+  const std::string server =
+      live_port.value_or(0) == 0
+          ? std::string(kDownServer)
+          : base::StrCat({kServerPrefix, base::NumberToString(*live_port)});
+  return ProxyConfigDictionary::CreateFixedServers(server, kRemoteBypassList);
 }
 
 void WriteRemoteProxy(PrefService& prefs, std::optional<uint16_t> live_port) {
   SaveUserValuesOnce(prefs);
-  base::DictValue proxy = RemoteProxyValue(live_port.value_or(kDownPort));
+  base::DictValue proxy = RemoteProxyValue(live_port);
   const base::Value* user_proxy = UserValue(prefs, proxy_config::prefs::kProxy);
   if (!user_proxy || !user_proxy->is_dict() || user_proxy->GetDict() != proxy) {
     prefs.SetDict(proxy_config::prefs::kProxy, std::move(proxy));
@@ -158,13 +191,15 @@ void RestoreProxyPrefs(PrefService& prefs) {
 }
 
 void ApplyRemotePrefsAtLoad(PrefService& prefs) {
-  // Every profile registers all four; a PrefService that doesn't isn't a
-  // profile's.
-  if (!prefs.FindPreference(kRemotePref) ||
-      !prefs.FindPreference(kRemoteSavedPref) ||
-      !prefs.FindPreference(proxy_config::prefs::kProxy) ||
-      !prefs.FindPreference(::prefs::kWebRTCIPHandlingPolicy)) {
-    return;
+  // Called only for a profile's PrefService, and every profile registers all
+  // four (RegisterProfilePrefs()). A missing one means a rebase moved a
+  // registration: stop here rather than leave a remote profile direct.
+  for (const char* path :
+       {kRemotePref, kRemoteSavedPref, proxy_config::prefs::kProxy,
+        ::prefs::kWebRTCIPHandlingPolicy}) {
+    CHECK(prefs.FindPreference(path))
+        << "Koan remote profiles: the profile pref " << path
+        << " is not registered";
   }
   if (IsRemote(prefs)) {
     WriteRemoteProxy(prefs, std::nullopt);
@@ -190,26 +225,34 @@ void ApplyRemotePrefsWhenLoaded(PrefService* prefs) {
   ApplyRemotePrefsAtLoad(*prefs);
 }
 
+bool WrittenProxyIsDown(const PrefService& prefs) {
+  const base::Value* user = UserValue(prefs, proxy_config::prefs::kProxy);
+  return user && IsDownValue(*user);
+}
+
 std::optional<uint16_t> WrittenProxyPort(const PrefService& prefs) {
   const base::Value* user = UserValue(prefs, proxy_config::prefs::kProxy);
-  if (!user || !user->is_dict()) {
-    return std::nullopt;
+  return user ? LivePortOf(*user) : std::nullopt;
+}
+
+std::array<const char*, 3> ExtensionBlockedRemotePrefs() {
+  return {proxy_config::prefs::kProxy, ::prefs::kWebRTCIPHandlingPolicy,
+          proxy_config::prefs::kProxyOverrideRules};
+}
+
+bool ExtensionControlsRemotePrefs(const PrefService& prefs) {
+  for (const char* path : ExtensionBlockedRemotePrefs()) {
+    const PrefService::Preference* pref = prefs.FindPreference(path);
+    if (pref && pref->IsExtensionControlled()) {
+      return true;
+    }
   }
-  const std::string* server = user->GetDict().FindString("server");
-  if (!server || !base::StartsWith(*server, kServerPrefix)) {
-    return std::nullopt;
-  }
-  unsigned port = 0;
-  if (!base::StringToUint(std::string_view(*server).substr(
-                              std::string_view(kServerPrefix).size()),
-                          &port) ||
-      port == 0 || port > 65535) {
-    return std::nullopt;
-  }
-  if (user->GetDict() != RemoteProxyValue(static_cast<uint16_t>(port))) {
-    return std::nullopt;
-  }
-  return static_cast<uint16_t>(port);
+  return false;
+}
+
+bool ExtensionsMayChangeProxyPrefs(const PrefService* original_prefs) {
+  return !original_prefs || !original_prefs->FindPreference(kRemotePref) ||
+         !IsRemote(*original_prefs);
 }
 
 ProxyOverride FindProxyOverride(const PrefService& prefs,
@@ -230,7 +273,8 @@ ProxyOverride FindProxyOverride(const PrefService& prefs,
           prefs.FindPreference(proxy_config::prefs::kProxyOverrideRules)) {
     const base::Value* value = rules->GetValue();
     if (value && value->is_list() && !value->GetList().empty()) {
-      return ProxyOverride::kOverrideRules;
+      return rules->IsExtensionControlled() ? ProxyOverride::kExtension
+                                            : ProxyOverride::kOverrideRules;
     }
   }
   if (const PrefService::Preference* webrtc =

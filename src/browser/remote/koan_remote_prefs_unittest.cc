@@ -4,14 +4,23 @@
 
 #include "koan/browser/remote/koan_remote_prefs.h"
 
+#include <array>
+#include <memory>
+#include <optional>
 #include <string>
 
 #include "base/command_line.h"
+#include "base/functional/bind.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/test/gtest_util.h"
 #include "base/values.h"
 #include "chrome/common/chrome_switches.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_registry_simple.h"
+#include "components/prefs/pref_service.h"
+#include "components/prefs/pref_service_factory.h"
 #include "components/prefs/testing_pref_service.h"
+#include "components/prefs/testing_pref_store.h"
 #include "components/proxy_config/pref_proxy_config_tracker_impl.h"
 #include "components/proxy_config/proxy_config_dictionary.h"
 #include "components/proxy_config/proxy_config_pref_names.h"
@@ -41,12 +50,35 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
                                blink::kWebRTCIPHandlingDefault);
 }
 
-base::DictValue Expected(const std::string& port) {
+base::DictValue ExpectedServer(const std::string& server) {
   base::DictValue expected;
   expected.Set("mode", "fixed_servers");
-  expected.Set("server", "socks5://127.0.0.1:" + port);
+  expected.Set("server", server);
   expected.Set("bypass_list", "<-loopback>");
   return expected;
+}
+
+base::DictValue Expected(const std::string& port) {
+  return ExpectedServer("socks5://127.0.0.1:" + port);
+}
+
+base::DictValue ExpectedDown() {
+  return ExpectedServer("koan-tunnel-down://no-tunnel");
+}
+
+// The URLs a remote profile must never load directly.
+constexpr auto kUrls = std::to_array<const char*>(
+    {"http://localhost:3000/", "http://127.0.0.1:8080/",
+     "http://app.localhost/", "http://[::1]:5173/", "http://169.254.1.1/",
+     "https://example.com/", "ws://localhost:3000/"});
+
+// What the profile's network contexts make of `value`: the same conversion
+// PrefProxyConfigTrackerImpl::ReadPrefConfig() does.
+net::ProxyConfigWithAnnotation NetConfig(base::DictValue value) {
+  net::ProxyConfigWithAnnotation config;
+  EXPECT_TRUE(PrefProxyConfigTrackerImpl::PrefConfigToNetConfig(
+      ProxyConfigDictionary(std::move(value)), &config));
+  return config;
 }
 
 class KoanRemotePrefsTest : public testing::Test {
@@ -78,10 +110,11 @@ TEST_F(KoanRemotePrefsTest, PrefNamesAreUpstreams) {
 }
 
 // Rule 1 and 2: one socks5 server on loopback, the bypass list exactly
-// "<-loopback>", nothing else; port 0 is DOWN, never an empty server.
+// "<-loopback>", nothing else; no port and port 0 are DOWN, never an empty
+// server.
 TEST_F(KoanRemotePrefsTest, ProxyValueIsOneSocks5ServerAndNothingElse) {
-  EXPECT_EQ(RemoteProxyValue(kDownPort), Expected("1"));
-  EXPECT_EQ(RemoteProxyValue(0), Expected("1"));
+  EXPECT_EQ(RemoteProxyValue(std::nullopt), ExpectedDown());
+  EXPECT_EQ(RemoteProxyValue(0), ExpectedDown());
   EXPECT_EQ(RemoteProxyValue(1080), Expected("1080"));
   EXPECT_EQ(RemoteProxyValue(65535), Expected("65535"));
 
@@ -99,18 +132,54 @@ TEST_F(KoanRemotePrefsTest, ProxyValueIsOneSocks5ServerAndNothingElse) {
   EXPECT_FALSE(dict.GetPacUrl(&pac_url));
 }
 
+// DOWN is fixed_servers with a non-empty server, never direct, and names no
+// port.
+TEST_F(KoanRemotePrefsTest, DownIsFixedServersWithNoPort) {
+  EXPECT_STREQ(kDownServer, "koan-tunnel-down://no-tunnel");
+  ProxyConfigDictionary dict(RemoteProxyValue(std::nullopt));
+  ProxyPrefs::ProxyMode mode;
+  ASSERT_TRUE(dict.GetMode(&mode));
+  EXPECT_EQ(mode, ProxyPrefs::MODE_FIXED_SERVERS);
+  std::string server;
+  ASSERT_TRUE(dict.GetProxyServer(&server));
+  EXPECT_FALSE(server.empty());
+  EXPECT_EQ(server.find_first_of("0123456789"), std::string::npos);
+  std::string bypass;
+  ASSERT_TRUE(dict.GetBypassList(&bypass));
+  EXPECT_EQ(bypass, "<-loopback>");
+}
+
+// The behaviour DOWN rests on (decision 2 of the PR's review, 159): through
+// the net code the browser uses, DOWN is a proxy list with no proxy in it,
+// which is not empty() rules (empty rules mean direct), so every URL,
+// loopback included, gets an empty ProxyInfo: no proxy and not direct.
+// net::HttpStreamFactory::JobController fails such a request with
+// ERR_NO_SUPPORTED_PROXIES; a browser test must pin that end to end.
+TEST_F(KoanRemotePrefsTest, DownIsAProxyListWithNoProxy) {
+  const net::ProxyConfigWithAnnotation config =
+      NetConfig(RemoteProxyValue(std::nullopt));
+  const net::ProxyConfig::ProxyRules& rules = config.value().proxy_rules();
+  EXPECT_FALSE(config.value().HasAutomaticSettings());
+  EXPECT_EQ(rules.type, net::ProxyConfig::ProxyRules::Type::PROXY_LIST);
+  EXPECT_FALSE(rules.empty());
+  EXPECT_TRUE(rules.single_proxies.IsEmpty());
+  for (const char* url : kUrls) {
+    SCOPED_TRACE(url);
+    net::ProxyInfo info;
+    rules.Apply(GURL(url), &info);
+    EXPECT_TRUE(info.is_empty());
+    EXPECT_FALSE(info.is_direct());
+  }
+}
+
 // The behaviour the design rests on (the issue's source checks, A3): with
 // that value, loopback, *.localhost and every other host go to the SOCKS5
 // proxy, none direct.
 TEST_F(KoanRemotePrefsTest, LocalhostAndEverythingElseGoThroughTheProxy) {
-  for (uint16_t port : {kDownPort, static_cast<uint16_t>(1080)}) {
-    net::ProxyConfigWithAnnotation config;
-    ASSERT_TRUE(PrefProxyConfigTrackerImpl::PrefConfigToNetConfig(
-        ProxyConfigDictionary(RemoteProxyValue(port)), &config));
-    for (const char* url :
-         {"http://localhost:3000/", "http://127.0.0.1:8080/",
-          "http://app.localhost/", "http://[::1]:5173/", "http://169.254.1.1/",
-          "https://example.com/", "ws://localhost:3000/"}) {
+  for (uint16_t port : {uint16_t{1080}, uint16_t{40123}}) {
+    const net::ProxyConfigWithAnnotation config =
+        NetConfig(RemoteProxyValue(port));
+    for (const char* url : kUrls) {
       SCOPED_TRACE(url);
       net::ProxyInfo info;
       config.value().proxy_rules().Apply(GURL(url), &info);
@@ -156,7 +225,7 @@ TEST_F(KoanRemotePrefsTest, UnusableSettingIsStillRemote) {
   prefs_.SetUserPref(kRemotePref, std::move(setting));
   EXPECT_TRUE(IsRemote(prefs_));
   ApplyRemotePrefsAtLoad(prefs_);
-  EXPECT_EQ(WrittenProxyPort(prefs_), kDownPort);
+  EXPECT_TRUE(WrittenProxyIsDown(prefs_));
 
   base::DictValue other;
   other.Set("server", "socks5://x");
@@ -169,16 +238,18 @@ TEST_F(KoanRemotePrefsTest, WritesDownThenTheLivePort) {
   ASSERT_TRUE(SetRemoteSsh(prefs_, "box"));
   WriteRemoteProxy(prefs_, std::nullopt);
   ASSERT_TRUE(UserProxy());
-  EXPECT_EQ(*UserProxy(), base::Value(Expected("1")));
-  EXPECT_EQ(WrittenProxyPort(prefs_), kDownPort);
+  EXPECT_EQ(*UserProxy(), base::Value(ExpectedDown()));
+  EXPECT_TRUE(WrittenProxyIsDown(prefs_));
+  EXPECT_FALSE(WrittenProxyPort(prefs_));
   EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
 
   WriteRemoteProxy(prefs_, 40123);
   EXPECT_EQ(*UserProxy(), base::Value(Expected("40123")));
   EXPECT_EQ(WrittenProxyPort(prefs_), 40123);
+  EXPECT_FALSE(WrittenProxyIsDown(prefs_));
 
   WriteRemoteProxy(prefs_, 0);
-  EXPECT_EQ(WrittenProxyPort(prefs_), kDownPort);
+  EXPECT_TRUE(WrittenProxyIsDown(prefs_));
   EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
 }
 
@@ -189,7 +260,7 @@ TEST_F(KoanRemotePrefsTest, LoadPutsALivePortBackToDown) {
   WriteRemoteProxy(prefs_, 40123);
   ASSERT_EQ(WrittenProxyPort(prefs_), 40123);
   ApplyRemotePrefsAtLoad(prefs_);
-  EXPECT_EQ(WrittenProxyPort(prefs_), kDownPort);
+  EXPECT_TRUE(WrittenProxyIsDown(prefs_));
   EXPECT_EQ(prefs_.GetString(kWebRtc), "disable_non_proxied_udp");
 }
 
@@ -197,7 +268,52 @@ TEST_F(KoanRemotePrefsTest, LoadOnInitializedPrefsAppliesAtOnce) {
   ASSERT_TRUE(SetRemoteSsh(prefs_, "box"));
   WriteRemoteProxy(prefs_, 40123);
   ApplyRemotePrefsWhenLoaded(&prefs_);
-  EXPECT_EQ(WrittenProxyPort(prefs_), kDownPort);
+  EXPECT_TRUE(WrittenProxyIsDown(prefs_));
+}
+
+// The branch the "DOWN before the first read" promise lives in: prefs that
+// load asynchronously, as a profile's do. Koan's init observer is added
+// first (CreateProfilePrefService()), so an init observer added after it, as
+// ProfileImpl::OnPrefsLoaded() is, already reads DOWN.
+TEST_F(KoanRemotePrefsTest, LoadingPrefsAreDownBeforeTheNextInitObserver) {
+  auto store = base::MakeRefCounted<TestingPrefStore>();
+  store->SetBlockAsyncRead(true);
+  base::DictValue setting;
+  setting.Set(kRemoteSshKey, "box");
+  store->SetValue(kRemotePref, base::Value(std::move(setting)), 0);
+  store->SetValue(kProxy, base::Value(RemoteProxyValue(40123)), 0);
+  auto registry = base::MakeRefCounted<PrefRegistrySimple>();
+  RegisterProfilePrefs(registry.get());
+  PrefServiceFactory factory;
+  factory.set_user_prefs(store);
+  factory.set_async(true);
+  std::unique_ptr<PrefService> prefs = factory.Create(registry);
+  ASSERT_EQ(prefs->GetInitializationStatus(),
+            PrefService::INITIALIZATION_STATUS_WAITING);
+
+  ApplyRemotePrefsWhenLoaded(prefs.get());
+  // Nothing is read or written before the prefs have loaded.
+  const base::Value* stored = nullptr;
+  ASSERT_TRUE(store->GetValue(kProxy, &stored));
+  EXPECT_EQ(*stored, base::Value(Expected("40123")));
+
+  std::optional<base::Value> seen;
+  prefs->AddPrefInitObserver(
+      base::BindOnce([](PrefService* loaded, std::optional<base::Value>* seen,
+                        bool) { *seen = loaded->GetValue(kProxy).Clone(); },
+                     base::Unretained(prefs.get()), base::Unretained(&seen)));
+  store->SetBlockAsyncRead(false);
+  ASSERT_TRUE(seen);
+  EXPECT_EQ(*seen, base::Value(ExpectedDown()));
+  EXPECT_EQ(prefs->GetString(kWebRtc), "disable_non_proxied_udp");
+}
+
+// A rebase that loses one of the registrations must not leave a remote
+// profile direct in silence.
+TEST_F(KoanRemotePrefsTest, AMissingRegistrationIsACheck) {
+  TestingPrefServiceSimple bare;
+  RegisterRemoteProfilePrefs(bare.registry());
+  EXPECT_CHECK_DEATH(ApplyRemotePrefsAtLoad(bare));
 }
 
 TEST_F(KoanRemotePrefsTest, RemovingTheSettingRestoresTheUsersValues) {
@@ -207,7 +323,7 @@ TEST_F(KoanRemotePrefsTest, RemovingTheSettingRestoresTheUsersValues) {
   WriteRemoteProxy(prefs_, std::nullopt);
   WriteRemoteProxy(prefs_, 40123);
   WriteRemoteProxy(prefs_, std::nullopt);
-  EXPECT_EQ(WrittenProxyPort(prefs_), kDownPort);
+  EXPECT_TRUE(WrittenProxyIsDown(prefs_));
 
   ClearRemote(prefs_);
   RestoreProxyPrefs(prefs_);
@@ -246,14 +362,17 @@ TEST_F(KoanRemotePrefsTest, LoadRestoresWhenTheSettingIsGone) {
 }
 
 // A DOWN or live value of Koan's own is never saved as the user's: restoring
-// it would leave the profile on a dead port.
+// it would leave the profile on DOWN or a dead port.
 TEST_F(KoanRemotePrefsTest, KoansOwnValueIsNotSavedAsTheUsers) {
-  prefs_.SetUserPref(kProxy, RemoteProxyValue(40123));
-  ASSERT_TRUE(SetRemoteSsh(prefs_, "box"));
-  WriteRemoteProxy(prefs_, std::nullopt);
-  ClearRemote(prefs_);
-  RestoreProxyPrefs(prefs_);
-  EXPECT_FALSE(UserProxy());
+  for (std::optional<uint16_t> port :
+       {std::optional<uint16_t>(40123), std::optional<uint16_t>()}) {
+    prefs_.SetUserPref(kProxy, RemoteProxyValue(port));
+    ASSERT_TRUE(SetRemoteSsh(prefs_, "box"));
+    WriteRemoteProxy(prefs_, std::nullopt);
+    ClearRemote(prefs_);
+    RestoreProxyPrefs(prefs_);
+    EXPECT_FALSE(UserProxy());
+  }
 }
 
 TEST_F(KoanRemotePrefsTest, WrittenPortIsOnlyKoansExactValue) {
@@ -269,8 +388,16 @@ TEST_F(KoanRemotePrefsTest, WrittenPortIsOnlyKoansExactValue) {
   EXPECT_FALSE(WrittenProxyPort(prefs_));
   prefs_.SetUserPref(kProxy, ProxyConfigDictionary::CreateDirect());
   EXPECT_FALSE(WrittenProxyPort(prefs_));
+  EXPECT_FALSE(WrittenProxyIsDown(prefs_));
   prefs_.SetUserPref(kProxy, RemoteProxyValue(1080));
   EXPECT_EQ(WrittenProxyPort(prefs_), 1080);
+  EXPECT_FALSE(WrittenProxyIsDown(prefs_));
+  prefs_.SetUserPref(
+      kProxy, ProxyConfigDictionary::CreateFixedServers(kDownServer, ""));
+  EXPECT_FALSE(WrittenProxyIsDown(prefs_));
+  prefs_.SetUserPref(kProxy, RemoteProxyValue(std::nullopt));
+  EXPECT_TRUE(WrittenProxyIsDown(prefs_));
+  EXPECT_FALSE(WrittenProxyPort(prefs_));
 }
 
 TEST_F(KoanRemotePrefsTest, NothingOverridesKoansOwnValues) {
@@ -282,6 +409,52 @@ TEST_F(KoanRemotePrefsTest, NothingOverridesKoansOwnValues) {
   // A recommended policy ranks below the user store.
   prefs_.SetRecommendedPref(kProxy, ProxyConfigDictionary::CreateDirect());
   EXPECT_EQ(FindProxyOverride(prefs_, command_line_), ProxyOverride::kNone);
+}
+
+TEST_F(KoanRemotePrefsTest, ExtensionControlOfAnyRemotePrefIsFound) {
+  EXPECT_FALSE(ExtensionControlsRemotePrefs(prefs_));
+  WriteRemoteProxy(prefs_, std::nullopt);
+  EXPECT_FALSE(ExtensionControlsRemotePrefs(prefs_));
+  for (const char* path : ExtensionBlockedRemotePrefs()) {
+    SCOPED_TRACE(path);
+    base::Value value = prefs_.FindPreference(path)->GetValue()->Clone();
+    prefs_.SetExtensionPref(path, std::move(value));
+    EXPECT_TRUE(ExtensionControlsRemotePrefs(prefs_));
+    prefs_.RemoveExtensionPref(path);
+    EXPECT_FALSE(ExtensionControlsRemotePrefs(prefs_));
+  }
+  // A policy above the extension: the extension's value is not the
+  // effective one.
+  prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  prefs_.SetManagedPref(kProxy, ProxyConfigDictionary::CreateSystem());
+  EXPECT_FALSE(ExtensionControlsRemotePrefs(prefs_));
+}
+
+TEST_F(KoanRemotePrefsTest, ExtensionBlockedRemotePrefsAreUpstreams) {
+  const auto paths = ExtensionBlockedRemotePrefs();
+  EXPECT_STREQ(paths[0], proxy_config::prefs::kProxy);
+  EXPECT_STREQ(paths[1], ::prefs::kWebRTCIPHandlingPolicy);
+  EXPECT_STREQ(paths[2], proxy_config::prefs::kProxyOverrideRules);
+}
+
+// The rule of Koan's extension transformers: no extension sets the proxy or
+// WebRTC policy of a remote profile (its Incognito passes the original
+// profile's prefs here).
+TEST_F(KoanRemotePrefsTest, ExtensionsMayNotChangeARemoteProfilesProxy) {
+  EXPECT_TRUE(ExtensionsMayChangeProxyPrefs(nullptr));
+  EXPECT_TRUE(ExtensionsMayChangeProxyPrefs(&prefs_));
+  ASSERT_TRUE(SetRemoteSsh(prefs_, "box"));
+  EXPECT_FALSE(ExtensionsMayChangeProxyPrefs(&prefs_));
+  // Fail closed: a setting Koan can't use is still remote.
+  base::DictValue unusable;
+  unusable.Set(kRemoteSshKey, "-oProxyCommand=sh");
+  prefs_.SetUserPref(kRemotePref, std::move(unusable));
+  EXPECT_FALSE(ExtensionsMayChangeProxyPrefs(&prefs_));
+  ClearRemote(prefs_);
+  EXPECT_TRUE(ExtensionsMayChangeProxyPrefs(&prefs_));
+  // A PrefService without the setting isn't a profile's.
+  TestingPrefServiceSimple other;
+  EXPECT_TRUE(ExtensionsMayChangeProxyPrefs(&other));
 }
 
 TEST_F(KoanRemotePrefsTest, AnExtensionsProxyIsAnOverride) {
@@ -319,14 +492,22 @@ TEST_F(KoanRemotePrefsTest, OverrideRulesAreAnOverride) {
                         std::move(rules));
   EXPECT_EQ(FindProxyOverride(prefs_, command_line_),
             ProxyOverride::kOverrideRules);
+  prefs_.RemoveManagedPref(proxy_config::prefs::kProxyOverrideRules);
+
+  // proxyOverrideRulesPrivate stores them as an extension's value.
+  base::ListValue extension_rules;
+  extension_rules.Append(base::DictValue());
+  prefs_.SetExtensionPref(proxy_config::prefs::kProxyOverrideRules,
+                          std::move(extension_rules));
+  EXPECT_EQ(FindProxyOverride(prefs_, command_line_),
+            ProxyOverride::kExtension);
 }
 
 TEST_F(KoanRemotePrefsTest, ProxySwitchesAreAnOverride) {
   WriteRemoteProxy(prefs_, std::nullopt);
   for (const char* proxy_switch :
        {switches::kProxyServer, switches::kNoProxyServer,
-        switches::kProxyPacUrl, switches::kProxyAutoDetect,
-        switches::kProxyBypassList}) {
+        switches::kProxyPacUrl, switches::kProxyAutoDetect}) {
     SCOPED_TRACE(proxy_switch);
     base::CommandLine command_line(base::CommandLine::NO_PROGRAM);
     command_line.AppendSwitch(proxy_switch);

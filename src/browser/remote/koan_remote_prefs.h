@@ -5,6 +5,7 @@
 #ifndef KOAN_BROWSER_REMOTE_KOAN_REMOTE_PREFS_H_
 #define KOAN_BROWSER_REMOTE_KOAN_REMOTE_PREFS_H_
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -25,12 +26,13 @@ class PrefService;
 // only (no //chrome/browser), so the rules below are unit tested.
 //
 // The rules (the issue's section 2):
-// - The proxy pref is always fixed_servers, one server
-//   socks5://127.0.0.1:<port>, bypass list exactly "<-loopback>". Never an
-//   empty server, never PAC, never per-scheme rules: each of those can send a
-//   request direct.
+// - The proxy pref is always fixed_servers with bypass list exactly
+//   "<-loopback>" and one server: socks5://127.0.0.1:<port> while the tunnel
+//   is proved, else kDownServer. Never an empty server, never PAC, never
+//   per-scheme rules: each of those can send a request direct.
 // - <port> is the tunnel's only once it is proved to be ssh's own listener;
-//   in every other state, and at rest on disk, it is kDownPort.
+//   in every other state, and at rest on disk, the server is kDownServer,
+//   which names no port at all.
 // - WebRTC's policy is disable_non_proxied_udp while the profile is remote.
 // - When the setting goes, both prefs get back what the user store held
 //   before Koan wrote them (or are cleared if it held nothing).
@@ -50,10 +52,16 @@ inline constexpr char kRemoteSavedPref[] = "koan.remote_saved";
 inline constexpr char kSavedProxyKey[] = "proxy";
 inline constexpr char kSavedWebRtcKey[] = "webrtc";
 
-// The port the proxy pref names while the tunnel isn't proved: nothing
-// listens on 127.0.0.1:1, and an unprivileged process can't bind a port below
-// 1024 on a default Linux. Whether one can on macOS is unverified (#445).
-inline constexpr uint16_t kDownPort = 1;
+// The proxy server of DOWN, while the tunnel isn't proved. It is not empty,
+// so the value stays fixed_servers and is never made direct, and it does not
+// parse as any proxy (its scheme is unknown), so at 159
+// net::ProxyConfig::ProxyRules::ParseFromString() gives a PROXY_LIST with no
+// proxy in it (ProxyList::AddProxyChain() drops the malformed entry), Apply()
+// hands every URL that empty list, and every request fails with
+// ERR_NO_SUPPORTED_PROXIES before any connection is made. There is no port,
+// so no other program can listen where DOWN points. A browser test must pin
+// that behaviour once a build exists (the feature note).
+inline constexpr char kDownServer[] = "koan-tunnel-down://no-tunnel";
 // Subtracts Chromium's implicit loopback bypass, so localhost goes through
 // the proxy (net::ProxyHostMatchingRules' kSubtractImplicitBypasses).
 inline constexpr char kRemoteBypassList[] = "<-loopback>";
@@ -72,14 +80,14 @@ bool SetRemoteSsh(PrefService& prefs, std::string_view typed);
 // step (RemoteProfileController's destructor does it).
 void ClearRemote(PrefService& prefs);
 
-// The proxy pref's value for a SOCKS5 tunnel on 127.0.0.1:`port`. Port 0 is
-// no port: it gives the DOWN value.
-base::DictValue RemoteProxyValue(uint16_t port);
+// The proxy pref's value for a SOCKS5 tunnel on 127.0.0.1:`live_port`, or
+// the DOWN value (kDownServer) for nullopt or 0. Never an empty server.
+base::DictValue RemoteProxyValue(std::optional<uint16_t> live_port);
 
 // Writes the proxy and WebRTC prefs of a remote profile into the user store:
-// the tunnel's proved `live_port`, or kDownPort for nullopt (or 0). Saves the
-// user store's previous values first, once (kRemoteSavedPref). Writes only
-// what differs from the user store, so it can run on every change.
+// the tunnel's proved `live_port`, or DOWN for nullopt (or 0). Saves the user
+// store's previous values first, once (kRemoteSavedPref). Writes only what
+// differs from the user store, so it can run on every change.
 void WriteRemoteProxy(PrefService& prefs, std::optional<uint16_t> live_port);
 
 // Puts back what WriteRemoteProxy() saved and forgets it. Nothing if nothing
@@ -87,9 +95,10 @@ void WriteRemoteProxy(PrefService& prefs, std::optional<uint16_t> live_port);
 void RestoreProxyPrefs(PrefService& prefs);
 
 // Called when a profile's prefs have loaded, before anything reads them: a
-// remote profile gets the DOWN port (the file may name a live port from a
-// run that crashed); a profile whose setting went while Koan owned its prefs
-// gets its old values back.
+// remote profile gets DOWN (the file may name a live port from a run that
+// crashed); a profile whose setting went while Koan owned its prefs gets its
+// old values back. CHECKs that the four prefs are registered: a rebase that
+// lost a registration must not leave a remote profile direct in silence.
 void ApplyRemotePrefsAtLoad(PrefService& prefs);
 
 // Runs ApplyRemotePrefsAtLoad() once `prefs`, a profile's PrefService just
@@ -99,14 +108,33 @@ void ApplyRemotePrefsAtLoad(PrefService& prefs);
 // CreateProfilePrefService() (pref_service_builder_utils.cc).
 void ApplyRemotePrefsWhenLoaded(PrefService* prefs);
 
-// The PrefService's DOWN or live port as Koan wrote it: the port of the user
-// store's proxy value if it is exactly RemoteProxyValue(port), else nullopt.
+// Whether the user store's proxy value is exactly RemoteProxyValue(nullopt).
+bool WrittenProxyIsDown(const PrefService& prefs);
+// The live port of the user store's proxy value if it is exactly
+// RemoteProxyValue(port) for a port, else nullopt (DOWN included).
 std::optional<uint16_t> WrittenProxyPort(const PrefService& prefs);
+
+// The prefs no extension may control in a remote profile: proxy,
+// webrtc.ip_handling_policy and proxy_override_rules. Koan removes an
+// extension's control of them (RemoteProfileController).
+std::array<const char*, 3> ExtensionBlockedRemotePrefs();
+
+// Whether an extension's value is the effective one for any of
+// ExtensionBlockedRemotePrefs() in `prefs` (a profile's, or an
+// off-the-record profile's, which has its own extension store).
+bool ExtensionControlsRemotePrefs(const PrefService& prefs);
+
+// The rule of Koan's extension transformers (koan_remote_profiles.cc):
+// whether an extension may set the proxy or WebRTC policy of the profile
+// whose original profile's prefs are `original_prefs`. False for a remote
+// profile and its Incognito; true for null or a PrefService without the
+// setting.
+bool ExtensionsMayChangeProxyPrefs(const PrefService* original_prefs);
 
 // Who keeps a remote profile's effective proxy or WebRTC policy from being
 // Koan's (rule 5). Koan can't stop a policy, a command-line flag or override
-// rules; it stops extensions with a transformer, but one may have set its
-// value before the profile became remote.
+// rules a policy set; it stops extensions with a transformer and removes the
+// control of one that set its value before the profile became remote.
 enum class ProxyOverride {
   kNone,
   // An enterprise or MDM policy (the managed store), or a supervised user's
@@ -114,8 +142,10 @@ enum class ProxyOverride {
   kPolicy,
   // An extension (chrome.proxy, chrome.privacy).
   kExtension,
-  // --proxy-server, --no-proxy-server, --proxy-pac-url, --proxy-auto-detect
-  // or --proxy-bypass-list, or another store above the user's.
+  // --proxy-server, --no-proxy-server, --proxy-pac-url or
+  // --proxy-auto-detect, or another store above the user's.
+  // (--proxy-bypass-list alone is not one: upstream reads it only with
+  // --proxy-server.)
   kCommandLine,
   // A non-empty proxy_override_rules (evaluated before the manual rules).
   kOverrideRules,

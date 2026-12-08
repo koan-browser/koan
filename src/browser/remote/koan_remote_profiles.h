@@ -35,7 +35,8 @@ void StartRemoteProfiles();
 // The transformers of chrome.proxy's proxy pref and chrome.privacy's
 // webRTCIPHandlingPolicy: upstream's (an identity transform for WebRTC),
 // except that neither is modifiable by an extension in a remote profile or
-// its Incognito, so chrome.*.set() answers "not controllable". Called from
+// its Incognito (remote::ExtensionsMayChangeProxyPrefs()), so chrome.*.set()
+// answers "not controllable". Called from
 // RegisterTransformers() in chrome_extensions_browser_client.cc.
 std::unique_ptr<extensions::PrefTransformerInterface>
 CreateProxyPrefTransformer();
