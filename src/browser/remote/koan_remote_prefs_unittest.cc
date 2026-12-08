@@ -533,7 +533,7 @@ RemoteProfileSwitch ReadSwitch(base::CommandLine::StringVector argv) {
   return ReadRemoteProfileSwitch(base::CommandLine(argv));
 }
 
-TEST(KoanRemoteProfileSwitchTest, OnlyAnExplicitEmptyValueClears) {
+TEST(KoanRemoteProfileSwitchTest, TheValueOnlySets) {
   using Action = RemoteProfileSwitch::Action;
   EXPECT_EQ(ReadSwitch({}).action, Action::kNone);
   EXPECT_EQ(ReadSwitch({"--profile-directory=Default"}).action, Action::kNone);
@@ -550,18 +550,35 @@ TEST(KoanRemoteProfileSwitchTest, OnlyAnExplicitEmptyValueClears) {
             "b\xC3\xBC"
             "cher");
 
-  EXPECT_EQ(ReadSwitch({"--koan-remote-profile="}).action, Action::kClear);
-  EXPECT_EQ(ReadSwitch({"-koan-remote-profile="}).action, Action::kClear);
-
-  // A forgotten value, or one that isn't UTF-8, changes nothing.
+  // An empty or missing value, or one that isn't UTF-8, changes nothing:
+  // base::CommandLine stores "=" with nothing after it as no value at all.
+  EXPECT_EQ(ReadSwitch({"--koan-remote-profile="}).action, Action::kIgnore);
+  EXPECT_EQ(ReadSwitch({"-koan-remote-profile="}).action, Action::kIgnore);
   EXPECT_EQ(ReadSwitch({"--koan-remote-profile"}).action, Action::kIgnore);
   EXPECT_EQ(ReadSwitch({"--koan-remote-profile=\xFF\xFE"}).action,
             Action::kIgnore);
   // After "--" nothing is a switch.
-  EXPECT_EQ(
-      ReadSwitch({"--koan-remote-profile", "--", "--koan-remote-profile="})
-          .action,
-      Action::kIgnore);
+  EXPECT_EQ(ReadSwitch({"--", "--koan-remote-profile=me@box"}).action,
+            Action::kNone);
+}
+
+TEST(KoanRemoteProfileSwitchTest, OnlyTheClearSwitchClears) {
+  using Action = RemoteProfileSwitch::Action;
+  EXPECT_EQ(ReadSwitch({"--koan-clear-remote-profile"}).action, Action::kClear);
+  // Any value is ignored.
+  EXPECT_EQ(ReadSwitch({"--koan-clear-remote-profile=me@box"}).action,
+            Action::kClear);
+  // Clear wins over set, whatever the order.
+  EXPECT_EQ(ReadSwitch(
+                {"--koan-remote-profile=me@box", "--koan-clear-remote-profile"})
+                .action,
+            Action::kClear);
+  EXPECT_EQ(ReadSwitch(
+                {"--koan-clear-remote-profile", "--koan-remote-profile=me@box"})
+                .action,
+            Action::kClear);
+  EXPECT_EQ(ReadSwitch({"--", "--koan-clear-remote-profile"}).action,
+            Action::kNone);
 }
 
 TEST_F(KoanRemotePrefsTest, OverrideNames) {

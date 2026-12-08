@@ -105,6 +105,9 @@ class KoanRemoteProfileControllerTest : public testing::Test {
 
   std::vector<RemovedExtension> RemoveExtensionControl() {
     std::vector<RemovedExtension> removed;
+    if (!extension_in_registry_) {
+      return removed;  // The profiles glue removes only registered ones.
+    }
     for (TestingPrefServiceSimple* prefs : {&prefs_, &otr_prefs_}) {
       for (const char* path : ExtensionBlockedRemotePrefs()) {
         if (prefs->FindPreference(path)->IsExtensionControlled()) {
@@ -137,6 +140,9 @@ class KoanRemoteProfileControllerTest : public testing::Test {
   base::CommandLine command_line_{base::CommandLine::NO_PROGRAM};
   FakeSshTunnelPlatform platform_;
   int reloads_ = 0;
+  // Whether the extension that controls a pref is in the registry, so that
+  // RemoveExtensionControl() can remove its control.
+  bool extension_in_registry_ = true;
   std::unique_ptr<RemoteProfileController> controller_;
   raw_ptr<FakeSshPromptDelegate> prompts_ = nullptr;
 };
@@ -359,6 +365,35 @@ TEST_F(KoanRemoteProfileControllerTest, ControlKoanCantRemoveKeepsItOff) {
   EXPECT_FALSE(status().connected());
 }
 
+// An extension whose stored value is in effect before it is in the registry
+// (it loads later) can't be removed at first: the profile is blocked. Its
+// loading changes no pref, so the owner calls Recheck() then, and the
+// control goes.
+TEST_F(KoanRemoteProfileControllerTest, RecheckRemovesALateExtension) {
+  prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  extension_in_registry_ = false;
+  Create();
+  controller_->SetHasTabs(true);
+  EXPECT_TRUE(status().blocked_by_extension);
+  EXPECT_TRUE(platform_.launched().empty());
+  EXPECT_TRUE(down());
+  controller_->Recheck();
+  EXPECT_TRUE(status().blocked_by_extension);
+  EXPECT_FALSE(status().connected());
+
+  extension_in_registry_ = true;
+  controller_->Recheck();
+  EXPECT_FALSE(status().blocked_by_extension);
+  EXPECT_EQ(status().removed_extensions,
+            std::vector<RemovedExtension>{Switcher()});
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  ASSERT_EQ(platform_.launched().size(), 1u);
+  platform_.set_socks_ready(true);
+  platform_.EmitListening();
+  EXPECT_TRUE(status().connected());
+  EXPECT_EQ(pref_port(), live_port());
+}
+
 // An extension's WebRTC value that equals Koan's is no override, but its
 // control is removed all the same, or keeps the tunnel off.
 TEST_F(KoanRemoteProfileControllerTest, AnExtensionsWebRtcControlCounts) {
@@ -462,6 +497,39 @@ TEST_F(KoanRemoteProfileControllerTest, ACallbackThatChangesTheHostLeavesDown) {
   platform_.EmitListening();
   EXPECT_EQ(status().tunnel.state, SshTunnelState::kConnected);
   EXPECT_EQ(pref_port(), live_port());
+}
+
+// A status callback that reconnects every time it runs would make Update()
+// run another pass after every Notify(). The passes are capped: the call
+// returns, the profile is DOWN, and the next event starts a fresh Update().
+TEST_F(KoanRemoteProfileControllerTest, ACallbackThatAlwaysReconnectsStops) {
+  Create();
+  Connect();
+  ASSERT_EQ(pref_port(), live_port());
+  int calls = 0;
+  base::CallbackListSubscription subscription =
+      controller_->AddStatusChangedCallback(base::BindRepeating(
+          [](RemoteProfileController* controller, int* calls) {
+            ++*calls;
+            controller->Reconnect();
+          },
+          base::Unretained(controller_.get()), base::Unretained(&calls)));
+  controller_->Reconnect();
+  EXPECT_GT(calls, 0);
+  EXPECT_LE(calls, RemoteProfileController::kMaxUpdatePasses);
+  EXPECT_FALSE(status().pref_port.has_value());
+  EXPECT_TRUE(down());
+  EXPECT_FALSE(status().connected());
+
+  // The next event is a fresh Update(), capped again.
+  calls = 0;
+  controller_->Reconnect();
+  EXPECT_GT(calls, 0);
+  EXPECT_LE(calls, RemoteProfileController::kMaxUpdatePasses);
+  EXPECT_TRUE(down());
+  subscription = {};
+  task_environment_.RunUntilIdle();
+  EXPECT_TRUE(down());
 }
 
 // The prompt UI of this slice never gives ssh an answer to a secret: a

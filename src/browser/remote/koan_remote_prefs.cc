@@ -6,7 +6,6 @@
 
 #include <array>
 #include <string>
-#include <type_traits>
 #include <utility>
 
 #include "base/check.h"
@@ -311,17 +310,25 @@ std::string_view ProxyOverrideName(ProxyOverride source) {
 
 RemoteProfileSwitch ReadRemoteProfileSwitch(
     const base::CommandLine& command_line) {
-  // The argv check below compares native strings with char ones.
-  static_assert(
-      std::is_same_v<base::CommandLine::StringType, std::string>,
-      "--koan-remote-profile is read as on POSIX (macOS and Linux only)");
   RemoteProfileSwitch result;
-  if (!command_line.HasSwitch(kRemoteProfileSwitch)) {
+  const bool set = command_line.HasSwitch(kRemoteProfileSwitch);
+  if (command_line.HasSwitch(kClearRemoteProfileSwitch)) {
+    if (set) {
+      LOG(WARNING) << "--" << kRemoteProfileSwitch << " and --"
+                   << kClearRemoteProfileSwitch << " were both given; --"
+                   << kClearRemoteProfileSwitch << " wins";
+    }
+    result.action = RemoteProfileSwitch::Action::kClear;
     return result;
   }
-  // GetSwitchValueUTF8() is empty for a value that isn't UTF-8, so the
-  // native value tells that apart from an empty one.
-  const std::string native =
+  if (!set) {
+    return result;
+  }
+  // base::CommandLine keeps no difference between "--koan-remote-profile="
+  // and "--koan-remote-profile" (both store ""), so neither clears; that is
+  // --koan-clear-remote-profile's job. GetSwitchValueUTF8() is empty for a
+  // value that isn't UTF-8, so the native value tells that apart.
+  const base::CommandLine::StringType native =
       command_line.GetSwitchValueNative(kRemoteProfileSwitch);
   const std::string utf8 =
       command_line.GetSwitchValueUTF8(kRemoteProfileSwitch);
@@ -333,32 +340,12 @@ RemoteProfileSwitch ReadRemoteProfileSwitch(
   if (!native.empty()) {
     LOG(ERROR) << "--" << kRemoteProfileSwitch
                << ": the value isn't UTF-8; the profile is left as it was";
-    result.action = RemoteProfileSwitch::Action::kIgnore;
-    return result;
-  }
-  // An empty value. Only "--koan-remote-profile=" written out removes the
-  // mark; the switch without "=" (a forgotten value) changes nothing.
-  // base::CommandLine stores both as "", so argv tells them apart. Arguments
-  // after "--" are not switches.
-  // The switch prefixes base::CommandLine accepts on POSIX.
-  constexpr std::array<std::string_view, 2> kSwitchPrefixes = {"--", "-"};
-  const base::CommandLine::StringVector& argv = command_line.argv();
-  for (size_t i = 1; i < argv.size(); ++i) {
-    if (argv[i] == "--") {
-      break;
-    }
-    for (std::string_view prefix : kSwitchPrefixes) {
-      if (argv[i] == base::StrCat({prefix, kRemoteProfileSwitch, "="})) {
-        result.action = RemoteProfileSwitch::Action::kClear;
-      }
-    }
-  }
-  if (result.action != RemoteProfileSwitch::Action::kClear) {
+  } else {
     LOG(ERROR) << "--" << kRemoteProfileSwitch
                << " has no value; the profile is left as it was (use --"
-               << kRemoteProfileSwitch << "= to make it not remote)";
-    result.action = RemoteProfileSwitch::Action::kIgnore;
+               << kClearRemoteProfileSwitch << " to make it not remote)";
   }
+  result.action = RemoteProfileSwitch::Action::kIgnore;
   return result;
 }
 

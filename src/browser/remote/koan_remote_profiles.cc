@@ -21,6 +21,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/one_shot_event.h"
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "base/task/sequenced_task_runner.h"
@@ -49,6 +50,8 @@
 #include "extensions/browser/extension_pref_value_map_factory.h"
 #include "extensions/browser/extension_prefs_helper.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_registry_observer.h"
+#include "extensions/browser/extension_system.h"
 #include "extensions/browser/pref_transformer_interface.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_id.h"
@@ -65,7 +68,7 @@ using remote::RemoteProfileController;
 
 // Flatpak puts /.flatpak-info in every sandbox. Its ssh isn't one Koan can
 // trust and it has no ssh config, keys or agent, so there are no tunnels
-// there until #445's third slice (a remote profile stays on the DOWN port).
+// there until #445's third slice (a remote profile's proxy pref stays DOWN).
 // access(), not base::PathExists(): this runs on the UI thread, once.
 bool IsSandboxed() {
   static const bool sandboxed = access("/.flatpak-info", F_OK) == 0;
@@ -179,7 +182,7 @@ bool IsSwitchTarget(Profile* profile) {
 }
 
 // One regular profile: a controller while its setting makes it remote.
-class ProfileEntry {
+class ProfileEntry : public extensions::ExtensionRegistryObserver {
  public:
   explicit ProfileEntry(Profile* profile) : profile_(profile) {
     registrar_.Init(profile->GetPrefs());
@@ -187,10 +190,26 @@ class ProfileEntry {
                    base::BindRepeating(&ProfileEntry::OnSettingChanged,
                                        base::Unretained(this)));
     OnSettingChanged();
+    // The controller removes the control only of extensions in the registry.
+    // One that isn't there yet when the controller is made (loaded later at
+    // startup, or enabled later) would keep the profile blocked, since its
+    // loading doesn't change the prefs: check again when the extension
+    // system is ready and whenever an extension loads.
+    if (extensions::ExtensionRegistry* registry =
+            extensions::ExtensionRegistry::Get(profile)) {
+      extension_registry_.Observe(registry);
+    }
+    if (extensions::ExtensionSystem* system =
+            extensions::ExtensionSystem::Get(profile)) {
+      system->ready().Post(FROM_HERE,
+                           base::BindOnce(&ProfileEntry::RecheckExtensions,
+                                          weak_factory_.GetWeakPtr()));
+    }
   }
   ProfileEntry(const ProfileEntry&) = delete;
   ProfileEntry& operator=(const ProfileEntry&) = delete;
-  ~ProfileEntry() {
+  ~ProfileEntry() override {
+    extension_registry_.Reset();
     registrar_.RemoveAll();
     // Before the platform it uses; leaves the prefs at rest.
     controller_.reset();
@@ -228,14 +247,34 @@ class ProfileEntry {
     controller_->SetHasTabs(has_tabs);
   }
 
+  // extensions::ExtensionRegistryObserver:
+  void OnExtensionLoaded(content::BrowserContext* browser_context,
+                         const extensions::Extension* extension) override {
+    // Posted: not inside the registry's own notification.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ProfileEntry::RecheckExtensions,
+                                  weak_factory_.GetWeakPtr()));
+  }
+  void OnShutdown(extensions::ExtensionRegistry* registry) override {
+    extension_registry_.Reset();
+  }
+
  private:
+  // Only a remote profile has a controller; Update() does nothing new when
+  // no extension controls the prefs.
+  void RecheckExtensions() {
+    if (controller_) {
+      controller_->Recheck();
+    }
+  }
+
   void OnSettingChanged() {
     PrefService* prefs = profile_->GetPrefs();
     if (!remote::IsRemote(*prefs)) {
       // The destructor gives the prefs back what they held before. With no
-      // controller (the dev switch removed the setting before this entry
-      // existed, after the load hook wrote DOWN) the restore is done here; it
-      // does nothing when nothing was saved.
+      // controller (the setting went while Koan was not running, or before
+      // this entry existed, after the load hook wrote DOWN) the restore is
+      // done here; it does nothing when nothing was saved.
       controller_.reset();
       remote::RestoreProxyPrefs(*prefs);
       return;
@@ -293,6 +332,9 @@ class ProfileEntry {
   // Before the controller, which uses it.
   std::unique_ptr<remote::SshTunnelPlatform> platform_;
   std::unique_ptr<RemoteProfileController> controller_;
+  base::ScopedObservation<extensions::ExtensionRegistry,
+                          extensions::ExtensionRegistryObserver>
+      extension_registry_{this};
   base::WeakPtrFactory<ProfileEntry> weak_factory_{this};
 };
 
@@ -366,7 +408,7 @@ class RemoteProfiles : public ProfileManagerObserver,
       }
       return;
     }
-    // Stops ssh and leaves the prefs at the DOWN port before they are saved.
+    // Stops ssh and leaves the proxy pref DOWN before the prefs are saved.
     entries_.erase(profile);
   }
 
@@ -402,12 +444,14 @@ class RemoteProfiles : public ProfileManagerObserver,
   RemoteProfiles() = default;
   ~RemoteProfiles() override = default;
 
-  // --koan-remote-profile, once, on the profile it is for.
+  // --koan-remote-profile or --koan-clear-remote-profile, once, on the
+  // profile it is for, before the profile's entry exists.
   void ApplySwitch(Profile* profile) {
     const base::CommandLine& command_line =
         *base::CommandLine::ForCurrentProcess();
     if (switch_applied_ ||
-        !command_line.HasSwitch(remote::kRemoteProfileSwitch) ||
+        (!command_line.HasSwitch(remote::kRemoteProfileSwitch) &&
+         !command_line.HasSwitch(remote::kClearRemoteProfileSwitch)) ||
         !IsSwitchTarget(profile)) {
       return;
     }
@@ -419,8 +463,13 @@ class RemoteProfiles : public ProfileManagerObserver,
       case remote::RemoteProfileSwitch::Action::kIgnore:
         return;  // Logged by ReadRemoteProfileSwitch().
       case remote::RemoteProfileSwitch::Action::kClear:
-        // ProfileEntry restores the proxy and WebRTC values at once.
+        // No controller exists yet, so the proxy and WebRTC values are put
+        // back here, at once (ProfileEntry would do it too; restoring twice
+        // does nothing).
         remote::ClearRemote(*profile->GetPrefs());
+        remote::RestoreProxyPrefs(*profile->GetPrefs());
+        LOG(WARNING) << "--" << remote::kClearRemoteProfileSwitch
+                     << ": the profile is no longer remote";
         return;
       case remote::RemoteProfileSwitch::Action::kSet:
         if (!remote::SetRemoteSsh(*profile->GetPrefs(), request.destination)) {

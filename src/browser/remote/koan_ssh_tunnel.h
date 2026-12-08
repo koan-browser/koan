@@ -129,8 +129,9 @@ struct SshTunnelStatus {
 // One remote profile's SSH tunnel: runs ssh as a SOCKS proxy, reconnects with
 // backoff when it drops, and reports its state. RemoteProfileController
 // (koan_remote_profile_controller.h) writes kConnected's port into the
-// profile's proxy pref, and every other state as the closed DOWN port, so the
-// profile never falls back to a direct connection.
+// profile's proxy pref, and every other state as DOWN, a value that names no
+// port and makes every request fail, so the profile never falls back to a
+// direct connection.
 class SshTunnel {
  public:
   class Observer : public base::CheckedObserver {

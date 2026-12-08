@@ -55,10 +55,10 @@ struct RemoteProfileStatus {
   // The setting's ssh destination, as the user typed it.
   std::string host;
   // `host` is a destination ParseSshDestination() accepts. When it isn't,
-  // there is no tunnel and the profile stays on the DOWN port.
+  // there is no tunnel and the profile's proxy pref stays DOWN.
   bool valid = false;
   // False where Koan can't run a tunnel (inside the Flatpak, until #445's
-  // third slice): no tunnel, the DOWN port.
+  // third slice): no tunnel, and the proxy pref stays DOWN.
   bool available = true;
   // The tunnel's own state; kFailed when there is no tunnel (`valid` or
   // `available` false).
@@ -90,7 +90,7 @@ struct RemoteProfileStatus {
 // tabs, so it is unit tested with the fakes.
 //
 // Exists exactly while the profile is remote. Its destructor leaves the
-// prefs at rest: the DOWN port if the profile is still remote (Koan quits,
+// prefs at rest: DOWN if the profile is still remote (Koan quits,
 // the profile goes), or the values from before Koan took them if the setting
 // was removed.
 //
@@ -109,6 +109,10 @@ class RemoteProfileController : public SshTunnel::Observer {
   // How long a tunnel stays up after the profile's last tab closed, so that
   // closing one tab and opening another doesn't sign in again.
   static constexpr base::TimeDelta kStopAfterLastTab = base::Seconds(30);
+  // The most passes one Update() runs. Koan's own work settles in a few;
+  // past this something keeps changing the state on every pass, and
+  // Update() writes DOWN, logs an error and returns.
+  static constexpr int kMaxUpdatePasses = 16;
 
   struct Params {
     Params();
@@ -160,6 +164,13 @@ class RemoteProfileController : public SshTunnel::Observer {
   // attempt now.
   void Reconnect();
 
+  // Runs the checks again: removes an extension's control, finds overrides
+  // and writes the prefs. For events the prefs don't announce: the owner
+  // calls it when the extension system is ready and when an extension loads,
+  // so an extension that wasn't in the registry when the controller was made
+  // doesn't keep the profile blocked for good.
+  void Recheck();
+
   // An off-the-record profile of the profile: its prefs read the profile's
   // proxy value, but its own extension store can override it, so it is
   // watched too. `prefs` must stay valid until removed.
@@ -183,7 +194,7 @@ class RemoteProfileController : public SshTunnel::Observer {
   // finds overrides, then announces the status. A call made while it runs
   // (Koan's own pref write, an extension's control going, a status callback
   // that calls Reconnect() or changes the host) is not dropped: Update()
-  // runs again once the current pass is done.
+  // runs again once the current pass is done, up to kMaxUpdatePasses.
   void Update();
   void UpdateOnce();
   // Whether an extension controls the remote prefs of the profile or of one

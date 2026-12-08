@@ -41,7 +41,7 @@ namespace koan::remote {
 
 // The setting, a profile pref: {"ssh": "<destination as typed>"}. A non-empty
 // dict makes the profile remote, whatever it holds: an "ssh" Koan can't parse
-// still holds the DOWN port (fail closed).
+// still gets DOWN, the value that names no port (fail closed).
 inline constexpr char kRemotePref[] = "koan.remote";
 inline constexpr char kRemoteSshKey[] = "ssh";
 
@@ -163,12 +163,17 @@ std::string_view ProxyOverrideName(ProxyOverride source);
 // --koan-remote-profile=<ssh destination>: a dev switch until the shell can
 // connect a profile (#445 slice 2). Marks the profile Koan starts with (the
 // one --profile-directory names, else the last used) remote with that
-// destination, and it stays remote after the run. Only an explicit empty
-// value (--koan-remote-profile=) makes it not remote again; the switch
-// without "=", or a value that isn't UTF-8, changes nothing.
+// destination, and it stays remote after the run. It only sets: an empty or
+// missing value, or one that isn't UTF-8, is logged and changes nothing
+// (base::CommandLine can't tell "--koan-remote-profile=" from the switch
+// without "=").
 inline constexpr char kRemoteProfileSwitch[] = "koan-remote-profile";
+// --koan-clear-remote-profile: makes the same profile not remote and puts
+// back its proxy and WebRTC values at once. Wins over --koan-remote-profile
+// when both are given (logged).
+inline constexpr char kClearRemoteProfileSwitch[] = "koan-clear-remote-profile";
 
-// What --koan-remote-profile asks for.
+// What --koan-remote-profile and --koan-clear-remote-profile ask for.
 struct RemoteProfileSwitch {
   enum class Action {
     // No switch.
@@ -176,9 +181,10 @@ struct RemoteProfileSwitch {
     // Make the profile remote with `destination` (SetRemoteSsh() may still
     // refuse it, and then nothing changes).
     kSet,
-    // An explicit empty value: make the profile not remote.
+    // --koan-clear-remote-profile: make the profile not remote.
     kClear,
-    // A switch with no value, or a value that isn't UTF-8: change nothing.
+    // --koan-remote-profile with an empty or missing value, or a value that
+    // isn't UTF-8: change nothing.
     kIgnore,
   };
   Action action = Action::kNone;

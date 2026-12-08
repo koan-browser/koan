@@ -166,6 +166,10 @@ void RemoteProfileController::Reconnect() {
   WriteDownNow();
 }
 
+void RemoteProfileController::Recheck() {
+  Update();
+}
+
 void RemoteProfileController::AddOffTheRecordPrefs(PrefService* prefs) {
   CHECK(prefs);
   auto registrar = std::make_unique<PrefChangeRegistrar>();
@@ -258,8 +262,23 @@ void RemoteProfileController::Update() {
     return;
   }
   base::AutoReset<bool> updating(&updating_, true);
+  int passes = 0;
   do {
     do {
+      if (passes == kMaxUpdatePasses) {
+        // Something keeps changing the state on every pass (a status
+        // callback that always reconnects): stop here rather than spin on
+        // the UI thread, with the profile DOWN. The next event runs Update()
+        // again.
+        LOG(ERROR) << "Remote profile " << status_.host << ": its state kept "
+                   << "changing for " << kMaxUpdatePasses
+                   << " passes; the tunnel is treated as down";
+        WriteDownNow();
+        was_connected_ = false;
+        update_again_ = false;
+        return;
+      }
+      ++passes;
       update_again_ = false;
       UpdateOnce();
     } while (update_again_);
