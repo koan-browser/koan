@@ -13,22 +13,28 @@
 //   Host aliases as the host is typed, and Enter connects;
 // - fail closed before the host key is trusted: the Trust prompt shows the
 //   fingerprint, the page fails meanwhile and is never this machine's;
+// - the host-key dialog on a 560 x 420 and an 800 x 600 window: the
+//   fingerprint is whole (not cut, no scroller of its own), the buttons are
+//   on screen and the window's close button isn't under the card; only
+//   ssh's text may scroll;
 // - Don't Trust: the dot turns red, known_hosts stays empty, the profile
 //   stays failed (no retry);
 // - Reconnect from the dot's menu, Trust: green, the failed tab reloads to
 //   the box's page, one ssh;
 // - the box going down and coming back: the dot leaves green, the page fails
 //   (never this machine's), the dot comes back green by itself;
-// - a key passphrase: Cancel ("cancelled", ssh gone), then Reconnect and
-//   the passphrase: green;
+// - a key passphrase: Cancel ("cancelled", ssh gone), then Reconnect, a
+//   wrong passphrase ("That didn't work. Try again." when ssh asks again),
+//   and the right one: green;
 // - a shell reload while a prompt waits: the prompt comes back;
-// - a password-only host: Cancel sends no password at all (the sshd log);
+// - a password-only host: a second window's close button, clicked through
+//   the prompt's scrim, closes that window, and the prompt stays in the
+//   first; Cancel sends no password at all (the sshd log);
 // - Stop using <host>: the dot goes, no ssh is left, and the page is this
 //   machine's again (the profile is direct).
 //
-// Needs a build with the core of #445 slice 2 (the "koan-remote" event); it
-// has never run (written before the first such build). Run it on Linux, on
-// the unpacked build of the pull request, for example:
+// Needs a build with the core of #445 slice 2 (the "koan-remote" event).
+// Run it on Linux, on the unpacked build of the pull request, for example:
 //   KOAN_OUT=../../.cache/pr-builds/<pr>/app/files/koan \
 //     scripts/e2e/run.sh remote_ssh_shell
 // Koan runs only a root-owned /usr/bin/ssh: run it as a normal user on a
@@ -38,7 +44,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 
-import { CDP_PORT, browserCall, check, connect, evalIn, finish, pages, sleep, waitFor }
+import { CDP_PORT, browserCall, check, connect, evalIn, finish, onPage, pages, sleep, waitFor }
     from './lib/koan.mjs';
 import { skip } from './lib/mac.mjs';
 import { PASSPHRASE, sshBoxWhyNot, startBox, tunnelSshPids } from './lib/sshd.mjs';
@@ -88,6 +94,11 @@ async function shell(expression) {
   const target = await waitFor(shellTarget, 10000);
   if (!target) throw new Error('no shell target (chrome://webui-browser)');
   return evalIn(target, expression, true);
+}
+// Every shell (one per window).
+async function shellTargets() {
+  const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
+  return list.filter(t => t.url.startsWith('chrome://webui-browser') && t.webSocketDebuggerUrl);
 }
 const APP = `document.querySelector('webui-browser-app')`;
 const SR = `${APP}.shadowRoot`;
@@ -167,18 +178,53 @@ async function reload(page) {
 }
 const failsClosed = async page => (await shows(page)).startsWith('error page');
 
+// The host-key dialog's layout in a window of `width` x `height`: the
+// fingerprint whole and the buttons on screen.
+async function hostKeyLayoutAt(width, height) {
+  const { windowId } = (await browserCall('Browser.getWindowForTarget',
+                                          { targetId: tab.id })).result ?? {};
+  await browserCall('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+  await sleep(300);
+  await browserCall('Browser.setWindowBounds', { windowId, bounds: { width, height } });
+  await waitFor(async () => await shell('innerWidth') <= width, 3000);
+  await sleep(800);  // The card's entrance animation and layout.
+  return JSON.parse(await shell(`JSON.stringify((() => {
+    const root = ${PROMPT};
+    const dialog = root.querySelector('dialog');
+    const fp = root.querySelector('#fingerprint');
+    const buttons = root.querySelector('#buttons');
+    const d = dialog.getBoundingClientRect(), f = fp.getBoundingClientRect(),
+          b = buttons.getBoundingClientRect();
+    const c = ${SR}.querySelector('#closeButton')?.getBoundingClientRect();
+    return {
+      viewport: [innerWidth, innerHeight],
+      fingerprintWhole: fp.scrollHeight <= fp.clientHeight + 1 && f.height >= 14,
+      fingerprintInCard: f.top >= d.top && f.bottom <= d.bottom,
+      cardNotScrolled: dialog.scrollHeight <= dialog.clientHeight + 1,
+      buttonsOnScreen: b.top >= d.top && b.bottom <= d.bottom && b.bottom <= innerHeight,
+      cardOnScreen: d.top >= 0 && d.bottom <= innerHeight && d.left >= 0 && d.right <= innerWidth,
+      closeButtonUncovered: !c || c.bottom <= d.top || c.top >= d.bottom || c.right <= d.left ||
+          c.left >= d.right,
+    };
+  })())`));
+}
+
 // ---- Direct first.
 step('The profile is direct: localhost is this machine, no dot');
 const tab = await openTab();
-await sleep(1500);
+// A fresh profile's first load can take a moment.
+await waitFor(async () => await shows(tab) === 'here', 10000);
 check('The page is this machine\'s', await shows(tab) === 'here', await shows(tab));
 check('No dot while direct', (await remote())?.remote === false &&
       await shell(`!${SR}.querySelector('koan-remote-dot')`), await describe());
 
 // ---- The dialog and the Trust prompt.
 step('Connect over SSH: the dialog offers the config\'s aliases; Enter connects');
-const offered = await connectFromDialog('testbox', 'testb');
-check('The dialog offered testbox for "testb"', (offered ?? []).includes('testbox'),
+// testbox itself is reached through "Host *" (lib/sshd.mjs), so it isn't an
+// alias the dialog can offer; testbox-p matches two that are.
+const offered = await connectFromDialog('testbox', 'testbox-p');
+check('The dialog offered testbox-pass and testbox-pw for "testbox-p", nothing else',
+      JSON.stringify([...(offered ?? [])].sort()) === '["testbox-pass","testbox-pw"]',
       JSON.stringify(offered));
 check('The profile is remote with testbox', !!await waitFor(async () =>
       (await remote())?.host === 'testbox', 5000), await describe());
@@ -198,6 +244,29 @@ check('The dot is yellow while ssh waits', await dotColor() === 'yellow', await 
 await reload(tab);
 check('The page fails, never this machine\'s', await failsClosed(tab), await shows(tab));
 check('known_hosts is still empty', box.knownHosts().trim() === '', box.knownHosts());
+
+step('A small window: the fingerprint stays whole, the buttons on screen');
+const { windowId: mainWindow } = (await browserCall('Browser.getWindowForTarget',
+                                                    { targetId: tab.id })).result ?? {};
+const mainBounds = (await browserCall('Browser.getWindowBounds', { windowId: mainWindow }))
+    .result?.bounds;
+for (const [w, h] of [[560, 420], [800, 600]]) {
+  const layout = await hostKeyLayoutAt(w, h);
+  check(`${w} x ${h}: the fingerprint is whole, the card and its buttons fit`,
+        layout.fingerprintWhole && layout.fingerprintInCard && layout.cardNotScrolled &&
+            layout.buttonsOnScreen && layout.cardOnScreen && layout.closeButtonUncovered,
+        JSON.stringify(layout));
+}
+if (mainBounds) {
+  const { left, top, width, height } = mainBounds;
+  await browserCall('Browser.setWindowBounds', { windowId: mainWindow,
+                                                 bounds: { left, top, width, height } });
+  if (mainBounds.windowState && mainBounds.windowState !== 'normal') {
+    await browserCall('Browser.setWindowBounds', { windowId: mainWindow,
+                                                   bounds: { windowState: mainBounds.windowState } });
+  }
+  await sleep(500);
+}
 
 step('Don\'t Trust: red, nothing trusted, no retry');
 await promptClick('no');
@@ -264,6 +333,23 @@ check('No ssh for testbox-pass', !!await waitFor(() => sshFor('testbox-pass').le
 step('Reconnect, the passphrase, Continue');
 await dotMenu('reconnect');
 check('The passphrase prompt shows again', !!await waitPrompt('passphrase'));
+check('...with no "That didn\'t work" line before any answer',
+      await shell(`!${PROMPT}.querySelector('#retry')`));
+step('A wrong passphrase: ssh asks again, and the dialog says it didn\'t work');
+const wrongId = (await prompts())[0]?.id;
+await shell(`(() => { const i = ${PROMPT}.querySelector('#secret');
+    i.value = 'not-the-passphrase';
+    i.dispatchEvent(new Event('input', {bubbles: true, composed: true})); return true; })()`);
+await promptClick('continue');
+check('ssh asks again (a new prompt)', !!await waitFor(async () => {
+  const p = (await prompts())[0];
+  return p?.kind === 'passphrase' && p.id !== wrongId &&
+      await shell(`!!${PROMPT}?.querySelector('dialog')?.open`);
+}, 10000), JSON.stringify(await prompts()));
+check('...and the dialog says "That didn\'t work. Try again."',
+      (await shell(`${PROMPT}.querySelector('#retry')?.textContent?.trim() ?? ''`)) ===
+          'That didn\u2019t work. Try again.',
+      await shell(`${PROMPT}.querySelector('#retry')?.textContent ?? 'no line'`));
 step('An answer too long for ssh: refused in the dialog, the prompt stays');
 await shell(`(() => { const i = ${PROMPT}.querySelector('#secret');
     i.value = 'x'.repeat(1100);
@@ -285,6 +371,36 @@ check('The field is empty again (the shell keeps no copy)',
 step('testbox-pw (password only): Cancel sends no password');
 await connectFromDialog('testbox-pw');
 check('The password prompt shows', !!await waitPrompt('password'), JSON.stringify(await prompts()));
+step('A second window: its close button works through the prompt\'s scrim');
+const firstShell = (await shellTargets())[0];
+await browserCall('Target.createTarget', { url: URL, newWindow: true });
+const second = await waitFor(async () => (await shellTargets()).find(t => t.id !== firstShell.id),
+                             8000);
+check('The second window shows the prompt too', !!second && !!await waitFor(() =>
+      evalIn(second, `!!${PROMPT}?.querySelector('dialog')?.open`), 8000));
+const clickAt = async (target, x, y) => onPage(target, async c => {
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  }
+});
+if (second) {
+  // A click on the scrim away from the caption buttons doesn't close it.
+  await clickAt(second, 20, 200);
+  await sleep(500);
+  check('A click elsewhere on the scrim leaves the window and the prompt',
+        (await shellTargets()).some(t => t.id === second.id) &&
+            await evalIn(second, `!!${PROMPT}?.querySelector('dialog')?.open`) &&
+            await evalIn(second, `${PROMPT}.activeElement?.id`) === 'secret');
+  const close = JSON.parse(await evalIn(second, `JSON.stringify((() => {
+      const r = ${SR}.querySelector('#closeButton')?.getBoundingClientRect();
+      return r ? [r.left + r.width / 2, r.top + r.height / 2] : null; })())`));
+  check('The second window has a close button', !!close);
+  if (close) await clickAt(second, close[0], close[1]);
+  check('A click on its close button closes the window',
+        !!await waitFor(async () => !(await shellTargets()).some(t => t.id === second.id), 5000));
+}
+check('The prompt still waits in the first window', !!await waitPrompt('password', 3000),
+      JSON.stringify(await prompts()));
 await promptClick('cancel');
 check('Failed: cancelled', (await waitState(['failed']))?.failure === 'cancelled', await describe());
 await sleep(1000);
