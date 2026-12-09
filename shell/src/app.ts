@@ -506,6 +506,40 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
   }
 
+  // ssh's prompt is modal, so the caption buttons are inert under its scrim:
+  // a click there still minimizes, maximizes or closes the window (closing
+  // it is the user's way out; the core then cancels the prompt), and the
+  // button under the pointer shows its hover.
+  protected onSshBackdropPointer_(
+      e: CustomEvent<{x: number, y: number, click: boolean}>) {
+    const {x, y, click} = e.detail;
+    let hit: HTMLElement|null = null;
+    for (const button of this.shadowRoot.querySelectorAll<HTMLElement>(
+             '.caption-button')) {
+      const box = button.getBoundingClientRect();
+      const inside =
+          x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+      button.toggleAttribute('scrim-hover', inside && !click);
+      if (inside) {
+        hit = button;
+      }
+    }
+    if (!click || !hit) {
+      return;
+    }
+    switch (hit.id) {
+      case 'minimizeButton':
+        this.onMinimizeClick_(e);
+        break;
+      case 'maximizeButton':
+        this.onMaximizeClick_(e);
+        break;
+      case 'closeButton':
+        this.onCloseClick_(e);
+        break;
+    }
+  }
+
   // "Connect over SSH…" from the URL bar or the profile button.
   private async openConnectDialog_(returnFocus: () => void) {
     if (!this.connectCreated_) {

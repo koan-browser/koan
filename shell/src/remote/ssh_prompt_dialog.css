@@ -14,6 +14,31 @@ dialog {
   width: 460px;
 }
 
+/* A short window: the card starts right under the window's caption
+ * buttons (which stay clickable, app.ts) so it fits. */
+@media (max-height: 560px) {
+  dialog {
+    top: 48px;
+    max-height: calc(100vh - 60px);
+  }
+}
+
+/* Nothing in the card shrinks except ssh's text, so on a small window the
+ * fingerprint, the field and the buttons stay whole and only ssh's text
+ * scrolls (down to two lines). The card itself scrolls only if even that
+ * doesn't fit. */
+dialog[open] > * {
+  flex-shrink: 0;
+}
+
+/* ssh's text is long for a host key or a question; a secret's is one
+ * line. min-height is the content box: two lines. */
+dialog[data-kind='hostKey'] > #text,
+dialog[data-kind='confirm'] > #text {
+  flex-shrink: 1;
+  min-height: calc(2 * 1.45em);
+}
+
 .label {
   margin-bottom: -6px;
   color: var(--dim);
@@ -22,6 +47,8 @@ dialog {
 
 /* The fingerprint in full, on one line if it fits, never cut. */
 #fingerprint {
+  max-height: none;
+  overflow: visible;
   font-size: 12.5px;
   font-weight: 600;
   white-space: pre-wrap;
@@ -42,8 +69,9 @@ dialog {
   overflow-wrap: anywhere;
 }
 
-/* Why the last answer didn't reach ssh. */
-#error {
+/* Why the last answer didn't reach ssh, or that ssh asks again. */
+#error,
+#retry {
   color: var(--color-sys-error);
   font-size: 12px;
   line-height: 1.4;

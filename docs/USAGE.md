@@ -143,9 +143,13 @@ that computer's port 3000 and nothing in it loads from your own network. Other p
   **Reconnect** and **Stop using <host>**, which makes the profile direct again at once, with the proxy settings it
   had before (connect again to undo it; an extension whose proxy control Koan removed doesn't get it back). In compact mode a thin line of the dot's colour runs along the window's left edge.
 - **ssh's questions** (a password, a one-time code, a key passphrase, an unknown host key) appear in a dialog in the
-  profile's windows, its Incognito windows included. Koan passes the answer to ssh and keeps nothing; every answer
-  field is masked. If ssh can't take an answer (more than 1023 bytes), the dialog says so and asks again. Escape
-  cancels the question shown. A host key is never accepted for you: the dialog, "Trust this host key?", says which
+  profile's windows, its Incognito windows included, one question at a time: if ssh asks something new before the
+  last question was answered, the new question replaces it. Koan passes the answer to ssh and keeps nothing; every
+  answer field is masked. If ssh can't take an answer (more than 1023 bytes), the dialog says so and asks again. When
+  ssh asks again for a password or passphrase right after you gave one, the dialog says "That didn't work. Try
+  again." (ssh doesn't say why). Escape cancels the question shown. On a small window the dialog keeps the
+  fingerprint, the field and the buttons whole and only ssh's text scrolls. The window's close button still works
+  while a question is open; closing the window cancels the question. A host key is never accepted for you: the dialog, "Trust this host key?", says which
   host the profile connects to and shows the key's fingerprint in full; trust it only if it matches the key of the
   host ssh names. **Don't Trust** is the default button, so Enter refuses, and **Trust** ignores clicks for a moment
   after the dialog appears. When a question arrives and none of the profile's windows is in front, the window asks

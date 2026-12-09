@@ -33,18 +33,20 @@ export function getHtml(this: WebuiBrowserAppElement) {
       <div class="spacer"></div>
 <if expr="not is_macosx">
       <div class="captionButtonsDiv">
-        <cr-button type="button" class="caption-button" title="Minimize"
+        <cr-button id="minimizeButton" type="button" class="caption-button"
+            title="Minimize"
             aria-label="Minimize" @click="${this.onMinimizeClick_}">
           <cr-icon icon="webui-browser:chrome-minimize"></cr-icon>
         </cr-button>
-        <cr-button type="button" class="caption-button"
+        <cr-button id="maximizeButton" type="button" class="caption-button"
             title="${this.maximized_ ? 'Restore' : 'Maximize'}"
             aria-label="${this.maximized_ ? 'Restore' : 'Maximize'}"
             @click="${this.onMaximizeClick_}">
           <cr-icon icon="webui-browser:${
       this.maximized_ ? 'chrome-restore' : 'chrome-maximize'}"></cr-icon>
         </cr-button>
-        <cr-button type="button" class="caption-button" title="Close"
+        <cr-button id="closeButton" type="button" class="caption-button"
+            title="Close"
             aria-label="Close" @click="${this.onCloseClick_}">
           <cr-icon icon="webui-browser:close"></cr-icon>
         </cr-button>
@@ -168,7 +170,8 @@ ${this.connectCreated_ ? html`
 ` : html``}
 ${this.promptsCreated_ ? html`
   <koan-ssh-prompt-dialog .prompts="${this.sshPrompts_}"
-      @ssh-prompt-closed="${this.onSshPromptClosed_}">
+      @ssh-prompt-closed="${this.onSshPromptClosed_}"
+      @ssh-backdrop-pointer="${this.onSshBackdropPointer_}">
   </koan-ssh-prompt-dialog>
 ` : html``}
 <!--_html_template_end_-->`;

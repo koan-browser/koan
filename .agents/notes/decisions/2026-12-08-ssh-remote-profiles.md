@@ -155,7 +155,10 @@ Neither #445 nor the brief settled these; each is easy to change in the shell.
   answer is yellow. Nothing pulses: a reconnect can wait a minute, and an animation would run all that time.
 - **Compact mode**: a 3 px line of the dot's colour along the window's left edge while the sidebar is away.
 - **Prompts**: shown in every window of the profile, Incognito's included; the first answer wins and the others
-  close. They queue in ssh's order, the first shown with "N more questions after this one". A notice's Hide hides it
+  close. With real ssh there is one at a time: the tunnel (slice 1's `SshTunnel::OnPrompt()`, unchanged) cancels an
+  unanswered prompt when a new one comes, so a newer question replaces an older one. The shell's queue line ("N
+  more questions after this one") stays for the development stand-in and the delegate's own order, and is
+  harmless (real-input test of #827, 2026-12-09). A notice's Hide hides it
   in that window only. A host key and a yes/no question focus the refusing button, so Enter refuses. The secret
   field is read when sent and emptied; the shell keeps no copy. The kind "code" covers every keyboard-interactive
   question that doesn't say password; its field says "Answer". Prompt ids are unique in the browser process, so a
@@ -182,6 +185,17 @@ Neither #445 nor the brief settled these; each is easy to change in the shell.
   `BrowserView::FlashFrame()` makes, and stops when no question is left. At 159 only X11 implements it (the
   urgency hint, cleared when the window is activated); on Wayland and the Mac upstream does nothing, and Koan adds
   no patch for it.
+- **After the real-input test of #827** (agent, owner to review, 2026-12-09), all in the shell, no new build:
+  - *A wrong secret*: "That didn't work. Try again." shows when a new secret prompt has the same kind, host and
+    text as the one this window just answered, within 30 s and with no other prompt in between. ssh doesn't say
+    why it asks again, so the line doesn't guess; only the window that answered shows it.
+  - *Closing the window*: the modal dialog made the shell's caption buttons inert, so the close click was
+    swallowed (the cause is the shell, not the core). Clicks and hover on the scrim are passed to the window, which
+    hit-tests its caption buttons and runs minimize, maximize or close. The dialog stays modal (focus trap,
+    Escape, the inert page) rather than becoming a non-modal one with a hand-made trap. A click elsewhere on the
+    scrim puts focus back in the dialog. The Connect dialog was left as it is: Escape and Cancel close it.
+  - *A small window*: at most 560 px high the card starts at 48 px, under the caption row, so it never covers the
+    close button; only ssh's text shrinks (to two lines for a host key or a question) and scrolls.
 - **Kept as they are** (owner, 2026-12-09): "Stop using <host>" has no confirmation, since connecting again undoes
   it; the extra click on the profile button stays; prompts still show in Incognito windows.
 - **No shell for 15 s** refuses the waiting prompts (a secret cancelled, so ssh is killed). With a shell present a
