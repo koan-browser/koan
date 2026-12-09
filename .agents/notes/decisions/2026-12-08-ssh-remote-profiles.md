@@ -104,5 +104,36 @@ and a detected-only `Overridden` state. Detail and source checks: #445.
 - **Recorded, not fixed** (orchestrator): chrome://net-internals shows DOWN as "Use DIRECT connections.", and
   `chrome.proxy.settings.get()` shows the live port to the profile's extensions.
 
+## Slice 2's choices (agent, owner to review, 2026-12-09)
+
+Neither #445 nor the brief settled these; each is easy to change in the shell.
+
+- **Where Connect over SSH sits**: a URL bar command ("Connect over SSH", keywords ssh, remote, tunnel, proxy,
+  localhost, server; hidden in Incognito) and the profile button. The profile button now opens a small Koan menu
+  (Profiles…, which opens Chromium's profile menu, and Connect over SSH… or, while remote, Connect to another
+  host…), because Chromium's own menu can't take an item without an upstream patch and opens off the screen anyway
+  (feature note, open questions). Incognito's chip still opens Chromium's Incognito menu.
+- **Incognito can't connect**: the command is hidden and the core refuses `koanRemoteConnect` from an Incognito
+  window, since it would change the regular profile for good. Reconnect and Stop using work there.
+- **The dialog closes at once on Connect** (input never waits on a round trip); the shell checks only what ssh can
+  never take (empty, spaces, a leading dash) and, if the core refuses the host anyway, opens the dialog again with
+  the reason. Connecting to the host the profile already uses reconnects.
+- **The failure words live in the shell**: the core sends a failure name (`host-key-not-verified`), the shell the
+  sentence (the old build's wording), so wording changes need no core build.
+- **Dot colours** are the theme's tab group colours (green, yellow, red, grey), not fixed values. Waiting for an
+  answer is yellow. Nothing pulses: a reconnect can wait a minute, and an animation would run all that time.
+- **Compact mode**: a 3 px line of the dot's colour along the window's left edge while the sidebar is away.
+- **Prompts**: shown in every window of the profile, Incognito's included; the first answer wins and the others
+  close. They queue in ssh's order, the first shown with "N more questions after this one". A notice's Hide hides it
+  in that window only. A host key and a yes/no question focus the refusing button, so Enter refuses. The secret
+  field is read when sent and emptied; the shell keeps no copy. The kind "code" covers every keyboard-interactive
+  question that doesn't say password; its field says "Answer".
+- **No shell for 15 s** refuses the waiting prompts (a secret cancelled, so ssh is killed). With a shell present a
+  prompt waits as long as ssh does: the server's `LoginGraceTime` (2 min by default) ends it.
+- **Event names**: `koan-ssh-prompts` carries the list of waiting prompts rather than one prompt per event, so a
+  reloaded shell, a cancel and the queue are one message.
+- **A development stand-in** for the core (`shell/src/remote/remote_mock.ts`) loads only in a binary without the
+  core and behind a localStorage flag set from DevTools, so the UI can be looked at without a build.
+
 Consequence / code: `src/browser/remote/`, `docs/REBASE.md` (the "SSH remote profiles" row), feature note
 [remote-profiles](../features/remote-profiles.md), issue #445.

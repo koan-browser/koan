@@ -1,11 +1,15 @@
 # SSH remote profiles
 
-> Status: partial (slice 1 of 3, core only; built and run once on Linux at ec64f8a03, 2026-12-09, 11 of 12 items held;
-> the fixes for what that run found are unbuilt) · Platforms: macOS, Linux (not in the Flatpak yet) · Updated: 2026-12-09
+> Status: partial (slice 1 of 3, the core, built and run once on Linux at ec64f8a03, 2026-12-09, 11 of 12 items held,
+> the fixes for what that run found unbuilt; slice 2, the shell, written on top of it and not built) · Platforms:
+> macOS, Linux (not in the Flatpak yet) · Updated: 2026-12-09
 > Code: `src/browser/remote/` (`koan_remote_prefs.*` the setting and the pref writer, `koan_remote_profile_controller.*`
 > one profile's tunnel, `koan_remote_profiles.*` the profiles, tabs, dev switch and extension transformers,
 > `koan_remote_extension_pref_store.*` the extension pref store that hides extensions' proxy values from a remote
-> profile, `koan_ssh_*` the tunnel manager brought over from the old build), `:koan_remote_unittests`;
+> profile, `koan_remote_shell.*` what the shell sees and the prompt delegate it answers,
+> `koan_remote_profile_shell.h` a window's link, `koan_ssh_*` the tunnel manager brought over from the old build),
+> `src/browser/koan_shell_events.cc` (the WebUI messages), `shell/src/remote/` (the dialog, the dot, the prompt
+> dialog), `scripts/e2e/remote_ssh_shell.mjs`, `:koan_remote_unittests`;
 > patches `chrome/browser/profiles/pref_service_builder_utils.cc`, `chrome/browser/profiles/profile.cc`,
 > `chrome/browser/chrome_browser_main.cc`, `chrome/browser/extensions/chrome_extensions_browser_client.cc`
 > (+ `BUILD.gn` deps)
@@ -42,7 +46,35 @@ profile's own proxy pref.
 
 ## Flow
 
-Slice 1 has no UI. To try it, start Koan with `--koan-remote-profile=<destination>`: the profile Koan starts with
+Slice 2 (the shell, #445 section 4; user docs: [USAGE](../../../docs/USAGE.md), "Connect a profile over SSH"):
+
+- **Connect over SSH**: the URL bar's command "Connect over SSH" (not in Incognito), or the profile button's menu
+  (Profiles…, Connect over SSH… or, while remote, Connect to another host…). A dialog: one host field with the
+  `Host` aliases of `~/.ssh/config` (or of the `--koan-ssh-config` file) offered as you type (prefix matches
+  first, at most 6, Up and Down to highlight, Enter connects the highlighted alias or what is typed), the line
+  "Every page in this profile will load through <host>. localhost will be <host>'s.", a note that nothing loads
+  while the tunnel is down, Connect and Cancel. Escape cancels; focus goes back to the profile button, or to the
+  page when it came from the URL bar. The dialog closes at once on Connect; if the core refuses the host the
+  dialog comes back with the reason. Inside the Flatpak it says SSH isn't available there yet, with only Close.
+  Connecting to the host the profile already uses is a Reconnect.
+- **The dot**: next to the profile button while the profile is remote, hidden otherwise. Green connected, yellow
+  connecting (also while ssh waits for an answer) or reconnecting, red failed or overridden, grey stopped or
+  unavailable; the colours are the theme's tab group colours. Tooltip "SSH: <host> — <state and reason>". A click
+  opens a menu above it: the host and the state line, ssh's last line (failed or reconnecting), a line for an
+  override, a line naming the extensions whose proxy control Koan removed, Reconnect (off while overridden,
+  unavailable or connecting) and "Stop using <host>". Up and Down move through it, Escape closes it.
+- **Compact mode**: the dot hides with the sidebar, so a 3 px line of its colour runs along the window's left edge
+  (inside the page gutter) while the sidebar is away; it fades out while the sidebar peeks.
+- **ssh's prompts**: a modal dialog in every window of the profile (Incognito's included), the oldest prompt first
+  and "N more questions after this one" under it. Secrets (password, key passphrase, one-time code or any other
+  keyboard-interactive answer) have one masked field and Cancel / Continue; Enter continues. A host key shows its
+  fingerprint in full (selectable) and ssh's text, with Don't Trust (focused, so Enter refuses) and Trust. A yes/no
+  question from ssh: No (focused) and Yes. A notice ("touch your security key"): Hide, which only hides it in that
+  window. Escape is Cancel (No for a question, Hide for a notice). On the Mac a passphrase prompt says macOS saves
+  it in the login Keychain. The dialog moves on at once; the core's next list confirms it.
+- While the tunnel is down, tabs show Chromium's own proxy error page (owner, #445).
+
+Slice 1's dev switch stays for testing. To try slice 1 without the shell, start Koan with `--koan-remote-profile=<destination>`: the profile Koan starts with
 (the one `--profile-directory` names, else the last used) becomes remote and stays remote;
 `--koan-clear-remote-profile` makes it direct again at once (and wins if both switches are given). An empty or missing
 value of `--koan-remote-profile`, or one that isn't UTF-8, is logged and changes nothing: `base::CommandLine` can't
@@ -51,9 +83,7 @@ question ssh asks is refused, so the host key must already be in `known_hosts` a
 passphrase prompt (in the agent). The state and any override are in the log (`--enable-logging=stderr`, `--v=1`
 for every state change).
 
-Slice 2: "Connect over SSH..." with the `~/.ssh/config` hosts, a state dot next to the profile chip (green
-connected, yellow connecting, red failed or overridden, grey stopped) with Reconnect, and ssh's prompts as a dialog
-in the shell. Slice 3: the Linux Flatpak.
+Slice 3: the Linux Flatpak.
 
 ## Tech
 
@@ -161,6 +191,36 @@ which fails every request (DOWN, below).
   profile or its Incognito with a tab; posted, coalesced); failed tabs (`PAGE_TYPE_ERROR`) reloaded after connect;
   off-the-record profiles' prefs added to the controller; inside the Flatpak (`/.flatpak-info`) no platform, so the
   profile stays DOWN with `available` false.
+- **The shell** (slice 2): `ShellEventsHandler` (`koan_shell_events.cc`) holds a `RemoteProfileShell` link
+  (`koan_remote_profile_shell.h`, from `ConnectRemoteProfileShell()` in `koan_remote_profiles.cc`) while its
+  shell listens, made on `koanShellReady` and dropped on `OnJavascriptDisallowed()`. Events: `koan-remote`
+  (`RemoteShellValue()`: `{remote, available, canConnect}` and, while remote, `{host, state, waiting, valid,
+  failure, detail, overriddenBy, removedExtensions}`; the state from `RemoteShellStateOf()`, the failure as a name
+  the shell turns into words; sent in full to a new shell, then only when it changes) and `koan-ssh-prompts`
+  (`[{id, kind, host, text, fingerprint}]`, every waiting prompt, sent on every change). Commands:
+  `koanRemoteConnect [callbackId, destination] -> bool` (`ParseRemoteConnectArgs()`: a string of at most 1024
+  bytes that `ParseSshDestination()` accepts; refused from Incognito and inside the Flatpak), `koanRemoteDisconnect`
+  (`ClearRemote()`; the entry's `OnSettingChanged()` destroys the controller and restores the saved values at once),
+  `koanRemoteReconnect`, `koanSshReply [id, action, answer?]` (`ParseShellSshReply()`: an integer id, one of
+  answer / cancel / yes / no, an answer that `IsValidSshSecret()` accepts; the delegate also checks that the action
+  fits the prompt's kind) and `koanSshHosts [callbackId] -> [alias]` (`ListSshConfigHosts()`, read on the thread
+  pool, at most 500, none inside the Flatpak). `koanCommandStates` says whether `connect-ssh` shows (not in
+  Incognito). The load-time value `koanRemoteCore` tells the shell this core exists. Every string from ssh or an
+  extension is sanitized again in `RemoteShellValue()` / `Prompts()` (`SanitizeSshText()`) and rendered as Lit text.
+- **The prompt delegate** (`ShellSshPromptDelegate`, `koan_remote_shell.h`) replaces `CancellingSshPromptDelegate`
+  (kept for its tests). One per controller; the entry (`ProfileEntry`) tells it how many shells of the profile
+  listen. Prompts wait in the core in ssh's order, each with an id of the delegate's own; a shell that connects gets
+  them all again. With no shell listening for `kNoShellTimeout` (15 s), every prompt that needs an answer is
+  refused: a secret cancelled (the tunnel kills ssh, which never sends an empty answer), a question answered no;
+  notices stay until ssh moves on. While a shell listens a prompt waits as long as ssh does (the server's
+  `LoginGraceTime` ends it). A reply leaves the queue before ssh hears it. The secret is copied once from the
+  WebUI message into an `SshSecret` (wiped when it goes); the message's own copy is upstream's and can't be wiped.
+  Nothing logs it.
+- **The shell's side** (`shell/src/remote/`): `remote_core.ts` (the messages behind an interface, the words for
+  states and failures), `remote_dot.ts`, `connect_dialog.ts`, `ssh_prompt_dialog.ts` (the dialogs load on first use
+  through `lazy_load.ts`), `ssh_dialog_shared.css`. `remote_mock.ts` is a development stand-in for the core, loaded
+  only in a binary without `koanRemoteCore` and with `localStorage["koan-dev-remote-mock"] = "1"` set from the
+  shell's DevTools; it was used to look at the UI on slice 1's binary.
 - **The tunnel manager** (`koan_ssh_*`): the old build's `src/browser/remote/` at `old-build-final`, unchanged but
   for comments (`.agents/notes` paths). Design, OpenSSH facts and threat model: [remote-spaces](../upstream/remote-spaces.md).
 - **Tests**: `koan_remote_unittests` (`autoninja -C out/Koan koan/browser/remote:koan_remote_unittests`): the old
@@ -176,12 +236,18 @@ which fails every request (DOWN, below).
   limit, a cancelled password kills ssh; after the run-time test: a switch keeps the tunnel off, a policy stops it and
   it connects when the policy goes, a hidden extension value is removed with one log line and no ERROR, one Koan can't
   remove logs one ERROR, `Reconnect()` resets the backoff after a short connection dropped);
+  `koan_remote_shell_unittest.cc` (slice 2: the state of every tunnel state, overrides and unavailable win, the
+  `koan-remote` value direct and failed with sanitized text, a name for every failure, prompt kinds, the checks of
+  the connect and reply arguments, the delegate: an answer reaches ssh, a host key is never answered with a
+  secret, the queue's order, no shell refuses after 15 s and never sends a secret, a shell that comes back keeps
+  the prompt; with the controller: a password from the shell reaches ssh, no shell kills ssh with no answer);
   `koan_remote_prefs_unittest.cc` also covers the store's rule (`HidesExtensionProxyValues()`, also while the prefs
   load) and `IsExtensionBlockedRemotePref()`. Not unit tested, because the unit target has no `Profile`
   and no extension system: the glue in `koan_remote_profiles.cc` (`ProfileEntry`, tab counting, `ReloadFailedTabs`,
   `ApplySwitch`, `RemoveExtensionControl()` against the real `ExtensionPrefValueMap`), the two transformer classes
-  and the extension pref store class itself (`koan_remote_extension_pref_store.cc`). No browser test or e2e yet (#445
-  section 7).
+  and the extension pref store class itself (`koan_remote_extension_pref_store.cc`), and the shell link in
+  `koan_remote_profiles.cc` and its WebUI glue. No browser test yet (#445 section 7). E2E:
+  `scripts/e2e/remote_ssh_shell.mjs` (slice 2), unrun until a build with the core exists.
 - **The browser test DOWN needs** (once a build exists): with a remote profile on DOWN, a page load fails with
   `ERR_NO_SUPPORTED_PROXIES`, and a listener on `127.0.0.1` sees no connection. If that test fails, the fallback is a
   dead listener Koan holds itself: bind `127.0.0.1:0`, never serve, write that port as DOWN for the process's
@@ -246,6 +312,8 @@ network sandbox until they are handled:
   the Flatpak build enables IWAs at all.
 - WebRTC outside `disable_non_proxied_udp` (`webrtc.ip_handling_url`, below under "Open questions").
 
+Slice 2 (the shell) did not take these up; they stay open for the slice that hardens the profile.
+
 ## Decisions
 
 - 2026-12-08: a profile is remote, not a Space; the profile's own proxy pref replaces the old network hook; one
@@ -256,6 +324,8 @@ network sandbox until they are handled:
 - 2026-12-08, after the review of #826 (orchestrator): DOWN is a server that parses as no proxy, not a port; an
   extension's control of a remote profile's proxy is removed, and if it can't be, the tunnel doesn't run. Same
   decision file.
+- 2026-12-09, slice 2's choices (agent, owner to review): where Connect over SSH sits, the profile button's menu,
+  the compact-mode edge line, the prompt queue and the 15 s no-shell rule, wording. Same decision file, "Slice 2".
 - 2026-12-09, after the run-time test of #826: while overridden no tunnel runs and the profile is never connected
   (orchestrator); an extension's value of the three prefs is kept out of a remote profile's prefs by Koan's extension
   pref store, one more patch (agent: the hook). Same decision file.
@@ -266,9 +336,18 @@ network sandbox until they are handled:
   box-only name, Incognito, a restart onto a port a listener had taken); the browser test above should still pin it.
   Any consumer of a resolved `ProxyInfo` other than the two read at 159 that calls `proxy_chain()` on an empty list
   would CHECK; none did in that run.
-- No retry after a failed tunnel in slice 1: a cancelled sign-in or a changed host key waits for `Reconnect()`, which
-  nothing calls until slice 2 wires it to the shell. `Reconnect()` also resets the backoff; whether slice 2 should
-  shorten the backoff after a short connection is open.
+- A failed tunnel (a cancelled sign-in, a changed host key) waits for Reconnect, now the dot's menu. Whether the
+  backoff should be shorter after a short connection is still open.
+- The profile button's own menu (Chromium's `ProfileMenuViewBase`, opened through Profiles… in Koan's menu) opens
+  below the sidebar footer, off the screen (the run-time test of the new base). Cause, at 159: the bubble's arrow
+  is always `TOP_RIGHT` (below the anchor), `GetMaxHeight()` counts only the space below the anchor except on
+  Windows, and the anchor is the shell's tracked `#avatarButton` at the window's bottom, so the bubble gets the
+  minimum height and is placed below it; on Wayland a bubble can't be flipped by screen position either. A fix
+  needs an upstream patch (the arrow and `GetMaxHeight()` in `profile_menu_view_base.cc`), or Koan's own list of
+  profiles in the shell. Not done in slice 2; "Add new profile" is in the app menu.
+- Slice 2 is unbuilt: its C++ was checked only by a syntax-only compile against the local Chromium 158 tree and by
+  reading 159's source, and its shell by a type check and Chromium's ESLint and Stylelint rules against 158's
+  generated declarations, plus a look at it in slice 1's binary with the stand-in core.
 - The link path of `koan::CreateProxyPrefTransformer()` and `CreateWebRtcPrefTransformer()`: they are defined in
   `:profiles`, which only `webui_browser:impl` pulls in; check that every binary linking
   `chrome_extensions_browser_client` links them in the first build.
@@ -282,15 +361,14 @@ network sandbox until they are handled:
 - The removal of an extension's value no longer runs inside `ExtensionPrefValueMap`'s change notification for a
   remote profile: the store hides the change from the prefs, and the value-map observer posts the recheck.
 - Removing an extension's control is permanent: `RemoveExtensionControlledPref()` deletes the stored value, as
-  `chrome.*.settings.clear()` does, and making the profile local again does not put it back. The user sees which
-  extension lost it only from slice 2 (`removed_extensions`); until then a `LOG(WARNING)` is the only trace. Slice 2
-  should tell the user before the first removal, or record the removed values so that they can be restored.
+  `chrome.*.settings.clear()` does, and making the profile local again does not put it back. Slice 2 names the
+  extension in the dot's menu after the fact; it does not ask first or keep the values to restore them.
 - Level-of-control events stay stale: Koan's transformers do not override `CreateModifiabilityObserver()`, so open
   `chrome.proxy.settings.onChange` and `chrome.privacy` listeners keep the old `levelOfControl` when a profile becomes
   remote or local, until the next change of the value. `set()` is refused correctly either way. Slice 2.
 - chrome://net-internals/#proxy shows DOWN as "Use DIRECT connections." (upstream's display of an empty proxy list)
   and `chrome.proxy.settings.get()` shows the live port to the profile's extensions: recorded, not fixed (the
-  run-time test above). Slice 2 could say in the shell that the profile is down.
+  run-time test above). The dot now says when the profile is down.
 - The real removal function, `RemoveExtensionControl(Profile*)` in `koan_remote_profiles.cc` (its loop, the scopes,
   the next extension taking over), has no test: the unit target has no extension system, and the controller tests use
   a stand-in over `TestingPrefServiceSimple` that removes in one call. A test needs a real `ExtensionPrefValueMap` and

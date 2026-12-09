@@ -124,6 +124,37 @@ it in `chrome://extensions` (Developer mode, Load unpacked), then pair it with `
   agent until you lend it again.
 - Tabs an agent opened are not restored after a restart.
 
+## Connect a profile over SSH
+
+A profile can load everything through a computer you reach over `ssh`, so that `localhost:3000` in that profile is
+that computer's port 3000 and nothing in it loads from your own network. Other profiles stay direct.
+
+- **Connect**: type "ssh" in the URL bar and pick **Connect over SSH**, or click the profile button at the foot of the
+  sidebar and pick **Connect over SSH…**. Give the host as you would to `ssh`: `box`, `me@203.0.113.5:2222`, or a
+  `Host` from your `~/.ssh/config` (the dialog offers those as you type). Enter connects, Escape cancels. Koan runs
+  `/usr/bin/ssh` itself, with your own config, keys and agent.
+- **Everything goes through it**: every page of the profile, `localhost` included, and its Incognito windows. Names
+  are looked up on that computer. While the connection is down the profile's pages show Chromium's proxy error page;
+  they never load directly.
+- **The dot** next to the profile button shows the connection: green connected, yellow connecting or reconnecting,
+  red failed (or a policy, a command-line switch or an extension sets the proxy instead, so Koan doesn't run the
+  connection), grey not running. Its tooltip says why; a click gives the host and state, ssh's last error line,
+  **Reconnect** and **Stop using <host>**, which makes the profile direct again at once, with the proxy settings it
+  had before. In compact mode a thin line of the dot's colour runs along the window's left edge.
+- **ssh's questions** (a password, a one-time code, a key passphrase, an unknown host key) appear in a dialog in the
+  profile's windows. Koan passes the answer to ssh and keeps nothing; every answer field is masked. A host key is
+  never accepted for you: the dialog shows its fingerprint in full, and Enter means Don't Trust. If no window can ask
+  (all of them closed or reloading for 15 seconds), Koan cancels the question and stops ssh; it never sends an empty
+  answer.
+- The connection starts with the profile's first tab, reconnects with a growing wait after a drop, a wake or a
+  network change, and stops 30 seconds after the last tab closes and when Koan quits. Tabs that failed while it
+  connected reload once it is up.
+- If an extension controlled the profile's proxy, Koan takes that control away while the profile is remote and the
+  dot's menu names the extension.
+- Not in the Linux Flatpak yet: there the dialog says so and nothing changes.
+- On a shared computer, remember that while connected the local end of the tunnel (a port on `127.0.0.1`) can be
+  used by any program on this computer, as with a manual `ssh -D`.
+
 ## Privacy defaults
 
 - **Search**: Brave Search, with its suggestions. Pick another engine in Settings > Search engine.
