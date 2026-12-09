@@ -206,6 +206,7 @@ test("koan_remote_unittests") {
     "koan_ssh_command_unittest.cc",
     "koan_ssh_config_unittest.cc",
     "koan_ssh_failure_unittest.cc",
+    "koan_ssh_text_unittest.cc",
     "koan_ssh_tunnel_platform_posix_unittest.cc",
     "koan_ssh_tunnel_system_events_unittest.cc",
     "koan_ssh_tunnel_unittest.cc",
