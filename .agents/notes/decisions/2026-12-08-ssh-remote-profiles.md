@@ -104,5 +104,33 @@ and a detected-only `Overridden` state. Detail and source checks: #445.
 - **Recorded, not fixed** (orchestrator): chrome://net-internals shows DOWN as "Use DIRECT connections.", and
   `chrome.proxy.settings.get()` shows the live port to the profile's extensions.
 
+## After the second re-check of #826 (2026-12-09)
+
+- **The dev switch is applied when the profile's prefs load** (orchestrator: the requirement; agent: how). The
+  load hook in `CreateProfilePrefService()` now gets the profile's path and Local State
+  (`ApplyRemotePrefsWhenLoaded(prefs, profile_path, g_browser_process->local_state())`, one more line in the
+  existing patch) and decides the target there: `--profile-directory`'s folder, else Local State's
+  `profile.last_used` ("Default" when empty or the system profile), never the guest or system profile; the same
+  rule as before and as upstream's start-up choice at 159. It then sets or clears the mark before Koan's DOWN
+  rewrite, as the first init observer, so before `ProfileImpl::OnPrefsLoaded()`, the extensions' stored values and
+  the first network context. The later path at `OnProfileAdded()` stays only for a PrefService made without Local
+  State; one process-wide claim keeps the switch to one profile, one write and one log line. Why: the switch's run
+  was unprotected until `OnProfileAdded()`.
+- **An override keeps a failed tunnel failed** (orchestrator). A tunnel that failed for a reason only the user can
+  fix is not stopped when an override appears, keeps its failure and detail, and starts again only through
+  `Reconnect()`; a running or retrying one is stopped and may start again when the override goes.
+- **A restart after an override uses the tunnel's backoff** (orchestrator: rate-limited; agent: the rule). The
+  first restart is at once (a policy removed once is the common case, and the test of a policy going expects it);
+  one less than `SshTunnel::kStableConnection` after the previous restart waits `kFirstRetryDelay`, doubling, at
+  most `kMaxRetryDelay`, counted by the controller because `SshTunnel::Stop()` resets the tunnel's own counter. A
+  tab opened during the wait doesn't skip it; `Reconnect()` does.
+- **Extension names** (orchestrator). The registry's name is localized; an install record's `__MSG_...__` name is
+  dropped, the log names the id alone, and `ProfileEntry::OnExtensionLoaded()` gives the controller the name
+  (`SetRemovedExtensionName()`, a new public method that only fills an empty name).
+- **The store re-reads hidden values when the prefs finish loading** (orchestrator). No unit test for the store
+  class: the unit target has no //content test support (feature note, open questions).
+- **An extension Koan cannot remove** (agent): only the log changed (the ERROR says the profile stays DOWN; no
+  "overridden" WARNING for a hidden value); the state stays `kExtension` and the tunnel stays off, for slice 2.
+
 Consequence / code: `src/browser/remote/`, `docs/REBASE.md` (the "SSH remote profiles" row), feature note
 [remote-profiles](../features/remote-profiles.md), issue #445.

@@ -43,7 +43,9 @@ profile's own proxy pref.
 ## Flow
 
 Slice 1 has no UI. To try it, start Koan with `--koan-remote-profile=<destination>`: the profile Koan starts with
-(the one `--profile-directory` names, else the last used) becomes remote and stays remote;
+(the one `--profile-directory` names, else the last used) becomes remote and stays remote. The mark is written when
+that profile's prefs have loaded, before its extensions' stored values and its first network context, so the run
+that sets it is protected from its first request;
 `--koan-clear-remote-profile` makes it direct again at once (and wins if both switches are given). An empty or missing
 value of `--koan-remote-profile`, or one that isn't UTF-8, is logged and changes nothing: `base::CommandLine` can't
 tell `--koan-remote-profile=` from the switch without `=`. Until the shell's prompt dialog exists (slice 2), every
@@ -91,8 +93,14 @@ which fails every request (DOWN, below).
   of them is `RemoteProfileStatus::overridden_by` (the state `Overridden`, `overridden()`): the tunnel is stopped and
   not started again while it lasts (a tab or `Reconnect()` doesn't start it), the pref stays DOWN, the profile is
   never `connected()` and no "connected" line is logged, and failed tabs aren't reloaded. When it goes (a policy can
-  go), the tunnel starts again if the profile has a tab. The override is logged once when it starts (WARNING) and
-  once when it ends (`--v=1`). A user-store write by anyone else is rewritten.
+  go), the tunnel starts again if the profile has a tab, through `RestartAfterOverride()`: a tunnel that had failed
+  (a changed or unknown host key, a cancelled or failed sign-in) is not stopped by the override and keeps its
+  failure and detail until `Reconnect()`; a stopped one starts at once the first time, and a restart less than
+  `SshTunnel::kStableConnection` (30 s) after the previous one waits the tunnel's backoff (1 s, doubling, at most
+  60 s), during which neither a tab nor the override going again starts ssh (only `Reconnect()` does). The override
+  is logged once when it starts (WARNING) and once when it ends (`--v=1`); an extension Koan could not remove whose
+  value is hidden has only the ERROR about it, not the override WARNING (its traffic is DOWN, not on the
+  extension's proxy). A user-store write by anyone else is rewritten.
 - **Extensions** (patch, `RegisterTransformers()`): the `proxy` pref's transformer is
   `koan::CreateProxyPrefTransformer()`, upstream's `ProxyPrefTransformer` with `IsExtensionModifiable()` false for a
   remote profile or its Incognito, so `chrome.proxy.settings.set` answers "not controllable"; WebRTC's policy gets
@@ -127,7 +135,10 @@ which fails every request (DOWN, below).
   becomes remote, `ProfileEntry::OnSettingChanged()` writes DOWN to the user store first (silent while an extension's
   value is effective), then `UpdateExtensionPrefStores()` makes the stores drop the extension values (the next value
   read is DOWN, never the user's old one), then the controller removes and records the extension. When it stops
-  being remote, the user's values come back first, then the stores show any extension value that is left. An
+  being remote, the user's values come back first, then the stores show any extension value that is left. A value
+  hidden while the original profile's prefs were still loading (fail closed: the setting can't be read yet) is read
+  again when the load ends (the store's own `PrefService` init observer, after Koan's load hook), so a profile that
+  turns out not to be remote gets it back and its pref observers hear of it. An
   extension installed later can't set the values (the transformer); one enabled later has its values hidden at once
   and removed by the posted recheck below.
 - **The controller** (`RemoteProfileController`, no Views, no Profile): exists while the profile is remote; owns the
@@ -156,8 +167,10 @@ which fails every request (DOWN, below).
   changes from the prefs, so the controller's pref watch can't see them). The removal (`RemoveExtensionControl()`)
   takes its candidates from `ExtensionPrefs::GetInstalledExtensionsInfo()` as well as the registry: at start-up the
   stored values are in the map before the registry has the extension, which made the first run log a false "could
-  not remove" ERROR. Each extension is returned once with its name (the registry's, else the install record's
-  manifest; none for an unpacked extension that isn't loaded yet); tab count over `GlobalBrowserCollection` (any window of the
+  not remove" ERROR. Each extension is returned once with its name (the registry's, which is localized, else the
+  install record's manifest; none for an unpacked extension that isn't loaded yet, and none for a raw
+  `__MSG_...__` manifest name, which is logged and recorded as the id alone and named by
+  `SetRemovedExtensionName()` when `OnExtensionLoaded()` fires); tab count over `GlobalBrowserCollection` (any window of the
   profile or its Incognito with a tab; posted, coalesced); failed tabs (`PAGE_TYPE_ERROR`) reloaded after connect;
   off-the-record profiles' prefs added to the controller; inside the Flatpak (`/.flatpak-info`) no platform, so the
   profile stays DOWN with `available` false.
@@ -217,11 +230,19 @@ and passphrase failures, lifetime, clearing, a second profile and crashes all he
   misled), and `chrome.proxy.settings.get()` shows the live tunnel port to any extension in the profile (the value is
   `not_controllable`; the port is a local SOCKS5 listener reachable only from the laptop).
 - Also seen: closing a remote profile's last window unloads the profile, so the tunnel stops at once, not after
-  30 s (safe). The dev switch marks the profile at `OnProfileAdded()`, after its network context exists, so on the
-  run that sets the mark the profile is direct (or on an extension's proxy) until that moment, as any profile that
-  isn't remote yet; from then on the run-time path above applies. A start-up of a profile that is already remote,
-  with an extension's value stored, needs the mark in the closed profile's `Preferences` (`"koan": {"remote":
-  {"ssh": "<host>"}}`) and no switch.
+  30 s (safe). The dev switch then marked the profile at `OnProfileAdded()`, after its network context existed, so
+  on the run that set the mark the profile was direct (or on an extension's proxy) until that moment. Since the
+  second re-check of #826 (finding 1) the switch is applied in the load hook instead
+  (`ApplyRemotePrefsWhenLoaded(prefs, profile_path, local_state)` from `CreateProfilePrefService()`): the target is
+  decided there by path, `--profile-directory`'s folder or else Local State's `profile.last_used` ("Default" when
+  empty or the system profile), the same rule as upstream's `GetStartupProfilePath()` and
+  `profiles::GetLastUsedProfileBaseName()` at 159 and as the earlier check; Local State is loaded before any
+  profile. So the mark is in the prefs before `ProfileImpl::OnPrefsLoaded()`, before `ExtensionPrefs` loads the
+  stored values and before the first network context. Every start-up is covered, the profile picker included: the
+  target there is still the last used profile (the picker updates `profile.last_used` only once a browser for the
+  picked profile is active), whenever it loads, as before. The later path in `RemoteProfiles::ApplySwitch()` stays
+  for a PrefService made without Local State (tests) and does nothing once the hook applied the switch: both claim
+  it through `ClaimRemoteProfileSwitch()`, so it applies to one profile, once, and logs once.
 
 ## Not covered by the proxy
 
@@ -259,6 +280,10 @@ network sandbox until they are handled:
 - 2026-12-09, after the run-time test of #826: while overridden no tunnel runs and the profile is never connected
   (orchestrator); an extension's value of the three prefs is kept out of a remote profile's prefs by Koan's extension
   pref store, one more patch (agent: the hook). Same decision file.
+- 2026-12-09, after the second re-check of #826 (agent, within the orchestrator's brief): the dev switch is applied
+  in the load hook; an override keeps a failed tunnel failed and its going restarts ssh through the backoff;
+  placeholder extension names are recorded as the id until the extension loads; the store re-reads hidden values
+  when the prefs finish loading. Same decision file.
 
 ## Open questions
 
@@ -300,5 +325,30 @@ network sandbox until they are handled:
 - Whether WebRTC with `disable_non_proxied_udp` behind a SOCKS5 proxy gathers only TCP candidates, and whether
   Webium's tab WebContents get the profile's renderer preferences (#445 A8).
 - Open connections made through a previous port live until they close (#445 section 2).
+- Connections already open through an extension's proxy when a running profile becomes remote (UNVERIFIED, the
+  second re-check's finding 9): "The in-process order is right (DOWN into the user store, then the stores hide, in
+  one callback). I did not verify what the network service does with sockets and HTTP/2 sessions already
+  established through the extension's proxy when the proxy config changes. Those are not new requests, but they
+  would carry traffic until closed." Idea: when `koan.remote` changes, close the profile's connections (the
+  profile network context's close-connections call, read at 159 first) right after the stores hide the values.
+- An extension Koan cannot remove still marks the profile "overridden by extension" and keeps the tunnel off,
+  although its value is hidden (the second re-check's finding 7: "With the store hiding the value, traffic fails
+  closed (DOWN is effective), yet the log says 'its traffic may not go through a tunnel' and no tunnel runs. In
+  practice removal always works for an id in the map ... so this is reachable only when removal fails, which I
+  could not construct. Message accuracy only."). The log is fixed (the ERROR says the profile stays DOWN; no
+  override WARNING for a hidden value). Still open: `overridden_by` stays `kExtension` for slice 2's state dot, and
+  whether the tunnel could run then (the value stays hidden while the profile is remote) is for slice 2 to decide.
+- The removal path calls `ExtensionPrefs::GetInstalledExtensionsInfo(true)` at run time (the second re-check's
+  finding 8): "At 159 it logs 'Missing manifest for extension' for non-unpacked extensions with no manifest and has
+  a `NOTREACHED()` for a location other than internal, component, unpacked or external. Start-up
+  (`InitPrefStore()`) already makes the same call with the same data, so a crash here implies the same crash
+  there. It runs only when an extension holds a value. No action needed beyond knowing it."
+- The extension pref store class has no unit test (the second re-check's finding 4). `koan_remote_unittests` is a
+  //base test launcher without //content or //extensions: the store needs a `content::BrowserContext` (its weak
+  pointer and `UserPrefs`), and a `content::TestBrowserContext` needs content's test suite and a
+  `BrowserTaskEnvironment`, which a wrong setup would show only after a 10-hour build. Its load-end re-read and
+  notifications are confirmed only against the 159 source; a small `content` unit target (the re-check's sketch: a
+  bare `ExtensionPrefValueMap`, `UserPrefs::Set()` with a `PrefServiceFactory` service, a `PrefChangeRegistrar`)
+  should come with the first build that can run it.
 - Key files on disk in the Flatpak, and how a second profile is made and opened on the new base (#445 open
   questions).
