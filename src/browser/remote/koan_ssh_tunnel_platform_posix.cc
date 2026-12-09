@@ -39,6 +39,8 @@
 #include "base/posix/eintr_wrapper.h"
 #include "base/process/launch.h"
 #include "base/process/process.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
@@ -103,8 +105,10 @@ bool IsTrustedSystemExecutable(const base::FilePath& path) {
   on_read_only_mount = statvfs(path.value().c_str(), &mount) == 0 &&
                        (mount.f_flag & ST_RDONLY) != 0;
 #endif
-  return IsTrustedSystemExecutableInfo(info, on_read_only_mount,
-                                       IsInFlatpakSandbox(), geteuid()) &&
+  const bool in_flatpak = IsInFlatpakSandbox();
+  return IsTrustedSystemExecutableInfo(
+             info, on_read_only_mount, in_flatpak, geteuid(),
+             in_flatpak ? KernelOverflowUid() : std::nullopt) &&
          access(path.value().c_str(), X_OK) == 0;
 }
 
@@ -184,21 +188,31 @@ bool IsPrivateDirectory(const base::FilePath& path) {
          chmod(path.value().c_str(), 0700) == 0;
 }
 
+// What RunAndRead() saw.
+struct RunResult {
+  // The exit status, if the process exited by itself within the time and
+  // all it printed was read; nullopt if it couldn't start, timed out, was
+  // killed by a signal or printed too much.
+  std::optional<int> exit_code;
+  std::string output;
+};
+
 // Runs `argv` in a process group of its own, with no stdin and stderr, and
-// returns what it printed if it exited with 0 within `timeout`. Kills the
-// group either way. Blocking.
-std::optional<std::string> ReadOutputOf(const std::vector<std::string>& argv,
-                                        const base::EnvironmentMap& environment,
-                                        base::TimeDelta timeout) {
+// reads what it prints within `timeout`. Kills the group either way.
+// Blocking.
+RunResult RunAndRead(const std::vector<std::string>& argv,
+                     const base::EnvironmentMap& environment,
+                     base::TimeDelta timeout) {
+  RunResult result;
   std::array<int, 2> fds;
   if (!base::CreateLocalNonBlockingPipe(fds)) {
-    return std::nullopt;
+    return result;
   }
   base::ScopedFD read_end(fds[0]);
   base::ScopedFD write_end(fds[1]);
   base::ScopedFD dev_null(HANDLE_EINTR(open("/dev/null", O_RDWR | O_CLOEXEC)));
   if (!dev_null.is_valid() || !SetBlocking(write_end.get())) {
-    return std::nullopt;
+    return result;
   }
   base::LaunchOptions options;
   options.fds_to_remap = {{dev_null.get(), STDIN_FILENO},
@@ -209,9 +223,9 @@ std::optional<std::string> ReadOutputOf(const std::vector<std::string>& argv,
   base::Process process = base::LaunchProcess(argv, options);
   write_end.reset();
   if (!process.IsValid()) {
-    return std::nullopt;
+    return result;
   }
-  std::string output;
+  std::string& output = result.output;
   bool complete = false;
   const base::TimeTicks deadline = base::TimeTicks::Now() + timeout;
   while (output.size() <= kMaxConfigDump) {
@@ -245,11 +259,39 @@ std::optional<std::string> ReadOutputOf(const std::vector<std::string>& argv,
   // so the group id is still its own.
   kill(-process.Pid(), SIGKILL);
   int status = 0;
-  if (HANDLE_EINTR(waitpid(process.Pid(), &status, 0)) != process.Pid() ||
-      !complete || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+  if (HANDLE_EINTR(waitpid(process.Pid(), &status, 0)) == process.Pid() &&
+      complete && WIFEXITED(status)) {
+    result.exit_code = WEXITSTATUS(status);
+  }
+  return result;
+}
+
+// What `argv` printed if it exited with 0 within `timeout` (RunAndRead()).
+std::optional<std::string> ReadOutputOf(const std::vector<std::string>& argv,
+                                        const base::EnvironmentMap& environment,
+                                        base::TimeDelta timeout) {
+  RunResult result = RunAndRead(argv, environment, timeout);
+  if (result.exit_code != 0) {
     return std::nullopt;
   }
-  return output;
+  return std::move(result.output);
+}
+
+// Whether `file` lists `name` (ssh-keygen -F): a missing file lists nothing
+// (ssh doesn't read it either); any other trouble (ssh-keygen can't start,
+// times out, can't read the file) is kUnknown.
+KnownHostsLookup LookUpKnownHost(const base::FilePath& keygen,
+                                 const std::string& name,
+                                 const std::string& file,
+                                 const base::EnvironmentMap& environment) {
+  struct stat info;
+  if (stat(file.c_str(), &info) != 0 && errno == ENOENT) {
+    return KnownHostsLookup::kNotListed;
+  }
+  return KnownHostsLookupFromKeygenExit(
+      RunAndRead({keygen.value(), "-F", name, "-f", file}, environment,
+                 kConfigQueryTimeout)
+          .exit_code);
 }
 
 base::FilePath ResolveTrusted(const char* path) {
@@ -317,12 +359,15 @@ class SshProcessIo {
     base::OnceCallback<void(int)> on_exit;
   };
 
-  // What the launch found out about the Flatpak's sandbox, for
-  // RefineFailure(); `sandboxed` false outside it.
+  // What the launch found out, for RefineFailure(), IsRetryable() and
+  // SavedHostKey(): the ProxyCommand's program (ProxyCommandProgramFromDump())
+  // everywhere; inside the Flatpak (`sandboxed`) the agent and which
+  // known_hosts file lists the host.
   struct SandboxFacts {
     bool sandboxed = false;
+    std::string proxy_program;
     SshAgentState agent = SshAgentState::kUnknown;
-    bool ssh_files_replaced = false;
+    SshSavedHostKey saved_key;
   };
 
   // Start()'s result: the write end of the supervisor's stdin pipe (invalid
@@ -474,6 +519,19 @@ class SshProcessIo {
       }
       argv.insert(argv.begin() + 1, {"-F", config.value()});
     }
+    // Inside the Flatpak, a ~/.ssh file replaced on the host since Koan
+    // started is still the old copy here: an old known_hosts would trust a
+    // key the user has removed (ssh-keygen -R replaces the file), and an
+    // old config could send ssh elsewhere. No ssh starts, not even ssh -G,
+    // until Koan restarts.
+    if (!known_hosts_file_.empty() && SshFilesReplaced()) {
+      facts_.sandboxed = true;
+      error = {kSshExitFilesReplaced,
+               "Koan didn't start ssh: ~/.ssh/config or ~/.ssh/known_hosts "
+               "was replaced after Koan started, and the Flatpak still shows "
+               "the old copy."};
+      return std::nullopt;
+    }
     // The user's StrictHostKeyChecking decides whether ssh asks about an
     // unknown host key, and "accept-new" or "no" would add one with no
     // Trust dialog. ssh -G prints the value that applies to this host; Koan
@@ -485,19 +543,36 @@ class SshProcessIo {
     if (!dump || ShouldForceHostKeyPrompt(*dump)) {
       ForceHostKeyPrompt(argv);
     }
+    if (dump) {
+      facts_.proxy_program = ProxyCommandProgramFromDump(*dump);
+    }
     if (!known_hosts_file_.empty()) {
+      facts_.sandboxed = true;
       AddSandboxKnownHosts(dump, environment, argv);
-      ProbeSandbox(dump);
+      ProbeSandboxAgent(dump);
     }
     return argv;
   }
 
+  // Whether ~/.ssh/config or ~/.ssh/known_hosts was replaced on the host
+  // since the sandbox started (IsReplacedBindMountedFile()).
+  static bool SshFilesReplaced() {
+    const base::FilePath ssh_dir = base::GetHomeDir().Append(".ssh");
+    return IsReplacedBindMountedFile(ssh_dir.Append("config")) ||
+           IsReplacedBindMountedFile(ssh_dir.Append("known_hosts"));
+  }
+
   // Inside the Flatpak: ~/.ssh/known_hosts is read-only there, so a key the
   // user trusts goes to Koan's own file, and the user's files still decide
-  // for every host they list (SandboxKnownHostsOption()). If Koan can't
-  // tell whether they list it (no ssh-keygen, no host name), only the
+  // for every host they list (SandboxKnownHostsOption()). The user's files
+  // here are their UserKnownHostsFile list and the GlobalKnownHostsFile
+  // list, which ssh reads too. If Koan can't tell whether they list the host
+  // (no ssh-keygen, no host name, ssh-keygen failed on a file), only the
   // user's files are given: a trusted key then isn't saved (ssh warns and
-  // goes on), and a key that differs from theirs still fails closed.
+  // goes on), and a key that differs from theirs still fails closed. A list
+  // of "none" or /dev/null only means the user keeps no host keys: Koan
+  // doesn't either, and adds nothing (as outside the Flatpak, a key trusted
+  // in the dialog is good for that connection only).
   void AddSandboxKnownHosts(const std::optional<std::string>& dump,
                             const base::EnvironmentMap& environment,
                             std::vector<std::string>& argv) {
@@ -505,27 +580,60 @@ class SshProcessIo {
     std::vector<std::string> user_files = {
         home.Append(".ssh/known_hosts").value(),
         home.Append(".ssh/known_hosts2").value()};
+    std::vector<std::string> global_files = {"/etc/ssh/ssh_known_hosts",
+                                             "/etc/ssh/ssh_known_hosts2"};
     if (dump) {
       if (std::optional<std::vector<std::string>> files =
-              UserKnownHostsFilesFromDump(*dump)) {
+              KnownHostsFilesFromDump(*dump, "userknownhostsfile")) {
         user_files = std::move(*files);
       }
+      if (std::optional<std::vector<std::string>> files =
+              KnownHostsFilesFromDump(*dump, "globalknownhostsfile")) {
+        global_files = std::move(*files);
+      }
+    }
+    if (KeepsNoKnownHosts(user_files)) {
+      return;
     }
     const std::string name = dump ? KnownHostsNameFromDump(*dump) : "";
     const base::FilePath keygen = ResolveSystemSshKeygen();
     const base::FilePath koan_dir = known_hosts_file_.DirName();
     bool user_files_know_host = true;
-    if (!name.empty() && !keygen.empty() && base::CreateDirectory(koan_dir) &&
-        IsPrivateDirectory(koan_dir)) {
-      // ssh-keygen -F exits 0 when the file lists the name (hashed and
-      // wildcard entries too), else 1, or 255 for a file it can't read,
-      // which ssh doesn't read either.
-      user_files_know_host =
-          std::ranges::any_of(user_files, [&](const std::string& file) {
-            return ReadOutputOf({keygen.value(), "-F", name, "-f", file},
-                                environment, kConfigQueryTimeout)
-                .has_value();
-          });
+    if (name.empty() || keygen.empty()) {
+      LOG(WARNING) << "SSH tunnel: Koan can't check whether your known_hosts "
+                      "lists the host (no host name or no trusted "
+                      "ssh-keygen); Koan's own known_hosts isn't used";
+    } else if (!base::CreateDirectory(koan_dir) ||
+               !IsPrivateDirectory(koan_dir)) {
+      LOG(WARNING) << "SSH tunnel: Koan's known_hosts folder can't be made "
+                      "private; it isn't used";
+    } else {
+      user_files_know_host = false;
+      std::vector<std::string> checked = user_files;
+      checked.insert(checked.end(), global_files.begin(), global_files.end());
+      for (const std::string& file : checked) {
+        const KnownHostsLookup lookup =
+            LookUpKnownHost(keygen, name, file, environment);
+        if (lookup == KnownHostsLookup::kNotListed) {
+          continue;
+        }
+        user_files_know_host = true;
+        if (lookup == KnownHostsLookup::kListed) {
+          facts_.saved_key.where = SshSavedHostKey::Where::kUserFile;
+          facts_.saved_key.file = file;
+        } else {
+          LOG(WARNING) << "SSH tunnel: ssh-keygen couldn't check one of your "
+                          "known_hosts files; Koan's own known_hosts isn't "
+                          "used for this connection";
+        }
+        break;
+      }
+      if (!user_files_know_host &&
+          LookUpKnownHost(keygen, name, known_hosts_file_.value(),
+                          environment) == KnownHostsLookup::kListed) {
+        facts_.saved_key.where = SshSavedHostKey::Where::kKoanFile;
+        facts_.saved_key.name = name;
+      }
     }
     const std::optional<std::string> option = SandboxKnownHostsOption(
         known_hosts_file_, user_files, user_files_know_host);
@@ -537,10 +645,9 @@ class SshProcessIo {
     argv.insert(argv.begin() + 1, {"-o", *option});
   }
 
-  // Inside the Flatpak: what RefineFailure() needs. The agent is the one ssh
-  // will use: the config's IdentityAgent, else SSH_AUTH_SOCK.
-  void ProbeSandbox(const std::optional<std::string>& dump) {
-    facts_.sandboxed = true;
+  // Inside the Flatpak: the agent ssh will use, for RefineFailure(): the
+  // config's IdentityAgent, else SSH_AUTH_SOCK.
+  void ProbeSandboxAgent(const std::optional<std::string>& dump) {
     std::unique_ptr<base::Environment> env = base::Environment::Create();
     const std::string agent = dump ? IdentityAgentFromDump(*dump) : "";
     std::string socket;
@@ -552,10 +659,6 @@ class SshProcessIo {
       socket = agent;
     }
     facts_.agent = ProbeSshAgent(base::FilePath(socket));
-    const base::FilePath ssh_dir = base::GetHomeDir().Append(".ssh");
-    facts_.ssh_files_replaced =
-        IsReplacedBindMountedFile(ssh_dir.Append("config")) ||
-        IsReplacedBindMountedFile(ssh_dir.Append("known_hosts"));
   }
 
   LaunchError Launch(base::ScopedFD& stdin_write_out) {
@@ -774,11 +877,19 @@ class SshProcessHandle : public SshTunnelPlatform::Process {
   SshFailure RefineFailure(
       SshFailure failure,
       const std::vector<std::string>& lines) const override {
+    failure = RefineProxyCommandFailure(failure, lines, facts_.proxy_program);
     return facts_.sandboxed
-               ? RefineSandboxedSshFailure(failure, lines, facts_.agent,
-                                           facts_.ssh_files_replaced)
+               ? RefineSandboxedSshFailure(failure, lines, facts_.agent)
                : failure;
   }
+  // A program missing from Koan's runtime stays missing until Koan's update;
+  // on the host the user may install it meanwhile.
+  bool IsRetryable(SshFailure failure) const override {
+    return failure == SshFailure::kProxyCommandNotFound
+               ? !facts_.sandboxed
+               : IsRetryableSshFailure(failure);
+  }
+  SshSavedHostKey SavedHostKey() const override { return facts_.saved_key; }
 
  private:
   // Before ssh's exit: Start()'s reply is posted when it returns, before ssh
@@ -834,7 +945,8 @@ base::FilePath ResolveSystemSshKeygen() {
 bool IsTrustedSystemExecutableInfo(const struct stat& info,
                                    bool on_read_only_mount,
                                    bool in_flatpak,
-                                   uid_t euid) {
+                                   uid_t euid,
+                                   std::optional<uid_t> overflow_uid) {
   if (!S_ISREG(info.st_mode) || (info.st_mode & (S_IWGRP | S_IWOTH)) != 0 ||
       (info.st_mode & S_IXUSR) == 0) {
     return false;
@@ -846,7 +958,29 @@ bool IsTrustedSystemExecutableInfo(const struct stat& info,
   return false;
 #else
   return in_flatpak && on_read_only_mount &&
-         (info.st_uid == 0 || info.st_uid == euid);
+         (info.st_uid == 0 || info.st_uid == euid ||
+          (overflow_uid && info.st_uid == *overflow_uid));
+#endif
+}
+
+std::optional<uid_t> KernelOverflowUid() {
+#if BUILDFLAG(IS_APPLE)
+  return std::nullopt;
+#else
+  static const std::optional<uid_t> overflow_uid =
+      []() -> std::optional<uid_t> {
+    const std::optional<std::string> text =
+        ReadSmallFile("/proc/sys/kernel/overflowuid", 64);
+    unsigned value = 0;
+    if (!text ||
+        !base::StringToUint(base::TrimWhitespaceASCII(*text, base::TRIM_ALL),
+                            &value) ||
+        value == 0) {
+      return std::nullopt;
+    }
+    return static_cast<uid_t>(value);
+  }();
+  return overflow_uid;
 #endif
 }
 
@@ -946,6 +1080,27 @@ bool IsReplacedBindMountedFile(const base::FilePath& path) {
                                                 base::BlockingType::MAY_BLOCK);
   struct stat info;
   return stat(path.value().c_str(), &info) == 0 && info.st_nlink == 0;
+}
+
+bool ForgetKnownHost(const base::FilePath& keygen,
+                     const base::FilePath& file,
+                     const std::string& name) {
+  base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
+                                                base::BlockingType::MAY_BLOCK);
+  if (keygen.empty() || file.empty() || name.empty()) {
+    return false;
+  }
+  // ssh-keygen -R exits 0 whether or not the file listed the name, and
+  // keeps the old file as <file>.old, which would still hold the key.
+  const std::optional<int> exit_code =
+      RunAndRead({keygen.value(), "-R", name, "-f", file.value()},
+                 base::EnvironmentMap(), kConfigQueryTimeout)
+          .exit_code;
+  if (exit_code != 0) {
+    return false;
+  }
+  base::DeleteFile(file.AddExtension(".old"));
+  return true;
 }
 
 std::optional<uint16_t> PickFreeLoopbackPort(
@@ -1105,6 +1260,23 @@ std::unique_ptr<SshTunnelPlatform::Process> SshTunnelPlatformPosix::Launch(
   return std::make_unique<SshProcessHandle>(
       destination, port, ready_token, helper_fallback_dir_, known_hosts_file_,
       ssh_argv_for_testing_, std::move(callbacks));
+}
+
+void SshTunnelPlatformPosix::ForgetSavedHostKey(
+    const std::string& name,
+    base::OnceCallback<void(bool)> done) {
+  if (known_hosts_file_.empty()) {
+    std::move(done).Run(false);
+    return;
+  }
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, kBlockingTraits,
+      base::BindOnce(
+          [](base::FilePath file, std::string name) {
+            return ForgetKnownHost(ResolveSystemSshKeygen(), file, name);
+          },
+          known_hosts_file_, name),
+      std::move(done));
 }
 
 void SshTunnelPlatformPosix::PickPort(

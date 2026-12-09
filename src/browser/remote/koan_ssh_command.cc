@@ -253,6 +253,23 @@ std::vector<std::string> BuildSshTunnelArgv(const base::FilePath& ssh,
       "RemoteCommand=none",
       "-o",
       "RequestTTY=no",
+      // What the tunnel never needs, whatever the config says: no agent or
+      // X11 channel a server could open (with ForwardAgent yes ssh accepts
+      // a server's agent channel even under -N), no tun device, and no
+      // KnownHostsCommand program (ssh would run it for every host key).
+      // The user's own LocalForward and RemoteForward stay: the command
+      // line can't clear them without ClearAllForwardings, which would clear
+      // Koan's -D too (above). A config's LocalCommand never runs, since
+      // Koan's own comes first (below). Each option is older than OpenSSH
+      // 8.7 (KnownHostsCommand came in 8.5), the oldest ssh Koan takes.
+      "-o",
+      "ForwardAgent=no",
+      "-o",
+      "ForwardX11=no",
+      "-o",
+      "Tunnel=no",
+      "-o",
+      "KnownHostsCommand=none",
       // The ready line (kSshReadyLinePrefix): ssh runs LocalCommand through
       // the user's shell once the forwards are set up (bound, or failed with
       // an error line), right before its session. /bin/sh -c and single
@@ -320,6 +337,32 @@ bool ShouldForceHostKeyPrompt(std::string_view dump) {
     }
   }
   return true;
+}
+
+std::string ProxyCommandProgramFromDump(std::string_view dump) {
+  // readconf.c dump_client_config(): "proxycommand <command>" as written in
+  // the config (tokens unexpanded), or "proxycommand none".
+  constexpr std::string_view kKey = "proxycommand ";
+  for (std::string_view line : base::SplitStringPiece(
+           dump, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    if (line.size() <= kKey.size() ||
+        !base::EqualsCaseInsensitiveASCII(line.substr(0, kKey.size()), kKey)) {
+      continue;
+    }
+    std::string_view command =
+        base::TrimWhitespaceASCII(line.substr(kKey.size()), base::TRIM_ALL);
+    if (command == "none" || command.empty()) {
+      return std::string();
+    }
+    if (command.front() == '"' || command.front() == '\'') {
+      const size_t close = command.find(command.front(), 1);
+      return close == std::string_view::npos
+                 ? std::string()
+                 : std::string(command.substr(1, close - 1));
+    }
+    return std::string(command.substr(0, command.find_first_of(" \t")));
+  }
+  return std::string();
 }
 
 void ForceHostKeyPrompt(std::vector<std::string>& ssh_argv) {

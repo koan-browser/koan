@@ -249,6 +249,10 @@ class ShellEventsHandler
         base::BindRepeating(&ShellEventsHandler::HandleRemoteReconnect,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "koanRemoteForgetHostKey",
+        base::BindRepeating(&ShellEventsHandler::HandleRemoteForgetHostKey,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "koanSshReply", base::BindRepeating(&ShellEventsHandler::HandleSshReply,
                                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
@@ -980,6 +984,14 @@ class ShellEventsHandler
   void HandleRemoteReconnect(const base::ListValue&) {
     if (remote_) {
       remote_->Reconnect();
+    }
+  }
+
+  // []: the dot's "Forget the saved key for <host>". The core decides which
+  // host and file, from its own state; the shell names neither.
+  void HandleRemoteForgetHostKey(const base::ListValue&) {
+    if (remote_) {
+      remote_->ForgetHostKey();
     }
   }
 

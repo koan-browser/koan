@@ -54,10 +54,17 @@ std::string_view RemoteShellStateName(RemoteShellState state);
 // The shell turns it into a sentence.
 std::string_view SshFailureShellName(SshFailure failure);
 
+// The shell's name for where a changed host key's old key is saved: "koan",
+// "user", or "" for kUnknown.
+std::string_view SavedHostKeyShellName(SshSavedHostKey::Where where);
+
 // "koan-remote" for a window of a profile: {remote, available, canConnect}
 // (koan_remote_profiles.cc adds {sandboxed}: inside the Flatpak),
-// and while remote {host, state, waiting, failure, detail, overriddenBy,
-// removedExtensions: [name]}. `status` is null when the profile isn't remote.
+// and while remote {host, state, waiting, failure, detail, savedKey,
+// savedKeyFile, overriddenBy, removedExtensions: [name]}. `savedKey` is, for
+// a changed host key, which known_hosts holds the old key: "koan" (Koan's
+// own, which the dot can forget), "user" (`savedKeyFile`, one of the user's
+// files), or "". `status` is null when the profile isn't remote.
 // `available` is whether Koan can run tunnels here; `off_the_record` whether
 // the window is Incognito (which can't make its profile remote). Every
 // string that came from ssh or an extension is sanitized again here

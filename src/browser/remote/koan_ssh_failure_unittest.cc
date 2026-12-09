@@ -293,40 +293,84 @@ TEST(KoanSshFailureTest, DetailIsSshsLastLine) {
 
 // A ProxyCommand whose program isn't there, as OpenSSH 10.6p2 in
 // org.freedesktop.Platform 25.08 printed it (2026-12-09), and as dash and
-// zsh word it.
+// zsh word it (zsh 5.9 and OpenSSH 10.4 on Linux, 2026-12-10).
 TEST(KoanSshFailureTest, ProxyCommandNotFound) {
   const std::vector<std::string> closed = {
       "kex_exchange_identification: Connection closed by remote host",
       "Connection closed by UNKNOWN port 65535"};
-  for (const char* shell_line :
-       {"/bin/sh: line 1: exec: cloudflared: not found",
-        "/bin/sh: line 1: /usr/local/bin/tailscale: No such file or directory",
-        "/bin/sh: 1: exec: cloudflared: not found",
-        "zsh:1: command not found: cloudflared"}) {
-    std::vector<std::string> lines = {shell_line};
+  const struct {
+    const char* line;
+    const char* program;
+  } kCases[] = {
+      {"/bin/sh: line 1: exec: cloudflared: not found", "cloudflared"},
+      {"/bin/sh: line 1: /usr/local/bin/tailscale: No such file or directory",
+       "/usr/local/bin/tailscale"},
+      {"/bin/sh: 1: exec: cloudflared: not found", "cloudflared"},
+      {"zsh:1: command not found: cloudflared", "cloudflared"},
+      {"zsh:1: no such file or directory: /usr/local/bin/x",
+       "/usr/local/bin/x"},
+      {"bash: cloudflared: command not found", "cloudflared"},
+  };
+  for (const auto& c : kCases) {
+    std::vector<std::string> lines = {c.line};
     lines.insert(lines.end(), closed.begin(), closed.end());
-    EXPECT_EQ(Classify(lines), SshFailure::kProxyCommandNotFound) << shell_line;
-    EXPECT_EQ(Classify({shell_line, closed[1]}),
+    // ClassifySshExit() alone can't tell: it is an unreachable host.
+    ASSERT_EQ(Classify(lines), SshFailure::kHostUnreachable) << c.line;
+    EXPECT_EQ(RefineProxyCommandFailure(SshFailure::kHostUnreachable, lines,
+                                        c.program),
               SshFailure::kProxyCommandNotFound)
-        << shell_line;
+        << c.line;
+    EXPECT_EQ(RefineProxyCommandFailure(SshFailure::kHostUnreachable,
+                                        {c.line, closed[1]}, c.program),
+              SshFailure::kProxyCommandNotFound)
+        << c.line;
+    // Another program's name, or none (no ProxyCommand), isn't it.
+    EXPECT_EQ(
+        RefineProxyCommandFailure(SshFailure::kHostUnreachable, lines, "other"),
+        SshFailure::kHostUnreachable)
+        << c.line;
+    EXPECT_EQ(
+        RefineProxyCommandFailure(SshFailure::kHostUnreachable, lines, ""),
+        SshFailure::kHostUnreachable)
+        << c.line;
+  }
+  // The program ran and found no socket (a VM or container whose socket
+  // comes up later): an unreachable host, retried as before.
+  for (const char* line :
+       {"nc: unix connect failed: No such file or directory",
+        "2026/12/10 10:00:00 socat[42] E connect(5, AF=1 \"/run/vm.sock\", "
+        "14): No such file or directory"}) {
+    EXPECT_EQ(RefineProxyCommandFailure(SshFailure::kHostUnreachable,
+                                        {line, closed[1]}, "nc"),
+              SshFailure::kHostUnreachable)
+        << line;
+    EXPECT_EQ(RefineProxyCommandFailure(SshFailure::kHostUnreachable,
+                                        {line, closed[1]}, "socat"),
+              SshFailure::kHostUnreachable)
+        << line;
   }
   EXPECT_FALSE(IsRetryableSshFailure(SshFailure::kProxyCommandNotFound));
-  // A ProxyCommand that ran and closed, or a "not found" line elsewhere, is
-  // what it was before.
+  // A "not found" line elsewhere, or another failure, is what it was.
   EXPECT_EQ(Classify(closed), SshFailure::kHostUnreachable);
   EXPECT_EQ(Classify({"/bin/sh: 1: exec: x: not found",
                       "me@box: Permission denied (publickey)."}),
             SshFailure::kAuthFailed);
-  EXPECT_EQ(Classify({"/bin/sh: 1: exec: x: not found",
-                      "ssh: connect to host box port 22: Connection refused"}),
+  EXPECT_EQ(RefineProxyCommandFailure(
+                SshFailure::kHostUnreachable,
+                {"/bin/sh: 1: exec: x: not found",
+                 "ssh: connect to host box port 22: Connection refused"},
+                "x"),
             SshFailure::kHostUnreachable);
+  EXPECT_EQ(RefineProxyCommandFailure(
+                SshFailure::kAuthFailed,
+                {"/bin/sh: 1: exec: x: not found", closed[1]}, "x"),
+            SshFailure::kAuthFailed);
 }
 
 SshFailure Refine(SshFailure failure,
                   std::vector<std::string> lines,
-                  SshAgentState agent,
-                  bool replaced = false) {
-  return RefineSandboxedSshFailure(failure, lines, agent, replaced);
+                  SshAgentState agent) {
+  return RefineSandboxedSshFailure(failure, lines, agent);
 }
 
 // Inside the Flatpak Koan's ssh can use only keys an SSH agent holds.
@@ -381,25 +425,22 @@ TEST(KoanSshFailureTest, SandboxedSignInFailuresNameTheAgent) {
   }
 }
 
-TEST(KoanSshFailureTest, SandboxedFailuresNameAReplacedSshFile) {
+// A replaced ~/.ssh file stops the launch (kSshExitFilesReplaced); a
+// failure ssh reported is never relabelled as one, so a changed host key
+// always says so.
+TEST(KoanSshFailureTest, AReplacedSshFileFailsTheLaunch) {
+  EXPECT_EQ(ClassifySshExit({}, kSshExitFilesReplaced, false),
+            SshFailure::kSshFilesReplaced);
+  EXPECT_FALSE(IsRetryableSshFailure(SshFailure::kSshFilesReplaced));
   for (SshFailure failure :
        {SshFailure::kBadConfig, SshFailure::kHostNotFound,
-        SshFailure::kHostKeyChanged, SshFailure::kHostKeyNotVerified}) {
-    EXPECT_EQ(Refine(failure, {"x"}, SshAgentState::kHasKeys, true),
-              SshFailure::kSshFilesReplaced)
-        << SshFailureName(failure);
-    EXPECT_EQ(Refine(failure, {"x"}, SshAgentState::kHasKeys, false), failure)
-        << SshFailureName(failure);
-  }
-  // Other failures keep their reason.
-  for (SshFailure failure :
-       {SshFailure::kHostUnreachable, SshFailure::kConnectionLost,
+        SshFailure::kHostKeyChanged, SshFailure::kHostKeyNotVerified,
+        SshFailure::kHostUnreachable, SshFailure::kConnectionLost,
         SshFailure::kCancelled, SshFailure::kNotConfirmed,
         SshFailure::kProxyCommandNotFound, SshFailure::kUnknown}) {
-    EXPECT_EQ(Refine(failure, {"x"}, SshAgentState::kNone, true), failure)
+    EXPECT_EQ(Refine(failure, {"x"}, SshAgentState::kHasKeys), failure)
         << SshFailureName(failure);
   }
-  EXPECT_FALSE(IsRetryableSshFailure(SshFailure::kSshFilesReplaced));
 }
 
 }  // namespace

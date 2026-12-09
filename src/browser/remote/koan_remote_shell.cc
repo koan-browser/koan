@@ -144,6 +144,18 @@ std::string_view SshFailureShellName(SshFailure failure) {
   return "unknown";
 }
 
+std::string_view SavedHostKeyShellName(SshSavedHostKey::Where where) {
+  switch (where) {
+    case SshSavedHostKey::Where::kKoanFile:
+      return "koan";
+    case SshSavedHostKey::Where::kUserFile:
+      return "user";
+    case SshSavedHostKey::Where::kUnknown:
+      return "";
+  }
+  return "";
+}
+
 base::DictValue RemoteShellValue(const RemoteProfileStatus* status,
                                  bool available,
                                  bool off_the_record) {
@@ -171,6 +183,20 @@ base::DictValue RemoteShellValue(const RemoteProfileStatus* status,
             ended ? SanitizeSshText(status->tunnel.detail, kMaxDetailBytes,
                                     /*keep_newlines=*/false)
                   : std::string());
+  // A changed host key: which file holds the old key. "koan" (Koan's own
+  // known_hosts, in the Flatpak: the dot offers to forget it), "user" (one
+  // of the user's files, savedKeyFile, which Koan never changes), or "".
+  const bool key_changed =
+      ended && status->tunnel.failure == SshFailure::kHostKeyChanged;
+  const SshSavedHostKey::Where where = key_changed
+                                           ? status->tunnel.saved_key.where
+                                           : SshSavedHostKey::Where::kUnknown;
+  value.Set("savedKey", SavedHostKeyShellName(where));
+  value.Set("savedKeyFile",
+            where == SshSavedHostKey::Where::kUserFile
+                ? SanitizeSshText(status->tunnel.saved_key.file,
+                                  kMaxDetailBytes, /*keep_newlines=*/false)
+                : std::string());
   value.Set("overriddenBy", ProxyOverrideName(status->overridden_by));
   base::ListValue removed;
   for (const RemovedExtension& extension : status->removed_extensions) {

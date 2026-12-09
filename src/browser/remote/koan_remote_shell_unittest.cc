@@ -159,6 +159,32 @@ TEST(KoanRemoteShellTest, ValueHidesAnOldFailureWhileConnected) {
       "command line");
 }
 
+// A changed host key says where the old key is; nothing else does.
+TEST(KoanRemoteShellTest, ValueSaysWhereAChangedKeyIsSaved) {
+  RemoteProfileStatus status = Status(SshTunnelState::kFailed);
+  status.tunnel.failure = SshFailure::kHostKeyChanged;
+  status.tunnel.saved_key.where = SshSavedHostKey::Where::kKoanFile;
+  status.tunnel.saved_key.name = "[box]:2222";
+  base::DictValue value = RemoteShellValue(&status, true, false);
+  EXPECT_EQ(*value.FindString("savedKey"), "koan");
+  EXPECT_EQ(*value.FindString("savedKeyFile"), "");
+
+  status.tunnel.saved_key = {SshSavedHostKey::Where::kUserFile,
+                             "/home/me/.ssh/known_hosts\x1b", ""};
+  value = RemoteShellValue(&status, true, false);
+  EXPECT_EQ(*value.FindString("savedKey"), "user");
+  EXPECT_EQ(*value.FindString("savedKeyFile"), "/home/me/.ssh/known_hosts");
+
+  // Another failure, or a tunnel that isn't failed, says nothing.
+  status.tunnel.failure = SshFailure::kHostKeyNotVerified;
+  EXPECT_EQ(*RemoteShellValue(&status, true, false).FindString("savedKey"), "");
+  status.tunnel.failure = SshFailure::kHostKeyChanged;
+  status.tunnel.state = SshTunnelState::kConnecting;
+  value = RemoteShellValue(&status, true, false);
+  EXPECT_EQ(*value.FindString("savedKey"), "");
+  EXPECT_EQ(*value.FindString("savedKeyFile"), "");
+}
+
 TEST(KoanRemoteShellTest, EveryFailureHasAName) {
   for (int i = static_cast<int>(SshFailure::kSshNotFound);
        i <= static_cast<int>(SshFailure::kUnknown); ++i) {

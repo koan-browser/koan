@@ -49,11 +49,12 @@ struct BrowserCommands {
 // the commands named in koan_shell_events.cc can be run this way.
 //
 // SSH remote profiles (#445, koan_remote_profile_shell.h): "koan-remote"
-// {remote, available, canConnect, host, state, waiting, failure, detail,
-// overriddenBy, removedExtensions} and "koan-ssh-prompts" [{id, kind, host,
-// text, fingerprint}] to the shell; "koanRemoteConnect" [callbackId,
-// destination] -> "" or why not, "koanRemoteDisconnect",
-// "koanRemoteReconnect", "koanSshReply" [callbackId, id, "answer" | "cancel" |
+// {remote, available, canConnect, sandboxed, host, state, waiting, failure,
+// detail, savedKey, savedKeyFile, overriddenBy, removedExtensions} and
+// "koan-ssh-prompts" [{id, kind, host, text, fingerprint}] to the shell;
+// "koanRemoteConnect" [callbackId, destination] -> "" or why not,
+// "koanRemoteDisconnect", "koanRemoteReconnect", "koanRemoteForgetHostKey",
+// "koanSshReply" [callbackId, id, "answer" | "cancel" |
 // "yes" | "no", answer] -> "" or why not, and "koanSshHosts" [callbackId] ->
 // [alias] from it. Every argument is checked in the core
 // (koan_remote_shell.h); ssh's text is sanitized there and is untrusted text

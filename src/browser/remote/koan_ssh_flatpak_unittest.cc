@@ -4,6 +4,11 @@
 
 #include "koan/browser/remote/koan_ssh_flatpak.h"
 
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -41,6 +46,11 @@ TEST(KoanSshFlatpakTest, ReadsTheAgentSocketPermission) {
   EXPECT_FALSE(FlatpakInfoAllowsSshAgent("[Context]\nfilesystems=ssh-auth;\n"));
 }
 
+std::optional<std::vector<std::string>> UserKnownHostsFilesFromDump(
+    std::string_view dump) {
+  return KnownHostsFilesFromDump(dump, "userknownhostsfile");
+}
+
 // ssh -G output of OpenSSH 10.6p2 (org.freedesktop.Platform 25.08), checked
 // on 2026-12-09.
 TEST(KoanSshFlatpakTest, ReadsTheUserKnownHostsFiles) {
@@ -60,8 +70,40 @@ TEST(KoanSshFlatpakTest, ReadsTheUserKnownHostsFiles) {
               ElementsAre("/home/Jo Doe/.ssh/known_hosts", "/c/y"));
   // Something that isn't an absolute path isn't guessed at.
   EXPECT_FALSE(UserKnownHostsFilesFromDump("userknownhostsfile known_hosts\n"));
-  // globalknownhostsfile is another key.
+  // globalknownhostsfile is another key, which ssh reads too.
   EXPECT_FALSE(UserKnownHostsFilesFromDump("globalknownhostsfile /etc/k\n"));
+  EXPECT_THAT(
+      *KnownHostsFilesFromDump("userknownhostsfile /home/me/.ssh/known_hosts\n"
+                               "globalknownhostsfile /etc/ssh/ssh_known_hosts "
+                               "/etc/ssh/ssh_known_hosts2\n",
+                               "globalknownhostsfile"),
+      ElementsAre("/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"));
+}
+
+// "UserKnownHostsFile none" and "/dev/null" (ssh -G of OpenSSH 10.4 prints
+// "none" and "/dev/null") keep no keys, and Koan keeps none either.
+TEST(KoanSshFlatpakTest, KnowsListsThatKeepNoKeys) {
+  EXPECT_TRUE(KeepsNoKnownHosts(
+      *UserKnownHostsFilesFromDump("userknownhostsfile none\n")));
+  EXPECT_TRUE(KeepsNoKnownHosts(
+      *UserKnownHostsFilesFromDump("userknownhostsfile /dev/null\n")));
+  EXPECT_TRUE(KeepsNoKnownHosts({"/dev/null", "/dev/null"}));
+  EXPECT_FALSE(KeepsNoKnownHosts({"/dev/null", "/home/me/.ssh/known_hosts"}));
+  EXPECT_FALSE(KeepsNoKnownHosts({"/home/me/.ssh/known_hosts"}));
+}
+
+// ssh-keygen -F exits 0 for a listed name, 1 for none, 255 for a file it
+// can't read (OpenSSH 10.4, 2026-12-10). Only 1 lets Koan's file be read
+// first.
+TEST(KoanSshFlatpakTest, OnlyANotListedAnswerCounts) {
+  EXPECT_EQ(KnownHostsLookupFromKeygenExit(0), KnownHostsLookup::kListed);
+  EXPECT_EQ(KnownHostsLookupFromKeygenExit(1), KnownHostsLookup::kNotListed);
+  for (std::optional<int> other :
+       {std::optional<int>(255), std::optional<int>(2), std::optional<int>(127),
+        std::optional<int>()}) {
+    EXPECT_EQ(KnownHostsLookupFromKeygenExit(other), KnownHostsLookup::kUnknown)
+        << other.value_or(-1);
+  }
 }
 
 TEST(KoanSshFlatpakTest, NamesTheHostAsKnownHostsDoes) {
@@ -98,6 +140,9 @@ TEST(KoanSshFlatpakTest, QuotesPathsForSsh) {
   EXPECT_FALSE(QuoteSshConfigPath("/a\"b"));
   EXPECT_FALSE(QuoteSshConfigPath("/a\\b"));
   EXPECT_FALSE(QuoteSshConfigPath("/a\nb"));
+  // ssh expands ${VARIABLE} in these paths.
+  EXPECT_FALSE(QuoteSshConfigPath("/home/me/${HOME}/k"));
+  EXPECT_EQ(*QuoteSshConfigPath("/home/me/$x/k"), "\"/home/me/$x/k\"");
 }
 
 TEST(KoanSshFlatpakTest, KoansFileComesFirstOnlyForHostsTheUserDoesntList) {

@@ -57,10 +57,10 @@ bool FlatpakInfoAllowsSshAgent(std::string_view flatpak_info) {
   return false;
 }
 
-std::optional<std::vector<std::string>> UserKnownHostsFilesFromDump(
-    std::string_view dump) {
-  const std::optional<std::string_view> value =
-      DumpValue(dump, "userknownhostsfile");
+std::optional<std::vector<std::string>> KnownHostsFilesFromDump(
+    std::string_view dump,
+    std::string_view key) {
+  const std::optional<std::string_view> value = DumpValue(dump, key);
   if (!value) {
     return std::nullopt;
   }
@@ -82,6 +82,21 @@ std::optional<std::vector<std::string>> UserKnownHostsFilesFromDump(
     return std::nullopt;
   }
   return files;
+}
+
+bool KeepsNoKnownHosts(const std::vector<std::string>& user_files) {
+  return std::ranges::all_of(
+      user_files, [](const std::string& file) { return file == "/dev/null"; });
+}
+
+KnownHostsLookup KnownHostsLookupFromKeygenExit(std::optional<int> exit_code) {
+  if (exit_code == 0) {
+    return KnownHostsLookup::kListed;
+  }
+  if (exit_code == 1) {
+    return KnownHostsLookup::kNotListed;
+  }
+  return KnownHostsLookup::kUnknown;
 }
 
 std::string KnownHostsNameFromDump(std::string_view dump) {
@@ -106,7 +121,8 @@ std::string IdentityAgentFromDump(std::string_view dump) {
 }
 
 std::optional<std::string> QuoteSshConfigPath(std::string_view path) {
-  if (path.empty() || !path.starts_with('/')) {
+  if (path.empty() || !path.starts_with('/') ||
+      path.find("${") != std::string_view::npos) {
     return std::nullopt;
   }
   std::string quoted = "\"";

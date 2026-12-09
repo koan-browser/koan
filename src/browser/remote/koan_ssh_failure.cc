@@ -49,14 +49,23 @@ std::string_view DisconnectReason(std::string_view last,
   return std::string_view();
 }
 
-// A shell's "command not found" line, as the shell that runs a ProxyCommand
-// prints it: bash ("/bin/sh: line 1: exec: x: not found",
+// A shell's own "not found" line for `program`, as the shell that runs a
+// ProxyCommand prints it: bash ("/bin/sh: line 1: exec: x: not found",
 // "/bin/sh: line 1: /usr/local/bin/x: No such file or directory"), dash
-// ("/bin/sh: 1: exec: x: not found"), zsh ("zsh:1: command not found: x").
-bool IsShellNotFoundLine(std::string_view line) {
-  return line.ends_with(": not found") ||
-         line.ends_with(": No such file or directory") ||
-         Contains(line, "command not found");
+// ("/bin/sh: 1: exec: x: not found"), zsh ("zsh:1: command not found: x",
+// "zsh:1: no such file or directory: /usr/local/bin/x"). The program's
+// own complaints ("nc: unix connect failed: No such file or directory")
+// don't name it after a colon this way.
+bool IsShellNotFoundLine(std::string_view line, std::string_view program) {
+  if (program.empty()) {
+    return false;
+  }
+  const std::string named = base::StrCat({": ", program, ": "});
+  return line.ends_with(base::StrCat({named, "not found"})) ||
+         line.ends_with(base::StrCat({named, "command not found"})) ||
+         line.ends_with(base::StrCat({named, "No such file or directory"})) ||
+         line.ends_with(base::StrCat({"command not found: ", program})) ||
+         line.ends_with(base::StrCat({"no such file or directory: ", program}));
 }
 
 // ssh's lines when the connection closed before the server's version line:
@@ -68,18 +77,20 @@ bool IsClosedBeforeVersionLine(std::string_view line) {
          Contains(line, "exchange_identification: Connection closed by ");
 }
 
-// Whether a ProxyCommand's program wasn't found: ssh's closed-connection
-// lines are last, and the line just before them is the shell's "not found".
-// No server took part (the connection never opened, and a server's lines
-// before its version are debug-only), so that line is the ProxyCommand's own.
-bool IsProxyCommandNotFound(const std::vector<std::string>& lines) {
+// Whether `program`, the ProxyCommand's, wasn't found: ssh's
+// closed-connection lines are last, and the line just before them is the
+// shell's "not found" for it. No server took part (the connection never
+// opened, and a server's lines before its version are debug-only), so that
+// line is the ProxyCommand's own.
+bool IsProxyCommandNotFound(const std::vector<std::string>& lines,
+                            std::string_view program) {
   size_t end = lines.size();
   size_t closed = 0;
   while (end > 0 && closed < 2 && IsClosedBeforeVersionLine(lines[end - 1])) {
     --end;
     ++closed;
   }
-  return closed > 0 && end > 0 && IsShellNotFoundLine(lines[end - 1]);
+  return closed > 0 && end > 0 && IsShellNotFoundLine(lines[end - 1], program);
 }
 
 // The methods in ssh's "user@host: Permission denied (publickey,password)."
@@ -138,9 +149,6 @@ SshFailure ClassifyLastLine(const std::vector<std::string>& lines) {
                   {"Could not resolve hostname", "Could not resolve host"})) {
     return SshFailure::kHostNotFound;
   }
-  if (IsProxyCommandNotFound(lines)) {
-    return SshFailure::kProxyCommandNotFound;
-  }
   // No kPortInUse: a failed forward doesn't end ssh (ExitOnForwardFailure=no),
   // and the tunnel ends the attempt itself when Koan's own one fails
   // (ReadSshForwardLine()). A bind error here is the user's own forward's.
@@ -190,22 +198,19 @@ bool IsRetryableSshFailure(SshFailure failure) {
   }
 }
 
+SshFailure RefineProxyCommandFailure(SshFailure failure,
+                                     const std::vector<std::string>& lines,
+                                     std::string_view program) {
+  return failure == SshFailure::kHostUnreachable &&
+                 IsProxyCommandNotFound(lines, program)
+             ? SshFailure::kProxyCommandNotFound
+             : failure;
+}
+
 SshFailure RefineSandboxedSshFailure(SshFailure failure,
                                      const std::vector<std::string>& lines,
-                                     SshAgentState agent,
-                                     bool ssh_files_replaced) {
-  switch (failure) {
-    case SshFailure::kBadConfig:
-    case SshFailure::kHostNotFound:
-    case SshFailure::kHostKeyChanged:
-    case SshFailure::kHostKeyNotVerified:
-      return ssh_files_replaced ? SshFailure::kSshFilesReplaced : failure;
-    case SshFailure::kAuthFailed:
-      break;
-    default:
-      return failure;
-  }
-  if (lines.empty()) {
+                                     SshAgentState agent) {
+  if (failure != SshFailure::kAuthFailed || lines.empty()) {
     return failure;
   }
   const std::string_view last = lines.back();
@@ -258,6 +263,8 @@ SshFailure ClassifySshExit(const std::vector<std::string>& stderr_lines,
       return SshFailure::kNoHelperDir;
     case kSshExitUnsafeConfig:
       return SshFailure::kBadConfig;
+    case kSshExitFilesReplaced:
+      return SshFailure::kSshFilesReplaced;
     default:
       break;
   }

@@ -366,6 +366,20 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
       controller_->Reconnect();
     }
   }
+  void ForgetHostKey() {
+    if (!controller_ || !platform_) {
+      return;
+    }
+    const remote::SshTunnelStatus& tunnel = controller_->status().tunnel;
+    if (tunnel.state != remote::SshTunnelState::kFailed ||
+        tunnel.failure != remote::SshFailure::kHostKeyChanged ||
+        tunnel.saved_key.where != remote::SshSavedHostKey::Where::kKoanFile) {
+      return;
+    }
+    platform_->ForgetSavedHostKey(
+        tunnel.saved_key.name, base::BindOnce(&ProfileEntry::OnHostKeyForgotten,
+                                              weak_factory_.GetWeakPtr()));
+  }
   bool Reply(remote::ShellSshReply reply) {
     return prompts_ && prompts_->Reply(std::move(reply));
   }
@@ -504,6 +518,19 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
     NotifyState();
   }
 
+  // Koan's known_hosts no longer lists the host: the next attempt asks about
+  // the key in the Trust dialog.
+  void OnHostKeyForgotten(bool forgotten) {
+    if (!forgotten) {
+      LOG(WARNING) << "Remote profile: Koan couldn't remove the host's key "
+                      "from its own known_hosts";
+      return;
+    }
+    if (controller_) {
+      controller_->Reconnect();
+    }
+  }
+
   // The controller and the prompt delegate it owns go; the shells hear that
   // the profile is direct and that no prompt waits.
   void DestroyController() {
@@ -547,7 +574,7 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
   PrefChangeRegistrar registrar_;
   std::set<raw_ptr<PrefService>> otr_prefs_;
   // Before the controller, which uses it.
-  std::unique_ptr<remote::SshTunnelPlatform> platform_;
+  std::unique_ptr<remote::SshTunnelPlatformPosix> platform_;
   std::unique_ptr<RemoteProfileController> controller_;
   // The controller's prompt delegate, while it exists.
   raw_ptr<remote::ShellSshPromptDelegate> prompts_ = nullptr;
@@ -615,6 +642,11 @@ class ShellLink : public RemoteProfileShell {
   void Reconnect() override {
     if (entry_) {
       entry_->Reconnect();
+    }
+  }
+  void ForgetHostKey() override {
+    if (entry_) {
+      entry_->ForgetHostKey();
     }
   }
   remote::SshReplyRefusal Reply(const base::ListValue& args) override {

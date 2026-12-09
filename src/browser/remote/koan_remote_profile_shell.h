@@ -43,6 +43,12 @@ class RemoteProfileShell {
   // WebRTC values it had before, at once.
   virtual void Disconnect() = 0;
   virtual void Reconnect() = 0;
+  // "Forget the saved key for <host>": only while the tunnel failed because
+  // the host's key changed and the old key is in Koan's own known_hosts
+  // (inside the Flatpak; RemoteShellValue()'s savedKey "koan"). Removes that
+  // host from Koan's file, never from the user's, then reconnects, so ssh
+  // asks about the new key in the usual dialog. Nothing otherwise.
+  virtual void ForgetHostKey() = 0;
   // An answer to a prompt ("koanSshReply"'s arguments). kNone when ssh got
   // it; else why not (ParseShellSshReply(), or kGone when no such prompt
   // waits).

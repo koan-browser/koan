@@ -19,6 +19,14 @@ SshFailure SshTunnelPlatform::Process::RefineFailure(
   return failure;
 }
 
+bool SshTunnelPlatform::Process::IsRetryable(SshFailure failure) const {
+  return IsRetryableSshFailure(failure);
+}
+
+SshSavedHostKey SshTunnelPlatform::Process::SavedHostKey() const {
+  return SshSavedHostKey();
+}
+
 SshTunnelPlatform::ProcessCallbacks::ProcessCallbacks() = default;
 SshTunnelPlatform::ProcessCallbacks::ProcessCallbacks(ProcessCallbacks&&) =
     default;
@@ -169,6 +177,7 @@ void SshTunnel::BeginAttempt() {
   confirm_timer_.Stop();
   CancelPrompts();
   stderr_lines_.clear();
+  status_.saved_key = SshSavedHostKey();
   forward_ = ForwardState::kWaiting;
   needed_input_ = false;
   cancelled_ = false;
@@ -380,10 +389,15 @@ void SshTunnel::OnExit(int attempt, int exit_code) {
   SshFailure failure =
       cancelled_ ? SshFailure::kCancelled
                  : ClassifySshExit(stderr_lines_, exit_code, was_connected);
+  std::optional<bool> retryable;
   if (process_ && !cancelled_) {
     failure = process_->RefineFailure(failure, stderr_lines_);
+    retryable = process_->IsRetryable(failure);
+    if (failure == SshFailure::kHostKeyChanged) {
+      status_.saved_key = process_->SavedHostKey();
+    }
   }
-  EndAttempt(failure, SshFailureDetail(stderr_lines_));
+  EndAttempt(failure, SshFailureDetail(stderr_lines_), retryable);
 }
 
 void SshTunnel::ScheduleProbe() {
@@ -423,7 +437,9 @@ void SshTunnel::OnProbeResult(int attempt, bool ready) {
   Notify();
 }
 
-void SshTunnel::EndAttempt(SshFailure failure, std::string detail) {
+void SshTunnel::EndAttempt(SshFailure failure,
+                           std::string detail,
+                           std::optional<bool> retryable_override) {
   ++attempt_;
   process_.reset();
   probe_timer_.Stop();
@@ -439,8 +455,9 @@ void SshTunnel::EndAttempt(SshFailure failure, std::string detail) {
   // retried, like an unreachable host. After it, ssh never printed the ready
   // line, which retrying won't fix.
   const bool retryable =
-      IsRetryableSshFailure(failure) || (failure == SshFailure::kNotConfirmed &&
-                                         forward_ == ForwardState::kWaiting);
+      retryable_override.value_or(IsRetryableSshFailure(failure)) ||
+      (failure == SshFailure::kNotConfirmed &&
+       forward_ == ForwardState::kWaiting);
   if (!retryable) {
     SetState(SshTunnelState::kFailed);
     status_.failure = failure;

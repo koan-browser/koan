@@ -62,17 +62,19 @@ enum class SshFailure {
   // IsRetryableSshFailure()). After it, ssh never printed the lines that
   // prove the tunnel is its own: never retried.
   kNotConfirmed,
-  // The ProxyCommand (or the shell that runs it) couldn't find its program:
-  // the shell's "not found" line came right before ssh's "connection
-  // closed". Inside the Flatpak, the program isn't in Koan's runtime. Never
-  // retried.
+  // The ProxyCommand's program wasn't found: the shell's "not found" line,
+  // naming that program, came right before ssh's "connection closed"
+  // (RefineProxyCommandFailure()). Outside the Flatpak it is retried like
+  // an unreachable host (the program may be installed meanwhile); inside it
+  // the program isn't in Koan's runtime, and it isn't retried
+  // (SshTunnelPlatform::Process::IsRetryable()).
   kProxyCommandNotFound,
   // Inside the Flatpak only (RefineSandboxedSshFailure()): the sign-in was
   // refused with public keys allowed, and the cause is the sandbox's: Koan's
   // ssh can use only keys an SSH agent holds there, never a key file. Never
   // retried.
-  //   kNoSshAgent: no agent socket reached the sandbox (no SSH_AUTH_SOCK when
-  //   Koan started, or its socket is gone).
+  //   kNoSshAgent: no agent is reachable from the sandbox (no SSH_AUTH_SOCK
+  //   when Koan started, or the agent behind its socket has stopped).
   kNoSshAgent,
   //   kSshAgentEmpty: the agent holds no keys.
   kSshAgentEmpty,
@@ -82,9 +84,9 @@ enum class SshFailure {
   kSshAgentKeysRefused,
   // Inside the Flatpak only: ~/.ssh/config or ~/.ssh/known_hosts was replaced
   // by a new file after Koan started, and the sandbox still shows the old one
-  // (a file bind mount keeps the old inode). Given for a failure an old copy
-  // could explain (a config or host-key failure); restarting Koan fixes it.
-  // Never retried.
+  // (a file bind mount keeps the old inode). Koan then starts no ssh at all
+  // (kSshExitFilesReplaced): the old copy could trust a key the user has
+  // removed. Restarting Koan fixes it. Never retried.
   kSshFilesReplaced,
   // Anything else.
   kUnknown,
@@ -107,20 +109,52 @@ enum class SshAgentState {
 };
 
 // Inside the Flatpak, a failure ClassifySshExit() gave, made precise with
-// what Koan knows of the sandbox: `agent` (the probe before ssh started) and
-// whether ~/.ssh/config or ~/.ssh/known_hosts was replaced since Koan started
-// (`ssh_files_replaced`). kAuthFailed with "publickey" among the methods the
-// server allows becomes kKeyFileUnreadable (ssh's "no such identity" line
-// came just before), else kNoSshAgent, kSshAgentEmpty or
-// kSshAgentKeysRefused by `agent` (kUnknown keeps kAuthFailed). kBadConfig,
-// kHostNotFound, kHostKeyChanged and kHostKeyNotVerified become
-// kSshFilesReplaced when `ssh_files_replaced`. Everything else is unchanged.
-// The text it reads is ssh's last two lines, as ClassifySshExit() does: what
-// it changes is only the words the user sees and whether the tunnel retries.
+// what Koan knows of the sandbox: `agent` (the probe before ssh started).
+// kAuthFailed with "publickey" among the methods the server allows becomes
+// kKeyFileUnreadable (ssh's "no such identity" line came just before), else
+// kNoSshAgent, kSshAgentEmpty or kSshAgentKeysRefused by `agent` (kUnknown
+// keeps kAuthFailed). Everything else is unchanged: a host key failure in
+// particular is always reported as itself. The text it reads is ssh's last
+// two lines, as ClassifySshExit() does: what it changes is only the words
+// the user sees and whether the tunnel retries.
 SshFailure RefineSandboxedSshFailure(SshFailure failure,
                                      const std::vector<std::string>& lines,
-                                     SshAgentState agent,
-                                     bool ssh_files_replaced);
+                                     SshAgentState agent);
+
+// kHostUnreachable becomes kProxyCommandNotFound when ssh's closed-connection
+// lines are last and the line just before them is the shell's own "not
+// found" line for `program` (ProxyCommandProgramFromDump()): bash and dash
+// ("<shell>: line 1: exec: <program>: not found", "<shell>: line 1:
+// <program>: No such file or directory") and zsh ("zsh:1: command not
+// found: <program>", "zsh:1: no such file or directory: <program>"). A line
+// that names anything else (a ProxyCommand such as `nc -U <socket>` that
+// ran and found no socket) keeps kHostUnreachable, which is retried.
+// Everything else, and an empty `program`, is unchanged.
+SshFailure RefineProxyCommandFailure(SshFailure failure,
+                                     const std::vector<std::string>& lines,
+                                     std::string_view program);
+
+// For kHostKeyChanged inside the Flatpak: which known_hosts file holds the
+// key ssh compared the host's against, as far as Koan can tell from its own
+// check before ssh started (ssh-keygen -F).
+struct SshSavedHostKey {
+  enum class Where {
+    // Not known (outside the Flatpak, no check, or none of the files Koan
+    // checked lists the host: a file it doesn't know of does).
+    kUnknown,
+    // Koan's own known_hosts, where a key the user trusted in Koan's dialog
+    // went. Koan offers to forget it (`name`).
+    kKoanFile,
+    // One of the user's own files (`file`), which Koan never changes.
+    kUserFile,
+  };
+  Where where = Where::kUnknown;
+  // kUserFile: that file's path.
+  std::string file;
+  // kKoanFile: the name ssh looks the host's key up by
+  // (KnownHostsNameFromDump()), for ssh-keygen -R.
+  std::string name;
+};
 
 // The exit codes a tunnel's platform reports when ssh never ran: 127 is the
 // shell's own "not found"; the others are negative, so never a process's.
@@ -129,6 +163,9 @@ inline constexpr int kSshExitLaunchFailed = -2;
 inline constexpr int kSshExitNoHelperDir = -3;
 // --koan-ssh-config names a file Koan won't give ssh (kBadConfig).
 inline constexpr int kSshExitUnsafeConfig = -4;
+// Inside the Flatpak, ~/.ssh/config or ~/.ssh/known_hosts was replaced since
+// Koan started (kSshFilesReplaced).
+inline constexpr int kSshExitFilesReplaced = -5;
 
 // Whether the tunnel tries again by itself after `failure`. kNotConfirmed is
 // false here: the tunnel retries it only before authentication.
