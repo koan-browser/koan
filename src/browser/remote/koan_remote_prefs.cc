@@ -10,11 +10,13 @@
 
 #include "base/check.h"
 #include "base/command_line.h"
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "chrome/common/chrome_constants.h"
 #include "chrome/common/chrome_switches.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_registry_simple.h"
@@ -224,6 +226,43 @@ void ApplyRemotePrefsWhenLoaded(PrefService* prefs) {
   ApplyRemotePrefsAtLoad(*prefs);
 }
 
+namespace {
+
+void ApplySwitchAndPrefsAtLoad(PrefService& prefs) {
+  ApplyRemoteProfileSwitch(prefs, *base::CommandLine::ForCurrentProcess());
+  ApplyRemotePrefsAtLoad(prefs);
+}
+
+}  // namespace
+
+void ApplyRemotePrefsWhenLoaded(PrefService* prefs,
+                                const base::FilePath& profile_path,
+                                const PrefService* local_state) {
+  if (!prefs) {
+    return;
+  }
+  const base::CommandLine& command_line =
+      *base::CommandLine::ForCurrentProcess();
+  // Decided now, while Local State names the profile the run starts with.
+  if ((!command_line.HasSwitch(kRemoteProfileSwitch) &&
+       !command_line.HasSwitch(kClearRemoteProfileSwitch)) ||
+      !IsRemoteProfileSwitchTarget(profile_path, command_line, local_state) ||
+      !ClaimRemoteProfileSwitch()) {
+    ApplyRemotePrefsWhenLoaded(prefs);
+    return;
+  }
+  if (prefs->GetInitializationStatus() ==
+      PrefService::INITIALIZATION_STATUS_WAITING) {
+    // As above: the PrefService owns the callback, and it runs before
+    // ProfileImpl::OnPrefsLoaded().
+    prefs->AddPrefInitObserver(base::BindOnce(
+        [](PrefService* loaded, bool) { ApplySwitchAndPrefsAtLoad(*loaded); },
+        base::Unretained(prefs)));
+    return;
+  }
+  ApplySwitchAndPrefsAtLoad(*prefs);
+}
+
 bool WrittenProxyIsDown(const PrefService& prefs) {
   const base::Value* user = UserValue(prefs, proxy_config::prefs::kProxy);
   return user && IsDownValue(*user);
@@ -370,6 +409,65 @@ RemoteProfileSwitch ReadRemoteProfileSwitch(
   }
   result.action = RemoteProfileSwitch::Action::kIgnore;
   return result;
+}
+
+bool IsRemoteProfileSwitchTarget(const base::FilePath& profile_path,
+                                 const base::CommandLine& command_line,
+                                 const PrefService* local_state) {
+  const base::FilePath name = profile_path.BaseName();
+  if (name.empty() || name.value() == chrome::kGuestProfileDir ||
+      name.value() == chrome::kSystemProfileDir) {
+    return false;
+  }
+  if (command_line.HasSwitch(switches::kProfileDirectory)) {
+    return name == command_line.GetSwitchValuePath(switches::kProfileDirectory);
+  }
+  if (!local_state || !local_state->FindPreference(::prefs::kProfileLastUsed)) {
+    return false;
+  }
+  base::FilePath last_used =
+      local_state->GetFilePath(::prefs::kProfileLastUsed);
+  if (last_used.empty() || last_used.value() == chrome::kSystemProfileDir) {
+    last_used = base::FilePath::FromASCII(chrome::kInitialProfile);
+  }
+  return name == last_used;
+}
+
+void ApplyRemoteProfileSwitch(PrefService& prefs,
+                              const base::CommandLine& command_line) {
+  const RemoteProfileSwitch request = ReadRemoteProfileSwitch(command_line);
+  switch (request.action) {
+    case RemoteProfileSwitch::Action::kNone:
+    case RemoteProfileSwitch::Action::kIgnore:
+      return;  // Logged by ReadRemoteProfileSwitch().
+    case RemoteProfileSwitch::Action::kClear:
+      // No controller exists yet, so the proxy and WebRTC values are put
+      // back here, at once (ProfileEntry would do it too; restoring twice
+      // does nothing).
+      ClearRemote(prefs);
+      RestoreProxyPrefs(prefs);
+      LOG(WARNING) << "--" << kClearRemoteProfileSwitch
+                   << ": the profile is no longer remote";
+      return;
+    case RemoteProfileSwitch::Action::kSet:
+      if (!SetRemoteSsh(prefs, request.destination)) {
+        LOG(ERROR) << "--" << kRemoteProfileSwitch << ": \""
+                   << request.destination
+                   << "\" isn't an ssh destination (host, user@host, "
+                      "host:port or a Host from ~/.ssh/config); the "
+                      "profile is left as it was";
+      }
+      return;
+  }
+}
+
+bool ClaimRemoteProfileSwitch() {
+  static bool claimed = false;
+  if (claimed) {
+    return false;
+  }
+  claimed = true;
+  return true;
 }
 
 }  // namespace koan::remote

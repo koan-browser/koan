@@ -530,42 +530,20 @@ class RemoteProfiles : public ProfileManagerObserver,
   ~RemoteProfiles() override = default;
 
   // --koan-remote-profile or --koan-clear-remote-profile, once, on the
-  // profile it is for, before the profile's entry exists.
+  // profile it is for, before the profile's entry exists. The load hook
+  // (remote::ApplyRemotePrefsWhenLoaded()) applies it first, before the
+  // profile's extensions and network contexts, whenever it can tell the
+  // profile (always, given Local State); this is only for when it could not,
+  // and does nothing once the hook has applied it.
   void ApplySwitch(Profile* profile) {
     const base::CommandLine& command_line =
         *base::CommandLine::ForCurrentProcess();
-    if (switch_applied_ ||
-        (!command_line.HasSwitch(remote::kRemoteProfileSwitch) &&
+    if ((!command_line.HasSwitch(remote::kRemoteProfileSwitch) &&
          !command_line.HasSwitch(remote::kClearRemoteProfileSwitch)) ||
-        !IsSwitchTarget(profile)) {
+        !IsSwitchTarget(profile) || !remote::ClaimRemoteProfileSwitch()) {
       return;
     }
-    switch_applied_ = true;
-    const remote::RemoteProfileSwitch request =
-        remote::ReadRemoteProfileSwitch(command_line);
-    switch (request.action) {
-      case remote::RemoteProfileSwitch::Action::kNone:
-      case remote::RemoteProfileSwitch::Action::kIgnore:
-        return;  // Logged by ReadRemoteProfileSwitch().
-      case remote::RemoteProfileSwitch::Action::kClear:
-        // No controller exists yet, so the proxy and WebRTC values are put
-        // back here, at once (ProfileEntry would do it too; restoring twice
-        // does nothing).
-        remote::ClearRemote(*profile->GetPrefs());
-        remote::RestoreProxyPrefs(*profile->GetPrefs());
-        LOG(WARNING) << "--" << remote::kClearRemoteProfileSwitch
-                     << ": the profile is no longer remote";
-        return;
-      case remote::RemoteProfileSwitch::Action::kSet:
-        if (!remote::SetRemoteSsh(*profile->GetPrefs(), request.destination)) {
-          LOG(ERROR) << "--" << remote::kRemoteProfileSwitch << ": \""
-                     << request.destination
-                     << "\" isn't an ssh destination (host, user@host, "
-                        "host:port or a Host from ~/.ssh/config); the "
-                        "profile is left as it was";
-        }
-        return;
-    }
+    remote::ApplyRemoteProfileSwitch(*profile->GetPrefs(), command_line);
   }
 
   // Posted: a tab strip notification can't change tabs, and one window
@@ -593,7 +571,6 @@ class RemoteProfiles : public ProfileManagerObserver,
       browsers_{this};
   base::ScopedMultiSourceObservation<Profile, ProfileObserver> profiles_{this};
   std::map<raw_ptr<Profile>, std::unique_ptr<ProfileEntry>> entries_;
-  bool switch_applied_ = false;
   bool recount_pending_ = false;
   base::WeakPtrFactory<RemoteProfiles> weak_factory_{this};
 };

@@ -29,7 +29,7 @@ index 8986f4d47cc58ab13493cbafea52e91673e25144..18ec52ae98cce1c509419fdf39696ade
  }
  
  std::unique_ptr<sync_preferences::PrefServiceSyncable> CreateProfilePrefService(
-@@ -96,9 +109,12 @@ std::unique_ptr<sync_preferences::PrefServiceSyncable> CreateProfilePrefService(
+@@ -96,9 +109,13 @@ std::unique_ptr<sync_preferences::PrefServiceSyncable> CreateProfilePrefService(
        supervised_user::FamilyLinkSettingsServiceFactory::GetForKey(key);
    family_link_settings_service->Init(profile_path, io_task_runner,
                                       !async_prefs);
@@ -39,7 +39,8 @@ index 8986f4d47cc58ab13493cbafea52e91673e25144..18ec52ae98cce1c509419fdf39696ade
        family_link_settings_service, device_parental_controls,
        std::move(extension_pref_store), pref_registry, browser_policy_connector,
        async_prefs, io_task_runner, os_crypt_async);
-+  // Koan: a remote profile's proxy is DOWN before anything reads it.
-+  koan::remote::ApplyRemotePrefsWhenLoaded(prefs.get());
++  // Koan: the dev switch's mark, then DOWN for a remote profile, first.
++  koan::remote::ApplyRemotePrefsWhenLoaded(prefs.get(), profile_path,
++                                           g_browser_process->local_state());
 +  return prefs;
  }

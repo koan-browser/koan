@@ -10,9 +10,11 @@
 #include <string>
 
 #include "base/command_line.h"
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/test/gtest_util.h"
+#include "base/test/scoped_command_line.h"
 #include "base/values.h"
 #include "chrome/common/chrome_switches.h"
 #include "chrome/common/pref_names.h"
@@ -626,6 +628,124 @@ TEST(KoanRemoteProfileSwitchTest, OnlyTheClearSwitchClears) {
             Action::kClear);
   EXPECT_EQ(ReadSwitch({"--", "--koan-clear-remote-profile"}).action,
             Action::kNone);
+}
+
+// The switches are for the profile the run starts with: the one
+// --profile-directory names, else Local State's last used, as upstream picks
+// it at 159 (profiles::GetLastUsedProfileBaseName()).
+TEST(KoanRemoteProfileSwitchTest, TheTargetIsTheStartupProfile) {
+  const base::FilePath default_profile(FILE_PATH_LITERAL("/data/Default"));
+  const base::FilePath profile_1(FILE_PATH_LITERAL("/data/Profile 1"));
+  const base::FilePath guest(FILE_PATH_LITERAL("/data/Guest Profile"));
+  const base::CommandLine plain(base::CommandLine::NO_PROGRAM);
+  TestingPrefServiceSimple local_state;
+  local_state.registry()->RegisterStringPref(::prefs::kProfileLastUsed,
+                                             std::string());
+
+  // No Local State: can't tell (the profiles' glue decides later).
+  EXPECT_FALSE(IsRemoteProfileSwitchTarget(default_profile, plain, nullptr));
+  // Nothing recorded, or the system profile: "Default".
+  EXPECT_TRUE(
+      IsRemoteProfileSwitchTarget(default_profile, plain, &local_state));
+  EXPECT_FALSE(IsRemoteProfileSwitchTarget(profile_1, plain, &local_state));
+  local_state.SetString(::prefs::kProfileLastUsed, "System Profile");
+  EXPECT_TRUE(
+      IsRemoteProfileSwitchTarget(default_profile, plain, &local_state));
+  local_state.SetString(::prefs::kProfileLastUsed, "Profile 1");
+  EXPECT_TRUE(IsRemoteProfileSwitchTarget(profile_1, plain, &local_state));
+  EXPECT_FALSE(
+      IsRemoteProfileSwitchTarget(default_profile, plain, &local_state));
+
+  // --profile-directory wins, and needs no Local State.
+  base::CommandLine named(base::CommandLine::NO_PROGRAM);
+  named.AppendSwitchASCII(switches::kProfileDirectory, "Default");
+  EXPECT_TRUE(IsRemoteProfileSwitchTarget(default_profile, named, nullptr));
+  EXPECT_FALSE(IsRemoteProfileSwitchTarget(profile_1, named, &local_state));
+
+  // Never the guest or system profile.
+  base::CommandLine guest_named(base::CommandLine::NO_PROGRAM);
+  guest_named.AppendSwitchASCII(switches::kProfileDirectory, "Guest Profile");
+  EXPECT_FALSE(IsRemoteProfileSwitchTarget(guest, guest_named, &local_state));
+}
+
+TEST_F(KoanRemotePrefsTest, TheSwitchSetsAndClears) {
+  SetUsersValues();
+  base::CommandLine set(base::CommandLine::NO_PROGRAM);
+  set.AppendSwitchASCII(kRemoteProfileSwitch, "me@box");
+  ApplyRemoteProfileSwitch(prefs_, set);
+  EXPECT_TRUE(IsRemote(prefs_));
+  EXPECT_EQ(GetRemoteSshText(prefs_), "me@box");
+  ApplyRemotePrefsAtLoad(prefs_);
+  EXPECT_TRUE(WrittenProxyIsDown(prefs_));
+
+  // A value that isn't an ssh destination changes nothing.
+  base::CommandLine bad(base::CommandLine::NO_PROGRAM);
+  bad.AppendSwitchASCII(kRemoteProfileSwitch, "-oProxyCommand=x");
+  ApplyRemoteProfileSwitch(prefs_, bad);
+  EXPECT_EQ(GetRemoteSshText(prefs_), "me@box");
+
+  base::CommandLine clear(base::CommandLine::NO_PROGRAM);
+  clear.AppendSwitch(kClearRemoteProfileSwitch);
+  ApplyRemoteProfileSwitch(prefs_, clear);
+  EXPECT_FALSE(IsRemote(prefs_));
+  ASSERT_TRUE(UserProxy());
+  EXPECT_EQ(*UserProxy(), base::Value(ProxyConfigDictionary::CreateFixedServers(
+                              "http://proxy.example:8080", "*.corp")));
+}
+
+// Finding 1 of the second re-check of #826: the switch's profile is marked
+// in the load hook, so it is remote, and DOWN, for the first init observer
+// after Koan's (ProfileImpl::OnPrefsLoaded(), and so before its extensions'
+// stored values and its network contexts). The only test that claims the
+// switch (it applies once per process).
+TEST_F(KoanRemotePrefsTest, TheSwitchMarksTheProfileAtLoad) {
+  base::test::ScopedCommandLine scoped_command_line;
+  base::CommandLine* command_line = scoped_command_line.GetProcessCommandLine();
+  command_line->AppendSwitchASCII(kRemoteProfileSwitch, "me@box");
+  command_line->AppendSwitchASCII(switches::kProfileDirectory, "Profile 2");
+
+  auto store = base::MakeRefCounted<TestingPrefStore>();
+  store->SetBlockAsyncRead(true);
+  auto registry = base::MakeRefCounted<PrefRegistrySimple>();
+  RegisterProfilePrefs(registry.get());
+  PrefServiceFactory factory;
+  factory.set_user_prefs(store);
+  factory.set_async(true);
+  std::unique_ptr<PrefService> other = factory.Create(registry);
+  // Another profile is left alone.
+  ApplyRemotePrefsWhenLoaded(
+      other.get(), base::FilePath(FILE_PATH_LITERAL("/data/Default")), nullptr);
+
+  auto store_2 = base::MakeRefCounted<TestingPrefStore>();
+  store_2->SetBlockAsyncRead(true);
+  PrefServiceFactory factory_2;
+  factory_2.set_user_prefs(store_2);
+  factory_2.set_async(true);
+  auto registry_2 = base::MakeRefCounted<PrefRegistrySimple>();
+  RegisterProfilePrefs(registry_2.get());
+  std::unique_ptr<PrefService> prefs = factory_2.Create(registry_2);
+  ApplyRemotePrefsWhenLoaded(
+      prefs.get(), base::FilePath(FILE_PATH_LITERAL("/data/Profile 2")),
+      nullptr);
+  bool remote_when_read = false;
+  std::optional<base::Value> seen;
+  prefs->AddPrefInitObserver(base::BindOnce(
+      [](PrefService* loaded, bool* remote, std::optional<base::Value>* seen,
+         bool) {
+        *remote = IsRemote(*loaded);
+        *seen = loaded->GetValue(kProxy).Clone();
+      },
+      base::Unretained(prefs.get()), base::Unretained(&remote_when_read),
+      base::Unretained(&seen)));
+  store_2->SetBlockAsyncRead(false);
+  EXPECT_TRUE(remote_when_read);
+  ASSERT_TRUE(seen);
+  EXPECT_EQ(*seen, base::Value(ExpectedDown()));
+
+  store->SetBlockAsyncRead(false);
+  EXPECT_FALSE(IsRemote(*other));
+  // Claimed: the profiles' glue does nothing more.
+  EXPECT_FALSE(ClaimRemoteProfileSwitch());
 }
 
 TEST_F(KoanRemotePrefsTest, OverrideNames) {

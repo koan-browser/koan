@@ -15,6 +15,7 @@
 
 namespace base {
 class CommandLine;
+class FilePath;
 }
 
 class PrefRegistrySimple;
@@ -107,6 +108,15 @@ void ApplyRemotePrefsAtLoad(PrefService& prefs);
 // profile's network contexts read the proxy pref. Called from
 // CreateProfilePrefService() (pref_service_builder_utils.cc).
 void ApplyRemotePrefsWhenLoaded(PrefService* prefs);
+// The same, and first, when `profile_path` is the profile the dev switch is
+// for (IsRemoteProfileSwitchTarget() with `local_state`, the browser's Local
+// State, null in some tests), --koan-remote-profile or
+// --koan-clear-remote-profile applied to it (ApplyRemoteProfileSwitch()),
+// once per run. So the switch's profile is remote, or not, before its
+// extensions' stored values load and before its first network context.
+void ApplyRemotePrefsWhenLoaded(PrefService* prefs,
+                                const base::FilePath& profile_path,
+                                const PrefService* local_state);
 
 // Whether the user store's proxy value is exactly RemoteProxyValue(nullopt).
 bool WrittenProxyIsDown(const PrefService& prefs);
@@ -181,7 +191,8 @@ std::string_view ProxyOverrideName(ProxyOverride source);
 // --koan-remote-profile=<ssh destination>: a dev switch until the shell can
 // connect a profile (#445 slice 2). Marks the profile Koan starts with (the
 // one --profile-directory names, else the last used) remote with that
-// destination, and it stays remote after the run. It only sets: an empty or
+// destination when its prefs load (ApplyRemotePrefsWhenLoaded()), and it
+// stays remote after the run. It only sets: an empty or
 // missing value, or one that isn't UTF-8, is logged and changes nothing
 // (base::CommandLine can't tell "--koan-remote-profile=" from the switch
 // without "=").
@@ -211,6 +222,28 @@ struct RemoteProfileSwitch {
 };
 RemoteProfileSwitch ReadRemoteProfileSwitch(
     const base::CommandLine& command_line);
+
+// Whether the profile in `profile_path` is the one the switches are for: the
+// folder --profile-directory names, else the last used profile's, which is
+// the one upstream starts with (GetStartupProfilePath() and
+// profiles::GetLastUsedProfileBaseName() at 159: Local State's
+// profile.last_used, "Default" when it is empty or the system profile).
+// False for the guest and system profiles, and, with no --profile-directory,
+// when `local_state` is null (the caller then can't tell).
+bool IsRemoteProfileSwitchTarget(const base::FilePath& profile_path,
+                                 const base::CommandLine& command_line,
+                                 const PrefService* local_state);
+
+// Applies the switches in `command_line` to `prefs`, the target profile's,
+// loaded: sets or clears the setting (and on clear puts the proxy and WebRTC
+// values back), logging what it refused. Nothing for kNone.
+void ApplyRemoteProfileSwitch(PrefService& prefs,
+                              const base::CommandLine& command_line);
+
+// True the first time it is called in the process, then false: the switches
+// apply to one profile, once, whichever path (the load hook, or the
+// profiles' glue when the hook could not tell) gets there first.
+bool ClaimRemoteProfileSwitch();
 
 }  // namespace koan::remote
 
