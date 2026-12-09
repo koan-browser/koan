@@ -66,8 +66,18 @@ Slice 2 (the shell, #445 section 4; user docs: [USAGE](../../../docs/USAGE.md), 
   unavailable or connecting) and "Stop using <host>". Up and Down move through it, Escape closes it.
 - **Compact mode**: the dot hides with the sidebar, so a 3 px line of its colour runs along the window's left edge
   (inside the page gutter) while the sidebar is away; it fades out while the sidebar peeks.
-- **ssh's prompts**: a modal dialog in every window of the profile (Incognito's included), the oldest prompt first
-  and "N more questions after this one" under it. Secrets (password, key passphrase, one-time code or any other
+- **ssh's prompts**: a modal dialog in every window of the profile (Incognito's included), one prompt at a time:
+  `SshTunnel::OnPrompt()` cancels an unanswered prompt when ssh asks something new, so a newer question replaces an
+  older one and the core's list never holds two with real ssh. The dialog's "N more questions after this one" line
+  is kept for the development stand-in only. When ssh asks again for a secret right after this window answered it,
+  the dialog shows "That didn't work. Try again." (the rule: a new prompt id with the same kind, host and text as the
+  secret prompt answered in this window, within 30 s of the answer, with no other prompt in between; ssh doesn't
+  say why, so the line doesn't either, and other windows of the profile don't show it). On a short window (at most
+  560 px high) the card starts under the caption buttons; nothing in it shrinks except ssh's text, which keeps two
+  lines for a host key or a question and scrolls, so the fingerprint, field and buttons stay whole. The modal
+  dialog makes the window's own caption buttons inert, so a click on the scrim over one of them is passed to the
+  window (`ssh-backdrop-pointer`, `onSshBackdropPointer_()` in `app.ts`), which minimizes, maximizes or closes it
+  and shows the button's hover; closing the window then cancels the prompt as before. Secrets (password, key passphrase, one-time code or any other
   keyboard-interactive answer) have one masked field and Cancel / Continue; Enter continues. A host key: the
   heading "Trust this host key?", a line saying what the profile connects to (the destination as typed), a lead
   saying ssh doesn't know the key yet, its fingerprint in full (selectable) and ssh's text, with Trust and Don't
@@ -360,6 +370,9 @@ Slice 2 (the shell) did not take these up; they stay open for the slice that har
 - 2026-12-09, after the review of #827 (owner and agent): a refused answer or Connect says why, Escape cancels once,
   the host-key dialog's wording and default button, the 600 ms delay on Trust and Yes, attention through
   `FlashFrame()`, unique prompt ids. Same decision file, "Slice 2".
+- 2026-12-09, after the real-input test of #827 (agent, owner to review): the host-key dialog on a small window,
+  "That didn't work. Try again." and its rule, the close button through the prompt's scrim, one prompt at a time.
+  Same decision file, "Slice 2".
 - 2026-12-09, after the run-time test of #826: while overridden no tunnel runs and the profile is never connected
   (orchestrator); an extension's value of the three prefs is kept out of a remote profile's prefs by Koan's extension
   pref store, one more patch (agent: the hook). Same decision file.
