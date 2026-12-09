@@ -64,13 +64,16 @@ struct RemoteProfileStatus {
   // `available` false).
   SshTunnelStatus tunnel;
   // Who keeps the profile's effective proxy or WebRTC policy from being
-  // Koan's. While it isn't kNone the profile's traffic may go direct, and the
-  // profile is never reported connected.
+  // Koan's: the state "Overridden". While it isn't kNone the profile's
+  // traffic may go direct, no tunnel runs (nothing would use it), the proxy
+  // pref stays DOWN, and the profile is never reported or logged connected.
+  // When the override goes (a policy can), the tunnel starts again if the
+  // profile has a tab.
   ProxyOverride overridden_by = ProxyOverride::kNone;
   // An extension holds a value of the proxy, WebRTC policy or override rules
-  // and Koan could not remove it: no tunnel runs, the profile stays DOWN, and
-  // overridden_by is kExtension. (Koan's extension pref store keeps the
-  // value out of the profile's prefs either way.)
+  // and Koan could not remove it: overridden_by is kExtension, so no tunnel
+  // runs. (Koan's extension pref store keeps the value out of the profile's
+  // prefs either way.)
   bool blocked_by_extension = false;
   // The extensions whose control of those prefs Koan removed while the
   // profile was remote, oldest first, for the shell to show (slice 2).
@@ -81,6 +84,8 @@ struct RemoteProfileStatus {
 
   // Connected, and nothing overrides Koan's proxy.
   bool connected() const;
+  // Something overrides Koan's proxy (overridden_by isn't kNone).
+  bool overridden() const;
 };
 
 // One remote profile (#445): runs its SSH tunnel while it has tabs, writes
@@ -97,7 +102,8 @@ struct RemoteProfileStatus {
 //
 // The tunnel starts when the profile has a tab (a blank new tab counts) and
 // stops kStopAfterLastTab after its last tab closes. A failed tunnel waits
-// for Reconnect() (a changed host key, a cancelled sign-in).
+// for Reconnect() (a changed host key, a cancelled sign-in). While the
+// profile is overridden (RemoteProfileStatus::overridden_by) no tunnel runs.
 //
 // Fail closed against extensions: when an extension holds a value of the
 // proxy, WebRTC policy or proxy override rules of the profile or of its
@@ -168,7 +174,7 @@ class RemoteProfileController : public SshTunnel::Observer {
   // Whether the profile (its windows, Incognito's included) has a tab.
   void SetHasTabs(bool has_tabs);
   // The user's Reconnect: starts a stopped or failed tunnel, or a fresh
-  // attempt now.
+  // attempt now. Nothing while overridden.
   void Reconnect();
 
   // Runs the checks again: removes an extension's control, finds overrides
@@ -210,7 +216,8 @@ class RemoteProfileController : public SshTunnel::Observer {
   // Asks remove_extension_control_ and records what it removed; logs each
   // extension once.
   void RemoveExtensionControl();
-  // Starts the tunnel if it is stopped or failed and nothing blocks it.
+  // Starts the tunnel if it is stopped, the profile has a tab and nothing
+  // overrides the profile's proxy.
   void StartTunnel();
   void StopTunnel();
   void Notify();

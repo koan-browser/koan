@@ -421,12 +421,48 @@ TEST_F(KoanRemoteProfileControllerTest, AnExtensionsWebRtcControlCounts) {
   EXPECT_EQ(status().overridden_by, ProxyOverride::kExtension);
 }
 
-TEST_F(KoanRemoteProfileControllerTest, APolicyOrASwitchIsReported) {
-  command_line_.AppendSwitchASCII("proxy-server", "direct://");
+// Decided after the run-time test of #826: while a proxy switch overrides
+// the profile's proxy, the state is Overridden, no tunnel runs (nothing
+// would use it), and the profile is never connected.
+TEST_F(KoanRemoteProfileControllerTest, ASwitchKeepsTheTunnelOff) {
+  command_line_.AppendSwitchASCII("proxy-server", "http://proxy.example:8080");
   Create();
   EXPECT_EQ(status().overridden_by, ProxyOverride::kCommandLine);
-  Connect();
+  EXPECT_TRUE(status().overridden());
+  controller_->SetHasTabs(true);
+  controller_->Reconnect();
+  EXPECT_TRUE(platform_.launched().empty());
+  EXPECT_NE(status().tunnel.state, SshTunnelState::kConnected);
   EXPECT_FALSE(status().connected());
+  EXPECT_TRUE(down());
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(reloads_, 0);
+}
+
+// A policy can come and go while Koan runs: the tunnel stops when it comes,
+// and connects again when it goes.
+TEST_F(KoanRemoteProfileControllerTest, APolicyKeepsTheTunnelOffUntilItGoes) {
+  Create();
+  Connect();
+  ASSERT_TRUE(status().connected());
+  prefs_.SetManagedPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kPolicy);
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kStopped);
+  EXPECT_FALSE(platform_.launched().back().alive);
+  EXPECT_FALSE(status().connected());
+  EXPECT_TRUE(down());
+  // Neither a tab nor Reconnect() runs it while overridden.
+  controller_->SetHasTabs(true);
+  controller_->Reconnect();
+  EXPECT_EQ(platform_.launched().size(), 1u);
+
+  prefs_.RemoveManagedPref(kProxy);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  ASSERT_EQ(platform_.launched().size(), 2u);
+  EXPECT_TRUE(down());
+  platform_.EmitListening();
+  EXPECT_TRUE(status().connected());
+  EXPECT_EQ(pref_port(), live_port());
 }
 
 // Defect 2 of the run-time test: at start-up an extension's stored values

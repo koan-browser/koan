@@ -168,8 +168,10 @@ enum class ProxyOverride {
 };
 
 // Which source, if any, overrides `prefs` (a remote profile's, or one of its
-// off-the-record profiles'), with Koan's own value already written.
-// `command_line` is the browser process's.
+// off-the-record profiles'). Only a store above the user's, a proxy switch
+// and non-empty override rules count, so the answer is the same before and
+// after Koan writes its own value to the user store. `command_line` is the
+// browser process's.
 ProxyOverride FindProxyOverride(const PrefService& prefs,
                                 const base::CommandLine& command_line);
 
