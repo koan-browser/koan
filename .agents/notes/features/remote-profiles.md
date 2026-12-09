@@ -55,8 +55,9 @@ Slice 2 (the shell, #445 section 4; user docs: [USAGE](../../../docs/USAGE.md), 
   "Every page in this profile will load through <host>. localhost will be <host>'s.", a note that nothing loads
   while the tunnel is down, Connect and Cancel. Escape cancels; focus goes back to the profile button, or to the
   page when it came from the URL bar. The dialog closes at once on Connect; if the core refuses the host the
-  dialog comes back with the reason. Inside the Flatpak it says SSH isn't available there yet, with only Close.
-  Connecting to the host the profile already uses is a Reconnect.
+  dialog comes back with the reason (empty, too long, a leading dash, not a destination ssh takes, an Incognito
+  window, the Flatpak, or the profile's own host while something else holds its proxy). Inside the Flatpak it says
+  SSH isn't available there yet, with only Close. Connecting to the host the profile already uses is a Reconnect.
 - **The dot**: next to the profile button while the profile is remote, hidden otherwise. Green connected, yellow
   connecting (also while ssh waits for an answer) or reconnecting, red failed or overridden, grey stopped or
   unavailable; the colours are the theme's tab group colours. Tooltip "SSH: <host> — <state and reason>". A click
@@ -67,11 +68,16 @@ Slice 2 (the shell, #445 section 4; user docs: [USAGE](../../../docs/USAGE.md), 
   (inside the page gutter) while the sidebar is away; it fades out while the sidebar peeks.
 - **ssh's prompts**: a modal dialog in every window of the profile (Incognito's included), the oldest prompt first
   and "N more questions after this one" under it. Secrets (password, key passphrase, one-time code or any other
-  keyboard-interactive answer) have one masked field and Cancel / Continue; Enter continues. A host key shows its
-  fingerprint in full (selectable) and ssh's text, with Don't Trust (focused, so Enter refuses) and Trust. A yes/no
-  question from ssh: No (focused) and Yes. A notice ("touch your security key"): Hide, which only hides it in that
-  window. Escape is Cancel (No for a question, Hide for a notice). On the Mac a passphrase prompt says macOS saves
-  it in the login Keychain. The dialog moves on at once; the core's next list confirms it.
+  keyboard-interactive answer) have one masked field and Cancel / Continue; Enter continues. A host key: the
+  heading "Trust this host key?", a line saying what the profile connects to (the destination as typed), a lead
+  saying ssh doesn't know the key yet, its fingerprint in full (selectable) and ssh's text, with Trust and Don't
+  Trust (the primary-styled default on the right, focused, so Enter refuses). A yes/no question from ssh: No
+  (focused) and Yes. Trust and Yes ignore clicks for 600 ms after a prompt shows. A notice ("touch your security
+  key"): Hide, which only hides it in that window. Escape is Cancel (No for a question, Hide for a notice), once
+  per press. On the Mac a passphrase prompt says macOS saves it in the login Keychain. The dialog moves on at once;
+  if the core refuses the answer (one longer than ssh's 1023 bytes, which the dialog also refuses before sending)
+  the prompt comes back with a line saying why. A new question while none of the profile's windows is active
+  flashes the windows' frames where the platform supports it (X11 at 159; not Wayland or the Mac).
 - While the tunnel is down, tabs show Chromium's own proxy error page (owner, #445).
 
 Slice 1's dev switch stays for testing. To try it, start Koan with `--koan-remote-profile=<destination>`: the profile Koan starts with
@@ -208,19 +214,22 @@ which fails every request (DOWN, below).
   (`RemoteShellValue()`: `{remote, available, canConnect}` and, while remote, `{host, state, waiting, valid,
   failure, detail, overriddenBy, removedExtensions}`; the state from `RemoteShellStateOf()`, the failure as a name
   the shell turns into words; sent in full to a new shell, then only when it changes) and `koan-ssh-prompts`
-  (`[{id, kind, host, text, fingerprint}]`, every waiting prompt, sent on every change). Commands:
-  `koanRemoteConnect [callbackId, destination] -> bool` (`ParseRemoteConnectArgs()`: a string of at most 1024
-  bytes that `ParseSshDestination()` accepts; refused from Incognito and inside the Flatpak), `koanRemoteDisconnect`
+  (`[{id, kind, host, text, fingerprint}]`, every waiting prompt, sent when it changed). Commands:
+  `koanRemoteConnect [callbackId, destination] -> "" or a refusal` (`ParseRemoteConnectArgs()`: a string of at most
+  1024 bytes, not starting with `-`, that `ParseSshDestination()` accepts; refused from Incognito, inside the
+  Flatpak, and for the profile's own host while overridden; `RemoteConnectRefusalName()`), `koanRemoteDisconnect`
   (`ClearRemote()`; the entry's `OnSettingChanged()` destroys the controller and restores the saved values at once),
-  `koanRemoteReconnect`, `koanSshReply [id, action, answer?]` (`ParseShellSshReply()`: an integer id, one of
-  answer / cancel / yes / no, an answer that `IsValidSshSecret()` accepts; the delegate also checks that the action
-  fits the prompt's kind) and `koanSshHosts [callbackId] -> [alias]` (`ListSshConfigHosts()`, read on the thread
-  pool, at most 500, none inside the Flatpak). `koanCommandStates` says whether `connect-ssh` shows (not in
+  `koanRemoteReconnect`, `koanSshReply [callbackId, id, action, answer?] -> "" or a refusal`
+  (`ParseShellSshReply()`: an integer id, one of answer / cancel / yes / no, an answer that `IsValidSshSecret()`
+  accepts; the delegate also checks that the action fits the prompt's kind; `SshReplyRefusalName()`: `invalid`,
+  `too-long`, `gone`) and `koanSshHosts [callbackId] -> [alias]` (`ListSshConfigHosts()`, read on the thread pool,
+  at most 500, none inside the Flatpak; one read at a time, shared by every caller, and a result that comes after
+  the shell reloaded is dropped; the reader reads only regular files of at most 1 MiB, `ReadSshConfigText()`). `koanCommandStates` says whether `connect-ssh` shows (not in
   Incognito). The load-time value `koanRemoteCore` tells the shell this core exists. Every string from ssh or an
   extension is sanitized again in `RemoteShellValue()` / `Prompts()` (`SanitizeSshText()`) and rendered as Lit text.
 - **The prompt delegate** (`ShellSshPromptDelegate`, `koan_remote_shell.h`) replaces `CancellingSshPromptDelegate`
   (kept for its tests). One per controller; the entry (`ProfileEntry`) tells it how many shells of the profile
-  listen. Prompts wait in the core in ssh's order, each with an id of the delegate's own; a shell that connects gets
+  listen. Prompts wait in the core in ssh's order, each with an id unique in the browser process; a shell that connects gets
   them all again. With no shell listening for `kNoShellTimeout` (15 s), every prompt that needs an answer is
   refused: a secret cancelled (the tunnel kills ssh, which never sends an empty answer), a question answered no;
   notices stay until ssh moves on. While a shell listens a prompt waits as long as ssh does (the server's
@@ -251,7 +260,10 @@ which fails every request (DOWN, below).
   `koan-remote` value direct and failed with sanitized text, a name for every failure, prompt kinds, the checks of
   the connect and reply arguments, the delegate: an answer reaches ssh, a host key is never answered with a
   secret, the queue's order, no shell refuses after 15 s and never sends a secret, a shell that comes back keeps
-  the prompt; with the controller: a password from the shell reaches ssh, no shell kills ssh with no answer);
+  the prompt, ids are never reused by a new delegate; with the controller: a password from the shell reaches ssh,
+  no shell kills ssh with no answer); `koan_ssh_text_unittest.cc` (the sanitizer: control, bidi, zero-width and tag
+  characters, U+2028 and U+2029 removed); `koan_ssh_config_unittest.cc` also checks that a FIFO, a directory and a
+  file over 1 MiB that an Include names are skipped;
   `koan_remote_prefs_unittest.cc` also covers the store's rule (`HidesExtensionProxyValues()`, also while the prefs
   load) and `IsExtensionBlockedRemotePref()`. Not unit tested, because the unit target has no `Profile`
   and no extension system: the glue in `koan_remote_profiles.cc` (`ProfileEntry`, tab counting, `ReloadFailedTabs`,
@@ -345,6 +357,9 @@ Slice 2 (the shell) did not take these up; they stay open for the slice that har
   decision file.
 - 2026-12-09, slice 2's choices (agent, owner to review): where Connect over SSH sits, the profile button's menu,
   the compact-mode edge line, the prompt queue and the 15 s no-shell rule, wording. Same decision file, "Slice 2".
+- 2026-12-09, after the review of #827 (owner and agent): a refused answer or Connect says why, Escape cancels once,
+  the host-key dialog's wording and default button, the 600 ms delay on Trust and Yes, attention through
+  `FlashFrame()`, unique prompt ids. Same decision file, "Slice 2".
 - 2026-12-09, after the run-time test of #826: while overridden no tunnel runs and the profile is never connected
   (orchestrator); an extension's value of the three prefs is kept out of a remote profile's prefs by Koan's extension
   pref store, one more patch (agent: the hook). Same decision file.

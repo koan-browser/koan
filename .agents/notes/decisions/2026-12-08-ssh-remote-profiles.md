@@ -144,8 +144,11 @@ Neither #445 nor the brief settled these; each is easy to change in the shell.
 - **Incognito can't connect**: the command is hidden and the core refuses `koanRemoteConnect` from an Incognito
   window, since it would change the regular profile for good. Reconnect and Stop using work there.
 - **The dialog closes at once on Connect** (input never waits on a round trip); the shell checks only what ssh can
-  never take (empty, spaces, a leading dash) and, if the core refuses the host anyway, opens the dialog again with
-  the reason. Connecting to the host the profile already uses reconnects.
+  never take (empty, too long, spaces, a leading dash) and, if the core refuses the host anyway, opens the dialog
+  again with the reason. The core answers with a code (`empty`, `too-long`, `option`, `invalid`, `incognito`,
+  `unavailable`, `overridden`) and the shell writes the sentence. Connecting to the host the profile already uses
+  reconnects; while something else holds the profile's proxy that would do nothing, so the core refuses it with
+  `overridden` and the dialog says what holds the proxy (review of #827, 2026-12-09).
 - **The failure words live in the shell**: the core sends a failure name (`host-key-not-verified`), the shell the
   sentence (the old build's wording), so wording changes need no core build.
 - **Dot colours** are the theme's tab group colours (green, yellow, red, grey), not fixed values. Waiting for an
@@ -155,7 +158,32 @@ Neither #445 nor the brief settled these; each is easy to change in the shell.
   close. They queue in ssh's order, the first shown with "N more questions after this one". A notice's Hide hides it
   in that window only. A host key and a yes/no question focus the refusing button, so Enter refuses. The secret
   field is read when sent and emptied; the shell keeps no copy. The kind "code" covers every keyboard-interactive
-  question that doesn't say password; its field says "Answer".
+  question that doesn't say password; its field says "Answer". Prompt ids are unique in the browser process, so a
+  reply in flight across Stop using and a new connection can't name a new prompt.
+- **A refused answer comes back** (review of #827, 2026-12-09): `koanSshReply` is a promise. If the core refuses
+  the answer (`too-long`, `invalid`, or `gone` while the prompt is still listed), the prompt shows again with one
+  line saying why, following the shell's rule that a rejected command rolls back. An answer over ssh's 1023 bytes
+  is refused in the dialog at once and stays in the field to fix; the field has no `maxlength`, since cutting a
+  pasted password short would send a wrong one.
+- **Escape cancels the prompt shown, once**: the dialog handles Escape itself (a held key doesn't walk the queue);
+  if the browser closes the dialog anyway while a prompt waits, it opens again at once, focused, and focus doesn't
+  go back to the page.
+- **The host-key dialog** (owner, 2026-12-09): the heading is neutral, "Trust this host key?", because with a
+  `ProxyJump` the key may be the jump host's; the line under it says what the profile connects to (the destination
+  as typed); the lead says ssh doesn't know the key yet and to trust it only if the fingerprint matches the key of
+  the host ssh names. Don't Trust is the primary-styled, focused, default button and sits on the right, where
+  Continue and Connect sit, so a double click carried over from them lands on it; Trust is the plain one on its
+  left. Trust and the Yes of a yes/no question ignore clicks for 600 ms after the prompt (or the next queued one)
+  shows.
+- **The list is sent only when it changed**, and the dialog keeps the prompt it shows (its typed text and focus)
+  when another prompt is added or goes behind it.
+- **Attention** (owner, 2026-12-09): when a new question arrives and none of the profile's windows is active, each
+  window of the profile asks for attention through its widget's `FlashFrame()`, the call Chromium's own
+  `BrowserView::FlashFrame()` makes, and stops when no question is left. At 159 only X11 implements it (the
+  urgency hint, cleared when the window is activated); on Wayland and the Mac upstream does nothing, and Koan adds
+  no patch for it.
+- **Kept as they are** (owner, 2026-12-09): "Stop using <host>" has no confirmation, since connecting again undoes
+  it; the extra click on the profile button stays; prompts still show in Incognito windows.
 - **No shell for 15 s** refuses the waiting prompts (a secret cancelled, so ssh is killed). With a shell present a
   prompt waits as long as ssh does: the server's `LoginGraceTime` (2 min by default) ends it.
 - **Event names**: `koan-ssh-prompts` carries the list of waiting prompts rather than one prompt per event, so a

@@ -131,8 +131,9 @@ that computer's port 3000 and nothing in it loads from your own network. Other p
 
 - **Connect**: type "ssh" in the URL bar and pick **Connect over SSH**, or click the profile button at the foot of the
   sidebar and pick **Connect over SSH…**. Give the host as you would to `ssh`: `box`, `me@203.0.113.5:2222`, or a
-  `Host` from your `~/.ssh/config` (the dialog offers those as you type). Enter connects, Escape cancels. Koan runs
-  `/usr/bin/ssh` itself, with your own config, keys and agent.
+  `Host` from your `~/.ssh/config` (the dialog offers those as you type). Enter connects, Escape cancels. If Koan
+  can't use the host, the dialog comes back and says why. Koan runs `/usr/bin/ssh` itself, with your own config,
+  keys and agent.
 - **Everything goes through it**: every page of the profile, `localhost` included, and its Incognito windows. Names
   are looked up on that computer. While the connection is down the profile's pages show Chromium's proxy error page;
   they never load directly.
@@ -140,12 +141,16 @@ that computer's port 3000 and nothing in it loads from your own network. Other p
   red failed (or a policy, a command-line switch or an extension sets the proxy instead, so Koan doesn't run the
   connection), grey not running. Its tooltip says why; a click gives the host and state, ssh's last error line,
   **Reconnect** and **Stop using <host>**, which makes the profile direct again at once, with the proxy settings it
-  had before. In compact mode a thin line of the dot's colour runs along the window's left edge.
+  had before (connect again to undo it; an extension whose proxy control Koan removed doesn't get it back). In compact mode a thin line of the dot's colour runs along the window's left edge.
 - **ssh's questions** (a password, a one-time code, a key passphrase, an unknown host key) appear in a dialog in the
-  profile's windows. Koan passes the answer to ssh and keeps nothing; every answer field is masked. A host key is
-  never accepted for you: the dialog shows its fingerprint in full, and Enter means Don't Trust. If no window can ask
-  (all of them closed or reloading for 15 seconds), Koan cancels the question and stops ssh; it never sends an empty
-  answer.
+  profile's windows, its Incognito windows included. Koan passes the answer to ssh and keeps nothing; every answer
+  field is masked. If ssh can't take an answer (more than 1023 bytes), the dialog says so and asks again. Escape
+  cancels the question shown. A host key is never accepted for you: the dialog, "Trust this host key?", says which
+  host the profile connects to and shows the key's fingerprint in full; trust it only if it matches the key of the
+  host ssh names. **Don't Trust** is the default button, so Enter refuses, and **Trust** ignores clicks for a moment
+  after the dialog appears. When a question arrives and none of the profile's windows is in front, the window asks
+  for your attention where the desktop supports it (X11). If no window can ask (all of them closed or reloading for
+  15 seconds), Koan cancels the question and stops ssh; it never sends an empty answer.
 - The connection starts with the profile's first tab, reconnects with a growing wait after a drop, a wake or a
   network change, and stops 30 seconds after the last tab closes and when Koan quits. Tabs that failed while it
   connected reload once it is up.
