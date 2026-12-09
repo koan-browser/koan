@@ -32,6 +32,17 @@ constexpr size_t kMaxDestinationBytes = 1024;
 // suffix on a text that doesn't start with '(' is ssh's own.
 constexpr std::string_view kPasswordSuffix = "'s password:";
 
+// The shell's prompt ids, for the whole browser process (the UI thread's):
+// a new delegate (a new connection) never reuses one. They stay below what
+// ParseShellSshReply() takes back.
+int NextShellPromptId() {
+  static int next_id = 0;
+  if (next_id >= 1'000'000'000) {
+    next_id = 0;
+  }
+  return ++next_id;
+}
+
 }  // namespace
 
 RemoteShellState RemoteShellStateOf(const RemoteProfileStatus& status) {
@@ -186,17 +197,62 @@ std::string_view SshPromptShellKind(const SshPrompt& prompt) {
   return "code";
 }
 
-std::optional<std::string> ParseRemoteConnectArgs(const base::ListValue& args) {
-  if (args.size() < 2 || !args[1].is_string() ||
-      args[1].GetString().size() > kMaxDestinationBytes) {
-    return std::nullopt;
+std::string_view RemoteConnectRefusalName(RemoteConnectRefusal refusal) {
+  switch (refusal) {
+    case RemoteConnectRefusal::kNone:
+      return "";
+    case RemoteConnectRefusal::kEmpty:
+      return "empty";
+    case RemoteConnectRefusal::kTooLong:
+      return "too-long";
+    case RemoteConnectRefusal::kOption:
+      return "option";
+    case RemoteConnectRefusal::kInvalid:
+      return "invalid";
+    case RemoteConnectRefusal::kIncognito:
+      return "incognito";
+    case RemoteConnectRefusal::kUnavailable:
+      return "unavailable";
+    case RemoteConnectRefusal::kOverridden:
+      return "overridden";
+  }
+  return "invalid";
+}
+
+base::expected<std::string, RemoteConnectRefusal> ParseRemoteConnectArgs(
+    const base::ListValue& args) {
+  if (args.size() < 2 || !args[1].is_string()) {
+    return base::unexpected(RemoteConnectRefusal::kInvalid);
+  }
+  if (args[1].GetString().size() > kMaxDestinationBytes) {
+    return base::unexpected(RemoteConnectRefusal::kTooLong);
   }
   const std::string_view typed =
       base::TrimWhitespaceASCII(args[1].GetString(), base::TRIM_ALL);
-  if (typed.empty() || !ParseSshDestination(typed)) {
-    return std::nullopt;
+  if (typed.empty()) {
+    return base::unexpected(RemoteConnectRefusal::kEmpty);
+  }
+  if (typed.starts_with('-')) {
+    return base::unexpected(RemoteConnectRefusal::kOption);
+  }
+  if (!ParseSshDestination(typed)) {
+    return base::unexpected(RemoteConnectRefusal::kInvalid);
   }
   return std::string(typed);
+}
+
+std::string_view SshReplyRefusalName(SshReplyRefusal refusal) {
+  switch (refusal) {
+    case SshReplyRefusal::kNone:
+      return "";
+    case SshReplyRefusal::kInvalid:
+      return "invalid";
+    case SshReplyRefusal::kTooLong:
+      return "too-long";
+    case SshReplyRefusal::kGone:
+      return "gone";
+  }
+  return "invalid";
 }
 
 ShellSshReply::ShellSshReply() = default;
@@ -204,32 +260,40 @@ ShellSshReply::ShellSshReply(ShellSshReply&&) = default;
 ShellSshReply& ShellSshReply::operator=(ShellSshReply&&) = default;
 ShellSshReply::~ShellSshReply() = default;
 
-std::optional<ShellSshReply> ParseShellSshReply(const base::ListValue& args) {
-  if (args.size() < 2 || !args[1].is_string()) {
-    return std::nullopt;
+base::expected<ShellSshReply, SshReplyRefusal> ParseShellSshReply(
+    const base::ListValue& args) {
+  // [callbackId, id, action, answer?]
+  if (args.size() < 3 || !args[2].is_string()) {
+    return base::unexpected(SshReplyRefusal::kInvalid);
   }
   ShellSshReply reply;
   // JavaScript numbers reach here as an int when they fit, else a double.
-  if (args[0].is_int()) {
-    reply.id = args[0].GetInt();
-  } else if (const std::optional<double> id = args[0].GetIfDouble();
+  if (args[1].is_int()) {
+    reply.id = args[1].GetInt();
+  } else if (const std::optional<double> id = args[1].GetIfDouble();
              id && std::isfinite(*id) && *id == std::trunc(*id) && *id >= 1 &&
              *id <= 1e9) {
     reply.id = static_cast<int>(*id);
   } else {
-    return std::nullopt;
+    return base::unexpected(SshReplyRefusal::kInvalid);
   }
   if (reply.id < 1) {
-    return std::nullopt;
+    return base::unexpected(SshReplyRefusal::kInvalid);
   }
-  const std::string& action = args[1].GetString();
+  const std::string& action = args[2].GetString();
   if (action == "answer") {
-    if (args.size() < 3 || !args[2].is_string() ||
-        !IsValidSshSecret(args[2].GetString())) {
-      return std::nullopt;
+    if (args.size() < 4 || !args[3].is_string()) {
+      return base::unexpected(SshReplyRefusal::kInvalid);
+    }
+    const std::string& answer = args[3].GetString();
+    if (answer.size() > kMaxSshAnswerBytes) {
+      return base::unexpected(SshReplyRefusal::kTooLong);
+    }
+    if (!IsValidSshSecret(answer)) {
+      return base::unexpected(SshReplyRefusal::kInvalid);
     }
     reply.action = ShellSshReply::Action::kAnswer;
-    reply.secret = SshSecret(args[2].GetString());
+    reply.secret = SshSecret(answer);
   } else if (action == "cancel") {
     reply.action = ShellSshReply::Action::kCancel;
   } else if (action == "yes") {
@@ -237,7 +301,7 @@ std::optional<ShellSshReply> ParseShellSshReply(const base::ListValue& args) {
   } else if (action == "no") {
     reply.action = ShellSshReply::Action::kNo;
   } else {
-    return std::nullopt;
+    return base::unexpected(SshReplyRefusal::kInvalid);
   }
   return reply;
 }
@@ -259,7 +323,7 @@ void ShellSshPromptDelegate::ShowSshPrompt(int id,
                                            const SshPrompt& prompt,
                                            SshPromptReplyCallback reply) {
   Waiting waiting;
-  waiting.id = next_id_++;
+  waiting.id = NextShellPromptId();
   waiting.tunnel_id = id;
   waiting.destination = std::string(destination);
   waiting.prompt = prompt;

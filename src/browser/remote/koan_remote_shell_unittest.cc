@@ -16,6 +16,7 @@
 #include "base/test/bind.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
+#include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_registry_simple.h"
@@ -57,6 +58,15 @@ base::ListValue Args(base::Value a, base::Value b) {
 base::ListValue Args(base::Value a, base::Value b, base::Value c) {
   base::ListValue args = Args(std::move(a), std::move(b));
   args.Append(std::move(c));
+  return args;
+}
+
+base::ListValue Args(base::Value a,
+                     base::Value b,
+                     base::Value c,
+                     base::Value d) {
+  base::ListValue args = Args(std::move(a), std::move(b), std::move(c));
+  args.Append(std::move(d));
   return args;
 }
 
@@ -188,56 +198,114 @@ TEST(KoanRemoteShellTest, PromptKinds) {
 
 TEST(KoanRemoteShellTest, ConnectArguments) {
   EXPECT_EQ(ParseRemoteConnectArgs(
-                Args(base::Value("cb"), base::Value("  me@box:2222 "))),
+                Args(base::Value("cb"), base::Value("  me@box:2222 ")))
+                .value(),
             "me@box:2222");
-  EXPECT_EQ(ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value("box"))),
+  EXPECT_EQ(ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value("box")))
+                .value(),
             "box");
-  // Options, spaces inside, empty, not a string, missing.
-  EXPECT_FALSE(ParseRemoteConnectArgs(
-      Args(base::Value("cb"), base::Value("-oProxy=x"))));
-  EXPECT_FALSE(
-      ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value("a b"))));
-  EXPECT_FALSE(
-      ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value(""))));
-  EXPECT_FALSE(ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value(3))));
+  // Each refusal says why: an option, spaces inside, empty, too long, not a
+  // string, missing.
+  EXPECT_EQ(
+      ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value(" -oProxy=x")))
+          .error(),
+      RemoteConnectRefusal::kOption);
+  EXPECT_EQ(ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value("a b")))
+                .error(),
+            RemoteConnectRefusal::kInvalid);
+  EXPECT_EQ(
+      ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value("box:http")))
+          .error(),
+      RemoteConnectRefusal::kInvalid);
+  EXPECT_EQ(ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value("  ")))
+                .error(),
+            RemoteConnectRefusal::kEmpty);
+  EXPECT_EQ(ParseRemoteConnectArgs(
+                Args(base::Value("cb"), base::Value(std::string(2000, 'a'))))
+                .error(),
+            RemoteConnectRefusal::kTooLong);
+  EXPECT_EQ(
+      ParseRemoteConnectArgs(Args(base::Value("cb"), base::Value(3))).error(),
+      RemoteConnectRefusal::kInvalid);
   base::ListValue only_callback;
   only_callback.Append("cb");
-  EXPECT_FALSE(ParseRemoteConnectArgs(only_callback));
-  EXPECT_FALSE(ParseRemoteConnectArgs(
-      Args(base::Value("cb"), base::Value(std::string(2000, 'a')))));
+  EXPECT_EQ(ParseRemoteConnectArgs(only_callback).error(),
+            RemoteConnectRefusal::kInvalid);
+}
+
+TEST(KoanRemoteShellTest, RefusalNames) {
+  EXPECT_EQ(RemoteConnectRefusalName(RemoteConnectRefusal::kNone), "");
+  EXPECT_EQ(RemoteConnectRefusalName(RemoteConnectRefusal::kIncognito),
+            "incognito");
+  EXPECT_EQ(RemoteConnectRefusalName(RemoteConnectRefusal::kUnavailable),
+            "unavailable");
+  EXPECT_EQ(RemoteConnectRefusalName(RemoteConnectRefusal::kOverridden),
+            "overridden");
+  EXPECT_EQ(SshReplyRefusalName(SshReplyRefusal::kNone), "");
+  EXPECT_EQ(SshReplyRefusalName(SshReplyRefusal::kTooLong), "too-long");
+  EXPECT_EQ(SshReplyRefusalName(SshReplyRefusal::kGone), "gone");
 }
 
 TEST(KoanRemoteShellTest, ReplyArguments) {
-  std::optional<ShellSshReply> answer = ParseShellSshReply(
-      Args(base::Value(3), base::Value("answer"), base::Value("hunter2")));
-  ASSERT_TRUE(answer);
+  base::expected<ShellSshReply, SshReplyRefusal> answer =
+      ParseShellSshReply(Args(base::Value("cb"), base::Value(3),
+                              base::Value("answer"), base::Value("hunter2")));
+  ASSERT_TRUE(answer.has_value());
   EXPECT_EQ(answer->id, 3);
   EXPECT_EQ(answer->action, ShellSshReply::Action::kAnswer);
   EXPECT_EQ(answer->secret.value(), "hunter2");
   // A whole double is an id too.
-  EXPECT_TRUE(ParseShellSshReply(Args(base::Value(4.0), base::Value("yes"))));
-  EXPECT_EQ(ParseShellSshReply(Args(base::Value(1), base::Value("no")))->action,
+  EXPECT_TRUE(ParseShellSshReply(
+                  Args(base::Value("cb"), base::Value(4.0), base::Value("yes")))
+                  .has_value());
+  EXPECT_EQ(ParseShellSshReply(
+                Args(base::Value("cb"), base::Value(1), base::Value("no")))
+                ->action,
             ShellSshReply::Action::kNo);
-  EXPECT_EQ(
-      ParseShellSshReply(Args(base::Value(1), base::Value("cancel")))->action,
-      ShellSshReply::Action::kCancel);
+  EXPECT_EQ(ParseShellSshReply(
+                Args(base::Value("cb"), base::Value(1), base::Value("cancel")))
+                ->action,
+            ShellSshReply::Action::kCancel);
 
+  auto refusal = [](base::ListValue args) {
+    return ParseShellSshReply(args).error();
+  };
   // Ids: not a number, not whole, not positive.
-  EXPECT_FALSE(ParseShellSshReply(Args(base::Value("1"), base::Value("yes"))));
-  EXPECT_FALSE(ParseShellSshReply(Args(base::Value(1.5), base::Value("yes"))));
-  EXPECT_FALSE(ParseShellSshReply(Args(base::Value(0), base::Value("yes"))));
-  // Actions.
-  EXPECT_FALSE(ParseShellSshReply(Args(base::Value(1), base::Value("maybe"))));
-  EXPECT_FALSE(ParseShellSshReply(Args(base::Value(1), base::Value(true))));
+  EXPECT_EQ(
+      refusal(Args(base::Value("cb"), base::Value("1"), base::Value("yes"))),
+      SshReplyRefusal::kInvalid);
+  EXPECT_EQ(
+      refusal(Args(base::Value("cb"), base::Value(1.5), base::Value("yes"))),
+      SshReplyRefusal::kInvalid);
+  EXPECT_EQ(
+      refusal(Args(base::Value("cb"), base::Value(0), base::Value("yes"))),
+      SshReplyRefusal::kInvalid);
+  // Actions; no callback id.
+  EXPECT_EQ(
+      refusal(Args(base::Value("cb"), base::Value(1), base::Value("maybe"))),
+      SshReplyRefusal::kInvalid);
+  EXPECT_EQ(refusal(Args(base::Value("cb"), base::Value(1), base::Value(true))),
+            SshReplyRefusal::kInvalid);
+  EXPECT_EQ(refusal(Args(base::Value(1), base::Value("yes"))),
+            SshReplyRefusal::kInvalid);
   // Answers ssh can't take: none, empty, a line break, too long.
-  EXPECT_FALSE(ParseShellSshReply(Args(base::Value(1), base::Value("answer"))));
-  EXPECT_FALSE(ParseShellSshReply(
-      Args(base::Value(1), base::Value("answer"), base::Value(""))));
-  EXPECT_FALSE(ParseShellSshReply(
-      Args(base::Value(1), base::Value("answer"), base::Value("a\nb"))));
-  EXPECT_FALSE(ParseShellSshReply(
-      Args(base::Value(1), base::Value("answer"),
-           base::Value(std::string(kMaxSshAnswerBytes + 1, 'a')))));
+  EXPECT_EQ(
+      refusal(Args(base::Value("cb"), base::Value(1), base::Value("answer"))),
+      SshReplyRefusal::kInvalid);
+  EXPECT_EQ(refusal(Args(base::Value("cb"), base::Value(1),
+                         base::Value("answer"), base::Value(""))),
+            SshReplyRefusal::kInvalid);
+  EXPECT_EQ(refusal(Args(base::Value("cb"), base::Value(1),
+                         base::Value("answer"), base::Value("a\nb"))),
+            SshReplyRefusal::kInvalid);
+  EXPECT_EQ(
+      refusal(Args(base::Value("cb"), base::Value(1), base::Value("answer"),
+                   base::Value(std::string(kMaxSshAnswerBytes + 1, 'a')))),
+      SshReplyRefusal::kTooLong);
+  EXPECT_TRUE(ParseShellSshReply(
+                  Args(base::Value("cb"), base::Value(1), base::Value("answer"),
+                       base::Value(std::string(kMaxSshAnswerBytes, 'a'))))
+                  .has_value());
 }
 
 // The prompt delegate ---------------------------------------------------------
@@ -364,6 +432,28 @@ TEST_F(KoanShellSshPromptDelegateTest, NoShellCancelsAfterTheTimeout) {
   EXPECT_FALSE(question.Take().accepted);
   // The notice stays until ssh moves on.
   EXPECT_EQ(prompts_.size(), 1u);
+}
+
+// A new connection makes a new delegate; its prompts never take an id a
+// reply in flight for the old one could name.
+TEST_F(KoanShellSshPromptDelegateTest, IdsAreNeverReused) {
+  prompts_.SetShellCount(1);
+  base::test::TestFuture<SshPromptReply> old_reply;
+  prompts_.ShowSshPrompt(1, "x", Prompt(SshPromptKind::kSecret),
+                         old_reply.GetCallback());
+  const int old_id = *prompts_.Prompts()[0].GetDict().FindInt("id");
+
+  ShellSshPromptDelegate next(base::DoNothing());
+  next.SetShellCount(1);
+  base::test::TestFuture<SshPromptReply> new_reply;
+  next.ShowSshPrompt(1, "y", Prompt(SshPromptKind::kSecret),
+                     new_reply.GetCallback());
+  EXPECT_NE(*next.Prompts()[0].GetDict().FindInt("id"), old_id);
+  ShellSshReply stale;
+  stale.id = old_id;
+  stale.action = ShellSshReply::Action::kCancel;
+  EXPECT_FALSE(next.Reply(std::move(stale)));
+  EXPECT_FALSE(new_reply.IsReady());
 }
 
 TEST_F(KoanShellSshPromptDelegateTest, AShellThatComesBackKeepsThePrompt) {

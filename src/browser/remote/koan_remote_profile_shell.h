@@ -11,6 +11,7 @@
 
 #include "base/functional/callback.h"
 #include "base/values.h"
+#include "koan/browser/remote/koan_remote_shell.h"
 
 class Profile;
 
@@ -31,18 +32,21 @@ class RemoteProfileShell {
   // that waits, for a shell that has just connected too.
   virtual base::Value Prompts() const = 0;
 
-  // "Connect over SSH": makes the profile remote with `destination`, or
-  // reconnects when it already is, to that host. False, and nothing
-  // changes, from an Incognito window, where Koan can't run tunnels, or for
-  // a destination ssh can't take.
-  virtual bool Connect(const std::string& destination) = 0;
+  // "Connect over SSH": makes the profile remote with `destination` (already
+  // checked, ParseRemoteConnectArgs()), or reconnects when it already is, to
+  // that host. Else why not, and nothing changes: from an Incognito window,
+  // where Koan can't run tunnels, for a destination the setting refuses, or
+  // for the profile's own host while something else holds its proxy.
+  virtual remote::RemoteConnectRefusal Connect(
+      const std::string& destination) = 0;
   // "Stop using <host>": the profile is direct again, with the proxy and
   // WebRTC values it had before, at once.
   virtual void Disconnect() = 0;
   virtual void Reconnect() = 0;
-  // An answer to a prompt ("koanSshReply"'s arguments). False when they
-  // aren't valid or no such prompt waits.
-  virtual bool Reply(const base::ListValue& args) = 0;
+  // An answer to a prompt ("koanSshReply"'s arguments). kNone when ssh got
+  // it; else why not (ParseShellSshReply(), or kGone when no such prompt
+  // waits).
+  virtual remote::SshReplyRefusal Reply(const base::ListValue& args) = 0;
 };
 
 // The link for a window of `profile` (its Incognito's included) while the
@@ -57,7 +61,9 @@ std::unique_ptr<RemoteProfileShell> ConnectRemoteProfileShell(
 
 // The Host aliases of the user's ssh config for the "Connect over SSH"
 // picker (ReadSshConfigHosts(), or the file --koan-ssh-config names), read
-// off the UI thread; none where Koan can't run tunnels.
+// off the UI thread; none where Koan can't run tunnels. Calls made while a
+// read is under way share its result, so a shell can't start more than one
+// read at a time. On the UI thread.
 void ListSshConfigHosts(
     base::OnceCallback<void(std::vector<std::string>)> callback);
 

@@ -4,6 +4,7 @@
 
 #include "koan/browser/koan_shell_events.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +23,7 @@
 #include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
@@ -29,6 +31,7 @@
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/bookmarks/bookmark_utils_desktop.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_muted_utils.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -260,8 +263,11 @@ class ShellEventsHandler
 
   void OnJavascriptDisallowed() override {
     // The shell is gone (reloading, or its renderer crashed): ssh's prompts
-    // wait for the next one (ShellSshPromptDelegate::kNoShellTimeout).
+    // wait for the next one (ShellSshPromptDelegate::kNoShellTimeout). A
+    // host list still being read is for the old page's promises: dropped.
     remote_.reset();
+    ssh_hosts_weak_factory_.InvalidateWeakPtrs();
+    ssh_hosts_callbacks_.clear();
     widget_observation_.Reset();
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
@@ -826,7 +832,9 @@ class ShellEventsHandler
           base::BindRepeating(&ShellEventsHandler::SendSshPrompts,
                               base::Unretained(this)));
     }
-    remote_state_ = base::Value();  // The shell is new: send in full.
+    // The shell is new: send in full.
+    remote_state_ = base::Value();
+    remote_prompts_ = base::Value();
     SendRemote();
     SendSshPrompts();
   }
@@ -843,24 +851,122 @@ class ShellEventsHandler
     FireWebUIListener("koan-remote", state);
   }
 
+  // Sent only when the list changed, so an open dialog isn't redrawn for
+  // nothing.
   void SendSshPrompts() {
-    if (IsJavascriptAllowed() && remote_) {
-      FireWebUIListener("koan-ssh-prompts", remote_->Prompts());
+    if (!IsJavascriptAllowed() || !remote_) {
+      return;
+    }
+    base::Value prompts = remote_->Prompts();
+    if (prompts == remote_prompts_) {
+      return;
+    }
+    const bool new_question = HasNewQuestion(prompts, remote_prompts_);
+    remote_prompts_ = prompts.Clone();
+    FlashForPrompts(prompts, new_question);
+    FireWebUIListener("koan-ssh-prompts", prompts);
+  }
+
+  // Whether `now` has a prompt that waits for an answer (not a notice) and
+  // that `before` didn't have.
+  static bool HasNewQuestion(const base::Value& now,
+                             const base::Value& before) {
+    if (!now.is_list()) {
+      return false;
+    }
+    for (const base::Value& prompt : now.GetList()) {
+      const base::DictValue* dict = prompt.GetIfDict();
+      if (!dict || !IsQuestion(*dict)) {
+        continue;
+      }
+      const std::optional<int> id = dict->FindInt("id");
+      const bool seen =
+          before.is_list() &&
+          std::ranges::any_of(before.GetList(), [&](const base::Value& old) {
+            return old.is_dict() && old.GetDict().FindInt("id") == id;
+          });
+      if (!seen) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool IsQuestion(const base::DictValue& prompt) {
+    const std::string* kind = prompt.FindString("kind");
+    return kind && *kind != "notice";
+  }
+
+  // ssh waits for the user and none of the profile's windows is active: the
+  // window asks for attention as Chromium's own windows do
+  // (BrowserView::FlashFrame(): the frame's widget). It stops when the
+  // window is activated (where the platform does that) or no question is
+  // left. Only where views implement it at 159: X11's urgency hint, not
+  // Wayland or the Mac.
+  void FlashForPrompts(const base::Value& prompts, bool new_question) {
+    views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
+        web_ui()->GetWebContents()->GetNativeView());
+    if (!widget) {
+      return;
+    }
+    const bool any_question =
+        prompts.is_list() &&
+        std::ranges::any_of(prompts.GetList(), [](const base::Value& prompt) {
+          return prompt.is_dict() && IsQuestion(prompt.GetDict());
+        });
+    if (!any_question) {
+      if (flashing_) {
+        flashing_ = false;
+        widget->FlashFrame(false);
+      }
+      return;
+    }
+    if (new_question && !ProfileHasActiveWindow()) {
+      flashing_ = true;
+      widget->FlashFrame(true);
     }
   }
 
-  // [callbackId, destination] -> whether the profile is now remote with it
-  // (or reconnects to it). The destination is checked here; the shell's
-  // own check is only for its message.
+  // Whether a window of this window's profile (its Incognito's included) is
+  // the active one.
+  bool ProfileHasActiveWindow() const {
+    if (!browser_) {
+      return false;
+    }
+    Profile* profile = browser_->GetProfile()->GetOriginalProfile();
+    bool active = false;
+    GlobalBrowserCollection::GetInstance()->ForEach(
+        [&](BrowserWindowInterface* browser) {
+          if (browser->GetProfile()->GetOriginalProfile() == profile &&
+              browser->IsActive()) {
+            active = true;
+            return false;
+          }
+          return true;
+        });
+    return active;
+  }
+
+  // [callbackId, destination] -> "" when the profile is now remote with it
+  // (or reconnects to it), else why not (RemoteConnectRefusalName(); the
+  // shell writes the sentence). The destination is checked here; the
+  // shell's own check is only for its message at once.
   void HandleRemoteConnect(const base::ListValue& args) {
     if (args.empty() || !args[0].is_string()) {
       return;
     }
     AllowJavascript();
-    const std::optional<std::string> destination =
-        koan::remote::ParseRemoteConnectArgs(args);
-    const bool done = destination && remote_ && remote_->Connect(*destination);
-    ResolveJavascriptCallback(args[0], base::Value(done));
+    const base::expected<std::string, koan::remote::RemoteConnectRefusal>
+        destination = koan::remote::ParseRemoteConnectArgs(args);
+    koan::remote::RemoteConnectRefusal refusal =
+        koan::remote::RemoteConnectRefusal::kUnavailable;
+    if (!destination.has_value()) {
+      refusal = destination.error();
+    } else if (remote_) {
+      refusal = remote_->Connect(destination.value());
+    }
+    ResolveJavascriptCallback(
+        args[0], base::Value(koan::remote::RemoteConnectRefusalName(refusal)));
   }
 
   // []: "Stop using <host>".
@@ -877,28 +983,47 @@ class ShellEventsHandler
     }
   }
 
-  // [id, action, answer?]: an answer to one of ssh's prompts. The answer is
-  // never logged; RemoteProfileShell::Reply() checks every argument.
+  // [callbackId, id, action, answer?] -> "" when ssh got the answer, else
+  // why not (SshReplyRefusalName()): the shell shows the prompt again. The
+  // answer is never logged; RemoteProfileShell::Reply() checks every
+  // argument.
   void HandleSshReply(const base::ListValue& args) {
-    if (remote_) {
-      remote_->Reply(args);
+    if (args.empty() || !args[0].is_string()) {
+      return;
     }
+    AllowJavascript();
+    const koan::remote::SshReplyRefusal refusal =
+        remote_ ? remote_->Reply(args) : koan::remote::SshReplyRefusal::kGone;
+    ResolveJavascriptCallback(
+        args[0], base::Value(koan::remote::SshReplyRefusalName(refusal)));
   }
 
   // [callbackId] -> [alias]: the Host aliases of the user's ssh config, for
-  // the Connect over SSH picker.
+  // the Connect over SSH picker. Requests made while a read is under way
+  // share its result; a result that comes after the shell reloaded is
+  // dropped (OnJavascriptDisallowed()).
   void HandleSshHosts(const base::ListValue& args) {
     if (args.empty() || !args[0].is_string()) {
       return;
     }
     AllowJavascript();
-    koan::ListSshConfigHosts(base::BindOnce(&ShellEventsHandler::OnSshHosts,
-                                            weak_factory_.GetWeakPtr(),
-                                            args[0].GetString()));
+    // More waiting promises than any shell needs: the rest get no hosts.
+    constexpr size_t kMaxWaiting = 16;
+    if (ssh_hosts_callbacks_.size() >= kMaxWaiting) {
+      ResolveJavascriptCallback(args[0], base::Value(base::ListValue()));
+      return;
+    }
+    ssh_hosts_callbacks_.push_back(args[0].GetString());
+    if (ssh_hosts_callbacks_.size() > 1) {
+      return;
+    }
+    koan::ListSshConfigHosts(base::BindOnce(
+        &ShellEventsHandler::OnSshHosts, ssh_hosts_weak_factory_.GetWeakPtr()));
   }
 
-  void OnSshHosts(const std::string& callback_id,
-                  std::vector<std::string> hosts) {
+  void OnSshHosts(std::vector<std::string> hosts) {
+    std::vector<std::string> callbacks = std::move(ssh_hosts_callbacks_);
+    ssh_hosts_callbacks_.clear();
     if (!IsJavascriptAllowed()) {
       return;
     }
@@ -906,8 +1031,10 @@ class ShellEventsHandler
     for (std::string& host : hosts) {
       list.Append(std::move(host));
     }
-    ResolveJavascriptCallback(base::Value(callback_id),
-                              base::Value(std::move(list)));
+    const base::Value value(std::move(list));
+    for (const std::string& callback_id : callbacks) {
+      ResolveJavascriptCallback(base::Value(callback_id), value);
+    }
   }
 
   // Drives the window's sidebar state and sends it now and on every change.
@@ -1182,7 +1309,15 @@ class ShellEventsHandler
   std::unique_ptr<koan::RemoteProfileShell> remote_;
   // What the shell was last sent of it.
   base::Value remote_state_;
+  base::Value remote_prompts_;
+  // The window asks for attention for one of ssh's questions.
+  bool flashing_ = false;
+  // The shell's promises waiting for the ssh config's hosts.
+  std::vector<std::string> ssh_hosts_callbacks_;
   base::WeakPtrFactory<ShellEventsHandler> weak_factory_{this};
+  // For the host list's read only: invalidated when the shell goes, so its
+  // result can't resolve a promise of the next page.
+  base::WeakPtrFactory<ShellEventsHandler> ssh_hosts_weak_factory_{this};
 };
 
 }  // namespace

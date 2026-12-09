@@ -13,6 +13,7 @@
 #include "base/functional/callback.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "base/types/expected.h"
 #include "base/values.h"
 #include "koan/browser/remote/koan_remote_profile_controller.h"
 #include "koan/browser/remote/koan_ssh_askpass.h"
@@ -71,12 +72,51 @@ base::DictValue RemoteShellValue(const RemoteProfileStatus* status,
 // whatever the kind; the kind only picks the words around the field.
 std::string_view SshPromptShellKind(const SshPrompt& prompt);
 
-// "koanRemoteConnect" [callbackId, destination]: the destination, trimmed,
-// if it is a string ParseSshDestination() accepts; else nullopt.
-std::optional<std::string> ParseRemoteConnectArgs(const base::ListValue& args);
+// Why the core refused "Connect over SSH"; the shell writes the sentence.
+enum class RemoteConnectRefusal {
+  kNone,
+  // Nothing typed (or only spaces).
+  kEmpty,
+  // Longer than the core takes.
+  kTooLong,
+  // Starts with '-': ssh would read it as an option.
+  kOption,
+  // Not something ParseSshDestination() accepts (a space, a character a
+  // host can't have, a bad port), or not a string.
+  kInvalid,
+  // From an Incognito window, which can't make its profile remote.
+  kIncognito,
+  // Koan can't run tunnels here (the Flatpak).
+  kUnavailable,
+  // The profile already uses this host and something else holds its proxy,
+  // so reconnecting can't change anything.
+  kOverridden,
+};
+// "" for kNone, else "empty", "too-long", "option", "invalid", "incognito",
+// "unavailable", "overridden".
+std::string_view RemoteConnectRefusalName(RemoteConnectRefusal refusal);
 
-// "koanSshReply" [id, action, answer?]. `action` is "answer" (with the
-// secret), "cancel", "yes" or "no".
+// "koanRemoteConnect" [callbackId, destination]: the destination, trimmed,
+// if it is a string ParseSshDestination() accepts; else why not.
+base::expected<std::string, RemoteConnectRefusal> ParseRemoteConnectArgs(
+    const base::ListValue& args);
+
+// Why the core didn't give a reply from the shell to ssh.
+enum class SshReplyRefusal {
+  kNone,
+  // Malformed: a bad id or action, an empty answer or one with a line break.
+  kInvalid,
+  // An answer longer than ssh takes (kMaxSshAnswerBytes).
+  kTooLong,
+  // No such prompt waits (answered elsewhere, or ssh moved on), or the
+  // action doesn't fit its kind.
+  kGone,
+};
+// "" for kNone, else "invalid", "too-long", "gone".
+std::string_view SshReplyRefusalName(SshReplyRefusal refusal);
+
+// "koanSshReply" [callbackId, id, action, answer?]. `action` is "answer"
+// (with the secret), "cancel", "yes" or "no".
 struct ShellSshReply {
   enum class Action { kAnswer, kCancel, kYes, kNo };
 
@@ -90,11 +130,12 @@ struct ShellSshReply {
   // kAnswer only: IsValidSshSecret().
   SshSecret secret;
 };
-// Nullopt for anything else: a missing or non-integer id, an unknown action,
-// an answer that isn't a string ssh can take (empty, too long, a line
-// break). The caller can't wipe the WebUI message's own copy of the answer;
-// this copy is wiped when it goes (SshSecret).
-std::optional<ShellSshReply> ParseShellSshReply(const base::ListValue& args);
+// kInvalid for anything else (a missing or non-integer id, an unknown
+// action, an answer that is empty or has a line break), kTooLong for an
+// answer ssh can't take whole. The caller can't wipe the WebUI message's own
+// copy of the answer; this copy is wiped when it goes (SshSecret).
+base::expected<ShellSshReply, SshReplyRefusal> ParseShellSshReply(
+    const base::ListValue& args);
 
 // The prompt delegate of a remote profile whose questions the shell answers
 // (it replaces slice 1's CancellingSshPromptDelegate). A prompt waits here,
@@ -150,7 +191,9 @@ class ShellSshPromptDelegate : public SshPromptDelegate {
     Waiting& operator=(Waiting&&);
     ~Waiting();
 
-    // Koan's id for the shell (unique for this delegate), the tunnel's.
+    // Koan's id for the shell (unique in the browser process, so a reply
+    // that crosses "Stop using" and a new connection can't name a new
+    // prompt), the tunnel's.
     int id = 0;
     int tunnel_id = 0;
     std::string destination;
@@ -164,7 +207,6 @@ class ShellSshPromptDelegate : public SshPromptDelegate {
 
   const base::RepeatingClosure on_changed_;
   std::vector<Waiting> prompts_;
-  int next_id_ = 1;
   int shells_ = 0;
   base::OneShotTimer no_shell_timer_;
 };

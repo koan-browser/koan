@@ -29,6 +29,7 @@
 #include "base/scoped_observation.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
@@ -311,19 +312,30 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
   }
 
   // The shell's commands, their arguments already checked.
-  bool Connect(const std::string& destination, bool off_the_record) {
-    if (off_the_record || IsSandboxed()) {
-      return false;
+  remote::RemoteConnectRefusal Connect(const std::string& destination,
+                                       bool off_the_record) {
+    if (off_the_record) {
+      return remote::RemoteConnectRefusal::kIncognito;
+    }
+    if (IsSandboxed()) {
+      return remote::RemoteConnectRefusal::kUnavailable;
     }
     PrefService* prefs = profile_->GetPrefs();
     if (controller_ && remote::GetRemoteSshText(*prefs) == destination) {
-      // Already this host: the user asks for a fresh attempt.
+      // Already this host. While something else holds the proxy a fresh
+      // attempt does nothing (Reconnect()), so the shell says why.
+      if (controller_->status().overridden()) {
+        return remote::RemoteConnectRefusal::kOverridden;
+      }
+      // The user asks for a fresh attempt.
       controller_->Reconnect();
-      return true;
+      return remote::RemoteConnectRefusal::kNone;
     }
     // A new host or a profile that wasn't remote: the setting's change makes
     // the controller follow (OnSettingChanged()).
-    return remote::SetRemoteSsh(*prefs, destination);
+    return remote::SetRemoteSsh(*prefs, destination)
+               ? remote::RemoteConnectRefusal::kNone
+               : remote::RemoteConnectRefusal::kInvalid;
   }
   void Disconnect() {
     // OnSettingChanged() destroys the controller, which puts the proxy and
@@ -569,8 +581,11 @@ class ShellLink : public RemoteProfileShell {
   base::Value Prompts() const override {
     return entry_ ? entry_->Prompts() : base::Value(base::ListValue());
   }
-  bool Connect(const std::string& destination) override {
-    return entry_ && entry_->Connect(destination, off_the_record_);
+  remote::RemoteConnectRefusal Connect(
+      const std::string& destination) override {
+    // A profile Koan doesn't follow can't be remote.
+    return entry_ ? entry_->Connect(destination, off_the_record_)
+                  : remote::RemoteConnectRefusal::kUnavailable;
   }
   void Disconnect() override {
     if (entry_) {
@@ -582,10 +597,15 @@ class ShellLink : public RemoteProfileShell {
       entry_->Reconnect();
     }
   }
-  bool Reply(const base::ListValue& args) override {
-    std::optional<remote::ShellSshReply> reply =
+  remote::SshReplyRefusal Reply(const base::ListValue& args) override {
+    base::expected<remote::ShellSshReply, remote::SshReplyRefusal> reply =
         remote::ParseShellSshReply(args);
-    return reply && entry_ && entry_->Reply(std::move(*reply));
+    if (!reply.has_value()) {
+      return reply.error();
+    }
+    return entry_ && entry_->Reply(std::move(reply).value())
+               ? remote::SshReplyRefusal::kNone
+               : remote::SshReplyRefusal::kGone;
   }
 
  private:
@@ -622,7 +642,7 @@ std::vector<std::string> ReadPickerHosts(const base::FilePath& config) {
     hosts = remote::ReadSshConfigHosts(base::GetHomeDir());
   } else {
     std::string text;
-    if (base::ReadFileToStringWithMaxSize(config, &text, 1 << 20)) {
+    if (remote::ReadSshConfigText(config, &text)) {
       std::set<std::string> seen;
       for (std::string& host : remote::ParseSshConfig(text).host_patterns) {
         if (remote::IsConcreteSshHost(host) && seen.insert(host).second) {
@@ -635,6 +655,23 @@ std::vector<std::string> ReadPickerHosts(const base::FilePath& config) {
     hosts.resize(kMaxHosts);
   }
   return hosts;
+}
+
+using HostsCallback = base::OnceCallback<void(std::vector<std::string>)>;
+
+// Who waits for the picker's read under way (ListSshConfigHosts()). UI
+// thread.
+std::vector<HostsCallback>& PickerHostsCallbacks() {
+  static base::NoDestructor<std::vector<HostsCallback>> callbacks;
+  return *callbacks;
+}
+
+void OnPickerHostsRead(std::vector<std::string> hosts) {
+  std::vector<HostsCallback> callbacks =
+      std::exchange(PickerHostsCallbacks(), {});
+  for (HostsCallback& callback : callbacks) {
+    std::move(callback).Run(hosts);
+  }
 }
 
 // Every regular profile's entry, and the windows whose tabs count.
@@ -834,11 +871,17 @@ void ListSshConfigHosts(
   if (command_line.HasSwitch(remote::kSshConfigSwitch)) {
     config = command_line.GetSwitchValuePath(remote::kSshConfigSwitch);
   }
+  std::vector<HostsCallback>& waiting = PickerHostsCallbacks();
+  waiting.push_back(std::move(callback));
+  if (waiting.size() > 1) {
+    return;  // A read is under way: its result is shared.
+  }
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE,
       {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
        base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN},
-      base::BindOnce(&ReadPickerHosts, config), std::move(callback));
+      base::BindOnce(&ReadPickerHosts, config),
+      base::BindOnce(&OnPickerHostsRead));
 }
 
 std::unique_ptr<extensions::PrefTransformerInterface>
