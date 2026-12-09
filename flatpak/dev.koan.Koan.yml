@@ -8,7 +8,8 @@
 # finish-args follow com.google.Chrome's on Flathub (camera, FIDO keys,
 # printing, notifications, keyrings, media keys, the usual XDG folders),
 # without its dconf module for GNOME proxy settings; plus read-only access
-# to Firefox's folders, for Chromium's import.
+# to Firefox's folders, for Chromium's import, and the SSH agent socket and
+# two read-only ssh files for SSH remote profiles.
 app-id: dev.koan.Koan
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
@@ -73,6 +74,21 @@ finish-args:
   - --filesystem=~/.var/app/com.vivaldi.Vivaldi/config/vivaldi:ro
   - --filesystem=~/.config/microsoft-edge:ro
   - --filesystem=~/.var/app/com.microsoft.Edge/config/microsoft-edge:ro
+  # SSH remote profiles (src/browser/remote/, #445): the runtime's ssh signs
+  # in with the keys the user's SSH agent holds (SSH_AUTH_SOCK, bound at
+  # /run/flatpak/ssh-auth), reads the user's ssh config, and checks host keys
+  # against the user's known_hosts; a key the user trusts in Koan goes to
+  # Koan's own known_hosts in its profile folder. Only these two files of
+  # ~/.ssh, read-only: private key files stay unreadable to the browser, so
+  # a key that isn't in the agent can't be used. Flatpak skips a file that
+  # doesn't exist when Koan starts, and a file replaced by a new one (an
+  # editor's save, ssh-keygen -R) shows its old copy until Koan restarts;
+  # appending (ssh adding a host) is seen at once. To give the sandbox all of
+  # ~/.ssh instead (key files, Include files, known_hosts2), replace the two
+  # lines with --filesystem=~/.ssh:ro.
+  - --socket=ssh-auth
+  - --filesystem=~/.ssh/config:ro
+  - --filesystem=~/.ssh/known_hosts:ro
 modules:
   # Same version as com.google.Chrome on Flathub.
   - name: zypak

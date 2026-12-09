@@ -41,8 +41,8 @@ enum class RemoteShellState {
   // A policy, a proxy switch, override rules or an extension Koan could not
   // remove holds the profile's proxy (RemoteProfileStatus::overridden_by).
   kOverridden,
-  // Koan can't run a tunnel here (inside the Flatpak, until #445's third
-  // slice).
+  // Koan can't run a tunnel here (inside a Flatpak without the ssh-auth
+  // socket).
   kUnavailable,
 };
 
@@ -54,7 +54,8 @@ std::string_view RemoteShellStateName(RemoteShellState state);
 // The shell turns it into a sentence.
 std::string_view SshFailureShellName(SshFailure failure);
 
-// "koan-remote" for a window of a profile: {remote, available, canConnect},
+// "koan-remote" for a window of a profile: {remote, available, canConnect}
+// (koan_remote_profiles.cc adds {sandboxed}: inside the Flatpak),
 // and while remote {host, state, waiting, failure, detail, overriddenBy,
 // removedExtensions: [name]}. `status` is null when the profile isn't remote.
 // `available` is whether Koan can run tunnels here; `off_the_record` whether
@@ -86,7 +87,7 @@ enum class RemoteConnectRefusal {
   kInvalid,
   // From an Incognito window, which can't make its profile remote.
   kIncognito,
-  // Koan can't run tunnels here (the Flatpak).
+  // Koan can't run tunnels here (a Flatpak without the ssh-auth socket).
   kUnavailable,
   // The profile already uses this host and something else holds its proxy,
   // so reconnecting can't change anything.

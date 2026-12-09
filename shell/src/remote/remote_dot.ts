@@ -95,7 +95,8 @@ export class RemoteDotElement extends CrLitElement {
   }
 
   protected reason_(): string {
-    return failureText(this.state.failure ?? '', this.state.state);
+    return failureText(
+        this.state.failure ?? '', this.state.state, this.state.sandboxed);
   }
 
   protected overrideLine_(): string {

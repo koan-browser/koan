@@ -263,8 +263,9 @@ void RemoteProfileController::ResetTunnel() {
                    << "\" isn't an ssh destination; the profile stays "
                       "disconnected";
     } else {
-      LOG(WARNING) << "Remote profile: no SSH tunnels here (Flatpak); the "
-                      "profile stays disconnected";
+      LOG(WARNING) << "Remote profile: no SSH tunnels here (a Flatpak "
+                      "without the ssh-auth socket); the profile stays "
+                      "disconnected";
     }
     return;
   }

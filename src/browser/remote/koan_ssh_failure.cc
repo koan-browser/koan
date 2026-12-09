@@ -9,6 +9,7 @@
 
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "koan/browser/remote/koan_ssh_command.h"
 #include "koan/browser/remote/koan_ssh_text.h"
@@ -46,6 +47,53 @@ std::string_view DisconnectReason(std::string_view last,
     return before;
   }
   return std::string_view();
+}
+
+// A shell's "command not found" line, as the shell that runs a ProxyCommand
+// prints it: bash ("/bin/sh: line 1: exec: x: not found",
+// "/bin/sh: line 1: /usr/local/bin/x: No such file or directory"), dash
+// ("/bin/sh: 1: exec: x: not found"), zsh ("zsh:1: command not found: x").
+bool IsShellNotFoundLine(std::string_view line) {
+  return line.ends_with(": not found") ||
+         line.ends_with(": No such file or directory") ||
+         Contains(line, "command not found");
+}
+
+// ssh's lines when the connection closed before the server's version line:
+// kex.c kex_exchange_identification() ("ssh_exchange_identification" before
+// OpenSSH 8.3), then ssh.c's "Connection closed by UNKNOWN port 65535" when
+// a ProxyCommand (or ProxyJump) carried the connection.
+bool IsClosedBeforeVersionLine(std::string_view line) {
+  return line.starts_with("Connection closed by UNKNOWN port ") ||
+         Contains(line, "exchange_identification: Connection closed by ");
+}
+
+// Whether a ProxyCommand's program wasn't found: ssh's closed-connection
+// lines are last, and the line just before them is the shell's "not found".
+// No server took part (the connection never opened, and a server's lines
+// before its version are debug-only), so that line is the ProxyCommand's own.
+bool IsProxyCommandNotFound(const std::vector<std::string>& lines) {
+  size_t end = lines.size();
+  size_t closed = 0;
+  while (end > 0 && closed < 2 && IsClosedBeforeVersionLine(lines[end - 1])) {
+    --end;
+    ++closed;
+  }
+  return closed > 0 && end > 0 && IsShellNotFoundLine(lines[end - 1]);
+}
+
+// The methods in ssh's "user@host: Permission denied (publickey,password)."
+// (sshconnect2.c userauth()), or empty.
+std::string_view PermissionDeniedMethods(std::string_view line) {
+  constexpr std::string_view kPrefix = "Permission denied (";
+  const size_t start = line.find(kPrefix);
+  if (start == std::string_view::npos) {
+    return std::string_view();
+  }
+  std::string_view rest = line.substr(start + kPrefix.size());
+  const size_t close = rest.find(')');
+  return close == std::string_view::npos ? std::string_view()
+                                         : rest.substr(0, close);
 }
 
 // The reason ssh's last line gives (ClassifySshExit() says why only that
@@ -90,6 +138,9 @@ SshFailure ClassifyLastLine(const std::vector<std::string>& lines) {
                   {"Could not resolve hostname", "Could not resolve host"})) {
     return SshFailure::kHostNotFound;
   }
+  if (IsProxyCommandNotFound(lines)) {
+    return SshFailure::kProxyCommandNotFound;
+  }
   // No kPortInUse: a failed forward doesn't end ssh (ExitOnForwardFailure=no),
   // and the tunnel ends the attempt itself when Koan's own one fails
   // (ReadSshForwardLine()). A bind error here is the user's own forward's.
@@ -129,8 +180,67 @@ bool IsRetryableSshFailure(SshFailure failure) {
     case SshFailure::kHostKeyNotVerified:
     case SshFailure::kIpv6Only:
     case SshFailure::kCancelled:
+    case SshFailure::kProxyCommandNotFound:
+    case SshFailure::kNoSshAgent:
+    case SshFailure::kSshAgentEmpty:
+    case SshFailure::kKeyFileUnreadable:
+    case SshFailure::kSshAgentKeysRefused:
+    case SshFailure::kSshFilesReplaced:
       return false;
   }
+}
+
+SshFailure RefineSandboxedSshFailure(SshFailure failure,
+                                     const std::vector<std::string>& lines,
+                                     SshAgentState agent,
+                                     bool ssh_files_replaced) {
+  switch (failure) {
+    case SshFailure::kBadConfig:
+    case SshFailure::kHostNotFound:
+    case SshFailure::kHostKeyChanged:
+    case SshFailure::kHostKeyNotVerified:
+      return ssh_files_replaced ? SshFailure::kSshFilesReplaced : failure;
+    case SshFailure::kAuthFailed:
+      break;
+    default:
+      return failure;
+  }
+  if (lines.empty()) {
+    return failure;
+  }
+  const std::string_view last = lines.back();
+  const std::string_view methods = PermissionDeniedMethods(last);
+  // "Too many authentication failures" is the server's answer to keys
+  // offered one after another; it names no methods.
+  const bool keys_allowed =
+      methods.empty()
+          ? !Contains(last, "Permission denied (")
+          : std::ranges::any_of(
+                base::SplitStringPiece(methods, ",", base::TRIM_WHITESPACE,
+                                       base::SPLIT_WANT_NONEMPTY),
+                [](std::string_view method) { return method == "publickey"; });
+  if (!keys_allowed) {
+    return failure;  // Password or code only: the agent doesn't matter.
+  }
+  // sshconnect2.c load_identity_file(): "no such identity: <path>: <error>"
+  // for an IdentityFile of the config that can't be read, just before ssh
+  // gives up.
+  if (lines.size() > 1 &&
+      lines[lines.size() - 2].starts_with("no such identity: ")) {
+    return SshFailure::kKeyFileUnreadable;
+  }
+  switch (agent) {
+    case SshAgentState::kNone:
+    case SshAgentState::kUnreachable:
+      return SshFailure::kNoSshAgent;
+    case SshAgentState::kEmpty:
+      return SshFailure::kSshAgentEmpty;
+    case SshAgentState::kHasKeys:
+      return SshFailure::kSshAgentKeysRefused;
+    case SshAgentState::kUnknown:
+      return failure;
+  }
+  return failure;
 }
 
 SshFailure ClassifySshExit(const std::vector<std::string>& stderr_lines,
@@ -283,6 +393,18 @@ std::string_view SshFailureName(SshFailure failure) {
       return "cancelled";
     case SshFailure::kNotConfirmed:
       return "not-confirmed";
+    case SshFailure::kProxyCommandNotFound:
+      return "proxy-command-not-found";
+    case SshFailure::kNoSshAgent:
+      return "no-ssh-agent";
+    case SshFailure::kSshAgentEmpty:
+      return "ssh-agent-empty";
+    case SshFailure::kKeyFileUnreadable:
+      return "key-file-unreadable";
+    case SshFailure::kSshAgentKeysRefused:
+      return "ssh-agent-keys-refused";
+    case SshFailure::kSshFilesReplaced:
+      return "ssh-files-replaced";
     case SshFailure::kUnknown:
       return "unknown";
   }

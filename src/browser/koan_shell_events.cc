@@ -1135,7 +1135,7 @@ class ShellEventsHandler
         kResetCommandRanking,
         ranking_prefs && !ranking_prefs->GetDict(kCommandRankingPref).empty());
     // Shown wherever the profile could be made remote; where Koan can't run
-    // tunnels (the Flatpak) the dialog says so.
+    // tunnels (a Flatpak without the ssh-auth socket) the dialog says so.
     states.Set(kConnectSsh,
                browser_ && !browser_->GetProfile()->IsOffTheRecord());
     ResolveJavascriptCallback(args[0], states);

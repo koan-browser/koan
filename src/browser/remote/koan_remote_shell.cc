@@ -126,6 +126,18 @@ std::string_view SshFailureShellName(SshFailure failure) {
       return "cancelled";
     case SshFailure::kNotConfirmed:
       return "not-confirmed";
+    case SshFailure::kProxyCommandNotFound:
+      return "proxy-command-not-found";
+    case SshFailure::kNoSshAgent:
+      return "no-ssh-agent";
+    case SshFailure::kSshAgentEmpty:
+      return "ssh-agent-empty";
+    case SshFailure::kKeyFileUnreadable:
+      return "key-file-unreadable";
+    case SshFailure::kSshAgentKeysRefused:
+      return "ssh-agent-keys-refused";
+    case SshFailure::kSshFilesReplaced:
+      return "ssh-files-replaced";
     case SshFailure::kUnknown:
       return "unknown";
   }

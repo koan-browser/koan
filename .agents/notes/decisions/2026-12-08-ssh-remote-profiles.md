@@ -1,7 +1,7 @@
 # SSH remote profiles: a profile's own proxy pref carries the tunnel
 
-> Date: 2026-12-08, amended 2026-12-09 · Status: accepted (the owner's decisions); slice 1's implementation choices:
-> agent decision, owner to review; the review's two decisions and the run-time test's: orchestrator · Decided by:
+> Date: 2026-12-08, amended 2026-12-09 · Status: accepted (the owner's decisions); slice 1's, slice 2's and slice
+> 3's implementation choices: agent decision, owner to review; the review's two decisions and the run-time test's: orchestrator · Decided by:
 > owner (#445), agent (slice 1 and the hook of 2026-12-09), orchestrator (after the review and the run-time test of
 > #826)
 
@@ -53,7 +53,7 @@ and a detected-only `Overridden` state. Detail and source checks: #445.
 - **The slice's prompt delegate refuses everything**, posted: a secret is cancelled (the tunnel kills ssh, so ssh
   never sends an empty answer), a host key or question gets "no".
 - **Inside the Flatpak there is no tunnel yet** (`/.flatpak-info`, as the old build): the profile stays DOWN with
-  `available` false until slice 3.
+  `available` false until slice 3. (Superseded by slice 3, below: only a sandbox without the agent socket keeps it.)
 - **The controller exists only while the profile is remote**; its destructor writes DOWN if the profile is still
   remote and restores the previous values if it isn't.
 
@@ -190,6 +190,61 @@ Neither #445 nor the brief settled these; each is easy to change in the shell.
   reloaded shell, a cancel and the queue are one message.
 - **A development stand-in** for the core (`shell/src/remote/remote_mock.ts`) loads only in a binary without the
   core and behind a localStorage flag set from DevTools, so the UI can be looked at without a build.
+
+## Slice 3: the Linux Flatpak (2026-12-09)
+
+The owner's decisions (2026-12-08, the brief of slice 3):
+
+- **SSH profiles work in the Flatpak**, which is how Koan ships on Linux.
+- **The sandbox gets the SSH agent socket and read-only `~/.ssh/config` and `~/.ssh/known_hosts`, nothing more of
+  `~/.ssh`.** Private key files stay unreadable to the browser, so a key that isn't in the agent can't be used, and
+  the UI must say so when that is why a connection fails. Whether to grant all of `~/.ssh` read-only later is the
+  owner's open question: it is one manifest line, and what it would fix is listed in the feature note ("Flatpak").
+- `flatpak-spawn --host` stays ruled out (`org.freedesktop.Flatpak` removes the sandbox).
+
+The agent's choices (owner to review):
+
+- **The trust rule inside the Flatpak.** The runtime's `/usr/bin/ssh` is owned by the installing user for a `--user`
+  install, so "owned by root" can't hold. Accepted instead, only when `/.flatpak-info` is a regular file: a regular
+  file, owner-executable, writable by neither group nor others, owned by root or by Koan's own user, on a read-only
+  mount (`statvfs()` `ST_RDONLY`, links followed). Why it is safe: `/usr` in the sandbox is a read-only bind mount of
+  the installed runtime; no process in the sandbox can write, remount or cover it (no mount rights; Flatpak refuses
+  to export anything over `/usr`); the only writers are the user's own processes on the host, or root, which can
+  change Koan's own binary in `/app` just as well. `/bin` is a link on the sandbox's writable root, which only the
+  app's own processes can change; the check follows it and the target must be on the read-only mount. Outside a
+  sandbox `/.flatpak-info` can't exist without root (`/` is root's), so the host keeps the root-only rule, and on
+  the Mac the new branch is compiled out. The same rule covers `/bin/sh` and `/usr/bin/ssh-keygen`.
+- **Koan's own known_hosts** is `<user data dir>/KoanSsh/known_hosts`
+  (`~/.var/app/dev.koan.Koan/config/koan/KoanSsh/known_hosts`), one file for all profiles like the user's, not the
+  app's `data` folder: it follows `--user-data-dir`, so a test run never touches the real one. Its folder is made
+  0700.
+- **The user's known_hosts decides for every host it lists.** ssh accepts a host key if any file it reads lists it
+  (`check_key_in_hostkeys()`; seen in the runtime: a changed key in the user's file and the presented key in Koan's
+  file connected). So Koan's file is not read for a host the user's files list: before each launch
+  `ssh-keygen -F <name> -f <file>` (hashed and wildcard entries included) on each of the user's
+  `UserKnownHostsFile` (from `ssh -G`) decides. Listed: `UserKnownHostsFile=<user's files>` only. Not listed:
+  `UserKnownHostsFile=<Koan's file> <user's files>`, so a trusted key is written to Koan's file. A changed key in
+  either file fails closed. If Koan can't tell (no host name, no trusted ssh-keygen, no folder), only the user's files
+  are given: a trusted key then isn't saved, and nothing is accepted that their file contradicts. Outside the
+  Flatpak nothing changes (ssh writes the user's own file).
+- **Failures the sandbox explains are named by the core**, not guessed by the shell: an SSH agent probe
+  (`SSH2_AGENTC_REQUEST_IDENTITIES`, the count only) before each launch, of the agent ssh will use (the config's
+  `IdentityAgent`, else `SSH_AUTH_SOCK`), turns a refused sign-in that allowed public keys into `no-ssh-agent`,
+  `ssh-agent-empty` or `ssh-agent-keys-refused`, and ssh's `no such identity:` line just before it into
+  `key-file-unreadable`. A config or host-key failure while `~/.ssh/config` or `~/.ssh/known_hosts` was replaced
+  on the host since Koan started (link count 0 behind the bind mount) becomes `ssh-files-replaced` ("restart
+  Koan"). None is retried. A missing `ProxyCommand` program (the shell's "not found" line just before ssh's
+  closed-connection lines) is `proxy-command-not-found` everywhere, not only in the Flatpak.
+- **"Not available" stays for a sandbox without the agent socket**, read from `/.flatpak-info`'s `[Context]`
+  `sockets` (the manifest, or `flatpak override --nosocket=ssh-auth`). The shell then names the missing permission
+  and the override command. No `SSH_AUTH_SOCK` with the permission present is not "not available": a password-only
+  host still works, and a key sign-in fails with `no-ssh-agent`.
+- **File bind mounts, not the folder.** A file bind mount pins the inode: an editor's save or `ssh-keygen -R`
+  (a new file renamed over the old) leaves the sandbox the old copy until Koan restarts, while an append (ssh adding
+  a host on the host) is seen at once; a file missing when Koan starts is skipped by Flatpak and stays missing until
+  the next start (all seen in the runtime). Binding `~/.ssh` would follow renames but expose the keys, which the
+  owner ruled out, so the files stay and the stale case is detected and named.
+- **The host list in the Connect dialog** is offered in the Flatpak too (the config is readable there).
 
 Consequence / code: `src/browser/remote/`, `docs/REBASE.md` (the "SSH remote profiles" row), feature note
 [remote-profiles](../features/remote-profiles.md), issue #445.

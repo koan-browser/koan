@@ -13,6 +13,12 @@
 
 namespace koan::remote {
 
+SshFailure SshTunnelPlatform::Process::RefineFailure(
+    SshFailure failure,
+    const std::vector<std::string>& lines) const {
+  return failure;
+}
+
 SshTunnelPlatform::ProcessCallbacks::ProcessCallbacks() = default;
 SshTunnelPlatform::ProcessCallbacks::ProcessCallbacks(ProcessCallbacks&&) =
     default;
@@ -371,9 +377,12 @@ void SshTunnel::OnExit(int attempt, int exit_code) {
     return;
   }
   const bool was_connected = status_.state == SshTunnelState::kConnected;
-  const SshFailure failure =
+  SshFailure failure =
       cancelled_ ? SshFailure::kCancelled
                  : ClassifySshExit(stderr_lines_, exit_code, was_connected);
+  if (process_ && !cancelled_) {
+    failure = process_->RefineFailure(failure, stderr_lines_);
+  }
   EndAttempt(failure, SshFailureDetail(stderr_lines_));
 }
 

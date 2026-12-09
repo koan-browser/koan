@@ -21,8 +21,13 @@ export type RemoteStateName = 'stopped'|'connecting'|'connected'|
 export interface RemoteState {
   // The profile has an ssh host.
   remote: boolean;
-  // Koan can run tunnels here (not inside the Flatpak yet).
+  // Koan can run tunnels here (not inside a Flatpak whose sandbox lacks the
+  // ssh-auth socket).
   available: boolean;
+  // Inside Koan's Flatpak: some words differ there (only keys an SSH agent
+  // holds can be used, and the sandbox sees only ~/.ssh/config and
+  // ~/.ssh/known_hosts).
+  sandboxed?: boolean;
   // This window can make its profile remote (not Incognito, and available).
   canConnect: boolean;
   // While remote:
@@ -127,13 +132,19 @@ export function setRemoteCoreForDevelopment(mock: RemoteCore) {
   core = mock;
 }
 
+// What the Flatpak's failures have in common.
+const AGENT_ONLY = 'Koan in the Flatpak can only use keys your SSH agent holds';
+
 // The words for a failure (the core's names), after the old build's
 // (DescribeFailure() in koan_space_tunnels.cc at old-build-final).
-export function failureText(failure: string, state: RemoteStateName|undefined):
-    string {
+// `sandboxed`: inside Koan's Flatpak.
+export function failureText(
+    failure: string, state: RemoteStateName|undefined,
+    sandboxed = false): string {
   switch (failure) {
     case 'ssh-not-found':
-      return 'ssh isn’t installed (Koan runs /usr/bin/ssh)';
+      return sandboxed ? 'Koan can’t use the Flatpak runtime’s ssh' :
+                         'ssh isn’t installed (Koan runs /usr/bin/ssh)';
     case 'launch-failed':
       return 'Koan couldn’t start ssh';
     case 'no-helper-dir':
@@ -144,11 +155,36 @@ export function failureText(failure: string, state: RemoteStateName|undefined):
     case 'bad-config':
       return 'ssh doesn’t accept the host or your ssh config';
     case 'host-not-found':
-      return 'The host name wasn’t found';
+      return sandboxed ?
+          'The host name wasn’t found. In the Flatpak ssh sees ' +
+              '~/.ssh/config but not the files it Includes' :
+          'The host name wasn’t found';
     case 'host-unreachable':
       return 'The host doesn’t answer';
     case 'auth-failed':
-      return 'The host refused the sign-in';
+      return sandboxed ? `The host refused the sign-in. ${AGENT_ONLY}` :
+                         'The host refused the sign-in';
+    case 'no-ssh-agent':
+      return `${AGENT_ONLY}, and none was running when Koan started. ` +
+          'Start your agent, add your key with ssh-add, then restart Koan';
+    case 'ssh-agent-empty':
+      return `${AGENT_ONLY}, and it holds none: add yours with ssh-add, ` +
+          'then reconnect';
+    case 'key-file-unreadable':
+      return 'Your ssh config names a key file the Flatpak can’t read. ' +
+          `${AGENT_ONLY}: add that key with ssh-add, then reconnect`;
+    case 'ssh-agent-keys-refused':
+      return 'The host refused the keys your SSH agent holds. ' +
+          `${AGENT_ONLY}: add the right one with ssh-add, then reconnect`;
+    case 'ssh-files-replaced':
+      return 'Your ~/.ssh/config or known_hosts changed after Koan started, ' +
+          'and the Flatpak still shows Koan the old copy: restart Koan';
+    case 'proxy-command-not-found':
+      return sandboxed ?
+          'Your ssh config’s ProxyCommand runs a program that Koan’s ' +
+              'Flatpak doesn’t have' :
+          'Your ssh config’s ProxyCommand runs a program that isn’t ' +
+              'installed';
     case 'host-key-changed':
       return 'The host’s key has changed: it may not be your host. ' +
           'Check it in a terminal before you connect again';
@@ -184,15 +220,19 @@ export function stateText(state: RemoteState): string {
     case 'stopped':
       return 'Not connected (it connects when a tab opens)';
     case 'reconnecting':
-      return `Reconnecting: ${failureText(state.failure ?? '', state.state)}`;
+      return `Reconnecting: ${
+          failureText(state.failure ?? '', state.state, state.sandboxed)}`;
     case 'failed':
       return state.failure ?
-          `Can’t connect: ${failureText(state.failure, state.state)}` :
+          `Can’t connect: ${
+              failureText(state.failure, state.state, state.sandboxed)}` :
           'Can’t connect: that isn’t a host ssh can use';
     case 'overridden':
       return `Not used: ${overrideText(state.overriddenBy ?? '')}`;
     case 'unavailable':
-      return 'SSH isn’t available in the Flatpak yet';
+      return state.sandboxed ?
+          'Not connected: the Flatpak can’t reach your SSH agent' :
+          'SSH isn’t available for this profile';
     default:
       return '';
   }
@@ -245,7 +285,7 @@ export function connectRefusalText(refusal: string, state: RemoteState):
       return 'An Incognito window can’t connect its profile. Use a ' +
           'window of the profile instead.';
     case 'unavailable':
-      return 'SSH isn’t available in the Flatpak yet.';
+      return unavailableText(state);
     case 'overridden':
       return `This profile already uses this host, but ${
           overrideText(state.overriddenBy ?? '')}.`;
@@ -253,6 +293,18 @@ export function connectRefusalText(refusal: string, state: RemoteState):
       return 'That isn’t a host ssh can connect to. Use host, user@host ' +
           'or user@host:port, without spaces.';
   }
+}
+
+// Why Koan can't run a tunnel for this window's profile, as a sentence: in
+// the Flatpak, the sandbox lacks the SSH agent socket (the manifest's
+// --socket=ssh-auth, or an override took it away).
+export function unavailableText(state: RemoteState): string {
+  return state.sandboxed ?
+      'SSH isn’t available: this Flatpak can’t reach your SSH agent, ' +
+          'because its ssh-auth permission is off. Turn it on with ' +
+          '“flatpak override --user --socket=ssh-auth dev.koan.Koan” ' +
+          'and restart Koan.' :
+      'SSH isn’t available for this profile.';
 }
 
 // Why an answer didn't reach ssh (the core's names, SshReplyRefusal), as a

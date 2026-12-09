@@ -291,5 +291,116 @@ TEST(KoanSshFailureTest, DetailIsSshsLastLine) {
   EXPECT_EQ(SshFailureDetail({}), "");
 }
 
+// A ProxyCommand whose program isn't there, as OpenSSH 10.6p2 in
+// org.freedesktop.Platform 25.08 printed it (2026-12-09), and as dash and
+// zsh word it.
+TEST(KoanSshFailureTest, ProxyCommandNotFound) {
+  const std::vector<std::string> closed = {
+      "kex_exchange_identification: Connection closed by remote host",
+      "Connection closed by UNKNOWN port 65535"};
+  for (const char* shell_line :
+       {"/bin/sh: line 1: exec: cloudflared: not found",
+        "/bin/sh: line 1: /usr/local/bin/tailscale: No such file or directory",
+        "/bin/sh: 1: exec: cloudflared: not found",
+        "zsh:1: command not found: cloudflared"}) {
+    std::vector<std::string> lines = {shell_line};
+    lines.insert(lines.end(), closed.begin(), closed.end());
+    EXPECT_EQ(Classify(lines), SshFailure::kProxyCommandNotFound) << shell_line;
+    EXPECT_EQ(Classify({shell_line, closed[1]}),
+              SshFailure::kProxyCommandNotFound)
+        << shell_line;
+  }
+  EXPECT_FALSE(IsRetryableSshFailure(SshFailure::kProxyCommandNotFound));
+  // A ProxyCommand that ran and closed, or a "not found" line elsewhere, is
+  // what it was before.
+  EXPECT_EQ(Classify(closed), SshFailure::kHostUnreachable);
+  EXPECT_EQ(Classify({"/bin/sh: 1: exec: x: not found",
+                      "me@box: Permission denied (publickey)."}),
+            SshFailure::kAuthFailed);
+  EXPECT_EQ(Classify({"/bin/sh: 1: exec: x: not found",
+                      "ssh: connect to host box port 22: Connection refused"}),
+            SshFailure::kHostUnreachable);
+}
+
+SshFailure Refine(SshFailure failure,
+                  std::vector<std::string> lines,
+                  SshAgentState agent,
+                  bool replaced = false) {
+  return RefineSandboxedSshFailure(failure, lines, agent, replaced);
+}
+
+// Inside the Flatpak Koan's ssh can use only keys an SSH agent holds.
+TEST(KoanSshFailureTest, SandboxedSignInFailuresNameTheAgent) {
+  const std::vector<std::string> denied = {
+      "me@127.0.0.1: Permission denied (publickey)."};
+  EXPECT_EQ(Refine(SshFailure::kAuthFailed, denied, SshAgentState::kNone),
+            SshFailure::kNoSshAgent);
+  EXPECT_EQ(
+      Refine(SshFailure::kAuthFailed, denied, SshAgentState::kUnreachable),
+      SshFailure::kNoSshAgent);
+  EXPECT_EQ(Refine(SshFailure::kAuthFailed, denied, SshAgentState::kEmpty),
+            SshFailure::kSshAgentEmpty);
+  EXPECT_EQ(Refine(SshFailure::kAuthFailed, denied, SshAgentState::kHasKeys),
+            SshFailure::kSshAgentKeysRefused);
+  EXPECT_EQ(Refine(SshFailure::kAuthFailed, denied, SshAgentState::kUnknown),
+            SshFailure::kAuthFailed);
+  // OpenSSH 10.6p2 with "IdentityFile <missing>" and "IdentitiesOnly yes".
+  EXPECT_EQ(
+      Refine(
+          SshFailure::kAuthFailed,
+          {"no such identity: /home/me/.ssh/test_key_ed25519: No such file or "
+           "directory",
+           "me@127.0.0.1: Permission denied (publickey)."},
+          SshAgentState::kHasKeys),
+      SshFailure::kKeyFileUnreadable);
+  // Keys among several methods still count.
+  EXPECT_EQ(Refine(SshFailure::kAuthFailed,
+                   {"me@box: Permission denied (password,publickey)."},
+                   SshAgentState::kEmpty),
+            SshFailure::kSshAgentEmpty);
+  // Too many keys offered.
+  EXPECT_EQ(Refine(SshFailure::kAuthFailed,
+                   {"Received disconnect from 192.0.2.10 port 22:2: Too many "
+                    "authentication failures",
+                    "Disconnected from 192.0.2.10 port 22"},
+                   SshAgentState::kHasKeys),
+            SshFailure::kSshAgentKeysRefused);
+  // A server that takes no keys: the agent isn't why.
+  EXPECT_EQ(
+      Refine(SshFailure::kAuthFailed, {"me@box: Permission denied (password)."},
+             SshAgentState::kNone),
+      SshFailure::kAuthFailed);
+  EXPECT_EQ(Refine(SshFailure::kAuthFailed,
+                   {"me@box: Permission denied (keyboard-interactive)."},
+                   SshAgentState::kEmpty),
+            SshFailure::kAuthFailed);
+  for (SshFailure failure :
+       {SshFailure::kNoSshAgent, SshFailure::kSshAgentEmpty,
+        SshFailure::kKeyFileUnreadable, SshFailure::kSshAgentKeysRefused}) {
+    EXPECT_FALSE(IsRetryableSshFailure(failure)) << SshFailureName(failure);
+  }
+}
+
+TEST(KoanSshFailureTest, SandboxedFailuresNameAReplacedSshFile) {
+  for (SshFailure failure :
+       {SshFailure::kBadConfig, SshFailure::kHostNotFound,
+        SshFailure::kHostKeyChanged, SshFailure::kHostKeyNotVerified}) {
+    EXPECT_EQ(Refine(failure, {"x"}, SshAgentState::kHasKeys, true),
+              SshFailure::kSshFilesReplaced)
+        << SshFailureName(failure);
+    EXPECT_EQ(Refine(failure, {"x"}, SshAgentState::kHasKeys, false), failure)
+        << SshFailureName(failure);
+  }
+  // Other failures keep their reason.
+  for (SshFailure failure :
+       {SshFailure::kHostUnreachable, SshFailure::kConnectionLost,
+        SshFailure::kCancelled, SshFailure::kNotConfirmed,
+        SshFailure::kProxyCommandNotFound, SshFailure::kUnknown}) {
+    EXPECT_EQ(Refine(failure, {"x"}, SshAgentState::kNone, true), failure)
+        << SshFailureName(failure);
+  }
+  EXPECT_FALSE(IsRetryableSshFailure(SshFailure::kSshFilesReplaced));
+}
+
 }  // namespace
 }  // namespace koan::remote

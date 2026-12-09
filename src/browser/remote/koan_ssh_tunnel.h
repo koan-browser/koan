@@ -35,6 +35,15 @@ class SshTunnelPlatform {
   class Process {
    public:
     virtual ~Process() = default;
+
+    // `failure`, ClassifySshExit()'s reason for this run's end given its
+    // stderr `lines`, made precise with what the platform knows and ssh's
+    // text can't tell (inside the Flatpak: the SSH agent, and whether the
+    // sandbox shows an old copy of the ssh files;
+    // RefineSandboxedSshFailure()). Unchanged by default.
+    virtual SshFailure RefineFailure(
+        SshFailure failure,
+        const std::vector<std::string>& lines) const;
   };
 
   struct ProcessCallbacks {

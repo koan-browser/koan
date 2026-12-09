@@ -8,6 +8,7 @@
 #include <netinet/in.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <array>
@@ -325,6 +326,99 @@ TEST(KoanSshTunnelPlatformPosixTest, TrustsOnlyRootOwnedSystemBinaries) {
 #if BUILDFLAG(IS_MAC)
   EXPECT_EQ(ResolveSystemSsh(), base::FilePath("/usr/bin/ssh"));
 #endif
+}
+
+struct stat FileInfo(uid_t owner, mode_t mode) {
+  struct stat info = {};
+  info.st_uid = owner;
+  info.st_mode = S_IFREG | mode;
+  return info;
+}
+
+// The rule that replaces "owned by root" inside the Flatpak, and stays as
+// strict as before outside it.
+TEST(KoanSshTunnelPlatformPosixTest, TrustRuleForSystemBinaries) {
+  constexpr uid_t kUser = 1000;
+  constexpr uid_t kOther = 1001;
+  // Outside a Flatpak: root's, not writable by group or others, executable.
+  for (bool read_only : {false, true}) {
+    EXPECT_TRUE(IsTrustedSystemExecutableInfo(FileInfo(0, 0755), read_only,
+                                              /*in_flatpak=*/false, kUser));
+    // The user's own file is refused there, even on a read-only mount.
+    EXPECT_FALSE(IsTrustedSystemExecutableInfo(FileInfo(kUser, 0755), read_only,
+                                               false, kUser));
+  }
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(0, 0775), false, false, kUser));
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(0, 0757), false, false, kUser));
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(0, 0644), false, false, kUser));
+  struct stat folder = FileInfo(0, 0755);
+  folder.st_mode = S_IFDIR | 0755;
+  EXPECT_FALSE(IsTrustedSystemExecutableInfo(folder, false, false, kUser));
+
+#if BUILDFLAG(IS_LINUX)
+  // Inside the Flatpak: the runtime's /usr, owned by the user for a --user
+  // install or by root for a system one, on a read-only mount.
+  EXPECT_TRUE(
+      IsTrustedSystemExecutableInfo(FileInfo(kUser, 0755), true, true, kUser));
+  EXPECT_TRUE(
+      IsTrustedSystemExecutableInfo(FileInfo(0, 0755), true, true, kUser));
+  // A writable mount (the sandbox's /tmp, its root, the app's data) never.
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(kUser, 0755), false, true, kUser));
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(0, 0755), false, true, kUser));
+  // Another user's file, or one others can write, never.
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(kOther, 0755), true, true, kUser));
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(kUser, 0775), true, true, kUser));
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(kUser, 0644), true, true, kUser));
+#else
+  // macOS has no Flatpak: the user's file is refused whatever is passed.
+  EXPECT_FALSE(
+      IsTrustedSystemExecutableInfo(FileInfo(kUser, 0755), true, true, kUser));
+#endif
+}
+
+TEST(KoanSshTunnelPlatformPosixTest, ReadsTheAgentsAnswer) {
+  // uint32 length, SSH2_AGENT_IDENTITIES_ANSWER (12), uint32 count.
+  constexpr std::array<uint8_t, 9> kNoKeys = {0, 0, 0, 5, 12, 0, 0, 0, 0};
+  constexpr std::array<uint8_t, 9> kTwoKeys = {0, 0, 1, 0, 12, 0, 0, 0, 2};
+  // SSH_AGENT_FAILURE (5), and a length that can't be an answer.
+  constexpr std::array<uint8_t, 9> kFailure = {0, 0, 0, 1, 5, 0, 0, 0, 0};
+  constexpr std::array<uint8_t, 9> kShort = {0, 0, 0, 4, 12, 0, 0, 0, 0};
+  constexpr std::array<uint8_t, 9> kHuge = {0x7f, 0, 0, 0, 12, 0, 0, 0, 1};
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kNoKeys), SshAgentState::kEmpty);
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kTwoKeys), SshAgentState::kHasKeys);
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kFailure), SshAgentState::kUnknown);
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kShort), SshAgentState::kUnknown);
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kHuge), SshAgentState::kUnknown);
+}
+
+TEST(KoanSshTunnelPlatformPosixTest, ProbesTheAgentSocket) {
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  EXPECT_EQ(ProbeSshAgent(base::FilePath()), SshAgentState::kNone);
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  EXPECT_EQ(ProbeSshAgent(dir.GetPath().Append("agent.sock")),
+            SshAgentState::kUnreachable);
+  // A path too long for a Unix socket.
+  EXPECT_EQ(ProbeSshAgent(base::FilePath("/" + std::string(200, 'a'))),
+            SshAgentState::kUnreachable);
+}
+
+TEST(KoanSshTunnelPlatformPosixTest, AFileOnDiskIsNotAReplacedBindMount) {
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  const base::FilePath file = dir.GetPath().Append("config");
+  ASSERT_TRUE(base::WriteFile(file, "Host box\n"));
+  EXPECT_FALSE(IsReplacedBindMountedFile(file));
+  EXPECT_FALSE(IsReplacedBindMountedFile(dir.GetPath().Append("none")));
 }
 
 }  // namespace

@@ -62,9 +62,65 @@ enum class SshFailure {
   // IsRetryableSshFailure()). After it, ssh never printed the lines that
   // prove the tunnel is its own: never retried.
   kNotConfirmed,
+  // The ProxyCommand (or the shell that runs it) couldn't find its program:
+  // the shell's "not found" line came right before ssh's "connection
+  // closed". Inside the Flatpak, the program isn't in Koan's runtime. Never
+  // retried.
+  kProxyCommandNotFound,
+  // Inside the Flatpak only (RefineSandboxedSshFailure()): the sign-in was
+  // refused with public keys allowed, and the cause is the sandbox's: Koan's
+  // ssh can use only keys an SSH agent holds there, never a key file. Never
+  // retried.
+  //   kNoSshAgent: no agent socket reached the sandbox (no SSH_AUTH_SOCK when
+  //   Koan started, or its socket is gone).
+  kNoSshAgent,
+  //   kSshAgentEmpty: the agent holds no keys.
+  kSshAgentEmpty,
+  //   kKeyFileUnreadable: ssh said a key file the config names can't be read.
+  kKeyFileUnreadable,
+  //   kSshAgentKeysRefused: the server refused every key the agent holds.
+  kSshAgentKeysRefused,
+  // Inside the Flatpak only: ~/.ssh/config or ~/.ssh/known_hosts was replaced
+  // by a new file after Koan started, and the sandbox still shows the old one
+  // (a file bind mount keeps the old inode). Given for a failure an old copy
+  // could explain (a config or host-key failure); restarting Koan fixes it.
+  // Never retried.
+  kSshFilesReplaced,
   // Anything else.
   kUnknown,
 };
+
+// What the SSH agent ssh will use holds, as far as Koan can tell before it
+// starts ssh (ProbeSshAgent() in koan_ssh_tunnel_platform_posix.h).
+enum class SshAgentState {
+  // Not probed, or the agent's answer wasn't understood.
+  kUnknown,
+  // No agent: no SSH_AUTH_SOCK (and no IdentityAgent), or "IdentityAgent
+  // none".
+  kNone,
+  // A socket is named but nothing answers there.
+  kUnreachable,
+  // The agent answers and holds no keys.
+  kEmpty,
+  // The agent holds at least one key.
+  kHasKeys,
+};
+
+// Inside the Flatpak, a failure ClassifySshExit() gave, made precise with
+// what Koan knows of the sandbox: `agent` (the probe before ssh started) and
+// whether ~/.ssh/config or ~/.ssh/known_hosts was replaced since Koan started
+// (`ssh_files_replaced`). kAuthFailed with "publickey" among the methods the
+// server allows becomes kKeyFileUnreadable (ssh's "no such identity" line
+// came just before), else kNoSshAgent, kSshAgentEmpty or
+// kSshAgentKeysRefused by `agent` (kUnknown keeps kAuthFailed). kBadConfig,
+// kHostNotFound, kHostKeyChanged and kHostKeyNotVerified become
+// kSshFilesReplaced when `ssh_files_replaced`. Everything else is unchanged.
+// The text it reads is ssh's last two lines, as ClassifySshExit() does: what
+// it changes is only the words the user sees and whether the tunnel retries.
+SshFailure RefineSandboxedSshFailure(SshFailure failure,
+                                     const std::vector<std::string>& lines,
+                                     SshAgentState agent,
+                                     bool ssh_files_replaced);
 
 // The exit codes a tunnel's platform reports when ssh never ran: 127 is the
 // shell's own "not found"; the others are negative, so never a process's.
