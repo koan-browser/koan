@@ -1,0 +1,4 @@
+# The throwaway sshd's ssh config (lib/sshd.mjs writes it before any tunnel
+# starts): never the tester's ~/.ssh/config, keys, agent or known_hosts. The
+# Connect over SSH dialog offers its Host aliases too.
+--koan-ssh-config={profile}/ssh-test/config
