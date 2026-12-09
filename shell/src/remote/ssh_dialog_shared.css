@@ -150,7 +150,8 @@ button:disabled {
   opacity: 0.5;
 }
 
-/* The button that goes on (Connect, Continue, Trust). */
+/* The default button: the one that goes on (Connect, Continue), or for a
+ * host key the one that refuses (Don’t Trust). */
 .primary {
   background-color: var(--color-sys-primary);
   color: var(--color-sys-on-primary);

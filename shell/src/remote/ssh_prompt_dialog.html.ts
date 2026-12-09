@@ -10,9 +10,13 @@ export function getHtml(this: SshPromptDialogElement) {
   return html`<!--_html_template_start_-->
 <dialog aria-labelledby="heading" aria-describedby="lead"
     data-kind="${this.kind_()}"
-    @cancel="${this.onCancel_}" @close="${this.onClose_}">
+    @keydown="${this.onDialogKeydown_}" @cancel="${this.onCancel_}"
+    @close="${this.onClose_}">
   ${this.current_ ? html`
     <div id="heading">${this.title_()}</div>
+    ${this.destinationLine_() ? html`
+      <p id="destination">${this.destinationLine_()}</p>
+    ` : html``}
     ${this.lead_() ? html`<p id="lead" class="note">${this.lead_()}</p>` :
                      html``}
     ${this.fingerprint_() ? html`
@@ -32,6 +36,9 @@ export function getHtml(this: SshPromptDialogElement) {
           @input="${this.onSecretInput_}"
           @keydown="${this.onSecretKeydown_}">
     ` : html``}
+    ${this.error_ ? html`
+      <p id="error" role="alert">${this.error_}</p>
+    ` : html``}
     ${this.queuedText_() ? html`
       <p id="queued" class="note">${this.queuedText_()}</p>
     ` : html``}
@@ -46,11 +53,11 @@ export function getHtml(this: SshPromptDialogElement) {
         </button>
       ` : html``}
       ${this.kind_() === 'hostKey' ? html`
-        <button id="no" type="button" autofocus @click="${this.onNoClick_}">
-          Don’t Trust
+        <button id="yes" type="button" @click="${this.onYesClick_}">
+          Trust
         </button>
-        <button id="yes" class="primary" type="button"
-            @click="${this.onYesClick_}">Trust</button>
+        <button id="no" class="primary" type="button" autofocus
+            @click="${this.onNoClick_}">Don’t Trust</button>
       ` : html``}
       ${this.kind_() === 'confirm' ? html`
         <button id="no" type="button" autofocus @click="${this.onNoClick_}">

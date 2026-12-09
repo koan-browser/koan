@@ -45,7 +45,7 @@ class MockRemoteCore implements RemoteCore {
     this.onPrompts_(this.prompts_);
   }
 
-  connect(destination: string): Promise<boolean> {
+  connect(destination: string): Promise<string> {
     this.setState({
       remote: true,
       host: destination,
@@ -56,7 +56,7 @@ class MockRemoteCore implements RemoteCore {
       removedExtensions: [],
     });
     setTimeout(() => this.setState({state: 'connected'}), 1200);
-    return Promise.resolve(true);
+    return Promise.resolve('');
   }
 
   disconnect() {
@@ -68,10 +68,15 @@ class MockRemoteCore implements RemoteCore {
     setTimeout(() => this.setState({state: 'connected'}), 1200);
   }
 
-  reply(id: number, action: SshReplyAction, answer?: string) {
+  reply(id: number, action: SshReplyAction, answer?: string):
+      Promise<string> {
     console.info(`mock reply ${id} ${action}${answer ? ' (an answer)' : ''}`);
+    if (!this.prompts_.some(prompt => prompt.id === id)) {
+      return Promise.resolve('gone');
+    }
     this.prompts_ = this.prompts_.filter(prompt => prompt.id !== id);
     this.onPrompts_(this.prompts_);
+    return Promise.resolve('');
   }
 
   hosts(): Promise<string[]> {

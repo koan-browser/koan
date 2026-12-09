@@ -63,6 +63,7 @@ export class RemoteDotElement extends CrLitElement {
   // Reflected for the CSS.
   accessor color: string = 'grey';
   protected accessor open_: boolean = false;
+  private wasOpen_: boolean = false;
 
   override willUpdate(changed: PropertyValues<this>) {
     super.willUpdate(changed);
@@ -130,9 +131,16 @@ export class RemoteDotElement extends CrLitElement {
     return this.shadowRoot.querySelector<HTMLElement>('#dot')!;
   }
 
+  // A press on the dot: whether its menu was open then. The press's light
+  // dismiss closes the menu before the click, which must not open it again.
+  protected onDotPointerdown_() {
+    this.wasOpen_ = this.menu_.matches(':popover-open');
+  }
+
   protected onDotClick_() {
     const menu = this.menu_;
-    if (menu.matches(':popover-open')) {
+    if (menu.matches(':popover-open') || this.wasOpen_) {
+      this.wasOpen_ = false;
       menu.hidePopover();
       return;
     }

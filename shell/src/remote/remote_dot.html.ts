@@ -10,7 +10,8 @@ export function getHtml(this: RemoteDotElement) {
   return html`<!--_html_template_start_-->
 <button id="dot" type="button" title="${this.tooltip_()}"
     aria-label="${this.tooltip_()}" aria-haspopup="menu"
-    aria-expanded="${this.open_}" @click="${this.onDotClick_}">
+    aria-expanded="${this.open_}" @pointerdown="${this.onDotPointerdown_}"
+    @click="${this.onDotClick_}">
   <span id="light"></span>
 </button>
 <div id="menu" popover="auto" role="menu" aria-labelledby="host"

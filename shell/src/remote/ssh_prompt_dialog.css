@@ -35,3 +35,16 @@ dialog {
 #queued {
   text-align: end;
 }
+
+/* What the profile connects to, under a host key's heading. */
+#destination {
+  margin-top: -6px;
+  overflow-wrap: anywhere;
+}
+
+/* Why the last answer didn't reach ssh. */
+#error {
+  color: var(--color-sys-error);
+  font-size: 12px;
+  line-height: 1.4;
+}

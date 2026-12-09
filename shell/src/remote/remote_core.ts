@@ -56,6 +56,10 @@ export interface SshPrompt {
 
 export type SshReplyAction = 'answer'|'cancel'|'yes'|'no';
 
+// The longest answer ssh takes (kMaxSshAnswerBytes in koan_ssh_askpass.h),
+// in bytes of UTF-8.
+export const MAX_SSH_ANSWER_BYTES = 1023;
+
 export const DIRECT: RemoteState =
     {remote: false, available: true, canConnect: false};
 
@@ -64,11 +68,13 @@ export interface RemoteCore {
   listen(
       onState: (state: RemoteState) => void,
       onPrompts: (prompts: SshPrompt[]) => void): void;
-  // Whether the profile is now remote with `destination`.
-  connect(destination: string): Promise<boolean>;
+  // '' when the profile is now remote with `destination`, else why not
+  // (connectRefusalText()).
+  connect(destination: string): Promise<string>;
   disconnect(): void;
   reconnect(): void;
-  reply(id: number, action: SshReplyAction, answer?: string): void;
+  // '' when ssh got the answer, else why not (replyRefusalText()).
+  reply(id: number, action: SshReplyAction, answer?: string): Promise<string>;
   // The Host aliases of the user's ssh config.
   hosts(): Promise<string[]>;
 }
@@ -82,8 +88,8 @@ class WebUiRemoteCore implements RemoteCore {
     addWebUiListener('koan-ssh-prompts', onPrompts);
   }
 
-  connect(destination: string): Promise<boolean> {
-    return sendWithPromise<boolean>('koanRemoteConnect', destination);
+  connect(destination: string): Promise<string> {
+    return sendWithPromise<string>('koanRemoteConnect', destination);
   }
 
   disconnect() {
@@ -94,12 +100,13 @@ class WebUiRemoteCore implements RemoteCore {
     chrome.send('koanRemoteReconnect');
   }
 
-  reply(id: number, action: SshReplyAction, answer?: string) {
+  reply(id: number, action: SshReplyAction, answer?: string):
+      Promise<string> {
     // The answer goes straight to the core, which hands it to ssh and keeps
     // nothing; the shell doesn't keep it either.
-    chrome.send(
-        'koanSshReply', answer === undefined ? [id, action] :
-                                              [id, action, answer]);
+    return answer === undefined ?
+        sendWithPromise<string>('koanSshReply', id, action) :
+        sendWithPromise<string>('koanSshReply', id, action, answer);
   }
 
   hosts(): Promise<string[]> {
@@ -206,10 +213,63 @@ export function overrideText(by: string): string {
   }
 }
 
-// A quick check before the core's: what ssh can never take as a host. The
-// core decides (ParseSshDestination()); this only gives the message at once.
-export function looksLikeSshHost(text: string): boolean {
+// A quick check before the core's: what ssh can never take as a host, by
+// the core's names for it ('' when it may be one). The core decides
+// (ParseRemoteConnectArgs()); this only gives the message at once.
+export function sshHostProblem(text: string): string {
   const host = text.trim();
-  return host.length > 0 && host.length <= 1024 && !/\s/.test(host) &&
-      !host.startsWith('-');
+  if (!host) {
+    return 'empty';
+  }
+  if (new TextEncoder().encode(text).length > 1024) {
+    return 'too-long';
+  }
+  if (host.startsWith('-')) {
+    return 'option';
+  }
+  return /\s/.test(host) ? 'invalid' : '';
+}
+
+// Why Connect was refused (the core's names, koan_remote_shell.h's
+// RemoteConnectRefusal), as a sentence. `state` is the window's profile's.
+export function connectRefusalText(refusal: string, state: RemoteState):
+    string {
+  switch (refusal) {
+    case 'empty':
+      return 'Type a host to connect to.';
+    case 'too-long':
+      return 'That host is too long for ssh.';
+    case 'option':
+      return 'A host can’t start with “-”: ssh would read it as an option.';
+    case 'incognito':
+      return 'An Incognito window can’t connect its profile. Use a ' +
+          'window of the profile instead.';
+    case 'unavailable':
+      return 'SSH isn’t available in the Flatpak yet.';
+    case 'overridden':
+      return `This profile already uses this host, but ${
+          overrideText(state.overriddenBy ?? '')}.`;
+    default:
+      return 'That isn’t a host ssh can connect to. Use host, user@host ' +
+          'or user@host:port, without spaces.';
+  }
+}
+
+// Why an answer didn't reach ssh (the core's names, SshReplyRefusal), as a
+// sentence; the prompt shows again with it.
+export function replyRefusalText(refusal: string): string {
+  switch (refusal) {
+    case 'too-long':
+      return `That answer is too long: ssh takes at most ${
+          MAX_SSH_ANSWER_BYTES} bytes.`;
+    case 'invalid':
+      return 'ssh can’t take that answer. Try again.';
+    default:
+      return 'Koan couldn’t give that answer to ssh. Try again.';
+  }
+}
+
+// Whether ssh can take `answer` whole.
+export function answerTooLong(answer: string): boolean {
+  return new TextEncoder().encode(answer).length > MAX_SSH_ANSWER_BYTES;
 }

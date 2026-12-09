@@ -126,7 +126,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
       remote_: {state: true, type: Object},
       sshPrompts_: {state: true, type: Array},
       // The state dot's colour while the profile is remote, for compact
-      // mode's edge marker; empty while direct.
+      // mode's edge marker; no attribute while direct.
       remoteColor_: {type: String, reflect: true, attribute: 'remote'},
       // The SSH dialogs, built the first time they are needed.
       connectCreated_: {state: true, type: Boolean},
@@ -165,10 +165,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
       loadTimeData.getBoolean('koanIncognito');
   protected accessor remote_: RemoteState = DIRECT;
   protected accessor sshPrompts_: SshPrompt[] = [];
-  protected accessor remoteColor_: string = '';
+  protected accessor remoteColor_: string|undefined = undefined;
   protected accessor connectCreated_: boolean = false;
   protected accessor promptsCreated_: boolean = false;
   private copiedTimer_: number = 0;
+  // The profile menu was open when the press on its button began.
+  private profileMenuWasOpen_: boolean = false;
   // A star click is waiting for the core; the star shows filled meanwhile.
   private starTimer_: number = 0;
   // Where focus goes when the bookmark editor closes.
@@ -390,7 +392,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
       return;
     }
     const menu = this.profileMenu_;
-    if (menu.matches(':popover-open')) {
+    if (menu.matches(':popover-open') || this.profileMenuWasOpen_) {
+      // Open when the press began: the press's light dismiss closed it
+      // already, and this click must not open it again.
+      this.profileMenuWasOpen_ = false;
       menu.hidePopover();
       return;
     }
@@ -400,6 +405,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
         menu, button.getBoundingClientRect(),
         {prefer: 'above', align: 'end', gap: 6});
     menu.querySelector<HTMLElement>('button')?.focus();
+  }
+
+  // A press on the profile button: whether its menu was open then.
+  protected onAvatarPointerdown_() {
+    this.profileMenuWasOpen_ = !this.incognito_ &&
+        this.profileMenu_.matches(':popover-open');
   }
 
   private openChromiumProfileMenu_() {
@@ -469,7 +480,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   private onRemote_(state: RemoteState) {
     this.remote_ = state;
-    this.remoteColor_ = state.remote ? dotColor(state) : '';
+    // undefined removes the reflected attribute ('' would set remote="").
+    this.remoteColor_ = state.remote ? dotColor(state) : undefined;
   }
 
   // ssh asks something: the prompt dialog loads the first time.

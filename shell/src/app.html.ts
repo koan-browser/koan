@@ -122,6 +122,7 @@ export function getHtml(this: WebuiBrowserAppElement) {
       ` : html`
         <cr-icon-button id="avatarButton" iron-icon="cr:person-filled"
             title="Profile" aria-haspopup="menu"
+            @pointerdown="${this.onAvatarPointerdown_}"
             @click="${this.onAvatarClick_}">
         </cr-icon-button>
         <div id="profileMenu" class="footerMenu" popover="auto" role="menu"

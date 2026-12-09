@@ -7,22 +7,20 @@
 // that says what will happen, Connect and Cancel. Enter connects (the
 // highlighted alias, if one is), Escape cancels, and focus goes back where it
 // was. The dialog closes at once on Connect; the core checks the host again
-// and, if it refuses it, the dialog comes back with the reason. Loaded the
-// first time it opens.
+// and, if it refuses it, the dialog comes back with the reason (the core
+// sends a code, connectRefusalText() writes the sentence). Loaded the first
+// time it opens.
 // Note: .agents/notes/features/remote-profiles.md
 
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {getCss} from './connect_dialog.css.js';
 import {getHtml} from './connect_dialog.html.js';
-import {DIRECT, looksLikeSshHost, remoteCore} from './remote_core.js';
+import {connectRefusalText, DIRECT, remoteCore, sshHostProblem} from './remote_core.js';
 import type {RemoteState} from './remote_core.js';
 
 // Aliases shown at once under the field.
 const MAX_SUGGESTIONS = 6;
-
-export const BAD_HOST_TEXT = 'That isn’t a host ssh can connect to. Use ' +
-    'host, user@host or user@host:port, without spaces or options.';
 
 // The aliases to offer for `typed`: those that start with it first, then
 // those that contain it, in config order; none when the text is one of them
@@ -214,22 +212,23 @@ export class ConnectDialogElement extends CrLitElement {
     if (!host) {
       return;
     }
-    if (!looksLikeSshHost(host)) {
+    const problem = sshHostProblem(host);
+    if (problem) {
       this.typed_ = host;
       this.active_ = -1;
-      this.error_ = BAD_HOST_TEXT;
+      this.error_ = connectRefusalText(problem, this.state_);
       return;
     }
     // Closes at once: the dot shows the connection from here. The core
-    // checks the host again; if it says no, the dialog comes back.
+    // checks the host again; if it says no, the dialog comes back with why.
     const state = this.state_;
     const back = this.returnFocus_;
     this.dialog_.close();
-    remoteCore().connect(host).then(done => {
-      if (!done && back) {
-        this.show(state, back, host, BAD_HOST_TEXT);
+    remoteCore().connect(host).then(refusal => {
+      if (refusal && back) {
+        this.show(state, back, host, connectRefusalText(refusal, state));
       }
-    });
+    }, () => {});
   }
 }
 

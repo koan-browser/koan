@@ -109,6 +109,12 @@ const waitPrompt = async (kind, timeout = 15000) => await waitFor(async () =>
   (await prompts()).find(p => p.kind === kind) &&
       await shell(`!!${PROMPT}?.querySelector('dialog')?.open`), timeout);
 const promptClick = id => shell(`(${PROMPT}.querySelector('#${id}').click(), true)`);
+// Trust and Yes ignore clicks for 600 ms after a prompt shows
+// (YES_DELAY_MS in ssh_prompt_dialog.ts).
+const promptYes = async () => {
+  await sleep(700);
+  return promptClick('yes');
+};
 const dotMenu = async item => {
   await shell(`(${DOT}.querySelector('#dot').click(), true)`);
   await sleep(300);
@@ -183,6 +189,11 @@ const fingerprint = await shell(`${PROMPT}.querySelector('#fingerprint')?.textCo
 check('...with the fingerprint in full', /^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint), fingerprint);
 check('...and Don\'t Trust has focus (Enter refuses)',
       await shell(`${PROMPT}.activeElement?.id`) === 'no', await shell(`${PROMPT}.activeElement?.id`));
+check('The heading asks about the key, the line under it names the host',
+      await shell(`${PROMPT}.querySelector('#heading')?.textContent?.trim()`) ===
+          'Trust this host key?' &&
+      (await shell(`${PROMPT}.querySelector('#destination')?.textContent ?? ''`))
+          .includes('testbox'));
 check('The dot is yellow while ssh waits', await dotColor() === 'yellow', await dotColor());
 await reload(tab);
 check('The page fails, never this machine\'s', await failsClosed(tab), await shows(tab));
@@ -202,7 +213,7 @@ check('It doesn\'t retry by itself', (await remote())?.state === 'failed' &&
 step('Reconnect from the dot\'s menu, then Trust');
 check('The menu has Reconnect', await dotMenu('reconnect'));
 check('The Trust prompt shows again', !!await waitPrompt('hostKey'));
-await promptClick('yes');
+await promptYes();
 check('Connected, and the dot is green', !!await waitState(['connected']) &&
       await dotColor() === 'green', await describe());
 check('The failed tab reloads itself to the box\'s page',
@@ -233,7 +244,7 @@ await connectFromDialog('testbox-pass');
 if (await waitFor(async () => (await prompts()).find(p => p.kind === 'hostKey' ||
                                                           p.kind === 'passphrase'), 15000) &&
     (await prompts())[0]?.kind === 'hostKey') {
-  await promptClick('yes');
+  await promptYes();
 }
 check('The passphrase prompt shows', !!await waitPrompt('passphrase'), JSON.stringify(await prompts()));
 check('...with one masked field, focused',
@@ -253,6 +264,14 @@ check('No ssh for testbox-pass', !!await waitFor(() => sshFor('testbox-pass').le
 step('Reconnect, the passphrase, Continue');
 await dotMenu('reconnect');
 check('The passphrase prompt shows again', !!await waitPrompt('passphrase'));
+step('An answer too long for ssh: refused in the dialog, the prompt stays');
+await shell(`(() => { const i = ${PROMPT}.querySelector('#secret');
+    i.value = 'x'.repeat(1100);
+    i.dispatchEvent(new Event('input', {bubbles: true, composed: true})); return true; })()`);
+await promptClick('continue');
+check('The dialog says the answer is too long and keeps the prompt',
+      (await shell(`${PROMPT}.querySelector('#error')?.textContent ?? ''`)).includes('too long') &&
+      !!await waitPrompt('passphrase', 2000));
 await shell(`(() => { const i = ${PROMPT}.querySelector('#secret');
     i.value = ${JSON.stringify(PASSPHRASE)};
     i.dispatchEvent(new Event('input', {bubbles: true, composed: true})); return true; })()`);
