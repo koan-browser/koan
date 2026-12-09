@@ -48,6 +48,16 @@ struct BrowserCommands {
 // "koanSetSplitRatio" [id, ratio] (koan_split_view.h). Only
 // the commands named in koan_shell_events.cc can be run this way.
 //
+// SSH remote profiles (#445, koan_remote_profile_shell.h): "koan-remote"
+// {remote, available, canConnect, host, state, waiting, failure, detail,
+// overriddenBy, removedExtensions} and "koan-ssh-prompts" [{id, kind, host,
+// text, fingerprint}] to the shell; "koanRemoteConnect" [callbackId,
+// destination] -> bool, "koanRemoteDisconnect", "koanRemoteReconnect",
+// "koanSshReply" [id, "answer" | "cancel" | "yes" | "no", answer] and
+// "koanSshHosts" [callbackId] -> [alias] from it. Every argument is checked in
+// the core (koan_remote_shell.h); ssh's text is sanitized there and is
+// untrusted text in the shell.
+//
 // Compact mode (the sidebar hidden) is upstream's vertical tab strip collapse
 // state (VerticalTabStripStateController): per window, saved with the session,
 // new windows take the last one's, and Chromium's toggle command drives it,

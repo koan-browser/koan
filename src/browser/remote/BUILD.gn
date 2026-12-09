@@ -115,6 +115,21 @@ source_set("controller") {
   ]
 }
 
+# What the shell sees of a remote profile, the checks of its commands, and
+# the prompt delegate the shell answers (koan_remote_shell.h). No Profile or
+# WebUI, so unit tested.
+source_set("shell") {
+  sources = [
+    "koan_remote_shell.cc",
+    "koan_remote_shell.h",
+  ]
+  public_deps = [
+    ":controller",
+    ":remote",
+    "//base",
+  ]
+}
+
 # The extension pref store of every profile and of its off-the-record
 # profiles (koan_remote_extension_pref_store.h): upstream's, minus every
 # extension's proxy, WebRTC and override-rules value while the profile is
@@ -142,16 +157,26 @@ source_set("hooks") {
   sources = [ "koan_remote_profiles.h" ]
 }
 
-# Every remote profile's controller, its tabs, the dev switch, and the
-# extension transformers (koan_remote_profiles.h).
+# Every remote profile's controller, its tabs, the dev switch, the
+# extension transformers (koan_remote_profiles.h), and the link of each
+# window's shell (koan_remote_profile_shell.h, used by
+# //koan/browser:shell_events).
 source_set("profiles") {
-  sources = [ "koan_remote_profiles.cc" ]
-  public_deps = [ ":hooks" ]
+  sources = [
+    "koan_remote_profile_shell.h",
+    "koan_remote_profiles.cc",
+  ]
+  public_deps = [
+    ":hooks",
+    "//base",
+  ]
   deps = [
     ":controller",
     ":extension_pref_store",
     ":platform",
     ":prefs",
+    ":remote",
+    ":shell",
     "//base",
     "//chrome/browser:browser_process",
     "//chrome/browser/profiles:profile",
@@ -175,6 +200,7 @@ test("koan_remote_unittests") {
   sources = [
     "koan_remote_prefs_unittest.cc",
     "koan_remote_profile_controller_unittest.cc",
+    "koan_remote_shell_unittest.cc",
     "koan_ssh_askpass_server_unittest.cc",
     "koan_ssh_askpass_unittest.cc",
     "koan_ssh_command_unittest.cc",
@@ -189,6 +215,7 @@ test("koan_remote_unittests") {
     ":platform",
     ":prefs",
     ":remote",
+    ":shell",
     ":system_events",
     ":test_support",
     "//base",

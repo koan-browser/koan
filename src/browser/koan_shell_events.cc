@@ -56,6 +56,8 @@
 #include "koan/browser/koan_downloads.h"
 #include "koan/browser/koan_pinned_tabs.h"
 #include "koan/browser/koan_split_view.h"
+#include "koan/browser/remote/koan_remote_profile_shell.h"
+#include "koan/browser/remote/koan_remote_shell.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/views/widget/widget.h"
@@ -130,6 +132,11 @@ constexpr char kUnsplit[] = "unsplit";
 // Forgets what the URL bar learned of command use (koan_command_ranking.h).
 constexpr char kResetCommandRanking[] = "reset-command-ranking";
 
+// "Connect over SSH…": the shell opens its own dialog; the core says only
+// whether the window's profile can be made remote (not in Incognito, not
+// where Koan can't run tunnels).
+constexpr char kConnectSsh[] = "connect-ssh";
+
 // Where the bookmarks panel opens a bookmark, by the names the shell uses
 // (shell/src/bookmarks/bookmarks_panel.ts).
 constexpr auto kDispositions =
@@ -169,6 +176,7 @@ class ShellEventsHandler
   ShellEventsHandler(BrowserWindowInterface* browser, BrowserCommands commands)
       : browser_(browser), commands_(std::move(commands)) {}
   ~ShellEventsHandler() override {
+    remote_.reset();
     engine_observation_.Reset();
     zoom_subscription_ = {};
     StopDrivingSidebar();
@@ -226,6 +234,24 @@ class ShellEventsHandler
         "koanPlacePinnedTab",
         base::BindRepeating(&ShellEventsHandler::HandlePlacePinnedTab,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanRemoteConnect",
+        base::BindRepeating(&ShellEventsHandler::HandleRemoteConnect,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanRemoteDisconnect",
+        base::BindRepeating(&ShellEventsHandler::HandleRemoteDisconnect,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanRemoteReconnect",
+        base::BindRepeating(&ShellEventsHandler::HandleRemoteReconnect,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanSshReply", base::BindRepeating(&ShellEventsHandler::HandleSshReply,
+                                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanSshHosts", base::BindRepeating(&ShellEventsHandler::HandleSshHosts,
+                                            base::Unretained(this)));
   }
 
   void OnJavascriptAllowed() override {
@@ -234,6 +260,9 @@ class ShellEventsHandler
   }
 
   void OnJavascriptDisallowed() override {
+    // The shell is gone (reloading, or its renderer crashed): ssh's prompts
+    // wait for the next one (ShellSshPromptDelegate::kNoShellTimeout).
+    remote_.reset();
     widget_observation_.Reset();
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
@@ -347,6 +376,7 @@ class ShellEventsHandler
     WatchZoom();
     WatchCommandRanking();
     WatchDownloads();
+    WatchRemote();
     views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
         web_ui()->GetWebContents()->GetNativeView());
     if (!widget) {
@@ -779,6 +809,119 @@ class ShellEventsHandler
     }
   }
 
+  // SSH remote profile
+  // ---------------------------------------------------------
+
+  // The window's profile's SSH remote (#445): "koan-remote" (the dot) and
+  // "koan-ssh-prompts" (ssh's questions), sent in full to a new shell and
+  // again on every change. Note: .agents/notes/features/remote-profiles.md
+  void WatchRemote() {
+    if (!browser_) {
+      return;
+    }
+    if (!remote_) {
+      remote_ = koan::ConnectRemoteProfileShell(
+          browser_->GetProfile(),
+          base::BindRepeating(&ShellEventsHandler::SendRemote,
+                              base::Unretained(this)),
+          base::BindRepeating(&ShellEventsHandler::SendSshPrompts,
+                              base::Unretained(this)));
+    }
+    remote_state_ = base::Value();  // The shell is new: send in full.
+    SendRemote();
+    SendSshPrompts();
+  }
+
+  void SendRemote() {
+    if (!IsJavascriptAllowed() || !remote_) {
+      return;
+    }
+    base::Value state = remote_->State();
+    if (state == remote_state_) {
+      return;
+    }
+    remote_state_ = state.Clone();
+    FireWebUIListener("koan-remote", state);
+  }
+
+  void SendSshPrompts() {
+    if (IsJavascriptAllowed() && remote_) {
+      FireWebUIListener("koan-ssh-prompts", remote_->Prompts());
+    }
+  }
+
+  // Whether the window's profile can be made remote, for the URL bar's
+  // command and the profile button's item.
+  bool CanConnectRemote() const {
+    if (!remote_) {
+      return false;
+    }
+    const base::Value state = remote_->State();
+    const std::optional<bool> can = state.GetDict().FindBool("canConnect");
+    return can.value_or(false);
+  }
+
+  // [callbackId, destination] -> whether the profile is now remote with it
+  // (or reconnects to it). The destination is checked here; the shell's
+  // own check is only for its message.
+  void HandleRemoteConnect(const base::ListValue& args) {
+    if (args.empty() || !args[0].is_string()) {
+      return;
+    }
+    AllowJavascript();
+    const std::optional<std::string> destination =
+        koan::remote::ParseRemoteConnectArgs(args);
+    const bool done = destination && remote_ && remote_->Connect(*destination);
+    ResolveJavascriptCallback(args[0], base::Value(done));
+  }
+
+  // []: "Stop using <host>".
+  void HandleRemoteDisconnect(const base::ListValue&) {
+    if (remote_) {
+      remote_->Disconnect();
+    }
+  }
+
+  // []: the dot's Reconnect.
+  void HandleRemoteReconnect(const base::ListValue&) {
+    if (remote_) {
+      remote_->Reconnect();
+    }
+  }
+
+  // [id, action, answer?]: an answer to one of ssh's prompts. The answer is
+  // never logged; RemoteProfileShell::Reply() checks every argument.
+  void HandleSshReply(const base::ListValue& args) {
+    if (remote_) {
+      remote_->Reply(args);
+    }
+  }
+
+  // [callbackId] -> [alias]: the Host aliases of the user's ssh config, for
+  // the Connect over SSH picker.
+  void HandleSshHosts(const base::ListValue& args) {
+    if (args.empty() || !args[0].is_string()) {
+      return;
+    }
+    AllowJavascript();
+    koan::ListSshConfigHosts(base::BindOnce(&ShellEventsHandler::OnSshHosts,
+                                            weak_factory_.GetWeakPtr(),
+                                            args[0].GetString()));
+  }
+
+  void OnSshHosts(const std::string& callback_id,
+                  std::vector<std::string> hosts) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    base::ListValue list;
+    for (std::string& host : hosts) {
+      list.Append(std::move(host));
+    }
+    ResolveJavascriptCallback(base::Value(callback_id),
+                              base::Value(std::move(list)));
+  }
+
   // Drives the window's sidebar state and sends it now and on every change.
   void DriveSidebar() {
     if (!sidebar_ && browser_) {
@@ -876,6 +1019,7 @@ class ShellEventsHandler
     states.Set(
         kResetCommandRanking,
         ranking_prefs && !ranking_prefs->GetDict(kCommandRankingPref).empty());
+    states.Set(kConnectSsh, CanConnectRemote());
     ResolveJavascriptCallback(args[0], states);
   }
 
@@ -1043,6 +1187,10 @@ class ShellEventsHandler
   base::flat_map<int32_t, bool> loaded_;
   base::flat_map<int32_t, bool> load_changes_;
   std::unique_ptr<DownloadsWatcher> downloads_;
+  // The window's profile's SSH remote, while the shell listens.
+  std::unique_ptr<koan::RemoteProfileShell> remote_;
+  // What the shell was last sent of it.
+  base::Value remote_state_;
   base::WeakPtrFactory<ShellEventsHandler> weak_factory_{this};
 };
 
