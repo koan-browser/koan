@@ -111,6 +111,7 @@ RemoteProfileController::RemoteProfileController(Params params)
 
 RemoteProfileController::~RemoteProfileController() {
   stop_timer_.Stop();
+  restart_timer_.Stop();
   events_.reset();
   if (tunnel_) {
     tunnel_->RemoveObserver(this);
@@ -143,7 +144,7 @@ void RemoteProfileController::SetHasTabs(bool has_tabs) {
     // A failed tunnel waits for the user's Reconnect (a changed host key, a
     // cancelled sign-in): it doesn't start again by itself.
     if (tunnel_->status().state == SshTunnelState::kStopped &&
-        !status_.overridden()) {
+        !status_.overridden() && !restart_timer_.IsRunning()) {
       tunnel_->Start();
     }
     return;
@@ -160,6 +161,7 @@ void RemoteProfileController::Reconnect() {
   if (!tunnel_ || status_.overridden()) {
     return;
   }
+  restart_timer_.Stop();
   if (tunnel_->status().state == SshTunnelState::kStopped ||
       tunnel_->status().state == SshTunnelState::kFailed) {
     tunnel_->Start();
@@ -174,6 +176,20 @@ void RemoteProfileController::Reconnect() {
 
 void RemoteProfileController::Recheck() {
   Update();
+}
+
+void RemoteProfileController::SetRemovedExtensionName(std::string_view id,
+                                                      std::string_view name) {
+  if (name.empty()) {
+    return;
+  }
+  for (RemovedExtension& removed : status_.removed_extensions) {
+    if (removed.id == id && removed.name.empty()) {
+      removed.name = std::string(name);
+      Notify();
+      return;
+    }
+  }
 }
 
 void RemoteProfileController::AddOffTheRecordPrefs(PrefService* prefs) {
@@ -222,6 +238,7 @@ void RemoteProfileController::WriteDownNow() {
 
 void RemoteProfileController::ResetTunnel() {
   stop_timer_.Stop();
+  restart_timer_.Stop();
   events_.reset();
   if (tunnel_) {
     tunnel_->RemoveObserver(this);
@@ -318,9 +335,12 @@ void RemoteProfileController::RemoveExtensionControl() {
       continue;
     }
     logged.push_back(removed.id);
+    // No name yet: the id alone (SetRemovedExtensionName() adds it later).
     LOG(WARNING) << "Remote profile " << status_.host << ": removed extension "
-                 << removed.name << " (" << removed.id
-                 << ")'s control of its proxy or WebRTC policy";
+                 << (removed.name.empty()
+                         ? removed.id
+                         : removed.name + " (" + removed.id + ")")
+                 << "'s control of its proxy or WebRTC policy";
     if (!std::ranges::contains(status_.removed_extensions, removed.id,
                                &RemovedExtension::id)) {
       status_.removed_extensions.push_back(std::move(removed));
@@ -329,12 +349,48 @@ void RemoteProfileController::RemoveExtensionControl() {
 }
 
 void RemoteProfileController::StartTunnel() {
-  if (!tunnel_ || status_.overridden() || !has_tabs_) {
+  if (!tunnel_ || status_.overridden() || !has_tabs_ ||
+      restart_timer_.IsRunning()) {
     return;
   }
   if (tunnel_->status().state == SshTunnelState::kStopped) {
     tunnel_->Start();
   }
+}
+
+void RemoteProfileController::RestartAfterOverride() {
+  // A failed tunnel keeps its failure (a changed host key, a cancelled
+  // sign-in) until the user's Reconnect().
+  if (!tunnel_ || tunnel_->status().state != SshTunnelState::kStopped) {
+    return;
+  }
+  const base::TimeTicks now = base::TimeTicks::Now();
+  if (!last_override_restart_.is_null() &&
+      now - last_override_restart_ < SshTunnel::kStableConnection) {
+    ++override_restarts_;
+  } else {
+    override_restarts_ = 0;
+  }
+  // The tunnel's own backoff: none the first time, then 1 s, doubling, at
+  // most a minute.
+  base::TimeDelta delay;
+  if (override_restarts_ > 0) {
+    delay = SshTunnel::kFirstRetryDelay;
+    for (int i = 1; i < override_restarts_ && delay < SshTunnel::kMaxRetryDelay;
+         ++i) {
+      delay *= 2;
+    }
+    delay = std::min(delay, SshTunnel::kMaxRetryDelay);
+  }
+  last_override_restart_ = now + delay;
+  if (delay.is_zero()) {
+    // Starts the tunnel if the profile has a tab; a nested Update().
+    StartTunnel();
+    return;
+  }
+  restart_timer_.Start(FROM_HERE, delay,
+                       base::BindOnce(&RemoteProfileController::StartTunnel,
+                                      weak_factory_.GetWeakPtr()));
 }
 
 void RemoteProfileController::UpdateOnce() {
@@ -350,8 +406,9 @@ void RemoteProfileController::UpdateOnce() {
     status_.blocked_by_extension = blocked;
     if (blocked) {
       LOG(ERROR) << "Remote profile " << status_.host
-                 << ": an extension controls its proxy or WebRTC policy and "
-                    "Koan could not remove it; the tunnel stays off";
+                 << ": an extension holds a value of its proxy or WebRTC "
+                    "policy and Koan could not remove it; the profile stays "
+                    "DOWN and the tunnel stays off until it is gone";
     } else {
       VLOG(1) << "Remote profile " << status_.host
               << ": no extension controls its proxy or WebRTC policy now";
@@ -369,20 +426,23 @@ void RemoteProfileController::UpdateOnce() {
     }
     overridden_by = FindProxyOverride(*otr_prefs, command_line_.get());
   }
+  // An extension's value that no pref shows (Koan's extension pref store
+  // hides it) or that equals Koan's own: no override of the traffic, but the
+  // extension's control still keeps the tunnel off. The error above said so.
+  bool held_only = false;
   if (status_.blocked_by_extension && overridden_by == ProxyOverride::kNone) {
-    // An extension that holds Koan's own WebRTC value is no override by
-    // itself, but its control still keeps the tunnel off.
     overridden_by = ProxyOverride::kExtension;
+    held_only = true;
   }
   const bool was_overridden = status_.overridden();
   if (overridden_by != status_.overridden_by) {
-    if (overridden_by != ProxyOverride::kNone) {
+    if (overridden_by != ProxyOverride::kNone && !held_only) {
       LOG(WARNING) << "Remote profile " << status_.host
                    << ": its proxy is overridden by "
                    << ProxyOverrideName(overridden_by)
                    << "; its traffic may not go through a tunnel, so none "
                       "is run while it is";
-    } else {
+    } else if (overridden_by == ProxyOverride::kNone) {
       VLOG(1) << "Remote profile " << status_.host
               << ": its proxy is no longer overridden";
     }
@@ -391,15 +451,16 @@ void RemoteProfileController::UpdateOnce() {
 
   // Overridden: nothing would use the tunnel, so it doesn't run, and the
   // profile is never connected. It runs again when the override goes.
+  // A failed tunnel isn't stopped: it keeps its failure for the user.
   if (status_.overridden() && !was_overridden) {
     stop_timer_.Stop();
-    if (tunnel_) {
+    restart_timer_.Stop();
+    if (tunnel_ && tunnel_->status().state != SshTunnelState::kFailed) {
       // Notifies at once; the nested Update() runs after this pass.
       tunnel_->Stop();
     }
   } else if (!status_.overridden() && was_overridden) {
-    // Starts the tunnel again if the profile has a tab; a nested Update().
-    StartTunnel();
+    RestartAfterOverride();
   }
   if (tunnel_) {
     status_.tunnel = tunnel_->status();

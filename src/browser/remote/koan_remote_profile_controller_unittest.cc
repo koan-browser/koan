@@ -118,8 +118,12 @@ class KoanRemoteProfileControllerTest : public testing::Test {
       // It held the proxy and the WebRTC policy: the glue returns it once,
       // but the controller must not log it twice if it didn't.
       hidden_extension_value_ = false;
-      removed.push_back(Switcher());
-      removed.push_back(Switcher());
+      RemovedExtension hidden = Switcher();
+      if (name_unknown_) {
+        hidden.name.clear();  // Only a "__MSG_...__" name in its record.
+      }
+      removed.push_back(hidden);
+      removed.push_back(hidden);
     }
     for (TestingPrefServiceSimple* prefs : {&prefs_, &otr_prefs_}) {
       for (const char* path : ExtensionBlockedRemotePrefs()) {
@@ -160,6 +164,8 @@ class KoanRemoteProfileControllerTest : public testing::Test {
   // ExtensionPrefValueMap, which Koan's extension pref store keeps out of
   // the prefs (Params::extension_control).
   bool hidden_extension_value_ = false;
+  // The hidden value's extension has no usable name yet (start-up).
+  bool name_unknown_ = false;
   std::unique_ptr<RemoteProfileController> controller_;
   raw_ptr<FakeSshPromptDelegate> prompts_ = nullptr;
 };
@@ -550,6 +556,101 @@ TEST_F(KoanRemoteProfileControllerTest, ReconnectResetsTheBackoff) {
   platform_.Exit(255);
   EXPECT_EQ(status().tunnel.next_attempt,
             base::TimeTicks::Now() + SshTunnel::kFirstRetryDelay);
+}
+
+// Finding 2 of the second re-check of #826: an override that comes and goes
+// leaves a failed tunnel failed, with its reason, until the user's
+// Reconnect(); ssh isn't started again by itself.
+TEST_F(KoanRemoteProfileControllerTest, AFailedTunnelStaysFailed) {
+  Create();
+  controller_->SetHasTabs(true);
+  platform_.EmitAuthenticated();
+  task_environment_.FastForwardBy(SshTunnel::kConfirmTimeout);
+  ASSERT_EQ(status().tunnel.state, SshTunnelState::kFailed);
+  ASSERT_EQ(status().tunnel.failure, SshFailure::kNotConfirmed);
+
+  prefs_.SetManagedPref(kProxy, ProxyConfigDictionary::CreateDirect());
+  EXPECT_TRUE(status().overridden());
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kFailed);
+  EXPECT_EQ(status().tunnel.failure, SshFailure::kNotConfirmed);
+  prefs_.RemoveManagedPref(kProxy);
+  EXPECT_FALSE(status().overridden());
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kFailed);
+  EXPECT_EQ(status().tunnel.failure, SshFailure::kNotConfirmed);
+  task_environment_.FastForwardBy(base::Minutes(2));
+  EXPECT_EQ(platform_.launched().size(), 1u);
+  EXPECT_TRUE(down());
+
+  controller_->Reconnect();
+  EXPECT_EQ(platform_.launched().size(), 2u);
+}
+
+// Finding 3: a policy that comes and goes doesn't start ssh each time. The
+// first restart is at once; one soon after the previous waits the tunnel's
+// backoff, and a tab doesn't skip the wait. A quiet SshTunnel::
+// kStableConnection resets it.
+TEST_F(KoanRemoteProfileControllerTest, AFlappingPolicyWaitsTheBackoff) {
+  Create();
+  Connect();
+  auto flap = [&] {
+    prefs_.SetManagedPref(kProxy, ProxyConfigDictionary::CreateDirect());
+    ASSERT_TRUE(status().overridden());
+    prefs_.RemoveManagedPref(kProxy);
+    ASSERT_FALSE(status().overridden());
+  };
+  flap();
+  EXPECT_EQ(platform_.launched().size(), 2u);
+  for (int seconds : {1, 2, 4}) {
+    SCOPED_TRACE(seconds);
+    const size_t launches = platform_.launched().size();
+    flap();
+    controller_->SetHasTabs(true);
+    EXPECT_EQ(platform_.launched().size(), launches);
+    EXPECT_TRUE(down());
+    task_environment_.FastForwardBy(base::Seconds(seconds) -
+                                    base::Milliseconds(1));
+    EXPECT_EQ(platform_.launched().size(), launches);
+    task_environment_.FastForwardBy(base::Milliseconds(1));
+    EXPECT_EQ(platform_.launched().size(), launches + 1);
+  }
+  task_environment_.FastForwardBy(SshTunnel::kStableConnection);
+  const size_t launches = platform_.launched().size();
+  flap();
+  EXPECT_EQ(platform_.launched().size(), launches + 1);
+}
+
+// Finding 5: an extension removed at start-up, before it loaded, is recorded
+// and logged by its id alone, and gets its name when it loads.
+TEST_F(KoanRemoteProfileControllerTest, ANameArrivesWhenTheExtensionLoads) {
+  hidden_extension_value_ = true;
+  name_unknown_ = true;
+  base::test::MockLog log;
+  EXPECT_CALL(log, Log).Times(testing::AnyNumber());
+  EXPECT_CALL(log,
+              Log(logging::LOGGING_WARNING, testing::_, testing::_, testing::_,
+                  testing::HasSubstr("removed extension " + Switcher().id +
+                                     "'s control")))
+      .Times(1);
+  log.StartCapturingLogs();
+  Create();
+  log.StopCapturingLogs();
+  ASSERT_EQ(status().removed_extensions.size(), 1u);
+  EXPECT_EQ(status().removed_extensions[0].name, "");
+
+  int changes = 0;
+  base::CallbackListSubscription subscription =
+      controller_->AddStatusChangedCallback(
+          base::BindRepeating([](int* count) { ++*count; }, &changes));
+  controller_->SetRemovedExtensionName("another", "Other");
+  controller_->SetRemovedExtensionName(Switcher().id, "");
+  EXPECT_EQ(changes, 0);
+  controller_->SetRemovedExtensionName(Switcher().id, Switcher().name);
+  EXPECT_EQ(status().removed_extensions,
+            std::vector<RemovedExtension>{Switcher()});
+  EXPECT_EQ(changes, 1);
+  // A known name stays.
+  controller_->SetRemovedExtensionName(Switcher().id, "Renamed");
+  EXPECT_EQ(status().removed_extensions[0].name, Switcher().name);
 }
 
 TEST_F(KoanRemoteProfileControllerTest, IncognitosExtensionValueIsRemoved) {

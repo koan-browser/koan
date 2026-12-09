@@ -68,7 +68,9 @@ struct RemoteProfileStatus {
   // traffic may go direct, no tunnel runs (nothing would use it), the proxy
   // pref stays DOWN, and the profile is never reported or logged connected.
   // When the override goes (a policy can), the tunnel starts again if the
-  // profile has a tab.
+  // profile has a tab, unless it had failed (it keeps its failure and waits
+  // for Reconnect()); a restart soon after the previous one waits the
+  // tunnel's backoff (kFirstRetryDelay, doubling, at most kMaxRetryDelay).
   ProxyOverride overridden_by = ProxyOverride::kNone;
   // An extension holds a value of the proxy, WebRTC policy or override rules
   // and Koan could not remove it: overridden_by is kExtension, so no tunnel
@@ -76,7 +78,10 @@ struct RemoteProfileStatus {
   // prefs either way.)
   bool blocked_by_extension = false;
   // The extensions whose control of those prefs Koan removed while the
-  // profile was remote, oldest first, for the shell to show (slice 2).
+  // profile was remote, oldest first, for the shell to show (slice 2). The
+  // name is empty until it is known: an extension removed at start-up, before
+  // it loaded, whose manifest name is a "__MSG_...__" placeholder, gets it
+  // from SetRemovedExtensionName().
   std::vector<RemovedExtension> removed_extensions;
   // The port the profile's proxy pref names: the tunnel's while connected,
   // else nullopt (the pref is DOWN, kDownServer).
@@ -186,6 +191,11 @@ class RemoteProfileController : public SshTunnel::Observer {
   // doesn't keep the profile blocked for good.
   void Recheck();
 
+  // The name of an extension in status().removed_extensions, once it has
+  // loaded (its localized name). Replaces an empty name only; nothing for
+  // another id or an empty `name`.
+  void SetRemovedExtensionName(std::string_view id, std::string_view name);
+
   // An off-the-record profile of the profile: its prefs read the profile's
   // proxy value, but its own extension store can override it, so it is
   // watched too. `prefs` must stay valid until removed.
@@ -221,6 +231,10 @@ class RemoteProfileController : public SshTunnel::Observer {
   // Starts the tunnel if it is stopped, the profile has a tab and nothing
   // overrides the profile's proxy.
   void StartTunnel();
+  // The override went: starts a tunnel the override stopped (not a failed
+  // one), at once the first time, else after the tunnel's backoff, so a
+  // policy that comes and goes doesn't start ssh each time.
+  void RestartAfterOverride();
   void StopTunnel();
   void Notify();
 
@@ -248,6 +262,13 @@ class RemoteProfileController : public SshTunnel::Observer {
       otr_registrars_;
   base::RepeatingClosureList status_callbacks_;
   base::OneShotTimer stop_timer_;
+  // RestartAfterOverride()'s wait; no tunnel starts while it runs, except
+  // through Reconnect().
+  base::OneShotTimer restart_timer_;
+  // Restarts after an override that came within SshTunnel::kStableConnection
+  // of the previous one, and when the last one started.
+  int override_restarts_ = 0;
+  base::TimeTicks last_override_restart_;
   // The tunnel calls prompts_ until it goes, so it is declared after it; the
   // system events point at the tunnel, so they go first.
   std::unique_ptr<SshTunnel> tunnel_;

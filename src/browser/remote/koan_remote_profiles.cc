@@ -164,9 +164,11 @@ std::vector<remote::RemovedExtension> RemoveExtensionControl(Profile* profile) {
   if (!values || !helper || !extension_prefs || !registry) {
     return removed;  // The controller then keeps the tunnel off.
   }
-  // Every installed extension and its name: the manifest's from the install
-  // record (none for an unpacked extension), the registry's where it has the
-  // extension.
+  // Every installed extension and its name: the registry's (localized)
+  // where it has the extension, else the manifest's from the install record
+  // (none for an unpacked extension), unless that is a raw "__MSG_...__"
+  // placeholder of a localized one: then none, and the controller gets the
+  // name when the extension loads (ProfileEntry::OnExtensionLoaded()).
   std::map<extensions::ExtensionId, std::string> candidates;
   for (const extensions::ExtensionPrefs::InstallRecord& record :
        extension_prefs->GetInstalledExtensionsInfo(
@@ -175,7 +177,8 @@ std::vector<remote::RemovedExtension> RemoveExtensionControl(Profile* profile) {
         record.extension_manifest
             ? record.extension_manifest->FindString("name")
             : nullptr;
-    candidates[record.extension_id] = name ? *name : std::string();
+    candidates[record.extension_id] =
+        name && !name->starts_with("__MSG_") ? *name : std::string();
   }
   for (const auto& extension : registry->GenerateInstalledExtensionsSet()) {
     candidates[extension->id()] = extension->name();
@@ -300,6 +303,10 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
   // extensions::ExtensionRegistryObserver:
   void OnExtensionLoaded(content::BrowserContext* browser_context,
                          const extensions::Extension* extension) override {
+    if (controller_) {
+      // An extension removed before it loaded may be recorded by id only.
+      controller_->SetRemovedExtensionName(extension->id(), extension->name());
+    }
     // Posted: not inside the registry's own notification.
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&ProfileEntry::RecheckExtensions,
