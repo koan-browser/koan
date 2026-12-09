@@ -132,9 +132,8 @@ constexpr char kUnsplit[] = "unsplit";
 // Forgets what the URL bar learned of command use (koan_command_ranking.h).
 constexpr char kResetCommandRanking[] = "reset-command-ranking";
 
-// "Connect over SSH…": the shell opens its own dialog; the core says only
-// whether the window's profile can be made remote (not in Incognito, not
-// where Koan can't run tunnels).
+// "Connect over SSH...": the shell opens its own dialog; the core says only
+// whether the window's profile could be made remote (not in Incognito).
 constexpr char kConnectSsh[] = "connect-ssh";
 
 // Where the bookmarks panel opens a bookmark, by the names the shell uses
@@ -850,17 +849,6 @@ class ShellEventsHandler
     }
   }
 
-  // Whether the window's profile can be made remote, for the URL bar's
-  // command and the profile button's item.
-  bool CanConnectRemote() const {
-    if (!remote_) {
-      return false;
-    }
-    const base::Value state = remote_->State();
-    const std::optional<bool> can = state.GetDict().FindBool("canConnect");
-    return can.value_or(false);
-  }
-
   // [callbackId, destination] -> whether the profile is now remote with it
   // (or reconnects to it). The destination is checked here; the shell's
   // own check is only for its message.
@@ -1019,7 +1007,10 @@ class ShellEventsHandler
     states.Set(
         kResetCommandRanking,
         ranking_prefs && !ranking_prefs->GetDict(kCommandRankingPref).empty());
-    states.Set(kConnectSsh, CanConnectRemote());
+    // Shown wherever the profile could be made remote; where Koan can't run
+    // tunnels (the Flatpak) the dialog says so.
+    states.Set(kConnectSsh,
+               browser_ && !browser_->GetProfile()->IsOffTheRecord());
     ResolveJavascriptCallback(args[0], states);
   }
 
@@ -1211,6 +1202,10 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
   // An Incognito window: the shell marks it.
   source->AddBoolean("koanIncognito",
                      browser->GetProfile()->IsIncognitoProfile());
+  // The shell's SSH remote UI talks to this core ("koan-remote"); a shell
+  // loaded into a binary without it may use its development stand-in
+  // (shell/src/remote/remote_mock.ts).
+  source->AddBoolean("koanRemoteCore", true);
   // The URL bar's learned command ranking, as JSON {id: score}, so the first
   // keystroke already uses it; "koan-command-ranking" sends changes.
   source->AddString("koanCommandRanking",

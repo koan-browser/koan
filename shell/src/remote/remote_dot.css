@@ -1,0 +1,215 @@
+/* Copyright 2026 The Koan Authors
+ * Use of this source code is governed by the MIT license that can be found in
+ * the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+/* The dot's colours are the theme's tab group colours (motion.css), so they
+ * follow light, dark and custom themes as Chrome's own do. */
+:host {
+  --dim: color-mix(in srgb, currentColor 58%, transparent);
+  --focus-ring: var(--color-sys-state-focus-ring);
+  --light: var(--koan-group-grey);
+  display: contents;
+}
+
+:host([color='green']) {
+  --light: var(--koan-group-green);
+}
+
+:host([color='yellow']) {
+  --light: var(--koan-group-yellow);
+}
+
+:host([color='red']) {
+  --light: var(--koan-group-red);
+}
+
+/* The same size and press as the footer's other buttons. */
+#dot {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background: transparent;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+@starting-style {
+  #dot {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+#dot:hover,
+#dot[aria-expanded='true'] {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#dot:active {
+  transform: scale(0.92);
+}
+
+#dot:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* The light itself: a small disc with a soft ring of its own colour, so it
+ * reads on the frame in light and dark. Its colour changes with a short
+ * fade; nothing animates while it stays. */
+#light,
+#light2 {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: var(--light);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--light) 22%, transparent);
+  transition: background-color var(--koan-dur-base) var(--koan-ease-out),
+      box-shadow var(--koan-dur-base) var(--koan-ease-out);
+}
+
+/* The menu: a card above the dot, as the downloads list is. */
+#menu {
+  position: fixed;
+  inset: auto;
+  width: 280px;
+  max-width: calc(100vw - 12px);
+  max-height: min(440px, 70vh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: calc(var(--koan-radius-card) + 2px);
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 28%), 0 0 0 1px rgb(0 0 0 / 8%);
+  font-size: 13px;
+}
+
+#menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: bottom left;
+  animation: koan-card-in var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+#menu[data-side='below']:popover-open {
+  animation-name: koan-card-in-below;
+}
+
+@keyframes koan-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(4px);
+  }
+}
+
+@keyframes koan-card-in-below {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-4px);
+  }
+}
+
+#header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 4px;
+}
+
+#light2 {
+  flex: none;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+#host {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#stateLine {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+:host([color='red']) #stateLine {
+  color: var(--color-sys-error);
+}
+
+/* ssh's own words: quoted, monospace, selectable, never markup. */
+.quote {
+  margin: 2px 8px 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  font-family: ui-monospace, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.note {
+  padding: 2px 8px 4px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.separator {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: var(--koan-hairline);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding-inline: 8px;
+  border: none;
+  border-radius: 9px;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.item:hover:not(:disabled),
+.item:focus-visible {
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.item:active:not(:disabled) {
+  background-color: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+.item:disabled {
+  opacity: 0.45;
+}

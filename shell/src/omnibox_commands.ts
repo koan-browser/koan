@@ -130,6 +130,11 @@ export const COMMANDS: OmniboxCommand[] = [
    shortcut: ['⌥⌘U', 'Ctrl+U']},
   {id: 'task-manager', label: 'Task manager', keywords: ['memory'],
    icon: 'cr:computer', shortcut: ['', 'Shift+Esc']},
+  // Run by the shell itself: the window's profile over SSH (#445). Not in
+  // Incognito (the core says so).
+  {id: 'connect-ssh', label: 'Connect over SSH',
+   keywords: ['remote', 'ssh', 'tunnel', 'proxy', 'localhost', 'server'],
+   icon: 'cr:computer'},
   // Agents (src/browser/koan_agent_scope.h); each shows only when it applies.
   {id: 'stop-agent', label: 'Stop agent in this tab',
    keywords: ['revoke', 'detach'], icon: 'cr:close'},

@@ -110,7 +110,9 @@ TEST(KoanRemoteShellTest, ValueOfAFailedProfile) {
   RemoteProfileStatus status = Status(SshTunnelState::kFailed);
   status.tunnel.failure = SshFailure::kHostKeyNotVerified;
   // ssh's line is untrusted: control and bidi characters go.
-  status.tunnel.detail = "Host key verification failed.\x1b[31m‮";
+  status.tunnel.detail =
+      "Host key verification failed.\x1b[31m"
+      "\xe2\x80\xae";  // U+202E
   status.removed_extensions = {{"abcdefghijklmnopabcdefghijklmnop", ""},
                                {"bcdefghijklmnopabcdefghijklmnopa", "Switch"}};
   const base::DictValue value = RemoteShellValue(&status, true, false);

@@ -109,6 +109,10 @@ export function getHtml(this: WebuiBrowserAppElement) {
           aria-pressed="${this.bookmarksShown_}"
           @click="${this.onBookmarksClick_}">
       </cr-icon-button>
+      ${this.remote_.remote ? html`
+        <koan-remote-dot id="remoteDot" .state="${this.remote_}">
+        </koan-remote-dot>
+      ` : html``}
       ${this.incognito_ ? html`
         <button id="avatarButton" class="incognito-chip" type="button"
             title="Incognito" @click="${this.onAvatarClick_}">
@@ -117,9 +121,20 @@ export function getHtml(this: WebuiBrowserAppElement) {
         </button>
       ` : html`
         <cr-icon-button id="avatarButton" iron-icon="cr:person-filled"
-            title="Profile"
+            title="Profile" aria-haspopup="menu"
             @click="${this.onAvatarClick_}">
         </cr-icon-button>
+        <div id="profileMenu" class="footerMenu" popover="auto" role="menu"
+            aria-label="Profile" @toggle="${this.onProfileMenuToggle_}"
+            @keydown="${this.onProfileMenuKeydown_}">
+          <button class="menuItem" type="button" role="menuitem"
+              @click="${this.onProfilesClick_}">Profiles…</button>
+          <button class="menuItem" type="button" role="menuitem"
+              @click="${this.onConnectSshClick_}">
+            ${this.remote_.remote ? 'Connect to another host…' :
+                                    'Connect over SSH…'}
+          </button>
+        </div>
       `}
       <cr-icon-button id="appMenuButton" iron-icon="cr:more-vert"
           title="$i18n{appMenuTooltip}" @click="${this.onAppMenuClick_}">
@@ -144,5 +159,16 @@ export function getHtml(this: WebuiBrowserAppElement) {
 <koan-bookmark-editor id="bookmarkEditor"
     @editor-closed="${this.onBookmarkEditorClosed_}">
 </koan-bookmark-editor>
+${this.remote_.remote ? html`
+  <div id="remoteEdge" aria-hidden="true"></div>
+` : html``}
+${this.connectCreated_ ? html`
+  <koan-ssh-connect-dialog></koan-ssh-connect-dialog>
+` : html``}
+${this.promptsCreated_ ? html`
+  <koan-ssh-prompt-dialog .prompts="${this.sshPrompts_}"
+      @ssh-prompt-closed="${this.onSshPromptClosed_}">
+  </koan-ssh-prompt-dialog>
+` : html``}
 <!--_html_template_end_-->`;
 }

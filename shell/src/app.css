@@ -716,3 +716,101 @@ side-panel {
   border-radius: 0;
   box-shadow: none;
 }
+
+/* SSH remote profile (#445) ------------------------------------------------ */
+
+/* The footer's small menus (the profile button's), in the downloads list's
+ * card look, above the footer. */
+.footerMenu {
+  position: fixed;
+  inset: auto;
+  min-width: 200px;
+  max-width: calc(100vw - 12px);
+  margin: 0;
+  padding: 6px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: calc(var(--koan-radius-card) + 2px);
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 28%), 0 0 0 1px rgb(0 0 0 / 8%);
+  font-size: 13px;
+}
+
+.footerMenu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: koan-menu-in var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+@keyframes koan-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(4px);
+  }
+}
+
+.menuItem {
+  height: 30px;
+  padding-inline: 8px;
+  border: none;
+  border-radius: 9px;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.menuItem:active {
+  background-color: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+/* Compact mode hides the dot with the sidebar, so a remote window keeps a
+ * thin line of the dot's colour along its left edge: a remote window is
+ * never mistaken for a direct one. It goes while the sidebar is out (the
+ * dot is there). */
+#remoteEdge {
+  display: none;
+}
+
+:host([remote]) #remoteEdge {
+  --light: var(--koan-group-grey);
+  display: block;
+  position: absolute;
+  inset: calc(var(--koan-gutter) + var(--koan-radius-card)) auto
+      calc(var(--koan-gutter) + var(--koan-radius-card)) 1px;
+  width: 3px;
+  border-radius: 2px;
+  background-color: var(--light);
+  pointer-events: none;
+  z-index: 25;
+  opacity: 0;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      background-color var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([remote='green']) #remoteEdge {
+  --light: var(--koan-group-green);
+}
+
+:host([remote='yellow']) #remoteEdge {
+  --light: var(--koan-group-yellow);
+}
+
+:host([remote='red']) #remoteEdge {
+  --light: var(--koan-group-red);
+}
+
+:host([remote][compact]:not([peek])) #remoteEdge,
+:host([remote][fullscreen-mode='browser']:not([peek])) #remoteEdge {
+  opacity: 1;
+}
