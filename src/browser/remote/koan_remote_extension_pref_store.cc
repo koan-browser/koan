@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -73,6 +74,7 @@ class RemoteExtensionPrefStore : public ExtensionPrefStore {
     // disabled, AddObserver()), so a value hidden here is never read.
     if (IsExtensionBlockedRemotePref(key) &&
         HidesExtensionProxyValues(OriginalPrefs())) {
+      UpdateWhenLoaded();
       RemoveValue(key, WriteablePrefStore::DEFAULT_PREF_WRITE_FLAGS);
       return;
     }
@@ -98,9 +100,41 @@ class RemoteExtensionPrefStore : public ExtensionPrefStore {
     return user_prefs::UserPrefs::Get(context);
   }
 
+  // A value hidden because the original profile's prefs were still loading
+  // (HidesExtensionProxyValues() fails closed then) is read again once they
+  // have loaded, when the setting is known: a profile that isn't remote gets
+  // it back, and the PrefService's observers hear of it (ValueMapPrefStore
+  // notifies on every change). Its init observers run after Koan's load hook
+  // (added first, in CreateProfilePrefService()), so after the dev switch.
+  void UpdateWhenLoaded() {
+    content::BrowserContext* context = original_context_.get();
+    if (waiting_for_load_ || !context ||
+        !user_prefs::UserPrefs::IsInitialized(context)) {
+      return;
+    }
+    PrefService* prefs = user_prefs::UserPrefs::Get(context);
+    if (prefs->GetInitializationStatus() !=
+        PrefService::INITIALIZATION_STATUS_WAITING) {
+      return;
+    }
+    waiting_for_load_ = true;
+    // The PrefService may outlive this store (an Incognito's), so weak.
+    prefs->AddPrefInitObserver(base::BindOnce(
+        [](base::WeakPtr<RemoteExtensionPrefStore> store, bool) {
+          if (store) {
+            store->waiting_for_load_ = false;
+            store->Update();
+          }
+        },
+        weak_factory_.GetWeakPtr()));
+  }
+
   const base::WeakPtr<content::BrowserContext> original_context_;
   // ExtensionPrefStore CHECKs the map in OnPrefValueChanged().
   bool map_gone_ = false;
+  // UpdateWhenLoaded() is waiting for the original profile's prefs.
+  bool waiting_for_load_ = false;
+  base::WeakPtrFactory<RemoteExtensionPrefStore> weak_factory_{this};
 };
 
 }  // namespace
