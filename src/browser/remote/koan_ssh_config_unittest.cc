@@ -4,6 +4,10 @@
 
 #include "koan/browser/remote/koan_ssh_config.h"
 
+#include <sys/stat.h>
+
+#include <string>
+
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
 #include "testing/gmock/include/gmock/gmock.h"
@@ -81,6 +85,34 @@ TEST(KoanSshConfigTest, ReadsIncludedFilesInOrder) {
       base::WriteFile(home.GetPath().Append("nested"), "Host nested\n"));
   EXPECT_THAT(ReadSshConfigHosts(home.GetPath()),
               ElementsAre("first", "ay", "nested", "bee", "last"));
+}
+
+// A FIFO an Include matches would block a reader for good if it were opened
+// for a blocking read; a directory or a file over the cap isn't a config.
+TEST(KoanSshConfigTest, SkipsWhatIsNotARegularFile) {
+  base::ScopedTempDir home;
+  ASSERT_TRUE(home.CreateUniqueTempDir());
+  const base::FilePath ssh = home.GetPath().Append(".ssh");
+  const base::FilePath dir = ssh.Append("config.d");
+  ASSERT_TRUE(base::CreateDirectory(dir));
+  ASSERT_TRUE(base::WriteFile(ssh.Append("config"),
+                              "Include config.d/*\n"
+                              "Include config.d\n"
+                              "Host last\n"));
+  ASSERT_EQ(mkfifo(dir.Append("a-fifo").value().c_str(), 0600), 0);
+  ASSERT_TRUE(base::CreateDirectory(dir.Append("b-dir")));
+  ASSERT_TRUE(base::WriteFile(
+      dir.Append("c-big"), "Host big\n" + std::string(2 * 1024 * 1024, '#')));
+  ASSERT_TRUE(base::WriteFile(dir.Append("d-good"), "Host good\n"));
+  EXPECT_THAT(ReadSshConfigHosts(home.GetPath()), ElementsAre("good", "last"));
+
+  std::string text;
+  EXPECT_FALSE(ReadSshConfigText(dir.Append("a-fifo"), &text));
+  EXPECT_FALSE(ReadSshConfigText(dir, &text));
+  EXPECT_FALSE(ReadSshConfigText(dir.Append("c-big"), &text));
+  EXPECT_FALSE(ReadSshConfigText(dir.Append("missing"), &text));
+  EXPECT_TRUE(ReadSshConfigText(dir.Append("d-good"), &text));
+  EXPECT_EQ(text, "Host good\n");
 }
 
 TEST(KoanSshConfigTest, NoConfigNoHosts) {
