@@ -178,8 +178,16 @@ own `ssh` (OpenSSH 10.6), with:
   `IdentityAgent` socket other than `SSH_AUTH_SOCK`, and a `ProxyCommand` program that isn't in the runtime don't
   work there.
 - **Your `~/.ssh/known_hosts`**, read-only. Koan checks host keys against it. A host key you trust in Koan's dialog
-  is saved in Koan's own file (`~/.var/app/dev.koan.Koan/config/koan/KoanSsh/known_hosts`), not in yours; for a host
-  your own file lists, only your file counts, so a key that differs from it always fails.
+  is saved in Koan's own file, `~/.var/app/dev.koan.Koan/config/koan/KoanSsh/known_hosts` (or `KoanSsh/known_hosts`
+  in the folder `--user-data-dir` names), not in yours; for a host your own file lists, only your file counts, so a
+  key that differs from it always fails. If your config sets `UserKnownHostsFile /dev/null` or `none` for a host,
+  Koan saves nothing either: it asks about the host's key on every connection, as ssh would.
+- **When a host's key has changed**, the dot's menu says which file holds the old key. If it is Koan's own file (a
+  key you trusted in Koan), the menu offers **Forget the saved key for <host>**: it removes that host from Koan's
+  file only and connects again, and Koan then asks about the new key in the usual dialog. Do this only if you know
+  the host was reinstalled or re-keyed. If the old key is in your own `known_hosts`, the menu names that file and
+  Koan leaves it alone: remove the old key in a terminal on your computer (`ssh-keygen -R <host>`), then restart
+  Koan (`ssh-keygen -R` writes a new file, see below).
 - **Passwords, one-time codes and host keys** still go through Koan's dialog. A key passphrase can't be asked for:
   ssh never reads the key file.
 
@@ -187,20 +195,33 @@ What the dot says when the Flatpak is why:
 
 | The dot says | Why | What to do |
 | --- | --- | --- |
-| Koan in the Flatpak can only use keys your SSH agent holds, and none was running when Koan started | No agent reached the sandbox | Start your agent, `ssh-add` your key, restart Koan |
+| Koan in the Flatpak can only use keys your SSH agent holds, and none is reachable | No agent reached the sandbox, or it stopped | Start your agent, `ssh-add` your key, restart Koan |
 | … and it holds none | The agent has no keys | `ssh-add` your key, then Reconnect |
 | The host refused the keys your SSH agent holds | The right key isn't in the agent | `ssh-add` that key, then Reconnect |
 | Your ssh config names a key file the Flatpak can't read | `IdentityFile` with `IdentitiesOnly yes`: ssh then offers only that file's key, and it can't see the file or its `.pub` | `ssh-add` that key and drop `IdentitiesOnly yes` for the host |
 | The host name wasn't found. In the Flatpak ssh sees `~/.ssh/config` but not the files it Includes | The `Host` is in an included file | Move that `Host` into `~/.ssh/config` |
 | Your ssh config's ProxyCommand runs a program that Koan's Flatpak doesn't have | `cloudflared`, `tailscale` and the like aren't in the runtime | Use `ProxyJump` (ssh itself) if you can |
-| Your `~/.ssh/config` or known_hosts changed after Koan started | An editor or `ssh-keygen -R` wrote a new file; the sandbox keeps the old one | Restart Koan |
+| Your `~/.ssh/config` or known_hosts was replaced after Koan started | An editor or `ssh-keygen -R` wrote a new file; the sandbox keeps the old one, so Koan starts no connection until then | Restart Koan |
 | SSH isn't available: this Flatpak can't reach your SSH agent | The sandbox's `ssh-auth` permission is off (for example `flatpak override --nosocket=ssh-auth`) | `flatpak override --user --socket=ssh-auth dev.koan.Koan`, restart Koan |
 
-`ProxyJump` works (it runs the same ssh), but the jump host's key is checked only against your own `known_hosts`: if
-that file doesn't list it, Koan asks about it on every start, since the trust can't be saved. `Match exec` runs its command inside the sandbox, where most commands
-don't exist, so such a block silently doesn't match. Adding a line to `~/.ssh/config` or `known_hosts` is seen at once;
-saving a new copy of the file (most editors do) is seen after a restart. If `~/.ssh/config` or `known_hosts` didn't
-exist when Koan started, the sandbox doesn't have it until the next start.
+`ProxyJump` works (it runs the same ssh), but Koan's own host-key rules don't reach the jump host: ssh starts the
+jump's ssh with your config alone. Its key is checked by your config's `StrictHostKeyChecking` for that host and
+against your own `known_hosts` only. With `ask` (the default) its question comes to Koan's dialog, on every start if
+your file doesn't list it, since the trust can't be saved; with `accept-new` or `no` for the jump host, ssh takes its
+key without asking. Set `StrictHostKeyChecking ask` or `yes` for jump hosts you rely on. `Match exec` runs its command
+inside the sandbox, where most commands don't exist: such a test fails, so a `Match exec` block doesn't apply and a
+`Match !exec` block does. Adding a line to `~/.ssh/config` or `known_hosts` is seen at once; saving a new copy of the
+file (most editors do, and so does `ssh-keygen -R`) is seen after a restart, and until then Koan starts no
+connection. If `~/.ssh/config` or `known_hosts` didn't exist when Koan started, the sandbox doesn't have it until the
+next start.
+
+Your `~/.ssh/config` can run programs, in the Flatpak as outside it: a `ProxyCommand`, a `Match exec` command and a
+`PKCS11Provider` library run with Koan's permissions, so whoever can change that file can run code as Koan. In the
+Flatpak that is more than your shell has: Koan's sandbox holds your SSH agent, Koan's cookies and saved data. Keep
+`~/.ssh/config` writable only by you, and don't give another Flatpak app write access to it. Koan turns off for its
+tunnel what it never needs, whatever the config says: agent and X11 forwarding (`ForwardAgent no`, `ForwardX11 no`),
+`Tunnel`, a `KnownHostsCommand` and a `LocalCommand`. Your own `LocalForward` and `RemoteForward` for the host still
+apply.
 
 ## Privacy defaults
 
