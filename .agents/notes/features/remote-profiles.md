@@ -190,8 +190,8 @@ which fails every request (DOWN, below).
 ## The run-time test (2026-12-09)
 
 The first build of #826 (ec64f8a03, Linux, outside the Flatpak) was tested on a private desktop with an ssh box in
-its own network namespace and a sniffer on the laptop side; the report is on #826 (the comment "Test of SSH remote
-profiles, slice 1") and in `.cache/ssh-test/report.md`. Connect, tunnel down (sshd stopped, ssh killed, a frozen
+its own network namespace and a sniffer on the laptop side; the report is on #826
+(https://github.com/koan-browser/koan/pull/826#issuecomment-7542420557) and in `.cache/ssh-test/report.md`. Connect, tunnel down (sshd stopped, ssh killed, a frozen
 connection), at rest and after a crash, Incognito, WebRTC, the proxy switch (detect-only as designed then), host key
 and passphrase failures, lifetime, clearing, a second profile and crashes all held. What it found, and what was done:
 
