@@ -173,8 +173,10 @@ class RemoteProfileController : public SshTunnel::Observer {
 
   // Whether the profile (its windows, Incognito's included) has a tab.
   void SetHasTabs(bool has_tabs);
-  // The user's Reconnect: starts a stopped or failed tunnel, or a fresh
-  // attempt now. Nothing while overridden.
+  // The user's Reconnect (slice 2's button): starts a stopped or failed
+  // tunnel, or a fresh attempt now, and resets the retry backoff either way
+  // (SshTunnel::Start() and SshTunnel::Reconnect() do), so the next failure
+  // waits SshTunnel::kFirstRetryDelay again. Nothing while overridden.
   void Reconnect();
 
   // Runs the checks again: removes an extension's control, finds overrides

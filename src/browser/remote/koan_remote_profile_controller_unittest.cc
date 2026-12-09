@@ -518,6 +518,40 @@ TEST_F(KoanRemoteProfileControllerTest, AHiddenValueKoanCantRemoveIsLogged) {
   EXPECT_EQ(platform_.launched().size(), 1u);
 }
 
+// An observation of the run-time test: a connection shorter than
+// SshTunnel::kStableConnection leaves the backoff as it was, so a drop soon
+// after a reconnect can wait up to a minute. The controller's Reconnect()
+// (slice 2's button) starts an attempt at once and resets the backoff.
+TEST_F(KoanRemoteProfileControllerTest, ReconnectResetsTheBackoff) {
+  Create();
+  controller_->SetHasTabs(true);
+  platform_.Exit(255);
+  for (int seconds : {1, 2, 4, 8}) {
+    task_environment_.FastForwardBy(base::Seconds(seconds));
+    platform_.Exit(255);
+  }
+  ASSERT_EQ(status().tunnel.failed_attempts, 5);
+  task_environment_.FastForwardBy(base::Seconds(16));
+  platform_.set_socks_ready(true);
+  platform_.EmitListening();
+  ASSERT_TRUE(status().connected());
+  // It drops after 7 s: the backoff keeps growing.
+  task_environment_.FastForwardBy(base::Seconds(7));
+  platform_.Exit(255);
+  EXPECT_EQ(status().tunnel.state, SshTunnelState::kRetrying);
+  EXPECT_EQ(status().tunnel.next_attempt,
+            base::TimeTicks::Now() + base::Seconds(32));
+
+  const size_t launches = platform_.launched().size();
+  controller_->Reconnect();
+  ASSERT_EQ(platform_.launched().size(), launches + 1);
+  EXPECT_EQ(status().tunnel.failed_attempts, 0);
+  EXPECT_TRUE(down());
+  platform_.Exit(255);
+  EXPECT_EQ(status().tunnel.next_attempt,
+            base::TimeTicks::Now() + SshTunnel::kFirstRetryDelay);
+}
+
 TEST_F(KoanRemoteProfileControllerTest, IncognitosExtensionValueIsRemoved) {
   Create();
   controller_->AddOffTheRecordPrefs(&otr_prefs_);
