@@ -11,7 +11,9 @@
 
 #include "base/command_line.h"
 #include "base/functional/bind.h"
+#include "base/logging.h"
 #include "base/memory/raw_ptr.h"
+#include "base/test/mock_log.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "base/values.h"
@@ -25,6 +27,7 @@
 #include "koan/browser/remote/koan_ssh_askpass.h"
 #include "koan/browser/remote/koan_ssh_failure.h"
 #include "koan/browser/remote/koan_ssh_test_fakes.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "third_party/blink/public/common/peerconnection/webrtc_ip_handling_policy.h"
 
@@ -100,6 +103,9 @@ class KoanRemoteProfileControllerTest : public testing::Test {
           &KoanRemoteProfileControllerTest::RemoveExtensionControl,
           base::Unretained(this));
     }
+    params.extension_control =
+        base::BindRepeating([](const bool* held) { return *held; },
+                            base::Unretained(&hidden_extension_value_));
     controller_ = std::make_unique<RemoteProfileController>(std::move(params));
   }
 
@@ -107,6 +113,13 @@ class KoanRemoteProfileControllerTest : public testing::Test {
     std::vector<RemovedExtension> removed;
     if (!extension_in_registry_) {
       return removed;  // The profiles glue removes only registered ones.
+    }
+    if (hidden_extension_value_) {
+      // It held the proxy and the WebRTC policy: the glue returns it once,
+      // but the controller must not log it twice if it didn't.
+      hidden_extension_value_ = false;
+      removed.push_back(Switcher());
+      removed.push_back(Switcher());
     }
     for (TestingPrefServiceSimple* prefs : {&prefs_, &otr_prefs_}) {
       for (const char* path : ExtensionBlockedRemotePrefs()) {
@@ -143,6 +156,10 @@ class KoanRemoteProfileControllerTest : public testing::Test {
   // Whether the extension that controls a pref is in the registry, so that
   // RemoveExtensionControl() can remove its control.
   bool extension_in_registry_ = true;
+  // An extension's value of the remote prefs in the profile's
+  // ExtensionPrefValueMap, which Koan's extension pref store keeps out of
+  // the prefs (Params::extension_control).
+  bool hidden_extension_value_ = false;
   std::unique_ptr<RemoteProfileController> controller_;
   raw_ptr<FakeSshPromptDelegate> prompts_ = nullptr;
 };
@@ -410,6 +427,59 @@ TEST_F(KoanRemoteProfileControllerTest, APolicyOrASwitchIsReported) {
   EXPECT_EQ(status().overridden_by, ProxyOverride::kCommandLine);
   Connect();
   EXPECT_FALSE(status().connected());
+}
+
+// Defect 2 of the run-time test: at start-up an extension's stored values
+// (proxy and WebRTC policy) are in the profile's ExtensionPrefValueMap,
+// hidden from the prefs by Koan's extension pref store. Koan removes them at
+// once: one line names the extension, no error claims it couldn't, and the
+// extension is recorded once.
+TEST_F(KoanRemoteProfileControllerTest, AHiddenExtensionValueIsRemovedOnce) {
+  hidden_extension_value_ = true;
+  base::test::MockLog log;
+  EXPECT_CALL(log, Log).Times(testing::AnyNumber());
+  EXPECT_CALL(log, Log(logging::LOGGING_ERROR, testing::_, testing::_,
+                       testing::_, testing::_))
+      .Times(0);
+  EXPECT_CALL(log, Log(logging::LOGGING_WARNING, testing::_, testing::_,
+                       testing::_, testing::HasSubstr("removed extension")))
+      .Times(1);
+  log.StartCapturingLogs();
+  Create();
+  EXPECT_FALSE(hidden_extension_value_);
+  EXPECT_EQ(status().removed_extensions,
+            std::vector<RemovedExtension>{Switcher()});
+  EXPECT_FALSE(status().blocked_by_extension);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kNone);
+  Connect();
+  EXPECT_TRUE(status().connected());
+  log.StopCapturingLogs();
+}
+
+// A hidden value Koan can't remove keeps the tunnel off all the same, with
+// one error.
+TEST_F(KoanRemoteProfileControllerTest, AHiddenValueKoanCantRemoveIsLogged) {
+  hidden_extension_value_ = true;
+  extension_in_registry_ = false;
+  base::test::MockLog log;
+  EXPECT_CALL(log, Log).Times(testing::AnyNumber());
+  EXPECT_CALL(log, Log(logging::LOGGING_ERROR, testing::_, testing::_,
+                       testing::_, testing::HasSubstr("could not remove")))
+      .Times(1);
+  log.StartCapturingLogs();
+  Create();
+  controller_->SetHasTabs(true);
+  controller_->Recheck();
+  EXPECT_TRUE(status().blocked_by_extension);
+  EXPECT_EQ(status().overridden_by, ProxyOverride::kExtension);
+  EXPECT_TRUE(platform_.launched().empty());
+  EXPECT_TRUE(down());
+  log.StopCapturingLogs();
+
+  extension_in_registry_ = true;
+  controller_->Recheck();
+  EXPECT_FALSE(status().blocked_by_extension);
+  EXPECT_EQ(platform_.launched().size(), 1u);
 }
 
 TEST_F(KoanRemoteProfileControllerTest, IncognitosExtensionValueIsRemoved) {

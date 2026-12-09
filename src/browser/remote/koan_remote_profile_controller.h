@@ -67,9 +67,10 @@ struct RemoteProfileStatus {
   // Koan's. While it isn't kNone the profile's traffic may go direct, and the
   // profile is never reported connected.
   ProxyOverride overridden_by = ProxyOverride::kNone;
-  // An extension controls the proxy, WebRTC policy or override rules and
-  // Koan could not remove that control: no tunnel runs, the profile stays
-  // DOWN, and overridden_by is kExtension.
+  // An extension holds a value of the proxy, WebRTC policy or override rules
+  // and Koan could not remove it: no tunnel runs, the profile stays DOWN, and
+  // overridden_by is kExtension. (Koan's extension pref store keeps the
+  // value out of the profile's prefs either way.)
   bool blocked_by_extension = false;
   // The extensions whose control of those prefs Koan removed while the
   // profile was remote, oldest first, for the shell to show (slice 2).
@@ -98,12 +99,12 @@ struct RemoteProfileStatus {
 // stops kStopAfterLastTab after its last tab closes. A failed tunnel waits
 // for Reconnect() (a changed host key, a cancelled sign-in).
 //
-// Fail closed against extensions: when an extension's value is the
-// effective one for the proxy, WebRTC policy or proxy override rules of the
-// profile or of its Incognito, the controller has Params'
-// remove_extension_control take it away and records the extension. If that
-// can't be done, no tunnel runs and the profile stays DOWN until the
-// extension's control is gone.
+// Fail closed against extensions: when an extension holds a value of the
+// proxy, WebRTC policy or proxy override rules of the profile or of its
+// Incognito (Params' extension_control, or an extension's value in the
+// prefs), the controller has Params' remove_extension_control take it away
+// and records the extension. If that can't be done, no tunnel runs and the
+// profile stays DOWN until the extension's value is gone.
 class RemoteProfileController : public SshTunnel::Observer {
  public:
   // How long a tunnel stays up after the profile's last tab closed, so that
@@ -136,6 +137,12 @@ class RemoteProfileController : public SshTunnel::Observer {
     // keeps the tunnel off. May change the prefs synchronously.
     base::RepeatingCallback<std::vector<RemovedExtension>()>
         remove_extension_control;
+    // Whether an extension holds an effective value of
+    // ExtensionBlockedRemotePrefs() for the profile or its Incognito in the
+    // profile's ExtensionPrefValueMap. Koan's extension pref store keeps
+    // those values out of a remote profile's prefs, so the prefs can't tell.
+    // Null: only the prefs are looked at.
+    base::RepeatingCallback<bool()> extension_control;
     // The browser process's command line (proxy switches). Must outlive the
     // controller.
     raw_ptr<const base::CommandLine> command_line = nullptr;
@@ -200,7 +207,8 @@ class RemoteProfileController : public SshTunnel::Observer {
   // Whether an extension controls the remote prefs of the profile or of one
   // of its off-the-record profiles.
   bool AnyExtensionControl() const;
-  // Asks remove_extension_control_ and records what it removed.
+  // Asks remove_extension_control_ and records what it removed; logs each
+  // extension once.
   void RemoveExtensionControl();
   // Starts the tunnel if it is stopped or failed and nothing blocks it.
   void StartTunnel();
@@ -213,6 +221,7 @@ class RemoteProfileController : public SshTunnel::Observer {
   const base::RepeatingClosure reload_failed_tabs_;
   const base::RepeatingCallback<std::vector<RemovedExtension>()>
       remove_extension_control_;
+  const base::RepeatingCallback<bool()> extension_control_;
   const raw_ref<const base::CommandLine> command_line_;
   const bool system_events_;
 

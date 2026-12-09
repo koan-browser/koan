@@ -115,6 +115,26 @@ source_set("controller") {
   ]
 }
 
+# The extension pref store of every profile and of its off-the-record
+# profiles (koan_remote_extension_pref_store.h): upstream's, minus every
+# extension's proxy, WebRTC and override-rules value while the profile is
+# remote. Profile::CreateExtensionPrefStore() makes it
+# (chrome/browser/profiles/BUILD.gn: profile), so no //chrome/browser here.
+source_set("extension_pref_store") {
+  sources = [
+    "koan_remote_extension_pref_store.cc",
+    "koan_remote_extension_pref_store.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    ":prefs",
+    "//components/prefs",
+    "//components/user_prefs",
+    "//content/public/browser",
+    "//extensions/browser",
+  ]
+}
+
 # The header upstream's hooks include (ChromeBrowserMainParts,
 # RegisterTransformers()), so their targets need no Koan dependencies; the
 # definitions link through //chrome/browser/ui/webui_browser:impl.
@@ -129,6 +149,7 @@ source_set("profiles") {
   public_deps = [ ":hooks" ]
   deps = [
     ":controller",
+    ":extension_pref_store",
     ":platform",
     ":prefs",
     "//base",

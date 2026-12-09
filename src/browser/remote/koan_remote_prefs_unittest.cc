@@ -457,6 +457,53 @@ TEST_F(KoanRemotePrefsTest, ExtensionsMayNotChangeARemoteProfilesProxy) {
   EXPECT_TRUE(ExtensionsMayChangeProxyPrefs(&other));
 }
 
+TEST_F(KoanRemotePrefsTest, BlockedRemotePrefsAreKnownByName) {
+  for (const char* path : ExtensionBlockedRemotePrefs()) {
+    EXPECT_TRUE(IsExtensionBlockedRemotePref(path)) << path;
+  }
+  EXPECT_FALSE(IsExtensionBlockedRemotePref("proxy.mode"));
+  EXPECT_FALSE(IsExtensionBlockedRemotePref("webrtc.ip_handling_url"));
+  EXPECT_FALSE(IsExtensionBlockedRemotePref(""));
+}
+
+// The rule of Koan's extension pref store (defect 1 of the run-time test of
+// #826): a remote profile's PrefService, and its Incognito's, never hold an
+// extension's proxy, WebRTC policy or override rules, from the first value.
+// Where Koan can't tell yet, it hides them.
+TEST_F(KoanRemotePrefsTest, ExtensionProxyValuesAreHiddenFromARemoteProfile) {
+  EXPECT_TRUE(HidesExtensionProxyValues(nullptr));
+  EXPECT_FALSE(HidesExtensionProxyValues(&prefs_));
+  ASSERT_TRUE(SetRemoteSsh(prefs_, "box"));
+  EXPECT_TRUE(HidesExtensionProxyValues(&prefs_));
+  base::DictValue unusable;
+  unusable.Set(kRemoteSshKey, "-oProxyCommand=sh");
+  prefs_.SetUserPref(kRemotePref, std::move(unusable));
+  EXPECT_TRUE(HidesExtensionProxyValues(&prefs_));
+  ClearRemote(prefs_);
+  EXPECT_FALSE(HidesExtensionProxyValues(&prefs_));
+  // A PrefService without the setting isn't a profile's.
+  TestingPrefServiceSimple other;
+  EXPECT_FALSE(HidesExtensionProxyValues(&other));
+}
+
+// Prefs still loading can't say whether the profile is remote: hidden until
+// they have loaded, then the setting decides.
+TEST_F(KoanRemotePrefsTest, ExtensionProxyValuesAreHiddenWhilePrefsLoad) {
+  auto store = base::MakeRefCounted<TestingPrefStore>();
+  store->SetBlockAsyncRead(true);
+  auto registry = base::MakeRefCounted<PrefRegistrySimple>();
+  RegisterProfilePrefs(registry.get());
+  PrefServiceFactory factory;
+  factory.set_user_prefs(store);
+  factory.set_async(true);
+  std::unique_ptr<PrefService> prefs = factory.Create(registry);
+  ASSERT_EQ(prefs->GetInitializationStatus(),
+            PrefService::INITIALIZATION_STATUS_WAITING);
+  EXPECT_TRUE(HidesExtensionProxyValues(prefs.get()));
+  store->SetBlockAsyncRead(false);
+  EXPECT_FALSE(HidesExtensionProxyValues(prefs.get()));
+}
+
 TEST_F(KoanRemotePrefsTest, AnExtensionsProxyIsAnOverride) {
   WriteRemoteProxy(prefs_, std::nullopt);
   prefs_.SetExtensionPref(kProxy, ProxyConfigDictionary::CreateDirect());

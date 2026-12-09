@@ -239,6 +239,15 @@ std::array<const char*, 3> ExtensionBlockedRemotePrefs() {
           proxy_config::prefs::kProxyOverrideRules};
 }
 
+bool IsExtensionBlockedRemotePref(std::string_view key) {
+  for (const char* path : ExtensionBlockedRemotePrefs()) {
+    if (key == path) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool ExtensionControlsRemotePrefs(const PrefService& prefs) {
   for (const char* path : ExtensionBlockedRemotePrefs()) {
     const PrefService::Preference* pref = prefs.FindPreference(path);
@@ -252,6 +261,20 @@ bool ExtensionControlsRemotePrefs(const PrefService& prefs) {
 bool ExtensionsMayChangeProxyPrefs(const PrefService* original_prefs) {
   return !original_prefs || !original_prefs->FindPreference(kRemotePref) ||
          !IsRemote(*original_prefs);
+}
+
+bool HidesExtensionProxyValues(const PrefService* original_prefs) {
+  if (!original_prefs) {
+    return true;
+  }
+  if (!original_prefs->FindPreference(kRemotePref)) {
+    return false;
+  }
+  if (original_prefs->GetInitializationStatus() ==
+      PrefService::INITIALIZATION_STATUS_WAITING) {
+    return true;
+  }
+  return IsRemote(*original_prefs);
 }
 
 ProxyOverride FindProxyOverride(const PrefService& prefs,

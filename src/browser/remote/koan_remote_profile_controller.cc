@@ -5,7 +5,9 @@
 #include "koan/browser/remote/koan_remote_profile_controller.h"
 
 #include <algorithm>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "base/auto_reset.h"
 #include "base/check.h"
@@ -86,6 +88,7 @@ RemoteProfileController::RemoteProfileController(Params params)
       prompts_(std::move(params.prompts)),
       reload_failed_tabs_(std::move(params.reload_failed_tabs)),
       remove_extension_control_(std::move(params.remove_extension_control)),
+      extension_control_(std::move(params.extension_control)),
       command_line_(params.command_line
                         ? *params.command_line
                         : *base::CommandLine::ForCurrentProcess()),
@@ -289,7 +292,8 @@ void RemoteProfileController::Update() {
 }
 
 bool RemoteProfileController::AnyExtensionControl() const {
-  if (ExtensionControlsRemotePrefs(prefs_.get())) {
+  if ((extension_control_ && extension_control_.Run()) ||
+      ExtensionControlsRemotePrefs(prefs_.get())) {
     return true;
   }
   for (const auto& [otr_prefs, registrar] : otr_registrars_) {
@@ -304,11 +308,18 @@ void RemoteProfileController::RemoveExtensionControl() {
   if (!remove_extension_control_) {
     return;
   }
+  std::vector<std::string> logged;
   for (RemovedExtension& removed : remove_extension_control_.Run()) {
+    // One line per extension, also when it held several of the prefs.
+    if (std::ranges::contains(logged, removed.id)) {
+      continue;
+    }
+    logged.push_back(removed.id);
     LOG(WARNING) << "Remote profile " << status_.host << ": removed extension "
                  << removed.name << " (" << removed.id
                  << ")'s control of its proxy or WebRTC policy";
-    if (!std::ranges::contains(status_.removed_extensions, removed)) {
+    if (!std::ranges::contains(status_.removed_extensions, removed.id,
+                               &RemovedExtension::id)) {
       status_.removed_extensions.push_back(std::move(removed));
     }
   }

@@ -1,0 +1,25 @@
+diff --git a/chrome/browser/profiles/profile.cc b/chrome/browser/profiles/profile.cc
+index dbd3336c4d09b03670b62765c64fe13bd86df277..003873b4bd49d40b126de059f5750f75cfb14ba7 100644
+--- a/chrome/browser/profiles/profile.cc
++++ b/chrome/browser/profiles/profile.cc
+@@ -71,6 +71,7 @@
+ #include "extensions/browser/extension_pref_store.h"              // nogncheck
+ #include "extensions/browser/extension_pref_value_map_factory.h"  // nogncheck
+ #include "extensions/browser/pref_names.h"                        // nogncheck
++#include "koan/browser/remote/koan_remote_extension_pref_store.h"  // nogncheck
+ #endif
+ 
+ #if DCHECK_IS_ON()
+@@ -516,8 +517,10 @@ scoped_refptr<PrefStore> Profile::CreateExtensionPrefStore(
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   if (ExtensionPrefValueMap* pref_value_map =
+           ExtensionPrefValueMapFactory::GetForBrowserContext(profile)) {
+-    return base::MakeRefCounted<ExtensionPrefStore>(pref_value_map,
+-                                                    incognito_pref_store);
++    // Koan: no extension's proxy or WebRTC value in a remote profile's
++    // prefs (koan_remote_extension_pref_store.h).
++    return koan::remote::CreateExtensionPrefStore(profile, pref_value_map,
++                                                  incognito_pref_store);
+   }
+ #endif
+   return nullptr;

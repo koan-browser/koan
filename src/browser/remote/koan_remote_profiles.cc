@@ -48,6 +48,7 @@
 #include "extensions/browser/api/proxy/proxy_pref_transformer.h"
 #include "extensions/browser/extension_pref_value_map.h"
 #include "extensions/browser/extension_pref_value_map_factory.h"
+#include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_prefs_helper.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_registry_observer.h"
@@ -56,6 +57,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_id.h"
 #include "extensions/common/extension_set.h"
+#include "koan/browser/remote/koan_remote_extension_pref_store.h"
 #include "koan/browser/remote/koan_remote_prefs.h"
 #include "koan/browser/remote/koan_remote_profile_controller.h"
 #include "koan/browser/remote/koan_ssh_tunnel_platform_posix.h"
@@ -115,15 +117,38 @@ class RemoteWebRtcPrefTransformer
   }
 };
 
+// Whether an extension holds an effective value of the remote prefs for
+// `profile` or its Incognito in the profile's ExtensionPrefValueMap. Koan's
+// extension pref store keeps those values out of a remote profile's prefs,
+// so only the map can tell.
+bool ExtensionHoldsRemotePrefs(Profile* profile) {
+  const ExtensionPrefValueMap* values =
+      ExtensionPrefValueMapFactory::GetForBrowserContext(profile);
+  if (!values) {
+    return false;
+  }
+  for (const char* pref : remote::ExtensionBlockedRemotePrefs()) {
+    if (values->GetEffectivePrefValue(pref, /*incognito=*/false, nullptr) ||
+        values->GetEffectivePrefValue(pref, /*incognito=*/true, nullptr)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Removes every installed extension's control of the remote prefs in
 // `profile` (a regular profile; the value map is shared with its Incognito),
 // in all four scopes, as chrome.*.settings.clear() does
 // (ExtensionPrefsHelper::RemoveExtensionControlledPref(), which also drops
 // the value from the Preferences file). Only an extension that controls a
 // pref is touched: ExtensionPrefValueMap CHECKs that an extension is
-// registered before removing its value, and a controlling one is. When one
-// goes, the next extension may take over, so it repeats until none controls
-// the pref, each extension once.
+// registered with it before removing its value, and a controlling one is.
+// When one goes, the next extension may take over, so it repeats until none
+// controls the pref. The candidates are the installed extensions recorded in
+// ExtensionPrefs as well as the registry's: at start-up an extension's stored
+// values are in the map (ExtensionPrefs::InitPrefStore()) before the
+// registry has the extension, and the removal needs only the map and
+// ExtensionPrefs. Each extension is returned once, with its name if known.
 std::vector<remote::RemovedExtension> RemoveExtensionControl(Profile* profile) {
   using ChromeSettingScope =
       extensions::ExtensionPrefsHelper::ChromeSettingScope;
@@ -132,35 +157,52 @@ std::vector<remote::RemovedExtension> RemoveExtensionControl(Profile* profile) {
       ExtensionPrefValueMapFactory::GetForBrowserContext(profile);
   extensions::ExtensionPrefsHelper* helper =
       extensions::ExtensionPrefsHelper::Get(profile);
+  extensions::ExtensionPrefs* extension_prefs =
+      extensions::ExtensionPrefs::Get(profile);
   extensions::ExtensionRegistry* registry =
       extensions::ExtensionRegistry::Get(profile);
-  if (!values || !helper || !registry) {
+  if (!values || !helper || !extension_prefs || !registry) {
     return removed;  // The controller then keeps the tunnel off.
   }
-  const extensions::ExtensionSet installed =
-      registry->GenerateInstalledExtensionsSet();
+  // Every installed extension and its name: the manifest's from the install
+  // record (none for an unpacked extension), the registry's where it has the
+  // extension.
+  std::map<extensions::ExtensionId, std::string> candidates;
+  for (const extensions::ExtensionPrefs::InstallRecord& record :
+       extension_prefs->GetInstalledExtensionsInfo(
+           /*include_component_extensions=*/true)) {
+    const std::string* name =
+        record.extension_manifest
+            ? record.extension_manifest->FindString("name")
+            : nullptr;
+    candidates[record.extension_id] = name ? *name : std::string();
+  }
+  for (const auto& extension : registry->GenerateInstalledExtensionsSet()) {
+    candidates[extension->id()] = extension->name();
+  }
+  std::set<extensions::ExtensionId> recorded;
   for (const char* pref : remote::ExtensionBlockedRemotePrefs()) {
     std::set<extensions::ExtensionId> done;
     bool removed_one = true;
     while (removed_one) {
       removed_one = false;
-      for (const auto& extension : installed) {
+      for (const auto& [id, name] : candidates) {
         bool from_incognito = false;
-        if (done.contains(extension->id()) ||
-            (!values->DoesExtensionControlPref(extension->id(), pref,
-                                               &from_incognito) &&
-             !values->DoesExtensionControlPref(extension->id(), pref,
-                                               nullptr))) {
+        if (done.contains(id) ||
+            (!values->DoesExtensionControlPref(id, pref, &from_incognito) &&
+             !values->DoesExtensionControlPref(id, pref, nullptr))) {
           continue;
         }
         for (ChromeSettingScope scope :
              {ChromeSettingScope::kRegular, ChromeSettingScope::kRegularOnly,
               ChromeSettingScope::kIncognitoPersistent,
               ChromeSettingScope::kIncognitoSessionOnly}) {
-          helper->RemoveExtensionControlledPref(extension->id(), pref, scope);
+          helper->RemoveExtensionControlledPref(id, pref, scope);
         }
-        done.insert(extension->id());
-        removed.push_back({extension->id(), extension->name()});
+        done.insert(id);
+        if (recorded.insert(id).second) {
+          removed.push_back({id, name});
+        }
         removed_one = true;
       }
     }
@@ -182,7 +224,8 @@ bool IsSwitchTarget(Profile* profile) {
 }
 
 // One regular profile: a controller while its setting makes it remote.
-class ProfileEntry : public extensions::ExtensionRegistryObserver {
+class ProfileEntry : public extensions::ExtensionRegistryObserver,
+                     public ExtensionPrefValueMap::Observer {
  public:
   explicit ProfileEntry(Profile* profile) : profile_(profile) {
     registrar_.Init(profile->GetPrefs());
@@ -190,11 +233,17 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver {
                    base::BindRepeating(&ProfileEntry::OnSettingChanged,
                                        base::Unretained(this)));
     OnSettingChanged();
-    // The controller removes the control only of extensions in the registry.
-    // One that isn't there yet when the controller is made (loaded later at
-    // startup, or enabled later) would keep the profile blocked, since its
-    // loading doesn't change the prefs: check again when the extension
-    // system is ready and whenever an extension loads.
+    // Koan's extension pref store keeps an extension's value of the remote
+    // prefs out of a remote profile's prefs, so its arrival changes no pref
+    // the controller watches: an extension's stored values loading, an
+    // extension enabled again, a value set through an API whose transformer
+    // Koan doesn't wrap (proxyOverrideRulesPrivate). Watch the map itself,
+    // and check again when the extension system is ready and whenever an
+    // extension loads.
+    if (ExtensionPrefValueMap* values =
+            ExtensionPrefValueMapFactory::GetForBrowserContext(profile)) {
+      value_map_.Observe(values);
+    }
     if (extensions::ExtensionRegistry* registry =
             extensions::ExtensionRegistry::Get(profile)) {
       extension_registry_.Observe(registry);
@@ -209,6 +258,7 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver {
   ProfileEntry(const ProfileEntry&) = delete;
   ProfileEntry& operator=(const ProfileEntry&) = delete;
   ~ProfileEntry() override {
+    value_map_.Reset();
     extension_registry_.Reset();
     registrar_.RemoveAll();
     // Before the platform it uses; leaves the prefs at rest.
@@ -259,10 +309,27 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver {
     extension_registry_.Reset();
   }
 
+  // ExtensionPrefValueMap::Observer:
+  void OnPrefValueChanged(const std::string& key) override {
+    // Posted: never inside the map's own notification, which the removal
+    // would change. One check for many keys.
+    if (!controller_ || recheck_pending_ ||
+        !remote::IsExtensionBlockedRemotePref(key)) {
+      return;
+    }
+    recheck_pending_ = true;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ProfileEntry::RecheckExtensions,
+                                  weak_factory_.GetWeakPtr()));
+  }
+  void OnInitializationCompleted() override {}
+  void OnExtensionPrefValueMapDestruction() override { value_map_.Reset(); }
+
  private:
   // Only a remote profile has a controller; Update() does nothing new when
   // no extension controls the prefs.
   void RecheckExtensions() {
+    recheck_pending_ = false;
     if (controller_) {
       controller_->Recheck();
     }
@@ -277,11 +344,23 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver {
       // done here; it does nothing when nothing was saved.
       controller_.reset();
       remote::RestoreProxyPrefs(*prefs);
+      // The user's values are back; then an extension's value of the
+      // remote prefs, if one is left, may be the effective one again.
+      remote::UpdateExtensionPrefStores(profile_.get());
       return;
     }
     if (controller_) {
       return;  // The controller follows a new host itself.
     }
+    // The profile became remote (or was at load, where this changes
+    // nothing). DOWN goes into the user store first, while an extension's
+    // value may still be the effective one, so the store's change below
+    // makes DOWN, never the user's old value, the next value anything reads.
+    // Then the extension pref stores drop every extension's value of the
+    // remote prefs, and the controller removes that control for good and
+    // records the extension.
+    remote::WriteRemoteProxy(*prefs, std::nullopt);
+    remote::UpdateExtensionPrefStores(profile_.get());
     if (!IsSandboxed() && !platform_) {
       // Where the askpass helper goes if the temporary folder is noexec.
       platform_ = std::make_unique<remote::SshTunnelPlatformPosix>(
@@ -296,6 +375,8 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver {
     // The entry owns the controller, so the profile outlives the callback.
     params.remove_extension_control = base::BindRepeating(
         &RemoveExtensionControl, base::Unretained(profile_.get()));
+    params.extension_control = base::BindRepeating(
+        &ExtensionHoldsRemotePrefs, base::Unretained(profile_.get()));
     controller_ = std::make_unique<RemoteProfileController>(std::move(params));
     for (PrefService* otr_prefs : otr_prefs_) {
       controller_->AddOffTheRecordPrefs(otr_prefs);
@@ -335,6 +416,10 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver {
   base::ScopedObservation<extensions::ExtensionRegistry,
                           extensions::ExtensionRegistryObserver>
       extension_registry_{this};
+  base::ScopedObservation<ExtensionPrefValueMap,
+                          ExtensionPrefValueMap::Observer>
+      value_map_{this};
+  bool recheck_pending_ = false;
   base::WeakPtrFactory<ProfileEntry> weak_factory_{this};
 };
 

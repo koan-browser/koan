@@ -119,10 +119,26 @@ std::optional<uint16_t> WrittenProxyPort(const PrefService& prefs);
 // extension's control of them (RemoteProfileController).
 std::array<const char*, 3> ExtensionBlockedRemotePrefs();
 
+// Whether `key` is one of ExtensionBlockedRemotePrefs().
+bool IsExtensionBlockedRemotePref(std::string_view key);
+
 // Whether an extension's value is the effective one for any of
 // ExtensionBlockedRemotePrefs() in `prefs` (a profile's, or an
-// off-the-record profile's, which has its own extension store).
+// off-the-record profile's, which has its own extension store). Koan's
+// extension pref store (koan_remote_extension_pref_store.h) hides those
+// values from a remote profile, so there this is true only for a value that
+// reached the PrefService some other way (the unit tests' extension store).
 bool ExtensionControlsRemotePrefs(const PrefService& prefs);
+
+// The rule of Koan's extension pref store: whether the extension pref store
+// of a profile, or of one of its off-the-record profiles, keeps every
+// extension's value of ExtensionBlockedRemotePrefs() out of the profile's
+// PrefService. `original_prefs` is the original profile's. True for a remote
+// profile; also true, failing closed, for null and for prefs still loading,
+// where Koan can't tell yet (no extension value exists before the prefs have
+// loaded: ExtensionPrefs reads its stored values from them). False for a
+// PrefService without the setting (not a profile's).
+bool HidesExtensionProxyValues(const PrefService* original_prefs);
 
 // The rule of Koan's extension transformers (koan_remote_profiles.cc):
 // whether an extension may set the proxy or WebRTC policy of the profile
