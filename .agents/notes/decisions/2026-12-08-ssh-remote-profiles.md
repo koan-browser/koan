@@ -1,8 +1,9 @@
 # SSH remote profiles: a profile's own proxy pref carries the tunnel
 
-> Date: 2026-12-08 · Status: accepted (the owner's decisions); slice 1's implementation choices: agent decision,
-> owner to review; the review's two decisions: orchestrator · Decided by: owner (#445), agent (slice 1),
-> orchestrator (after the review of #826)
+> Date: 2026-12-08, amended 2026-12-09 · Status: accepted (the owner's decisions); slice 1's implementation choices:
+> agent decision, owner to review; the review's two decisions and the run-time test's: orchestrator · Decided by:
+> owner (#445), agent (slice 1 and the hook of 2026-12-09), orchestrator (after the review and the run-time test of
+> #826)
 
 ## The owner's decisions (#445, "Decisions")
 
@@ -75,6 +76,33 @@ and a detected-only `Overridden` state. Detail and source checks: #445.
   run, the state is `Overridden`, and the profile never reports connected. Policy and command-line overrides stay
   detect-only. Why: the transformer only stops new `set()` calls; a proxy switcher left on "direct" before the
   profile became remote would otherwise have sent every request of the profile from the laptop.
+
+## After the run-time test of #826 (2026-12-09)
+
+- **While overridden, no tunnel runs** (orchestrator). When a policy, a proxy command-line switch, override rules or
+  an extension Koan could not remove holds a remote profile's proxy, the state is `Overridden`: the tunnel is
+  stopped and not started, the pref stays DOWN, the profile is never reported or logged connected, and failed tabs
+  aren't reloaded. When the override goes (a policy can), the tunnel starts again. Why: the test saw the tunnel run
+  and log "connected" under `--proxy-server` while every request went to the switch's proxy; nothing would use the
+  tunnel, and "connected" was false.
+- **No extension's proxy value is ever in effect in a remote profile** (orchestrator: the requirement; agent: the
+  hook). Koan's subclass of `ExtensionPrefStore`, returned by `Profile::CreateExtensionPrefStore()` (one more patch,
+  `chrome/browser/profiles/profile.cc`, and a dep in `chrome/browser/profiles/BUILD.gn`), holds no value of `proxy`,
+  `webrtc.ip_handling_policy` or `proxy_override_rules` while the original profile is remote, for the profile and its
+  off-the-record profiles. The removal of the extension's control and its record stay; the removal now also finds an
+  extension the registry doesn't have yet. Why: the test saw a remote profile's first request go to an extension's
+  proxy before the removal. Alternatives not taken: an `EarlyExtensionPrefsObserver` from
+  `ChromeExtensionsBrowserClient` that deletes the stored values before `ExtensionPrefs::InitPrefStore()` (covers only
+  the start-up, not an extension enabled later, a value set through `proxyOverrideRulesPrivate`, or a profile that
+  becomes remote while running); a hook in `PrefProxyConfigTrackerImpl::ReadPrefConfig()` (a //components to //koan
+  dependency, and it leaves the WebRTC policy and the override rules to other readers); a hook in
+  `ExtensionPrefValueMap` or `ExtensionPrefs` (//extensions must not depend on //koan, and neither has an embedder
+  interface for this). The store's call site is in //chrome and the store needs only //content, //extensions/browser
+  and Koan's `:prefs`, so it links wherever `profile.cc` does.
+- **`Reconnect()` resets the retry backoff** (orchestrator). The backoff stays the old build's (it resets on its own
+  only after 30 s connected); the controller's public `Reconnect()` resets it, for slice 2's button.
+- **Recorded, not fixed** (orchestrator): chrome://net-internals shows DOWN as "Use DIRECT connections.", and
+  `chrome.proxy.settings.get()` shows the live port to the profile's extensions.
 
 Consequence / code: `src/browser/remote/`, `docs/REBASE.md` (the "SSH remote profiles" row), feature note
 [remote-profiles](../features/remote-profiles.md), issue #445.
