@@ -114,6 +114,11 @@ cr-icon-button:active {
   shape-rendering: crispEdges;
 }
 
+/* Under the scrim of ssh's modal prompt, which takes the pointer. */
+.caption-button[scrim-hover] {
+  --cr-button-background-color: var(--color-tab-background-highlighted);
+}
+
 :host([inactive]) .caption-button {
   --iron-icon-stroke-color: var(--color-tab-foreground-active-frame-inactive);
 }

@@ -11,6 +11,8 @@ export function getHtml(this: SshPromptDialogElement) {
 <dialog aria-labelledby="heading" aria-describedby="lead"
     data-kind="${this.kind_()}"
     @keydown="${this.onDialogKeydown_}" @cancel="${this.onCancel_}"
+    @click="${this.onDialogPointer_}" @pointermove="${this.onDialogPointer_}"
+    @pointerleave="${this.onDialogPointerleave_}"
     @close="${this.onClose_}">
   ${this.current_ ? html`
     <div id="heading">${this.title_()}</div>
@@ -27,6 +29,9 @@ export function getHtml(this: SshPromptDialogElement) {
     <div id="text" class="quote">${this.text_()}</div>
     ${this.keychainNote_() ? html`
       <p class="note">${this.keychainNote_()}</p>
+    ` : html``}
+    ${this.retry_ ? html`
+      <p id="retry" role="alert">That didn’t work. Try again.</p>
     ` : html``}
     ${this.isSecret_() ? html`
       <input id="secret" type="password" autocomplete="off"

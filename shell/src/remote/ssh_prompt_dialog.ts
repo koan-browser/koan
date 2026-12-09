@@ -10,7 +10,17 @@
 // refuses, and Trust ignores clicks for a moment after it shows), a yes/no
 // question from ssh, or a notice ("touch your security key"). The core keeps
 // the prompts ("koan-ssh-prompts", oldest first) and sends them again to a
-// shell that reloads; this shows the first and the rest queue behind it.
+// shell that reloads; this shows the first. With real ssh the list holds one
+// prompt at most: ssh asks one question at a time and the tunnel cancels an
+// unanswered prompt when a newer one comes (SshTunnel::OnPrompt()), so the
+// newer one replaces it here too. The queue line below shows only with the
+// development stand-in.
+// When ssh asks again for a secret right after this window answered it (a
+// wrong password or passphrase), the dialog says the answer didn't work;
+// ssh doesn't say why, so nor does Koan.
+// The dialog is modal, which makes the window's own caption buttons inert;
+// a click on the scrim where one of them is goes to the window
+// ("ssh-backdrop-pointer"), so closing the window still works.
 // An answer goes to the core at once and the dialog moves on without waiting;
 // if the core refuses it (an answer too long for ssh), the prompt comes back
 // with why. The secret is read from the field when sent and the field is
@@ -29,6 +39,9 @@ import {getHtml} from './ssh_prompt_dialog.html.js';
 // How long Trust (and Yes) ignore clicks after a prompt shows, so a click
 // meant for the page or the previous prompt can't land on it.
 export const YES_DELAY_MS = 600;
+
+// How soon after an answer the same question counts as ssh asking again.
+export const RETRY_WINDOW_MS = 30000;
 
 export function isSecretPrompt(prompt: SshPrompt): boolean {
   return prompt.kind === 'passphrase' || prompt.kind === 'password' ||
@@ -54,6 +67,7 @@ export class SshPromptDialogElement extends CrLitElement {
       current_: {state: true, type: Object},
       empty_: {state: true, type: Boolean},
       error_: {state: true, type: String},
+      retry_: {state: true, type: Boolean},
     };
   }
 
@@ -64,6 +78,8 @@ export class SshPromptDialogElement extends CrLitElement {
   protected accessor empty_: boolean = true;
   // Why the last answer to the prompt shown didn't reach ssh.
   protected accessor error_: string = '';
+  // ssh asks again for the secret this window just answered.
+  protected accessor retry_: boolean = false;
 
   // Prompts answered here, or notices hidden, that the core still lists:
   // they don't show again. Shell state.
@@ -74,6 +90,8 @@ export class SshPromptDialogElement extends CrLitElement {
   private returnTo_: Element|null = null;
   // When the prompt shown appeared (performance.now()).
   private shownAt_ = 0;
+  // The last secret prompt answered in this window, and when. Shell state.
+  private lastAnswered_: {prompt: SshPrompt, at: number}|null = null;
 
   override willUpdate(changed: PropertyValues<this>) {
     super.willUpdate(changed);
@@ -104,7 +122,23 @@ export class SshPromptDialogElement extends CrLitElement {
     this.clearSecret_();
     this.empty_ = true;
     this.error_ = next ? this.errors_.get(next.id) ?? '' : '';
+    this.retry_ = !!next && this.asksAgain_(next);
+    if (next && next.id !== this.lastAnswered_?.prompt.id) {
+      // Any other question in between ends "ssh asks again".
+      this.lastAnswered_ = null;
+    }
     this.current_ = next;
+  }
+
+  // The rule for "That didn't work": a new secret prompt (another id) with
+  // the same kind, host and text as the one answered in this window, within
+  // RETRY_WINDOW_MS of the answer and with no other question in between.
+  private asksAgain_(next: SshPrompt): boolean {
+    const last = this.lastAnswered_;
+    return !!last && isSecretPrompt(next) && next.id !== last.prompt.id &&
+        next.kind === last.prompt.kind && next.host === last.prompt.host &&
+        next.text === last.prompt.text &&
+        performance.now() - last.at < RETRY_WINDOW_MS;
   }
 
   override updated(changed: PropertyValues<this>) {
@@ -234,6 +268,8 @@ export class SshPromptDialogElement extends CrLitElement {
     return '';
   }
 
+  // Only with the development stand-in: real ssh never has two prompts
+  // waiting (see the top of this file).
   protected queuedText_(): string {
     const waiting =
         this.prompts.filter(prompt => !this.done_.has(prompt.id)).length - 1;
@@ -267,6 +303,7 @@ export class SshPromptDialogElement extends CrLitElement {
     }
     const answer = field.value;
     field.value = '';
+    this.lastAnswered_ = {prompt: this.current_, at: performance.now()};
     this.answer_('answer', answer);
   }
 
@@ -301,6 +338,30 @@ export class SshPromptDialogElement extends CrLitElement {
     if (!e.repeat) {
       this.escape_();
     }
+  }
+
+  // A click or move on the scrim, outside the card: the window decides
+  // whether a caption button is there (it is inert while this is modal).
+  // Any other click on the scrim puts focus back where it belongs.
+  protected onDialogPointer_(e: PointerEvent|MouseEvent) {
+    const dialog = this.dialog_;
+    if (e.target !== dialog) {
+      return;
+    }
+    const box = dialog.getBoundingClientRect();
+    const outside = e.clientX < box.left || e.clientX >= box.right ||
+        e.clientY < box.top || e.clientY >= box.bottom;
+    const click = e.type === 'click';
+    if (outside) {
+      this.fire('ssh-backdrop-pointer', {x: e.clientX, y: e.clientY, click});
+    }
+    if (click) {
+      this.focusDefault_();
+    }
+  }
+
+  protected onDialogPointerleave_() {
+    this.fire('ssh-backdrop-pointer', {x: -1, y: -1, click: false});
   }
 
   // Any other close request (the cancel event). If the browser closes the
