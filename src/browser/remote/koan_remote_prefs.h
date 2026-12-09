@@ -16,7 +16,7 @@
 namespace base {
 class CommandLine;
 class FilePath;
-}
+}  // namespace base
 
 class PrefRegistrySimple;
 class PrefService;
