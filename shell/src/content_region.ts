@@ -156,6 +156,7 @@ export class ContentRegionElement extends CrLitElement {
     this.toggleAttribute('split', !!split);
     this.toggleAttribute('stacked', !!split?.stacked);
     if (!split) {
+      this.endDividerDrag_();
       this.divider_?.remove();
       this.divider_ = null;
       return;
@@ -320,6 +321,20 @@ export class ContentRegionElement extends CrLitElement {
     this.removeAttribute('resizing');
     this.commitRatio_(ratio);
   };
+
+  // The split went away mid-drag (its other tab closed): the divider leaves
+  // with its pointerup listener, so the drag ends here, with nothing to
+  // commit. Otherwise `drag_` stayed set, the next split kept a stale ratio
+  // and the region stayed in `resizing`.
+  private endDividerDrag_() {
+    if (!this.drag_) {
+      return;
+    }
+    this.drag_ = null;
+    cancelAnimationFrame(this.dragFrame_);
+    this.dragFrame_ = 0;
+    this.removeAttribute('resizing');
+  }
 
   private onDividerKeydown_ = (e: KeyboardEvent) => {
     if (!this.shownSplit_) {
