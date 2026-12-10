@@ -478,6 +478,7 @@ export class WebuiBrowserSearchboxElement extends
   }
 
   private updateCommands_(input: string) {
+    const wasCommandsMode = this.commandsMode_;
     this.commandsMode_ = isCommandsMode(input);
     this.commandsInput_ = input;
     const matches =
@@ -488,6 +489,16 @@ export class WebuiBrowserSearchboxElement extends
     // command whose whole label is typed; others wait for the arrows.
     this.commandIndex_ = matches.enterIndex;
     this.commandsActive_ = this.commandIndex_ >= 0;
+    // Commands mode draws no results, so no result opens the dropdown: the
+    // commands are the dropdown. Without this, a ">" typed into an empty
+    // sidebar pill drew its list with the pill's see-through fill, over the
+    // tab list, and outside the unbounded window (#842). Leaving commands
+    // mode for an empty bar (Esc) closes it again; typed text gets results.
+    if (this.commandsMode_) {
+      this.dropdownIsVisible = this.commands_.length > 0;
+    } else if (wasCommandsMode && !input.trim()) {
+      this.dropdownIsVisible = false;
+    }
   }
 
   // One engagement with the bar ended: a command run (`used`, its row) or a
