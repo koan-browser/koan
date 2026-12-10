@@ -118,9 +118,12 @@ class ShellSourceBadge : public views::WidgetObserver {
     std::u16string text;
     if (state->refusal) {
       // The reason says how to fix it (koan_shell_source_check.h).
-      text = base::StrCat({u"Shell folder refused, built-in shell shown: ",
-                           base::UTF8ToUTF16(*state->refusal),
-                           u". Fix it, then reload the shell."});
+      text =
+          base::StrCat({state->refused_mid_load
+                            ? u"Shell folder refused mid-load: "
+                            : u"Shell folder refused, built-in shell shown: ",
+                        base::UTF8ToUTF16(*state->refusal),
+                        u". Fix it, then reload the shell."});
       // Multi-line labels elide only at the tail: set that first (Label
       // CHECKs the pair).
       label_->SetElideBehavior(gfx::ELIDE_TAIL);

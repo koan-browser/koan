@@ -212,6 +212,7 @@ TEST_F(KoanShellSourceFolder, ARefusalHoldsForItsLoad) {
   ASSERT_TRUE(refused.refusal);
   EXPECT_TRUE(refused.refusal->starts_with("the folder is writable"));
   EXPECT_EQ(load->refusal(), refused.refusal);
+  EXPECT_TRUE(load->refused_mid_load());
 
   // Fixed: this load still serves nothing from the folder, and reports the
   // refusal only once.
@@ -220,6 +221,7 @@ TEST_F(KoanShellSourceFolder, ARefusalHoldsForItsLoad) {
   EXPECT_FALSE(after.bytes);
   EXPECT_FALSE(after.refusal);
   EXPECT_TRUE(load->refusal());
+  EXPECT_TRUE(load->refused_mid_load());
 }
 
 // Not sticky across loads: a folder that a build removed and wrote again is
@@ -232,6 +234,7 @@ TEST_F(KoanShellSourceFolder, TheNextLoadChecksAfresh) {
   EXPECT_FALSE(missing.bytes);
   ASSERT_TRUE(missing.refusal);
   EXPECT_TRUE(missing.refusal->starts_with("the folder does not exist"));
+  EXPECT_FALSE(first->refused_mid_load());
 
   ASSERT_TRUE(base::CreateDirectory(folder_));
   ASSERT_TRUE(base::SetPosixFilePermissions(folder_, 0755));

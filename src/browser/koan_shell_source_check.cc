@@ -200,6 +200,13 @@ ShellFileRead ShellSourceLoad::Read(const base::FilePath& relative) {
   if (!why) {
     result = ReadShellFile(folder_, relative);
     if (result.bytes) {
+      base::AutoLock lock(lock_);
+      if (refusal_) {
+        // Another worker refused this load while we were reading.
+        result.bytes.reset();
+        return result;
+      }
+      served_from_folder_ = true;
       return result;
     }
     why = std::move(result.refusal);
@@ -217,12 +224,18 @@ bool ShellSourceLoad::Refuse(std::string reason) {
     return false;
   }
   refusal_ = std::move(reason);
+  refused_mid_load_ = served_from_folder_;
   return true;
 }
 
 std::optional<std::string> ShellSourceLoad::refusal() const {
   base::AutoLock lock(lock_);
   return refusal_;
+}
+
+bool ShellSourceLoad::refused_mid_load() const {
+  base::AutoLock lock(lock_);
+  return refused_mid_load_;
 }
 
 }  // namespace koan

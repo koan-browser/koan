@@ -32,7 +32,9 @@ The guards, in `src/browser/koan_shell_source.cc` and `koan_shell_source_check.c
 
 1. **Visible and persistent.** Every shell window shows a badge in its bottom-right corner for the shell loaded in
    that window: amber "Shell loaded from `<folder>`" while it runs from the folder, red "Shell folder refused, built-in
-   shell shown: `<why>`. Fix it, then reload the shell." when this load was refused, nothing when the switch is off.
+   shell shown: `<why>`. Fix it, then reload the shell." when refused before any file from the folder was served, red
+   "Shell folder refused mid-load: `<why>`. Fix it, then reload the shell." when refused after at least one file of
+   that load had already been served from the folder (a mixed shell until reloaded), and nothing when the switch is off.
    It is a native child widget over the window (`koan_shell_source_badge.cc`), not part of the shell page, so the
    folder's own code can't hide or remove it. It takes no pointer events (`accept_events = false`): clicks reach the
    page under it, and real-pointer tests in that corner are not swallowed. So it has no tooltip; its text carries the
@@ -73,9 +75,11 @@ wanted, the narrowest rule that covers the mount is an explicit second switch na
 ### Open
 
 - A load is one `WebUIBrowserUI`, and the data source is per profile: the newest load's filter serves every window of
-  that profile. A module a window loads lazily after another window loaded is checked under the newer load, so its
-  refusal shows on the newer window's badge. Folder state is shared, so this only shifts which badge turns red.
-- Modules served before a refusal in the same load came from the folder; the red badge asks for a reload.
+  that profile. Live trackers are registered per `BrowserContext` (and pruned as windows close), so a refusal on the
+  profile's shared data source updates every live window's badge even if the window that installed the data source has
+  since closed.
+- Modules served before a refusal in the same load came from the folder; the red badge says "refused mid-load" rather
+  than "built-in shell shown" and asks for a reload (reloading automatically could loop if the folder keeps flipping).
 - The badge is checked by eye only: no browser test asserts the `KoanShellSourceBadge` child widget, its size after a
   resize, or the red state (review finding 9). `koan_shell_source_unittests` is built by no CI job; the other Koan unit
   targets are the same (finding 10).

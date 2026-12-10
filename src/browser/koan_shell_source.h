@@ -57,9 +57,13 @@ struct ShellSourceState {
 
   // The folder as given.
   base::FilePath folder;
-  // Why the folder was refused for the shell loaded in this window, so the
-  // built-in shell is showing; nullopt while the folder is served.
+  // Why the folder was refused for the shell loaded in this window; nullopt
+  // while the folder is served.
   std::optional<std::string> refusal;
+  // True when the refusal happened after at least one file of this load was
+  // already served from the folder (so this window has a mixed shell until
+  // reloaded).
+  bool refused_mid_load = false;
 };
 
 // The state of the shell loaded in `web_contents` (a shell page), or nullopt

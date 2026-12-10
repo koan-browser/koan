@@ -100,6 +100,10 @@ class ShellSourceLoad : public base::RefCountedThreadSafe<ShellSourceLoad> {
   // Why this load was refused, or nullopt while the folder is served.
   std::optional<std::string> refusal() const;
 
+  // True when this load was refused after at least one file had already been
+  // served from the folder (leaving a mixed shell until reloaded).
+  bool refused_mid_load() const;
+
  private:
   friend class base::RefCountedThreadSafe<ShellSourceLoad>;
   ~ShellSourceLoad();
@@ -107,6 +111,8 @@ class ShellSourceLoad : public base::RefCountedThreadSafe<ShellSourceLoad> {
   const base::FilePath folder_;
   mutable base::Lock lock_;
   std::optional<std::string> refusal_ GUARDED_BY(lock_);
+  bool served_from_folder_ GUARDED_BY(lock_) = false;
+  bool refused_mid_load_ GUARDED_BY(lock_) = false;
 };
 
 }  // namespace koan
