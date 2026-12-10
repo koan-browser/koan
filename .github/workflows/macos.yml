@@ -17,7 +17,10 @@
 # recent trusted run is left to build on), and only once: whichever kind of
 # run comes first. Only runs that built develop itself, and releases, leave
 # such a base; labelled pull requests and manual runs of other refs build on
-# it but never become one.
+# it but never become one. A manual run on ci/rethink-v1 (the new base's
+# integration branch, until #741 is merged) is trusted like develop's, so
+# later builds of the new base build on it, but publishes nothing; each
+# build takes the newest trusted run of its own Chromium (find_base.sh).
 #
 # The plan job skips the whole chain for other labels, for forks, and for
 # a nightly when nothing that goes into the app changed since the commit
@@ -67,14 +70,8 @@ jobs:
       contents: read
     outputs:
       build: ${{ steps.plan.outputs.build }}
-      # This run builds develop itself (nightly, or a manual run on develop
-      # without another ref): the only kind of run that publishes the
-      # nightly, and the only kind whose build later runs may build on.
-      # Never a pull request, a branch or a ref input, whose code isn't
-      # merged: their objects must not end up in what users install.
-      develop: >-
-        ${{ github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' &&
-        (inputs.ref == '' || inputs.ref == 'develop' || inputs.ref == null) }}
+      trusted: ${{ steps.plan.outputs.trusted }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - name: Decide
         id: plan
@@ -85,7 +82,28 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           LABEL: ${{ github.event.label.name }}
           SHA: ${{ github.sha }}
+          REF: ${{ github.ref_name }}
+          # This run builds a trusted line itself (develop's nightly or a
+          # manual run on develop, or a manual run on ci/rethink-v1, the new
+          # base's integration branch until #741 is merged; the list is
+          # KOAN_TRUSTED_LINES in scripts/ci/trusted_base.sh) without another
+          # ref: the only kind whose build later runs may build on. Never a
+          # pull request, a branch or a ref input, whose code isn't merged:
+          # their objects must not end up in what users install.
+          TRUSTED: >-
+            ${{ (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/ci/rethink-v1') &&
+            github.event_name != 'pull_request' &&
+            (inputs.ref == '' || inputs.ref == null || inputs.ref == github.ref_name) }}
+          # Only develop's trusted runs publish the nightly. A ci/rethink-v1
+          # build keeps its .dmg as an artifact of the run: old-build users
+          # must not get the new base before #741 is merged.
+          PUBLISH: ${{ github.ref == 'refs/heads/develop' }}
         run: |
+          [[ $TRUSTED == true ]] || PUBLISH=false
+          echo "trusted=$TRUSTED" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Trusted (kept as a base): $TRUSTED. Published as the nightly: $PUBLISH. Ref: $REF." |
+            tee -a "$GITHUB_STEP_SUMMARY"
           build=true
           if [[ $EVENT == pull_request && $LABEL != macos-build ]]; then
             build=false
@@ -126,8 +144,8 @@ jobs:
       ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
       # Rebuild only what changed since the last successful develop run.
       incremental: true
-      # Only a run of develop itself leaves a base for later runs.
-      keep_base: ${{ needs.plan.outputs.develop == 'true' }}
+      # Only a run of a trusted line itself leaves a base for later runs.
+      keep_base: ${{ needs.plan.outputs.trusted == 'true' }}
     secrets:
       EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
       EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
@@ -135,8 +153,9 @@ jobs:
   release:
     name: Update the nightly pre-release
     needs: [plan, build]
-    # develop only: nightly runs, and manual runs on develop.
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.develop == 'true' }}
+    # develop only: nightly runs, and manual runs on develop. Never
+    # ci/rethink-v1's, which are trusted but not published.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Belt and braces: never two release updates at once.

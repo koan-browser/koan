@@ -7,9 +7,11 @@
 The fake `gh` on PATH answers `gh api` from a recorded list of runs and their
 artifacts the way the GitHub API does: the runs of a workflow, newest
 first, narrowed by ?branch= and ?event=, a page of ?per_page= at ?page=; a
-run's artifacts; and a tag (git/ref/tags/<name>, and an annotated tag's
-object, git/tags/<sha>), or a 404. --jq goes through the real jq. Skipped
-without bash or jq.
+run's artifacts; a tag (git/ref/tags/<name>, and an annotated tag's
+object, git/tags/<sha>), or a 404; CHROMIUM_VERSION at a commit
+(contents/CHROMIUM_VERSION?ref=, base64 wrapped as GitHub does), or a 404;
+and how two commits compare (compare/<base>...<head>: .status). --jq goes
+through the real jq. Skipped without bash or jq.
 """
 
 import json
@@ -24,7 +26,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts' / 'ci' / 'find_base.sh'
 
 FAKE_GH = r'''#!/usr/bin/env python3
-import json, os, subprocess, sys, urllib.parse
+import base64, json, os, subprocess, sys, urllib.parse
 args = sys.argv[1:]
 assert args[0] == 'api', args
 path, jq = args[1], args[args.index('--jq') + 1]
@@ -53,6 +55,16 @@ if '/git/ref/tags/' in url.path or '/git/tags/' in url.path:
     sys.stderr.write('gh: Not Found (HTTP 404)\n')
     sys.exit(1)
   body = {'object': table[parts[-1]]}
+elif parts[-1] == 'CHROMIUM_VERSION' and parts[-2] == 'contents':
+  content = data['chromium'].get(query['ref'], data['default_chromium'])
+  if content is None:
+    sys.stderr.write('gh: Not Found (HTTP 404)\n')
+    sys.exit(1)
+  encoded = base64.b64encode(content.encode()).decode()
+  body = {'content': '\n'.join(encoded[i:i + 60]
+                               for i in range(0, len(encoded), 60)) + '\n'}
+elif parts[-2] == 'compare':
+  body = {'status': data['compare'].get(parts[-1], 'diverged')}
 elif parts[-1] == 'artifacts':
   body = {'artifacts': data['artifacts'].get(parts[-2], [])}
 else:
@@ -70,6 +82,12 @@ sys.stdout.write(out)
 '''
 
 BOTH = ['koan-linux-source.tar.zst', 'koan-linux-out-final.tar.zst']
+# CHROMIUM_VERSION's content, as in the repository: the version, then the
+# Chromium commit.
+M159 = '159.0.8154.59\nfeb46ee808abee961e9321277b70b55697d3f8ad\n'
+M158 = '158.0.8127.18\n6449d9f9a6a906edff724b7b220199b3fde4615c\n'
+NEW = 'ci/rethink-v1'
+
 MAC = ['koan-mac-source.tar.zst', 'koan-mac-out-final.tar.zst']
 
 
@@ -94,12 +112,16 @@ class FindBaseTest(unittest.TestCase):
     self.artifacts = {}
     self.tags = {}
     self.tag_objects = {}
+    self.chromium = {}
+    self.compare = {}
     self.clock = 0
 
   def add_run(self, event='schedule', branch='develop', conclusion='success',
-              artifacts=(), workflow='linux.yml', sha=None):
+              artifacts=(), workflow='linux.yml', sha=None, chromium=M159):
+    """A run; its commit's CHROMIUM_VERSION is `chromium` (None: no file)."""
     self.clock += 1
     run_id = 1000 + len(self.runs)
+    self.chromium[sha or f'{run_id:040x}'] = chromium
     self.runs.append({'id': run_id, 'workflow': workflow, 'event': event,
                       'head_branch': branch, 'conclusion': conclusion,
                       'head_sha': sha or f'{run_id:040x}',
@@ -128,16 +150,19 @@ class FindBaseTest(unittest.TestCase):
     data.write_text(json.dumps({'runs': self.runs,
                                 'artifacts': self.artifacts,
                                 'tags': self.tags,
-                                'tag_objects': self.tag_objects}))
+                                'tag_objects': self.tag_objects,
+                                'chromium': self.chromium,
+                                'default_chromium': M159,
+                                'compare': self.compare}))
     (self.tmp / 'data.json.failed').unlink(missing_ok=True)
     self.log = self.tmp / 'gh.log'
     self.log.write_text('')
     env = dict(os.environ, FAKE_GH_DATA=str(data), FAKE_GH_LOG=str(self.log),
                PATH=f'{self.tmp / "bin"}{os.pathsep}{os.environ["PATH"]}',
-               GH_REPO='owner/repo', RUN=run, BRANCH='develop',
+               GH_REPO='owner/repo', RUN=run, CHROMIUM=M159.rstrip('\n'),
                GH_API_DELAY='0')
     for key in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'FAKE_GH_FAIL',
-                'GH_API_TRIES'):
+                'GH_API_TRIES', 'BRANCHES', 'LINE', 'SHA'):
       env.pop(key, None)
     # The scripts still take release runs as bases when asked to; the new
     # base has no release workflow, so none is the default.
@@ -160,8 +185,9 @@ class FindBaseTest(unittest.TestCase):
       self.add_run(event='pull_request', branch='feature',
                    artifacts=['koan-linux-source.tar.zst'])
     self.assertEqual(self.find(), f'base_run={base}')
-    # Only develop's schedule and workflow_dispatch runs of linux.yml, and
-    # release.yml's push and workflow_dispatch runs, were asked for.
+    # Only the trusted lines' schedule and workflow_dispatch runs of
+    # linux.yml, and release.yml's push and workflow_dispatch runs, were
+    # asked for.
     lists = [p for p in self.log.read_text().split() if '/workflows/' in p]
     self.assertTrue(lists)
     for path in lists:
@@ -169,8 +195,10 @@ class FindBaseTest(unittest.TestCase):
         self.assertRegex(path, r'event=(push|workflow_dispatch)&')
       else:
         self.assertIn('/workflows/linux.yml/', path)
-        self.assertIn('branch=develop', path)
+        self.assertRegex(path, r'branch=(develop|ci/rethink-v1)&')
         self.assertRegex(path, r'event=(schedule|workflow_dispatch)&')
+    for branch in ('develop', NEW):
+      self.assertTrue([p for p in lists if f'branch={branch}&' in p], branch)
 
   def test_newest_of_both_events_with_both_archives(self):
     self.add_run(artifacts=BOTH)
@@ -186,6 +214,11 @@ class FindBaseTest(unittest.TestCase):
     self.add_run(event='push', artifacts=BOTH)
     self.add_run(event='workflow_dispatch', branch='feature', artifacts=BOTH)
     self.add_run(workflow='macos.yml', artifacts=BOTH)
+    # Branches stacked on the new base's line, and its pull requests.
+    self.add_run(event='workflow_dispatch',
+                 branch='feat/ssh-remote-profiles-core', artifacts=BOTH)
+    self.add_run(event='pull_request', branch=NEW, artifacts=BOTH)
+    self.add_run(event='push', branch=NEW, artifacts=BOTH)
     this = self.add_run(artifacts=BOTH)
     self.assertEqual(self.find(run=str(this)), f'base_run={older}')
 
@@ -271,6 +304,93 @@ class FindBaseTest(unittest.TestCase):
     self.assertEqual(result.stdout.strip().splitlines()[-1],
                      f'base_run={nightly}')
     self.assertNotIn('release.yml', self.log.read_text())
+
+  # Two trusted lines (2026-12-10): develop (the old build, Chromium 158)
+  # and ci/rethink-v1 (the new base, 159), until #741 is merged.
+
+  def test_the_line_of_this_chromium(self):
+    # A pull request or a manual run of a branch (no LINE) builds on the
+    # newest trusted run of its own Chromium, whichever line it is on.
+    new = self.add_run(event='workflow_dispatch', branch=NEW, artifacts=BOTH)
+    old = self.add_run(artifacts=BOTH, chromium=M158)  # newer, but 158
+    self.assertEqual(self.find(), f'base_run={new}')
+    self.assertIn(f'run {old} (linux.yml, schedule, develop): Chromium '
+                  '158.0.8127.18, not 159.0.8154.59', self.run_find().stdout)
+    self.assertEqual(self.find(CHROMIUM=M158), f'base_run={old}')
+    # A Chromium no trusted run has: a full build, never another's base.
+    out = self.run_find(CHROMIUM='160.0.1.0\nabc').stdout
+    self.assertEqual(out.strip().splitlines()[-1], 'base_run=')
+    self.assertIn('no earlier trusted run of Chromium 160.0.1.0', out)
+
+  def test_a_commit_without_chromium_version_is_no_base(self):
+    self.add_run(artifacts=BOTH, chromium=None)
+    out = self.run_find().stdout
+    self.assertIn('no CHROMIUM_VERSION at', out)
+    self.assertEqual(out.strip().splitlines()[-1], 'base_run=')
+
+  def test_the_new_base_line_is_a_base_like_a_nightly(self):
+    older = self.add_run(event='workflow_dispatch', branch=NEW, artifacts=BOTH)
+    newer = self.add_run(event='workflow_dispatch', branch=NEW, artifacts=BOTH)
+    self.add_run(event='workflow_dispatch', branch=NEW,
+                 artifacts=['koan-linux-source.tar.zst'])
+    self.add_run(event='workflow_dispatch', branch=NEW, conclusion='failure',
+                 artifacts=BOTH)
+    self.assertEqual(self.find(), f'base_run={newer}')
+    # A trusted run of that line itself: its own line needs no history check.
+    this = self.add_run(event='workflow_dispatch', branch=NEW)
+    self.assertEqual(self.find(run=str(this), LINE=NEW, SHA='e' * 40),
+                     f'base_run={newer}')
+    self.assertNotIn('/compare/', self.log.read_text())
+    self.assertNotEqual(older, newer)
+
+  def test_a_trusted_run_takes_another_line_only_from_its_history(self):
+    sha = 'd' * 40  # The commit the trusted develop run builds.
+    develop = self.add_run(artifacts=BOTH)
+    new = self.add_run(event='workflow_dispatch', branch=NEW, artifacts=BOTH)
+    new_sha = self.runs[-1]['head_sha']
+    # Before #741 is merged: the new base's commit isn't in develop's
+    # history, so a develop nightly keeps to develop's own bases.
+    out = self.run_find(LINE='develop', SHA=sha).stdout
+    self.assertEqual(out.strip().splitlines()[-1], f'base_run={develop}')
+    self.assertIn(f'run {new} (linux.yml, workflow_dispatch, {NEW}): another '
+                  f'line than develop, and {new_sha[:12]} is not in the '
+                  f'history of {sha[:12]} (diverged)', out)
+    for status in ('behind', 'diverged'):
+      self.compare[f'{new_sha}...{sha}'] = status
+      self.assertEqual(self.find(LINE='develop', SHA=sha),
+                       f'base_run={develop}')
+    # Merged (with a merge commit): it is, and as the newest it is the base.
+    for status in ('ahead', 'identical'):
+      self.compare[f'{new_sha}...{sha}'] = status
+      self.assertEqual(self.find(LINE='develop', SHA=sha), f'base_run={new}')
+    # Untrusted runs don't ask.
+    del self.compare[f'{new_sha}...{sha}']
+    self.assertEqual(self.find(), f'base_run={new}')
+    self.assertNotIn('/compare/', self.log.read_text())
+
+  def test_a_trusted_run_needs_its_commit(self):
+    result = self.run_find(LINE='develop')
+    self.assertNotEqual(result.returncode, 0)
+    self.assertIn('set SHA', result.stderr)
+
+  def test_branches_can_be_narrowed(self):
+    develop = self.add_run(artifacts=BOTH)
+    self.add_run(event='workflow_dispatch', branch=NEW, artifacts=BOTH)
+    self.assertEqual(self.find(BRANCHES='develop'), f'base_run={develop}')
+    self.assertNotIn(f'branch={NEW}', self.log.read_text())
+
+  def test_a_chromium_or_history_lookup_that_always_fails_fails(self):
+    base = self.add_run(event='workflow_dispatch', branch=NEW, artifacts=BOTH)
+    for part, call, extra in (
+        ('/contents/CHROMIUM_VERSION', 'the CHROMIUM_VERSION of run', {}),
+        ('/compare/', f'whether run {base}', {'LINE': 'develop',
+                                              'SHA': 'd' * 40})):
+      with self.subTest(part=part):
+        result = self.run_find(FAKE_GH_FAIL=f'{part}:always',
+                               GH_API_TRIES='2', **extra)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(f'::error::could not look up {call}', result.stdout)
+        self.assertNotIn('base_run=', result.stdout)
 
 
   # #589: a GitHub API error was read as "no runs" or "no archives", and

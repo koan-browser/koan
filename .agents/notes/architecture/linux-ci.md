@@ -26,10 +26,26 @@ packaging changed shape. What changed for the new base:
   folders are the three Firefox ones Chromium's import reads (`test_flatpak_import_paths.py`).
 - `develop` pins Chromium 158, `rethink/v1` 159, so the first run on `rethink/v1` is a full build (incremental.sh
   sees `CHROMIUM_VERSION` changed); ~86k steps against the old ~73k, so expect 2 slices, ~9-10 h.
+- **Incremental builds of the new base (2026-12-10,
+  [decision](../decisions/2026-12-10-new-base-trusted-line.md)).** `ci/rethink-v1` in `koan-browser/koan` is the new
+  base's integration branch (pull requests target it; it is pushed to `tnfssc/koan` `rethink/v1`, #741's head) and a
+  second **trusted line**: `gh workflow run linux.yml --ref ci/rethink-v1` is trusted like a develop nightly
+  (`keep_base`: source and out-final kept 14 days, its cleanup prunes only `ci/rethink-v1`'s older bases) but
+  **publishes nothing** (the plan job's `publish` output is develop-only; the Flatpak stays an artifact of the run).
+  Every build takes the newest trusted run, on any line, whose `CHROMIUM_VERSION` is the built commit's
+  (`find_base.sh`), so label runs of pull requests into `ci/rethink-v1`, of the SSH pull requests stacked on it and
+  manual runs of their branches build on the newest `ci/rethink-v1` base, and pass over develop's 158 ones ("Chromium
+  158.0.8127.18, not 159.0.8154.59" in the log). A trusted run takes another line's base only from its own history
+  (`LINE`, `SHA`; compare API), so a develop nightly never builds on a `ci/rethink-v1` base before #741 is merged. In
+  a build's log: "Find a build to build on" names the base ("run N (linux.yml, workflow_dispatch, ci/rethink-v1) is
+  the base") and the fetch's summary says "Incremental: built on run N" (`based_on=N`). After #741 is merged (with a
+  merge commit) and a develop nightly has kept a base, drop `ci/rethink-v1` from `KOAN_TRUSTED_LINES`
+  (`scripts/ci/trusted_base.sh`) and from the `TRUSTED` conditions of `linux.yml` and `macos.yml`.
 - **Cutting the alpha** (once merged: copy a `develop` nightly, docs/RELEASING.md,
   [decision](../decisions/2026-12-06-ci-release-new-base.md); before the merge, as first decided
   ([decision](../decisions/2026-12-06-linux-alpha-new-base.md), agent decision, owner to
-  review)): `gh workflow run linux.yml --ref rethink/v1` (untrusted: not published, not kept as a base); when it
+  review)): `gh workflow run linux.yml --ref ci/rethink-v1` (trusted since 2026-12-10, above: kept as a base, still not
+  published); when it
   finishes, download the `Koan-<version>-<sha>-x86_64.flatpak` artifact and publish it as the `alpha-linux`
   pre-release with `--prerelease --latest=false`. Not `release.yml`: that marks a Latest release, writes
   `koan-update.json` and commits into the Flatpak repository, which would move every old-build install onto the new
@@ -87,8 +103,10 @@ Chromium's Debian sysroot. Same reasons as the Mac's for no
 
 A full build is ~73k steps (~8 h of build jobs on these runners). A run
 builds on the newest successful trusted run (a `develop` nightly or a
-release, `scripts/ci/trusted_base.sh`) that kept its tree and finished
-`out/Release`, so a nightly rebuilds only what its commits changed.
+release, `scripts/ci/trusted_base.sh`; until #741 is merged also a
+`ci/rethink-v1` build, "New base alpha" above) of the same `CHROMIUM_VERSION`
+that kept its tree and finished `out/Release`, so a nightly rebuilds only
+what its commits changed.
 
 **Who is a base.** Only a *trusted* run (`keep_base` in `linux-chain.yml` and
 `linux-build.yml`, set by `linux.yml`'s plan job): one that built `develop`
