@@ -12,6 +12,8 @@
 // the page close its tab instead, and the pinned list never takes the picker.
 //
 // Checks, each with the browser still running after it:
+//   0. A profile whose saved pinned list already holds the picker (seeded by
+//      setup/split_picker.mjs): it starts with no picker and its other pin.
 //   1. Pinned tab, split key: the picker shows, pinned beside it, and is not
 //      in the profile's pinned list (koan.pinned_tabs in Preferences).
 //   2. Unsplit: the picker's tab closes; the pinned tab stays.
@@ -19,8 +21,17 @@
 //      closes itself.
 //   4. A pinned split with the picker, three restarts: every start comes up,
 //      with at most the one picker and no picker in the pinned list.
-//   5. A pinned tab, a group with one tab: a click on the grouped tab's row
-//      keeps the group, and splitting that tab keeps both panes in the group.
+//   5. A pinned tab, a group with one tab: a drop of the grouped tab's row
+//      where it is (what a click on it ends in) moves nothing and keeps the
+//      group, and splitting that tab keeps both panes in the group.
+//   6. Two grouped tabs dropped past each other stay in their group, both
+//      ways; an ungrouped tab dropped where it is moves nothing.
+//
+// Drops call the shell's own commit path (commitDrag) from its page: the
+// DevTools protocol's mouse events never reach the native drag session that
+// a press on a row starts, so a synthetic click passed without the fix. With
+// KOAN_RD=<path to rd.py> (prtest.sh's private Mutter desktop, its D-Bus in
+// the environment) check 5 also clicks the row with the real pointer.
 //
 // Keys are sent to pages over the DevTools protocol (Koan's split keys and
 // Chrome's are handled after the page, as a real key is). Talks to the
@@ -34,9 +45,10 @@
 //     KOAN_CHROME_ARGS="$(printf '%s\n' chrome --user-data-dir=<dir> ...)" \
 //     node scripts/e2e/split_picker.mjs
 //
-// or scripts/e2e/run.sh split_picker (which sets all three).
-import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+// or scripts/e2e/run.sh split_picker (which sets all three, and seeds the
+// pinned list for check 0).
+import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
@@ -237,6 +249,28 @@ const unsplitKey = t => mac ? key(t, ['ctrl', 'shift'], 'Minus', '-', 189)
 const pickerKey = t => mac ? key(t, ['meta', 'alt'], 'KeyN', 'n', 78)
                            : key(t, ['alt', 'shift'], 'KeyN', 'n', 78);
 
+// 0. A profile whose saved pinned list holds the picker (setup/split_picker.mjs,
+// as run.sh runs it): the list drops it, so no lone picker comes back.
+let seeded = false;
+try {
+  seeded = !!process.env.KOAN_PROFILE &&
+      statSync(path.join(process.env.KOAN_PROFILE, 'split_picker.seeded')).isFile();
+} catch {}
+if (seeded) {
+  await requireAlive('start with a pinned list that holds the picker');
+  let all = [];
+  for (let i = 0; i < 20; i++) {
+    all = await tabs();
+    if (all.some(t => t.url.startsWith('chrome://version'))) break;
+    await sleep(250);
+  }
+  check(all.some(t => t.pinned && t.url.startsWith('chrome://version')) &&
+        !all.some(t => t.url.startsWith(PICKER)),
+    'a saved picker entry is dropped at start, the other pin comes back', JSON.stringify(all));
+} else {
+  console.log('SKIP the seeded pinned list (no setup/split_picker.mjs run)');
+}
+
 // 1. A pinned tab, split: the picker.
 let [alpha, bravo] = await only(['Alpha', 'Bravo']);
 await evaluate(sw, `chrome.tabs.update(${alpha}, {pinned: true})`);
@@ -312,39 +346,112 @@ if (args.length < 2) {
 }
 
 // 5. A pinned tab and a group with one tab: a click on its row, then split.
-const [, b5] = await only(['Alpha', 'Bravo', 'Charlie']);
-const a5 = (await tabByTitle('Alpha')).id;
-await evaluate(sw, `chrome.tabs.update(${a5}, {pinned: true})`);
-const group = await evaluate(sw, `chrome.tabs.group({tabIds: [${b5}]})`);
-await sleep(800);
-// The row in the sidebar (the shell's tab strip draws a webui-browser-tab
-// per row), clicked with the pointer.
+// A click on a row ends in the shell's drop (commitDrag) once the native drag
+// session it starts ends; the DevTools protocol's synthetic mouse events
+// don't reach that session, so the drop is the shell's own commit path,
+// called from the page (as onMojoDrop calls it). With KOAN_RD (rd.py on
+// prtest.sh's private Mutter desktop) the click is also a real one.
 const shellTarget = (await targets()).find(t => t.url.startsWith('chrome://webui-browser'));
 const shell = shellTarget && await tryConnect(shellTarget.webSocketDebuggerUrl);
-const rect = shell && await evaluate(shell, `(() => {
+const FIND_STRIP = `(() => {
   const walk = root => {
     for (const el of root.querySelectorAll('*')) {
-      if (el.localName === 'webui-browser-tab' && el.tabData?.title === 'Bravo') return el;
+      if (el.localName === 'webui-browser-tab-strip') return el;
       if (el.shadowRoot) { const f = walk(el.shadowRoot); if (f) return f; }
     }
     return null;
   };
-  const r = walk(document)?.getBoundingClientRect();
-  return r ? {x: r.left + r.width / 2, y: r.top + r.height / 2} : null;
-})()`);
-if (rect && !rect.error) {
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-    await shell.send('Input.dispatchMouseEvent',
-      { type, x: rect.x, y: rect.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-    await sleep(100);
-  }
+  return walk(document);
+})()`;
+// The shell's drop of the row titled `title`, after swapping it with the row
+// titled `swapWith` (a drag over its neighbour), or where it is (a click).
+// Returns how many moves the shell asked the tab strip API for.
+async function shellDrop(title, swapWith = null) {
+  const r = await evaluate(shell, `(() => {
+    const strip = ${FIND_STRIP};
+    if (!strip) return 'no tab strip';
+    const items = [...strip.itemsForDrag];
+    const at = t => items.findIndex(r => r.type === 'tab' && r.tabData.title === t);
+    let i = at(${JSON.stringify(title)});
+    if (i < 0) return 'no row';
+    const swap = ${JSON.stringify(swapWith)};
+    if (swap) {
+      const j = at(swap);
+      if (j < 0) return 'no row to swap with';
+      [items[i], items[j]] = [items[j], items[i]];
+      i = j;
+      strip.setItemsForDrag(items);
+    }
+    const service = strip.tabStripService_;
+    const moveNode = service.moveNode;
+    let moves = 0;
+    service.moveNode = (...args) => { moves++; return moveNode.apply(service, args); };
+    try {
+      strip.commitDrag(items[i].id, i);
+    } finally {
+      service.moveNode = moveNode;
+    }
+    return moves;
+  })()`);
   await sleep(1000);
-  check((await tabByTitle('Bravo'))?.groupId === group,
-    'a click on the grouped tab keeps it in its group', JSON.stringify(await tabs()));
-} else {
-  check(false, "the grouped tab's row in the sidebar", JSON.stringify(rect));
+  return r;
 }
-shell?.close();
+const RD = process.env.KOAN_RD;
+// Real input on the private desktop (rd.py steps). Each call is a new
+// virtual pointer and keyboard, whose first key or press is lost: a
+// throwaway key and motion first.
+function rd(...steps) {
+  execFileSync('python3', ['-I', RD, ...steps], { stdio: 'ignore', timeout: 30000 });
+}
+async function rowCentre(title) {
+  return evaluate(shell, `(() => {
+    const walk = root => {
+      for (const el of root.querySelectorAll('*')) {
+        if (el.localName === 'webui-browser-tab' && el.tabData?.title === ${JSON.stringify(title)}) return el;
+        if (el.shadowRoot) { const f = walk(el.shadowRoot); if (f) return f; }
+      }
+      return null;
+    };
+    const r = walk(document)?.getBoundingClientRect();
+    return r ? {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)} : null;
+  })()`);
+}
+
+let [a5, b5] = await only(['Alpha', 'Bravo', 'Charlie']);
+await evaluate(sw, `chrome.tabs.update(${a5}, {pinned: true})`);
+let group = await evaluate(sw, `chrome.tabs.group({tabIds: [${b5}]})`);
+await sleep(800);
+if (!shell) {
+  check(false, 'the shell answers on the DevTools protocol');
+} else {
+  if (RD) {
+    // Page pixels are screen pixels in a maximized window (a Wayland client
+    // doesn't know where its window is).
+    const page = (await targets()).find(t => t.type === 'page');
+    const v = await (await fetch(`${base}/json/version`)).json();
+    const b = await tryConnect(v.webSocketDebuggerUrl);
+    const w = await b?.send('Browser.getWindowForTarget', { targetId: page.id });
+    await b?.send('Browser.setWindowBounds',
+      { windowId: w?.result?.windowId, bounds: { windowState: 'maximized' } });
+    b?.close();
+    await sleep(1500);
+    const c = await rowCentre('Bravo');
+    if (c && !c.error) {
+      rd('key:Shift_L', 'wait:0.3', `move:${c.x + 40},${c.y}`, 'wait:0.5', `move:${c.x},${c.y}`,
+         'wait:0.5', `click:${c.x},${c.y}`, 'wait:1');
+      await sleep(500);
+      check((await tabByTitle('Bravo'))?.groupId === group,
+        'a real click on the grouped tab keeps it in its group', JSON.stringify(await tabs()));
+    } else {
+      check(false, "the grouped tab's row in the sidebar", JSON.stringify(c));
+    }
+  }
+  const moves = await shellDrop('Bravo');
+  const bravo5 = await tabByTitle('Bravo');
+  check(moves === 0 && bravo5?.groupId === group && bravo5?.index === 1,
+    'a drop where the grouped tab is (a click) moves nothing and keeps it in its group',
+    `moves ${JSON.stringify(moves)}; ${JSON.stringify(await tabs())}`);
+}
 await activate(b5);
 await splitKey('Bravo');
 await requireAlive('split the grouped tab');
@@ -353,6 +460,29 @@ const b = after.find(t => t.title === 'Bravo');
 const partner = after.find(t => t.split === b?.split && t.id !== b?.id);
 check(b?.split !== -1 && b?.groupId === group && partner?.groupId === group,
   "splitting a group's only tab keeps both panes in the group", JSON.stringify(after));
+
+// 6. A drop inside a group: two grouped tabs swap places and stay grouped,
+// and back. An ungrouped tab's drop where it is moves nothing.
+if (shell) {
+  [a5, b5] = await only(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+  const c6 = (await tabByTitle('Charlie')).id;
+  await evaluate(sw, `chrome.tabs.update(${a5}, {pinned: true})`);
+  group = await evaluate(sw, `chrome.tabs.group({tabIds: [${b5}, ${c6}]})`);
+  await sleep(800);
+  const order = async () => (await tabs()).sort((x, y) => x.index - y.index)
+    .map(t => `${t.title}${t.groupId === group ? '*' : ''}`).join(' ');
+  await shellDrop('Bravo', 'Charlie');
+  check(await order() === 'Alpha Charlie* Bravo* Delta',
+    'a grouped tab dropped below the next one in its group stays in the group', await order());
+  await shellDrop('Bravo', 'Charlie');
+  check(await order() === 'Alpha Bravo* Charlie* Delta',
+    'and dropped back above it, still in the group', await order());
+  const moves = await shellDrop('Delta');
+  check(moves === 0 && await order() === 'Alpha Bravo* Charlie* Delta',
+    'an ungrouped tab dropped where it is moves nothing',
+    `moves ${JSON.stringify(moves)}; ${await order()}`);
+}
+shell?.close();
 
 check(await alive(), 'the browser is still running at the end');
 sw.close();

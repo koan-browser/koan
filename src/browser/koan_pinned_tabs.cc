@@ -181,8 +181,9 @@ void SetPinnedId(content::WebContents* contents, const std::string& id) {
 // tab_search/split_view/app.ts patch). The tab picked in it takes its place
 // and is adopted like any newly pinned tab.
 bool IsSplitPickerUrl(const GURL& url) {
+  // The spec, as search::IsSplitViewNewTabPage compares it.
   return url.is_valid() &&
-         url.GetWithoutRef() == GURL(chrome::kChromeUISplitViewNewTabPageURL);
+         url.spec() == chrome::kChromeUISplitViewNewTabPageURL;
 }
 
 bool IsSplitPicker(content::WebContents* contents) {
@@ -190,6 +191,48 @@ bool IsSplitPicker(content::WebContents* contents) {
   return IsSplitPickerUrl(contents->GetLastCommittedURL()) ||
          (!contents->GetLastCommittedURL().is_valid() &&
           IsSplitPickerUrl(contents->GetVisibleURL()));
+}
+
+// Where the list's entry `k` goes in `model`: the index of its `k`th pinned
+// tab that isn't a split picker (a picker keeps its place beside the tab it
+// was split from), or the end of the pinned tabs. `placing` is the tab put
+// there, if it is in `model` already. A place inside a split is moved past
+// the picker that is that split's other half: put between the halves, a tab
+// ends the split (TabStripModel removes a split that an insert or a move
+// would break), and the picker closes.
+int PinnedSlot(TabStripModel* model,
+               int k,
+               const tabs::TabInterface* placing = nullptr) {
+  const int end = model->IndexOfFirstNonPinnedTab();
+  const int from =
+      placing ? model->GetIndexOfTab(placing) : TabStripModel::kNoTab;
+  for (int i = 0; i < end; ++i) {
+    tabs::TabInterface* tab = model->GetTabAtIndex(i);
+    if (IsSplitPicker(tab->GetContents()) || k-- != 0) {
+      continue;
+    }
+    if (tab == placing || !tab->IsSplit()) {
+      return i;
+    }
+    auto its_picker = [&](int j) {
+      tabs::TabInterface* other = model->GetTabAtIndex(j);
+      return other->GetSplit() == tab->GetSplit() &&
+             IsSplitPicker(other->GetContents());
+    };
+    if (from != TabStripModel::kNoTab && from < i) {
+      // Moved down, the tab lands after `tab`: after its picker too.
+      while (i + 1 < end && its_picker(i + 1)) {
+        ++i;
+      }
+    } else {
+      // Inserted or moved up, it lands before `tab`: before its picker too.
+      while (i > 0 && its_picker(i - 1)) {
+        --i;
+      }
+    }
+    return i;
+  }
+  return end;
 }
 
 // The profile's list ------------------------------------------------------
@@ -825,8 +868,9 @@ class PinnedTabsController : public BrowserCollectionObserver,
     const std::vector<Entry>& entries = list->entries();
     for (size_t k = 0; k < entries.size(); ++k) {
       const Entry& entry = entries[k];
-      const int slot = PinnedSlot(model, static_cast<int>(k));
       auto it = keep.find(entry.id);
+      const int slot = PinnedSlot(model, static_cast<int>(k),
+                                  it != keep.end() ? it->second : nullptr);
       if (it != keep.end()) {
         PinnedTabHelper::CreateForWebContents(it->second->GetContents());
         const int index = model->GetIndexOfTab(it->second);
@@ -837,19 +881,6 @@ class PinnedTabsController : public BrowserCollectionObserver,
       }
       AddUnloadedTab(browser, entry, slot);
     }
-  }
-
-  // Where the list's entry `k` goes in `model`: the index of its `k`th
-  // pinned tab that isn't a split picker (a picker keeps its place beside the
-  // tab it was split from), or the end of the pinned tabs.
-  static int PinnedSlot(TabStripModel* model, int k) {
-    const int end = model->IndexOfFirstNonPinnedTab();
-    for (int i = 0; i < end; ++i) {
-      if (!IsSplitPicker(model->GetTabAtIndex(i)->GetContents()) && k-- == 0) {
-        return i;
-      }
-    }
-    return end;
   }
 
   // A pinned tab for `entry` at `index`, restored but not loaded: it loads
@@ -1003,11 +1034,17 @@ bool PlacePinnedTab(BrowserWindowInterface* browser,
   }
   // This window at once, so the place the user dropped it on is right in the
   // next frame; the others follow in the scheduled pass.
+  // The list has no entry for a split picker, so its index is the tab's
+  // place among the tabs that aren't one (PinnedSlot, as Reconcile places
+  // it).
   const int at = list->IndexOf(id);
-  const int from = model->GetIndexOfTab(tab);
-  if (at >= 0 && from != at) {
-    auto applying = PinnedTabsController::Get().Applying();
-    model->MoveWebContentsAt(from, at, /*select_after_move=*/false);
+  if (at >= 0) {
+    const int from = model->GetIndexOfTab(tab);
+    const int to = PinnedSlot(model, at, tab);
+    if (from != to) {
+      auto applying = PinnedTabsController::Get().Applying();
+      model->MoveWebContentsAt(from, to, /*select_after_move=*/false);
+    }
   }
   return true;
 }

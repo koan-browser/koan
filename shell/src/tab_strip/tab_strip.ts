@@ -86,6 +86,11 @@ export interface SpacerRow {
 
 export type DrawnRow = Row|SpacerRow;
 
+// Chrome's "Choose a tab" page, the second half of a split until a tab is
+// picked (chrome::kChromeUISplitViewNewTabPageURL).
+const SPLIT_PICKER_URL =
+    'chrome://tab-search.top-chrome/split_new_tab_page.html';
+
 // A tab strip API node id is "<handle>:<type>"; Koan's core names tabs by
 // their handle.
 function tabHandle(id: string): string {
@@ -1098,6 +1103,19 @@ export class TabStripElement extends CrLitElement implements
     const tree: Row[] = this.tree_.rows().map(
         r => r.type === 'tab' && r.pinned ? {...r, tile: this.isTile_(r.id)} :
                                             r);
+    // A split's tab picker has no pinned entry, so the core never calls it a
+    // tile: it takes its partner's side of the tiles' divider, drawn beside
+    // it (#830).
+    tree.forEach((r, i) => {
+      if (r.type !== 'tab' || !r.pinned || !r.split ||
+          !urlString(r.tabData.url).startsWith(SPLIT_PICKER_URL)) {
+        return;
+      }
+      const partner = tree[r.split === 'start' ? i + 1 : i - 1];
+      if (partner?.type === 'tab' && partner.split) {
+        tree[i] = {...r, tile: partner.tile};
+      }
+    });
     const pinnedEnd = tree.findIndex(r => !(r.type === 'tab' && r.pinned));
     const pinned = tree.slice(0, pinnedEnd === -1 ? tree.length : pinnedEnd);
     const rows: Row[] = [
@@ -1254,11 +1272,15 @@ export class TabStripElement extends CrLitElement implements
       return;
     }
     // Onto the tiles, or from them to a pinned row: the core places it
-    // (koan::PlacePinnedTab), at its index among its kind.
+    // (koan::PlacePinnedTab), at its index among its kind in the core's
+    // list, which has no entry for a split's tab picker (#830): only rows
+    // with an entry (a pinned URL) count, and the dragged one.
     const handle = tabHandle(nodeId);
     if (dragged.pinned &&
         (dragged.tile || !!this.pinnedInfo_.get(handle)?.tile)) {
-      const kind = rows.filter(r => r.pinned && r.tile === dragged.tile);
+      const kind = rows.filter(
+          r => r.pinned && r.tile === dragged.tile &&
+              (r === dragged || !!this.pinnedInfo_.get(tabHandle(r.id))?.pinnedUrl));
       this.tileOverride_.set(handle, dragged.tile);
       // eslint-disable-next-line no-restricted-properties
       chrome.send(

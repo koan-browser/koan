@@ -38,8 +38,12 @@ view. It is Chromium's split tabs, drawn by the shell: Koan adds keys and the dr
   Chromium's picker split instead.
 - The picker ("Choose a tab") is only ever half of a split. Split from a pinned tab it is pinned too (a split is pinned
   or not as a whole) but it is not a pin: it is never in the pinned list, never comes back on its own after a restart
-  and never shows in other windows. Out of a split (unsplit, its partner closed, a lone one restored) or with nothing
-  left to pick, it closes its tab; upstream turned it into a new tab page (#830).
+  and never shows in other windows; split from a pinned tile, it is drawn beside its tile above the tiles divider. Out
+  of a split (unsplit, its partner closed, a lone one restored) or with nothing left to pick, it closes its tab;
+  upstream turned it into a new tab page (#830). That follows Chrome's last-tab rule: when the picker is the window's
+  only tab (its partner was closed in a two-tab window, or the picker URL was opened alone), the window closes. When
+  every other tab is already in a split, nothing is left to pick, so the split key opens and closes the picker within a
+  frame with no visible change.
 - Motion: a split forming on the active tab slides its new pane in from its side; unsplitting slides the other pane
   out; switching tabs into or out of a split is instant. Reduced motion: none.
 
@@ -57,8 +61,9 @@ view. It is Chromium's split tabs, drawn by the shell: Koan adds keys and the dr
   left a split by navigating itself to `chrome://newtab`, which Koan rewrites to about:blank; that navigation from the
   top-chrome WebUI process fails `CanCommitNewOrigin` and crashed the browser on every unsplit (Linux and Mac, #830).
   Patch `chrome/browser/resources/tab_search/split_view/app.ts`: `redirectToNtp_()` calls the page handler's
-  `closeWebUiTab()` instead (REBASE row "Split view's tab picker closes itself"). `koan_pinned_tabs.cc` leaves it out
-  of the pinned list (`IsSplitPicker`). Test: `scripts/e2e/split_picker.mjs`.
+  `closeWebUiTab()` instead (REBASE row "Split view's tab picker closes itself"). `CloseWebUiTab()` only acts on
+  `TYPE_NORMAL` windows, so in an app or popup window it does nothing and the picker stays as an empty list.
+  `koan_pinned_tabs.cc` leaves it out of the pinned list (`IsSplitPicker`). Test: `scripts/e2e/split_picker.mjs`.
 - Splitting a group's only tab kept the group in the model; the group was lost earlier, by the click on its row: with
   a pinned tab in the window a click reaches the shell's drop (`commitDrag`), which moved the tab with the tab strip
   API's empty path (the ungrouped tabs). Now a drop where the tab already is sends nothing, and a grouped tab's drop
