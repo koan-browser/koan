@@ -113,13 +113,16 @@ desktop_settings() {
 run() {
   # Chromium's sandbox needs a setuid helper or user namespaces, which this
   # container doesn't give; --no-sandbox here only, never in a shipped build.
-  # Exact names: pkill -f would match this very command line.
-  in_box 'pkill -x chrome || true; pkill -x koan-mirror.sh || true'
+  # Exact name for chrome; bracket pattern for koan-mirror.sh so pkill -f
+  # matches the script's command line (env execs bash, so comm is "bash")
+  # without matching this command itself.
+  in_box 'pkill -x chrome || true; pkill -f "/koan/scripts/linux-dev/[k]oan-mirror\.sh" || true'
   desktop_settings
   launcher
-  as_desktop '/koan/scripts/linux-dev/koan-mirror.sh --once &&
-    nohup /koan/scripts/linux-dev/koan-mirror.sh >/tmp/koan-mirror.log 2>&1 &'
-  as_desktop "nohup $KOAN_CMD $* >/tmp/koan.log 2>&1 &"
+  # Finish the initial copy before Koan starts so it never sees a missing folder.
+  as_desktop '/koan/scripts/linux-dev/koan-mirror.sh --once'
+  as_desktop 'nohup /koan/scripts/linux-dev/koan-mirror.sh >/tmp/koan-mirror.log 2>&1 </dev/null &'
+  as_desktop "nohup $KOAN_CMD $* >/tmp/koan.log 2>&1 </dev/null &"
   echo "Koan started on the desktop (http://localhost:3000); log: /tmp/koan.log in the container"
 }
 
