@@ -1218,6 +1218,12 @@ export class TabStripElement extends CrLitElement implements
   protected setItems_(items: Row[]) {
     this.indexItems_(items);
     this.items_ = items;
+    // A row that closed while it held the Tab stop (focus moved to it by a
+    // key before it was drawn, so no focusout cleared it) gives the stop
+    // back to the active tab: otherwise no row has tabindex 0.
+    if (this.focusRow_ && !this.index_.has(this.focusRow_)) {
+      this.focusRow_ = '';
+    }
   }
 
 
