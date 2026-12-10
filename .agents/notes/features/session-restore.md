@@ -1,10 +1,12 @@
 # Session restore, unloading, closing unused tabs
 
-> Status: built on the new base (rethink/v1), Linux verified · Platforms: macOS, Linux · Updated: 2026-12-06
-> Code: `src/browser/koan_session_defaults.{h,cc}` (restore by default, restore after a crash), `src/browser/koan_shell_events.{h,cc}`
+> Status: built on the new base (rethink/v1), Linux verified · Platforms: macOS, Linux · Updated: 2026-12-10
+> Code: `src/browser/koan_session_defaults.{h,cc}` (restore by default, restore after a crash, no profile picker at
+> start), `src/browser/koan_window_placement*` (the picker on a visible screen), `src/browser/koan_shell_events.{h,cc}`
 > ("koan-tab-pages"), `shell/src/content_region.ts` (a webview only for tabs that hold a page), `src/browser/koan_pinned_tabs.cc`
 > (`AddUnloadedTab`: no page state), `src/browser/koan_agent_scope.h` (agent tabs not restored); patches
-> `chrome/browser/prefs/session_startup_pref.cc`, `chrome/browser/ui/startup/infobar_utils.cc`, `chrome/browser/sessions/session_restore.cc`
+> `chrome/browser/prefs/session_startup_pref.cc`, `chrome/browser/ui/startup/infobar_utils.cc`, `chrome/browser/sessions/session_restore.cc`,
+> `chrome/browser/prefs/browser_prefs.cc`, `chrome/browser/ui/views/profiles/profile_picker_view.cc`
 > Related: [decision: restore, unload, auto-close](../decisions/2026-12-06-session-restore-unload.md) (agent decision, owner to review),
 > [always restore](../decisions/2026-12-05-always-restore-tabs.md), [finding: measured](../findings/session-restore-2026-12-06.md),
 > [pinned-tabs](pinned-tabs.md), [compact-mode](compact-mode.md), [agents](agents.md), [sidebar-tabs](sidebar-tabs.md),
@@ -21,6 +23,9 @@ and pins don't break it.
   ([decision](../decisions/2026-12-05-always-restore-tabs.md)): every window, tab order, the active tab, tab groups
   (title, colour, collapsed), pinned tabs and tiles, compact mode per window, each tab's back/forward history and
   scroll position. Settings > On startup can still change it.
+- **Several profiles: every profile's windows come back**, not Chromium's profile picker
+  ([decision](../decisions/2026-12-10-no-profile-picker-on-start.md)). The picker opens from "Manage Koan profiles";
+  ticking its "Show on startup" shows it at every start, always wholly on a screen, with Koan's logo.
 - **Restored tabs stay unloaded until needed**: Chromium's restore policy loads the active tab and at most 20
   background tabs (most recently used first, only while free memory allows, none unused for 30 days); every other
   tab loads when it is selected. Unloaded pinned rows are greyed ([pinned-tabs](pinned-tabs.md)); other rows look
@@ -41,6 +46,15 @@ and pins don't break it.
   background tabs. Koan's hooks: restore by default and restore after a crash without the bubble
   (`koan_session_defaults.cc`, patches `session_startup_pref.cc`, `infobar_utils.cc`), and dropping agent tabs
   (`session_restore.cc` patch, `koan::DropAgentTabs`).
+- **Several profiles at start.** `ProfilePicker::GetStartupMode()` shows the picker for more than one profile when
+  Local State's `profile.show_picker_on_startup` is on (Chromium's default). Koan's default is off
+  (`koan::SetLocalStatePrefDefaults`, called at the end of `RegisterLocalState()`), so `StartupBrowserCreator` opens
+  each profile in `profile.last_active_profiles` and each restores its own session. When the picker does show,
+  `koan::MoveOntoVisibleScreen` (from `ProfilePickerView::Init`) moves it wholly onto a screen if no screen holds it:
+  on the Mac the screens are those `CGGetActiveDisplayList` reports, not the cached display list. Why it landed at
+  x = -1302 on the Mac (#864), inferred from the numbers, not reproduced: -1302 is a 1024 pt picker centred on a
+  1470 pt work area with its left edge at x = -1525 (y = 83 is that work area's vertical centre), so the display list
+  it was centred on still had the screen where an unplugged external display's layout put it.
 - **The shell keeps a webview only for tabs that hold a page, and the active tab.** A Webium tab is shown through a
   Surface Embed `<cr-tab-webview>`; attaching one makes the tab visible, and a visible tab that needs loading loads
   (`NavigationControllerImpl::SetActive`). Upstream's shell made one per tab, so every restored tab loaded and the
@@ -95,3 +109,6 @@ grew its session file to 719 MB at 5000 tabs ([#670](https://github.com/koan-bro
 - 2026-12-06: agent decision, owner to review: upstream's restore policy, not on-demand; a webview only for tabs that
   hold a page; Memory Saver stays off by default; no Unload command; closing unused tabs dropped for now
   ([decision](../decisions/2026-12-06-session-restore-unload.md)).
+- 2026-12-10: agent decision, owner to review: with several profiles a start reopens their windows; the profile
+  picker only when the user ticks "Show on startup"; the picker always on a visible screen, with Koan's logo
+  ([decision](../decisions/2026-12-10-no-profile-picker-on-start.md)).

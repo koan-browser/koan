@@ -58,7 +58,8 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
   while anything downloads. Click it for the list (pause, resume, open, show in folder). Ctrl+J opens all downloads.
 - **History**: Ctrl+H (Chrome's history page).
 - **Incognito**: Ctrl+Shift+N. The window is dark and shows an "Incognito" chip in the footer.
-- **Tabs come back** after every restart and after a crash.
+- **Tabs come back** after every restart and after a crash. With several profiles, every profile's windows come
+  back. The profile picker opens from "Manage Koan profiles"; tick its "Show on startup" to see it at every start.
 - **Site prompts** (camera, location, notifications) show as Chrome's bubble under the site-information button. A
   tab's row shows when it plays sound (click to mute) or uses the camera, microphone or screen.
 

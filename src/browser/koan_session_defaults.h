@@ -5,6 +5,8 @@
 #ifndef KOAN_BROWSER_KOAN_SESSION_DEFAULTS_H_
 #define KOAN_BROWSER_KOAN_SESSION_DEFAULTS_H_
 
+class PrefRegistrySimple;
+
 namespace koan {
 
 // Koan keeps the user's tabs: a restart reopens them ("Continue where you left
@@ -19,6 +21,18 @@ bool ContinueSessionByDefault();
 
 // Read where Chromium would show the "Restore pages?" bubble after a crash.
 bool RestoreAfterCrashWithoutAsking();
+
+// Koan's Local State defaults. With several profiles, a start reopens the
+// windows of every profile that was open at quit, each with its tabs, instead
+// of showing Chromium's profile picker first: the picker's "Show on startup"
+// is off by default. The user can tick it in the picker, and the
+// BrowserProfilePickerAvailabilityOnStartup policy still wins.
+// Decision: .agents/notes/decisions/2026-12-10-no-profile-picker-on-start.md
+//
+// Called at the end of RegisterLocalState()
+// (chrome/browser/prefs/browser_prefs.cc), after every Local State pref is
+// registered.
+void SetLocalStatePrefDefaults(PrefRegistrySimple* registry);
 
 }  // namespace koan
 
