@@ -756,6 +756,27 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
   }
 
+  // The active tab's page attached and is about to take focus (webview.ts).
+  // On a new tab page (a new window, Ctrl+N, Incognito, the Mac's Cmd+T with
+  // no window open) there is nothing to type into, so the URL bar opens and
+  // takes focus instead, as Chrome's omnibox does for its new tab page
+  // (ShouldFocusLocationBarByDefault, which Webium never asks). The page
+  // doesn't take focus at all: focus moving to it is what closes the bar.
+  // Picks open in this tab (not newTabMode); Esc or a click on the page
+  // closes the bar as usual. A window restored with real tabs isn't touched.
+  protected onKoanPageAttach_(e: CustomEvent<string>) {
+    const tab = this.activeTab_;
+    if (tab?.id !== e.detail || !tab.url.startsWith('chrome://newtab')) {
+      return;
+    }
+    e.preventDefault();
+    // Already open (Ctrl+L or Ctrl+T before the page was ready): keep what
+    // is being typed.
+    if (!this.$.address.matches(':focus-within')) {
+      this.setFocusToLocationBar(/*isUserInitiated=*/ false);
+    }
+  }
+
   protected setReloadStopState(isLoading: boolean) {
     this.reloadOrStopIcon_ = isLoading ? 'icon-clear' : 'icon-refresh';
     this.updateToolbarButtons_();
