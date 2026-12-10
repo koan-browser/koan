@@ -11,7 +11,7 @@ export function getHtml(this: SshPromptDialogElement) {
 <dialog aria-labelledby="heading" aria-describedby="lead"
     data-kind="${this.kind_()}"
     @keydown="${this.onDialogKeydown_}" @cancel="${this.onCancel_}"
-    @click="${this.onDialogPointer_}" @pointermove="${this.onDialogPointer_}"
+    @click="${this.onDialogClick_}" @pointermove="${this.onDialogPointermove_}"
     @pointerleave="${this.onDialogPointerleave_}"
     @close="${this.onClose_}">
   ${this.current_ ? html`
