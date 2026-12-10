@@ -103,6 +103,9 @@ export class TabTree {
   private root_: Node;
   private nodes_ = new Map<string, Node>();
   private parents_ = new Map<string, Node>();
+  // Split nodes tracked incrementally so fireSplits_() stays O(splits) on
+  // every structural event, even with thousands of tabs (#835).
+  private splitNodes_ = new Set<Node>();
 
   constructor(snapshot: Container) {
     this.root_ = nodeFromContainer(snapshot);
@@ -163,11 +166,15 @@ export class TabTree {
 
   // Queries -------------------------------------------------------------------
 
+  hasSplits(): boolean {
+    return this.splitNodes_.size > 0;
+  }
+
   // Every split of the window, in tab order.
   splits(): Split[] {
     const splits: Split[] = [];
-    for (const node of this.nodes_.values()) {
-      if (node.kind !== 'split' || !node.split) {
+    for (const node of this.splitNodes_) {
+      if (!node.split) {
         continue;
       }
       splits.push({
@@ -302,6 +309,9 @@ export class TabTree {
 
   private index_(node: Node, parent?: Node) {
     this.nodes_.set(node.id, node);
+    if (node.kind === 'split') {
+      this.splitNodes_.add(node);
+    }
     if (parent) {
       this.parents_.set(node.id, parent);
     }
@@ -310,6 +320,9 @@ export class TabTree {
 
   private unindex_(node: Node) {
     this.nodes_.delete(node.id);
+    if (node.kind === 'split') {
+      this.splitNodes_.delete(node);
+    }
     this.parents_.delete(node.id);
     node.children.forEach(child => this.unindex_(child));
   }

@@ -228,6 +228,12 @@ export class TabStripElement extends CrLitElement implements
   // needs a rebuild: their rows are patched, in one copy of the list.
   private patched_ = new Map<string, Tab>();
   private flushFrame_ = 0;
+  // One-shot fallback while document.hidden pauses rAF: keeps items_/tabCount_
+  // fresh without polling while idle.
+  private flushTimer_ = 0;
+  // Set when flushing on visibilitychange so changes accumulated while hidden
+  // do not replay stale fade-out / slide-in animations.
+  private skipMotion_ = false;
 
   // The list is virtual (shell/AGENTS.md, "Work follows what changed"): the
   // pinned section is always drawn; of the rest, only the rows within half
@@ -282,7 +288,26 @@ export class TabStripElement extends CrLitElement implements
         'koan-agent-tabs',
         (ids: AgentTabIds) => this.agentTabs_ = new Set(ids));
     this.addEventListener('scroll', this.onScroll_, {passive: true});
+    document.addEventListener('visibilitychange', this.onVisibilityChange_);
   }
+
+  private onVisibilityChange_ = () => {
+    if (document.hidden) {
+      return;
+    }
+    // Returning from hidden: drop any leaving rows from before or during the
+    // hidden period and flush pending changes without replaying animations.
+    if (this.leaving_.size) {
+      clearTimeout(this.leavingTimer_);
+      this.leavingTimer_ = 0;
+      this.leaving_.clear();
+      this.rebuildPending_ = true;
+    }
+    if (this.rebuildPending_ || this.patched_.size) {
+      this.skipMotion_ = true;
+      this.flushRows_();
+    }
+  };
 
   // Scrolling redraws when the rows to draw move by a few: each redraw then
   // builds a few rows, not a screenful in one frame.
@@ -332,6 +357,11 @@ export class TabStripElement extends CrLitElement implements
       cancelAnimationFrame(this.flushFrame_);
       this.flushFrame_ = 0;
     }
+    if (this.flushTimer_) {
+      clearTimeout(this.flushTimer_);
+      this.flushTimer_ = 0;
+    }
+    document.removeEventListener('visibilitychange', this.onVisibilityChange_);
     this.tabStripObservation_ = undefined;
     if (this.pinnedListener_) {
       removeWebUiListener(this.pinnedListener_);
@@ -870,6 +900,7 @@ export class TabStripElement extends CrLitElement implements
       case OnDataChangedEventFieldTags.SPLIT_TAB: {
         const split = onDataChangedEvent.splitTab!.data;
         this.tree_?.updateSplit(split.id, split.data);
+        this.fireSplits_();
         this.scheduleRebuild_();
         break;
       }
@@ -881,11 +912,13 @@ export class TabStripElement extends CrLitElement implements
 
   onCollectionCreated(event: OnCollectionCreatedEvent) {
     this.tree_?.insertCollection(event.collection, event.position);
+    this.fireSplits_();
     this.scheduleRebuild_();
   }
 
   onNodeMoved(event: OnNodeMovedEvent) {
     this.tree_?.move(event.id, event.to);
+    this.fireSplits_();
     this.scheduleRebuild_();
   }
 
@@ -894,6 +927,7 @@ export class TabStripElement extends CrLitElement implements
   private addTab(tab: Tab, position: Position) {
     this.added_.add(tab.id);
     this.tree_?.insertTab(tab, position);
+    this.fireSplits_();
     this.scheduleRebuild_();
 
     if (tab.isActive) {
@@ -1089,6 +1123,9 @@ export class TabStripElement extends CrLitElement implements
   private removeItem(id: NodeId) {
     const wasTab = !!this.tree_?.tab(id);
     this.tree_?.remove(id);
+    // Keep contentRegion.splits_ in sync before 'tab-closed' fires so closing
+    // a split pane never leaves a stale split pointing at a dead tab id.
+    this.fireSplits_();
     this.scheduleRebuild_();
     if (wasTab) {
       this.fire<TabClosed>('tab-closed', id);
@@ -1099,9 +1136,16 @@ export class TabStripElement extends CrLitElement implements
   // tabs of a group that collapsed): those stay drawn for one animation,
   // fading out, while the rows around them slide into place.
   // The page card shows both tabs of a split (content_region.ts); it hears
-  // of the window's splits only when they change.
+  // of the window's splits synchronously at structural tree changes (O(splits),
+  // O(1) when empty) so contentRegion never sees a stale split on tab events.
   private fireSplits_() {
-    const splits = this.tree_!.splits();
+    if (!this.tree_) {
+      return;
+    }
+    if (!this.tree_.hasSplits() && this.splits_ === '[]') {
+      return;
+    }
+    const splits = this.tree_.splits();
     const json = JSON.stringify(splits);
     if (json !== this.splits_) {
       this.splits_ = json;
@@ -1115,6 +1159,18 @@ export class TabStripElement extends CrLitElement implements
   }
 
   private queueFlush_() {
+    if (document.hidden) {
+      // rAF pauses while minimised or occluded: a one-shot timer keeps
+      // items_/tabCount_ fresh for background changes without polling while
+      // idle; visibilitychange cancels it and flushes at once on restore.
+      if (!this.flushTimer_) {
+        this.flushTimer_ = setTimeout(() => {
+          this.flushTimer_ = 0;
+          this.flushRows_();
+        }, 100);
+      }
+      return;
+    }
     if (!this.flushFrame_) {
       this.flushFrame_ = requestAnimationFrame(() => {
         this.flushFrame_ = 0;
@@ -1128,6 +1184,10 @@ export class TabStripElement extends CrLitElement implements
     if (this.flushFrame_) {
       cancelAnimationFrame(this.flushFrame_);
       this.flushFrame_ = 0;
+    }
+    if (this.flushTimer_) {
+      clearTimeout(this.flushTimer_);
+      this.flushTimer_ = 0;
     }
     if (this.rebuildPending_) {
       this.refresh_();
@@ -1173,7 +1233,9 @@ export class TabStripElement extends CrLitElement implements
     ];
     const ids = new Set(rows.map(r => r.id));
     const duration = this.motionDuration_();
-    if (duration > 0 && !this.dragInProgress_) {
+    const animate = duration > 0 && !document.hidden && !this.skipMotion_;
+    this.skipMotion_ = false;
+    if (animate && !this.dragInProgress_) {
       this.items_.forEach((row, index) => {
         if (!ids.has(row.id) && !this.leaving_.has(row.id) &&
             !this.left_.has(row.id)) {
@@ -1190,6 +1252,10 @@ export class TabStripElement extends CrLitElement implements
           this.left_.clear();
         }, duration);
       }
+    } else if (!animate && this.leaving_.size) {
+      clearTimeout(this.leavingTimer_);
+      this.leavingTimer_ = 0;
+      this.leaving_.clear();
     }
     for (const [id, {row, index}] of this.leaving_) {
       if (ids.has(id)) {
@@ -1199,7 +1265,7 @@ export class TabStripElement extends CrLitElement implements
       }
     }
     // Rows new to the list slide in (not those of the first snapshot).
-    if (duration > 0 && this.items_.length) {
+    if (animate && this.items_.length) {
       let entered = false;
       for (const row of rows) {
         if (this.added_.has(row.id) && !this.index_.has(row.id)) {

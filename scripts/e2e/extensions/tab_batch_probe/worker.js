@@ -103,6 +103,20 @@ globalThis.restoreLast = async () => {
   return last?.window ? `window:${last.window.tabs.length}` : 'tab';
 };
 
+// Opens one background tab without discarding it (for split-pane close tests).
+globalThis.openTab = async (url, windowId) =>
+    (await chrome.tabs.create({url, active: false, windowId})).id;
+
+// Closes the active tab of `windowId` via the extension API (core-driven).
+globalThis.removeActiveTab = async windowId => {
+  const [active] = await chrome.tabs.query({windowId, active: true});
+  if (!active) {
+    return false;
+  }
+  await chrome.tabs.remove(active.id);
+  return true;
+};
+
 // A window opening starts this worker again after it went idle (for driving
 // it by hand between runs).
 chrome.windows.onCreated.addListener(() => {});

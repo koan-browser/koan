@@ -28,10 +28,14 @@ even for background tabs.
 - `shell/src/tab_strip/tab_strip.ts`: observer events update `TabTree` immediately and schedule a single row rebuild
   (`scheduleRebuild_`) or row patch (`patched_`) for the next animation frame (`requestAnimationFrame`). Any reader
   before the frame (`willUpdate`, keyboard navigation, `closeTab_`, `itemsForDrag`, `commitDrag`) calls `flushRows_()`
-  first so focus, drag state, virtual range, and FLIP animations see the up-to-date tree. `disconnectedCallback`
-  cancels any pending frame.
+  first so focus, drag state, virtual range, and FLIP animations see the up-to-date tree. `fireSplits_()` still runs
+  synchronously at every structural mutation (before `tab-added`/`tab-closed`, O(splits) via `TabTree.splitNodes_`,
+  O(1) when empty) so closing a split pane never leaves `contentRegion.splits_` pointing at a dead tab id. While
+  `document.hidden`, a single one-shot 100 ms fallback keeps `items_`/`tabCount_` fresh without polling when idle, and
+  `visibilitychange` to visible drops stale `leaving_` entries and flushes without replaying animations.
+  `disconnectedCallback` cancels any pending frame or timer and removes the visibility listener.
 - `shell/src/tab_strip/tab_tree.ts`: `remove()` and `move()` detach nodes in place (`splice`) instead of copying
-  `parent.children` per event.
+  `parent.children` per event, and `splitNodes_` tracks split collections incrementally so `splits()` is O(splits).
 - `shell/src/app.ts`: `onTabAdded_` and `onTabClosed_` call `refreshLayout()` only when the affected tab is active,
   coalesced via `queueMicrotask` to at most once per task.
 
@@ -40,17 +44,17 @@ even for background tabs.
 | Scenario | Metric | 1000 before | 1000 after | 5000 after |
 | --- | --- | --- | --- | --- |
 | Close other tabs | `refresh_()` rebuilds (observer calls) | 1000 (1000) | 2 (1000) | 2 (5000) |
-| Close other tabs | Longest shell task (`longtask`) | 761 ms | 60 ms | 112 ms |
-| Close other tabs | Shell main thread total (`TaskDuration`) | 1004 ms | 470 ms | 3243 ms |
-| Close other tabs | Longest animation frame (incl. browser stall) | 770 ms | 1102 ms | 12802 ms |
+| Close other tabs | Longest shell task (`longtask`) | 761 ms | 54 ms | 112 ms |
+| Close other tabs | Shell main thread total (`TaskDuration`) | 1004 ms | 336 ms | 3243 ms |
+| Close other tabs | Longest animation frame (incl. browser stall) | 770 ms | 734 ms | 12802 ms |
 | Group all but one | `refresh_()` rebuilds (observer calls) | 1001 (1001) | 1 (1001) | |
-| Group all but one | Longest shell task / main thread total | 566 / 664 ms | 112 / 266 ms | |
+| Group all but one | Longest shell task / main thread total | 566 / 664 ms | 90 / 365 ms | |
 | Close group | `refresh_()` rebuilds (observer calls) | 1001 (1000) | 2 (1000) | |
-| Close group | Longest shell task / longest frame / main thread | 427 / 435 / 773 ms | 50 / 142 / 525 ms | |
-| Move 1000 tabs from another window | `refresh_()` rebuilds (observer calls) | 1000 (1000) | 27 (1000) | |
-| Move 1000 tabs from another window | Shell main thread total | 3481 ms | 554 ms | |
-| Reopen closed group (50 committed tabs, shell up) | `refresh_()` rebuilds (observer calls) | 104 (272) | 4 (249) | |
-| Reopen closed group (50 committed tabs, shell up) | Longest shell task / main thread total | 119 / 1009 ms | 89 / 664 ms | |
+| Close group | Longest shell task / longest frame / main thread | 427 / 435 / 773 ms | 0 / 116 / 350 ms | |
+| Move 1000 tabs from another window | `refresh_()` rebuilds (observer calls) | 1000 (1000) | 28 (1000) | |
+| Move 1000 tabs from another window | Shell main thread total | 3481 ms | 589 ms | |
+| Reopen closed group (50 committed tabs, shell up) | `refresh_()` rebuilds (observer calls) | 104 (272) | 4 (285) | |
+| Reopen closed group (50 committed tabs, shell up) | Longest shell task / main thread total | 119 / 1009 ms | 58 / 584 ms | |
 
 `refresh_()` runs twice on close batches: once for the batch itself, and once when the closing rows finish their fade
 out. At 5000 tabs, `before` was not re-run in this pass because building the 5000-tab fixture one-by-one takes ~27

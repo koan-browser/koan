@@ -306,6 +306,61 @@ for (const n of counts) {
                  `chrome.send('koanRunCommand', ['reopen-closed-tab'])`,
                  restoreCount + 1, Math.max(2, Math.ceil(restoreCount / 5)));
   await worker.evaluate('discardAll()');
+
+  // Split-view regression (#835 review): closing the active pane of a split
+  // (by command/key and via chrome.tabs.remove) must update splits before
+  // tab-closed/tab-updated so the shell does not ask GetGuestIdForTabId for
+  // the dead pane (mojo::ReportBadMessage crash).
+  for (const via of ['command', 'core']) {
+    await shell.evaluate(`chrome.send('koanRunCommand', ['close-other-tabs'])`);
+    await waitFor(1, Date.now());
+    await worker.evaluate(`openTab(${url}, ${main})`);
+    await waitFor(2, Date.now());
+    await shell.evaluate(`chrome.send('koanRunCommand', ['split-tabs'])`);
+    let split = null;
+    for (let i = 0; i < 40; i++) {
+      split = await shell.evaluate(`(() => {
+        const app = document.querySelector('webui-browser-app');
+        const cr = app?.shadowRoot?.querySelector('content-region');
+        const ts = app?.shadowRoot?.querySelector('webui-browser-tab-strip');
+        return cr?.shownSplit_ ? {
+          tabIds: cr.shownSplit_.tabIds,
+          active: ts?.activeTab_,
+        } : null;
+      })()`);
+      if (split) {
+        break;
+      }
+      await sleep(100);
+    }
+    check(`split active before close (${via})`,
+          !!split && split.tabIds.length === 2,
+          split ? split.tabIds.join(',') : 'no split');
+    if (split) {
+      const other = split.tabIds.find(id => id !== split.active);
+      if (via === 'command') {
+        await shell.evaluate(`chrome.send('koanRunCommand', ['close-tab'])`);
+      } else {
+        await worker.evaluate(`removeActiveTab(${main})`);
+      }
+      await waitFor(1, Date.now());
+      await sleep(300);
+      const after = await shell.evaluate(`(() => {
+        const app = document.querySelector('webui-browser-app');
+        const cr = app?.shadowRoot?.querySelector('content-region');
+        const ts = app?.shadowRoot?.querySelector('webui-browser-tab-strip');
+        return {
+          tabs: ts?.tabCount_,
+          shownSplit: !!cr?.shownSplit_,
+          activeWebview: cr?.activeWebview?.tabId ?? '',
+        };
+      })()`);
+      check(`close active split pane (${via}): shell alive, other pane shown`,
+            after.tabs === 1 && !after.shownSplit &&
+                after.activeWebview === other,
+            JSON.stringify(after));
+    }
+  }
 }
 
 shell.close();
