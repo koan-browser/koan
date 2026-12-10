@@ -16,8 +16,15 @@ Native Linux, Wayland, clean M159 base, shell from `--koan-shell-source`. Driven
 
 - Recovery: `src/browser/koan_shell_recovery.cc`, a `WebContentsObserver` on the shell, attached from
   `WebUIBrowserUI`'s constructor (existing patch, 2 lines). On an abnormal `PrimaryMainFrameRenderProcessGone` it
-  reloads the shell in a posted task. More than 3 crashes in 30 s and it stops, so a shell that crashes on load
-  doesn't spin. It relies on the shell being a view of the core's state (`shell/AGENTS.md`).
+  reloads the shell in a posted task. The first 3 crashes in a row reload at once; each later one waits twice as long
+  (2 s, 4 s, ... up to 60 s), so a shell that crashes on load doesn't spin but is never given up on; 30 s up since
+  the last reload ends the run (#836; until then it stopped for good after 3 crashes in 30 s, leaving a blank
+  window). It also ends a tab drag the shell started: on Aura by releasing the window's capture, on the Mac by
+  taking and dropping a `remote_cocoa::CocoaMouseCapture`, which upstream's `MacInputAdapter` hears as a lost
+  capture (`koan_shell_recovery_mac.mm`). It relies on the shell being a view of the core's state
+  (`shell/AGENTS.md`). A shell-side cause it guards against: `getGuestIdForTabId` for a tab that has gone is a bad
+  Mojo message that kills the shell's renderer, so `content_region.ts` makes a webview only for tabs its tree still
+  has. e2e: `scripts/e2e/shell_crash_recovery.py`.
 - Self-reload and the tab case (2026-12-06): `koan::OpenShellURLInShell()` loads a current-tab chrome://webui-browser
   URL from the shell into the shell; `WebUIBrowserUIConfig::CreateWebUIController` gives any WebContents that isn't a
   window's shell `koan::CreateInertShellController()` (no chrome.send, no Mojo), so the page is blank instead of a
