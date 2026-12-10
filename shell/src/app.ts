@@ -657,10 +657,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   // Focus left the bar (Esc, a click elsewhere, a result opened): it goes
-  // back into the sidebar.
+  // back into the sidebar. The window losing focus (another app, another
+  // window) is not leaving the bar: what was typed stays, and focus comes
+  // back to it with the window.
   protected onAddressFocusout_(e: FocusEvent) {
     const next = e.relatedTarget as Node | null;
-    if (next && this.addressBox_.contains(next)) {
+    if ((next && this.addressBox_.contains(next)) || !document.hasFocus()) {
       return;
     }
     this.sinkAddressBar_();
