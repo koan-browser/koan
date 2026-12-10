@@ -1,39 +1,33 @@
-// Agent scope (#834): a lend is a lease, "Stop agent in this tab" gives the
-// tab to the user for restore too, a discarded agent tab stays the agent's,
-// "Stop all agents" pauses the agent extension, and an empty window from
-// chrome.windows.create is the extension's.
+// Agent scope (#834): a lend is one visible session (60 s unused timeout,
+// origin check on unused lends, live session continues across sites), "Stop
+// agent in this tab" gives the tab to the user for restore too, a discarded
+// agent tab stays the agent's and stays unmarked-for-restore without a
+// reload, a discarded lent tab ends the lend, "Stop all agents" pauses only
+// debugger extensions and "Resume agents" turns them back on, and an empty
+// window from chrome.windows.create is the extension's.
 //
-// The agent is scripts/e2e/extensions/agent_debugger (its .flags load it),
-// an extension with chrome.debugger and a toolbar action that, like
-// OpenCode Browse, attaches to a tab when its action runs there (Koan's lend
-// runs it). The test evaluates its calls in the extension's service worker
-// over CDP, runs the URL bar's agent commands in the shell
-// (chrome.send('koanRunCommand', [...]), what the URL bar sends) and never
-// attaches CDP to a tab itself (a CDP client on a tab counts as an agent).
+// Extensions loaded via agent_scope_lease.flags:
+// - scripts/e2e/extensions/agent_debugger: tabs + debugger + toolbar action
+// - scripts/e2e/extensions/test_helper: tabs only (no debugger)
 //
-//   1. Lease: a lent tab refuses the extension once it detached; a lend that
-//      was never used ends when the tab goes to another site and survives a
-//      same-site navigation.
-//   2. Discard: chrome.tabs.discard of a tab the extension opened and drove;
-//      the extension may attach again after the reload.
-//   3. Restart (needs KOAN_CHROME_ARGS, which scripts/e2e/run.sh sets): a tab
-//      the agent drove is not restored, one where the user stopped the
-//      agent is, the discarded agent tab is not, the user's tab is.
-//   4. "Stop all agents": the extension hears canceled_by_user and is
-//      disabled; chrome.management.setEnabled (the chrome://extensions
-//      toggle) turns it back on.
+//   1. Lease: live session continues across origins and ends on detach; an
+//      unused lend offers "Stop all agents", survives same-origin, ends on
+//      another port (same site, different origin), and expires after the
+//      timeout switch (2.5 s).
+//   2. Discard: discarding an attached lent tab ends the lend; discarding an
+//      opener's tab keeps ownership; discarding another opener's tab WITHOUT
+//      reloading proves WasDiscarded() re-marks it for restart.
+//   3. Restart (needs KOAN_CHROME_ARGS, which scripts/e2e/run.sh sets):
+//      agent-driven and agent-discarded-noreload are not restored;
+//      agent-stopped and the user's tab are.
+//   4. "Stop all agents" and "Resume agents": agent_debugger is paused while
+//      test_helper (which opened a tab, without debugger) stays enabled;
+//      "Resume agents" re-enables agent_debugger and clears itself.
 //   5. chrome.windows.create({}) with no URL: the extension may drive its tab.
 //
 // Talks to the DevTools protocol only, so it runs against any build:
 //
 //   scripts/e2e/run.sh agent_scope_lease
-//
-// or by hand (no restart step):
-//
-//   chrome --user-data-dir=<new dir> --remote-debugging-port=9333 \
-//     --remote-allow-origins='*' --no-first-run \
-//     --load-extension=<repo>/scripts/e2e/extensions/agent_debugger
-//   CDP_PORT=9333 node scripts/e2e/agent_scope_lease.mjs
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 
@@ -50,15 +44,21 @@ function check(ok, what, detail = '') {
   if (!ok) failed++;
 }
 
-// Pages on two sites: 127.0.0.1 and localhost are different sites.
-const server = http.createServer((req, res) => {
-  const t = new URL(req.url, 'http://x').searchParams.get('t') || 'page';
-  res.setHeader('content-type', 'text/html');
-  res.end(`<!doctype html><title>${t}</title><p>${t}</p>`);
-});
-await new Promise(r => server.listen(0, '127.0.0.1', r));
-const siteA = t => `http://127.0.0.1:${server.address().port}/a?t=${t}`;
-const siteB = t => `http://localhost:${server.address().port}/b?t=${t}`;
+// Two local servers on 127.0.0.1 with different ports (same SchemefulSite,
+// different url::Origin), plus localhost for cross-site.
+function startServer() {
+  const s = http.createServer((req, res) => {
+    const t = new URL(req.url, 'http://x').searchParams.get('t') || 'page';
+    res.setHeader('content-type', 'text/html');
+    res.end(`<!doctype html><title>${t}</title><p>${t}</p>`);
+  });
+  return new Promise(r => s.listen(0, '127.0.0.1', () => r(s)));
+}
+const serverA = await startServer();
+const serverB = await startServer();
+const originA = t => `http://127.0.0.1:${serverA.address().port}/a?t=${t}`;
+const originOtherPort = t => `http://127.0.0.1:${serverB.address().port}/p?t=${t}`;
+const siteB = t => `http://localhost:${serverA.address().port}/b?t=${t}`;
 
 async function targets() {
   return (await fetch(`${base}/json/list`, { signal: AbortSignal.timeout(3000) })).json();
@@ -109,17 +109,21 @@ async function waitFor(fn, timeout = 8000) {
   }
 }
 
-// The agent extension's service worker (null when it isn't running).
-async function agentWorker(timeout = 10000) {
+// A service worker matching `pred` (evaluated in the worker).
+async function findWorker(pred, timeout = 10000) {
   return waitFor(async () => {
     for (const t of (await targets()).filter(t => t.type === 'service_worker')) {
       const c = await connect(t.webSocketDebuggerUrl);
-      if (await evaluate(c, 'self.koanE2eAgent === true') === true) return c;
+      if (await evaluate(c, pred) === true) return c;
       c.close();
     }
     return null;
   }, timeout);
 }
+const agentWorker = (timeout = 10000) => findWorker('self.koanE2eAgent === true', timeout);
+const helperWorker = (timeout = 10000) =>
+  findWorker('self.koanE2eAgent !== true && typeof chrome.tabs?.create === "function"', timeout);
+
 // A window's shell (the first one: the test keeps one window until step 5).
 async function shell() {
   const t = await waitFor(async () =>
@@ -131,12 +135,15 @@ const commandStates = sh => evaluate(sh,
   `import('chrome://resources/js/cr.js').then(m => m.sendWithPromise('koanCommandStates'))`);
 
 let sw = await agentWorker();
+let helperSw = await helperWorker();
 let sh = await shell();
 if (!sw || !sh) {
   check(false, 'the agent extension and the shell are there',
     `worker ${!!sw}, shell ${!!sh} (see agent_scope_lease.flags)`);
   process.exit(1);
 }
+check(!!helperSw, 'the non-agent extension (without debugger) is loaded');
+
 const events = () => evaluate(sw, 'self.events');
 const clearEvents = () => evaluate(sw, 'self.events = []');
 const attach = id => evaluate(sw, `self.attach(${id})`);
@@ -152,13 +159,13 @@ const refusedAsUsers = r => typeof r === 'string' && r.startsWith('refused') && 
 // The user's tab, opened over CDP (not by an extension).
 const browser = await connect((await (await fetch(`${base}/json/version`)).json())
   .webSocketDebuggerUrl);
-await browser.send('Target.createTarget', { url: siteA('user') });
+await browser.send('Target.createTarget', { url: originA('user') });
 const userTab = await waitFor(() => evaluate(sw,
-  `chrome.tabs.query({}).then(ts => ts.find(t => t.url === '${siteA('user')}' &&
+  `chrome.tabs.query({}).then(ts => ts.find(t => t.url === '${originA('user')}' &&
      t.status === 'complete')?.id)`));
 check(typeof userTab === 'number', 'the user\'s tab opened', String(userTab));
 
-// --- 1. Lease.
+// --- 1. Lease: live session, unused lend origin & expiry.
 check(refusedAsUsers(await attach(userTab)), 'the user\'s tab refuses the extension');
 await activate(userTab);
 let states = await commandStates(sh);
@@ -169,6 +176,11 @@ await runCommand(sh, 'lend-tab');
 const lent = await waitFor(async () => (await events()).find(e => e.kind !== 'action'));
 check(lent?.kind === 'attached' && lent.tabId === userTab,
   'lending runs the extension\'s action, which attaches', JSON.stringify(lent));
+// Live session continues across origins while the dot shows.
+await navigate(userTab, siteB('user-live-cross'));
+await sleep(300);
+const detachedOnCross = (await events()).find(e => e.kind === 'detached' && e.tabId === userTab);
+check(!detachedOnCross, 'a live lent session continues across sites', JSON.stringify(detachedOnCross));
 check(await detach(userTab) === 'detached', 'the extension lets the lent tab go');
 await sleep(300);
 const again = await attach(userTab);
@@ -176,24 +188,64 @@ check(refusedAsUsers(again), 'after the extension let go, the lent tab refuses i
   again);
 if (again === 'attached') await detach(userTab);
 
-// A lend the extension doesn't take at once.
+// An unused lend: Stop all is offered for it; survives same-origin; ends on
+// another port (same site, different origin); expires after the timeout.
+await navigate(userTab, originA('user-unused'));
 await evaluate(sw, 'self.attachOnAction = false');
 await runCommand(sh, 'lend-tab');
-await sleep(500);
-await navigate(userTab, siteA('user-same-site'));
-const sameSite = await attach(userTab);
-check(sameSite === 'attached', 'an unused lend survives a same-site navigation', sameSite);
-if (sameSite === 'attached') await detach(userTab);
+await sleep(300);
+states = await commandStates(sh);
+check(states?.['stop-all-agents'] === true,
+  '"Stop all agents" is offered for an unused lend', JSON.stringify(states?.['stop-all-agents']));
+await navigate(userTab, originA('user-same-origin'));
+const sameOrigin = await attach(userTab);
+check(sameOrigin === 'attached', 'an unused lend survives a same-origin navigation', sameOrigin);
+if (sameOrigin === 'attached') await detach(userTab);
+
 await runCommand(sh, 'lend-tab');
-await sleep(500);
-await navigate(userTab, siteB('user-other-site'));
-const otherSite = await attach(userTab);
-check(refusedAsUsers(otherSite), 'an unused lend ends when the tab goes to another site', otherSite);
-if (otherSite === 'attached') await detach(userTab);
+await sleep(300);
+await navigate(userTab, originOtherPort('user-other-port'));
+const otherPort = await attach(userTab);
+check(refusedAsUsers(otherPort),
+  'an unused lend ends when the tab goes to another port (different origin)', otherPort);
+if (otherPort === 'attached') await detach(userTab);
+
+await runCommand(sh, 'lend-tab');
+await sleep(3200);  // Longer than --koan-agent-lend-timeout-ms=2500.
+const afterExpiry = await attach(userTab);
+check(refusedAsUsers(afterExpiry),
+  'an unused lend is refused after its expiry timeout', afterExpiry);
+if (afterExpiry === 'attached') await detach(userTab);
 await evaluate(sw, 'self.attachOnAction = true');
 
-// --- 2. Discard.
-const discardTab = await create(siteA('agent-discarded'));
+// --- 2. Discard: attached lent tab ends lend; opener's tab keeps ownership
+// and stays marked for restore even without a reload.
+await browser.send('Target.createTarget', { url: originA('user-lent-discard') });
+const lentDiscardTab = await waitFor(() => evaluate(sw,
+  `chrome.tabs.query({}).then(ts => ts.find(t => t.url === '${originA('user-lent-discard')}' &&
+     t.status === 'complete')?.id)`));
+await activate(lentDiscardTab);
+await clearEvents();
+await runCommand(sh, 'lend-tab');
+const lentForDiscard = await waitFor(async () => (await events()).find(e => e.kind !== 'action'));
+check(lentForDiscard?.kind === 'attached', 'attached to lent tab before discard',
+  JSON.stringify(lentForDiscard));
+await activate(userTab);  // Chrome discards only inactive tabs.
+const discardedLent = await evaluate(sw,
+  `chrome.tabs.discard(${lentDiscardTab}).then(t => ({id: t.id, discarded: t.discarded}),
+                                               e => ({error: e.message}))`);
+check(discardedLent?.discarded === true, 'chrome.tabs.discard discarded the attached lent tab',
+  JSON.stringify(discardedLent));
+const discardedLentId = discardedLent?.id ?? lentDiscardTab;
+await evaluate(sw, `chrome.tabs.reload(${discardedLentId}).then(() => self.loaded(${discardedLentId}))`);
+const afterLentDiscard = await attach(discardedLentId);
+check(refusedAsUsers(afterLentDiscard),
+  'discarding an attached lent tab ends the lend', afterLentDiscard);
+if (afterLentDiscard === 'attached') await detach(discardedLentId);
+await evaluate(sw, `chrome.tabs.remove(${discardedLentId}).catch(() => {})`);
+
+// Opener's tab discarded and reloaded: still owned.
+const discardTab = await create(originA('agent-discarded'));
 check(await attach(discardTab) === 'attached', 'the extension drives a tab it opened');
 await detach(discardTab);
 const discarded = await evaluate(sw,
@@ -206,10 +258,22 @@ const afterDiscard = await attach(discardedId);
 check(afterDiscard === 'attached', 'after a discard the tab is still the extension\'s', afterDiscard);
 if (afterDiscard === 'attached') await detach(discardedId);
 
+// Opener's tab discarded and NOT reloaded before restart: proves WasDiscarded()
+// re-marks the copied entries.
+const discardNoReloadTab = await create(originA('agent-discarded-noreload'));
+check(await attach(discardNoReloadTab) === 'attached',
+  'the extension drives a tab to discard without reload');
+await detach(discardNoReloadTab);
+const discardedNoReload = await evaluate(sw,
+  `chrome.tabs.discard(${discardNoReloadTab}).then(t => ({id: t.id, discarded: t.discarded}),
+                                                  e => ({error: e.message}))`);
+check(discardedNoReload?.discarded === true,
+  'chrome.tabs.discard discarded it (no reload before restart)', JSON.stringify(discardedNoReload));
+
 // --- 3. Stop gives the tab to the user, for restore too.
-const drivenTab = await create(siteA('agent-driven'));
+const drivenTab = await create(originA('agent-driven'));
 check(await attach(drivenTab) === 'attached', 'the extension drives a second tab it opened');
-const stoppedTab = await create(siteA('agent-stopped'));
+const stoppedTab = await create(originA('agent-stopped'));
 check(await attach(stoppedTab) === 'attached', 'the extension drives a third tab it opened');
 await activate(stoppedTab);
 await clearEvents();
@@ -225,7 +289,7 @@ let restarted = null;
 if (!restartArgs.length) {
   console.log('SKIP restart checks: KOAN_CHROME_ARGS is not set (scripts/e2e/run.sh sets it)');
 } else {
-  sw.close(); sh.close();
+  sw.close(); helperSw?.close(); sh.close();
   await sleep(3000);  // The session service saves on a timer too.
   await browser.send('Browser.close');
   browser.close();
@@ -236,11 +300,13 @@ if (!restartArgs.length) {
   await sleep(4000);  // Restore.
   const urls = (await targets()).filter(t => t.type === 'page').map(t => t.url);
   const has = t => urls.some(u => u.includes(`t=${t}`));
-  check(has('user-other-site'), 'after a restart the user\'s tab is back', urls.join(' '));
+  check(has('user-other-port'), 'after a restart the user\'s tab is back', urls.join(' '));
   check(!has('agent-driven'), 'a tab the agent opened and drove is not restored');
   check(has('agent-stopped'), 'a tab where the user stopped the agent is restored');
-  check(!has('agent-discarded'), 'the discarded agent tab is not restored either');
+  check(!has('agent-discarded-noreload'),
+    'the discarded agent tab (never reloaded) is not restored either');
   sw = await agentWorker();
+  helperSw = await helperWorker();
   sh = await shell();
   if (!sw || !sh) {
     check(false, 'the agent extension and the shell are back after the restart');
@@ -248,13 +314,21 @@ if (!restartArgs.length) {
   }
 }
 
-// --- 4. Stop all agents pauses the extension.
-const lastTab = await create(siteA('agent-before-stop-all'));
+// --- 4. Stop all agents pauses only debugger extensions; Resume agents
+// re-enables them.
+const helperId = helperSw ? await evaluate(helperSw, 'chrome.runtime.id') : null;
+if (helperSw) {
+  await evaluate(helperSw,
+    `chrome.tabs.create({url: '${originA('non-agent-opened')}', active: false}).then(t => t.id)`);
+  await sleep(500);
+}
+const lastTab = await create(originA('agent-before-stop-all'));
 check(await attach(lastTab) === 'attached', 'the extension drives a tab before "Stop all agents"');
 const extensionId = await evaluate(sw, 'chrome.runtime.id');
 await clearEvents();
 await runCommand(sh, 'stop-all-agents');
 await sleep(1500);
+
 const ext = await connect((await (await fetch(`${base}/json/version`)).json()).webSocketDebuggerUrl);
 const { targetId: extPage } = (await ext.send('Target.createTarget',
   { url: 'chrome://extensions' })).result;
@@ -262,11 +336,25 @@ const page = await waitFor(async () => (await targets()).find(t => t.id === extP
   t.url.startsWith('chrome://extensions')));
 const ep = await connect(page.webSocketDebuggerUrl);
 await waitFor(() => evaluate(ep, 'typeof chrome.management?.get === "function"'));
-const enabled = () => evaluate(ep,
-  `chrome.management.get('${extensionId}').then(e => e.enabled, e => 'error: ' + e.message)`);
-check(await enabled() === false, '"Stop all agents" pauses (disables) the agent extension');
-await evaluate(ep, `chrome.management.setEnabled('${extensionId}', true).then(() => true)`);
-check(await enabled() === true, 'chrome://extensions turns it back on');
+const isEnabled = id => evaluate(ep,
+  `chrome.management.get('${id}').then(e => e.enabled, e => 'error: ' + e.message)`);
+check(await isEnabled(extensionId) === false,
+  '"Stop all agents" pauses (disables) the agent extension');
+if (helperId) {
+  check(await isEnabled(helperId) === true,
+    '"Stop all agents" leaves a non-agent extension (that opened a tab) enabled');
+}
+
+states = await commandStates(sh);
+check(states?.['resume-agents'] === true,
+  '"Resume agents" is offered after "Stop all agents" paused an extension',
+  JSON.stringify(states?.['resume-agents']));
+await runCommand(sh, 'resume-agents');
+await waitFor(async () => await isEnabled(extensionId) === true, 5000);
+check(await isEnabled(extensionId) === true, '"Resume agents" turns the paused extension back on');
+states = await commandStates(sh);
+check(states?.['resume-agents'] === false,
+  '"Resume agents" clears itself after re-enabling', JSON.stringify(states?.['resume-agents']));
 sw = await agentWorker();
 check(!!sw, 'the extension runs again');
 if (sw) {
@@ -280,9 +368,7 @@ ext.close();
 if (sw) {
   const winTab = await evaluate(sw,
     `chrome.windows.create({focused: false}).then(w => w.tabs[0].id)`);
-  // It shows the new tab page, which chrome.debugger never attaches to: the
-  // agent navigates it first.
-  if (typeof winTab === 'number') await navigate(winTab, siteA('agent-window'));
+  if (typeof winTab === 'number') await navigate(winTab, originA('agent-window'));
   const w = typeof winTab === 'number' ? await attach(winTab) : JSON.stringify(winTab);
   check(w === 'attached', 'the tab of chrome.windows.create({}) is the extension\'s', w);
   if (w === 'attached') await detach(winTab);
@@ -290,8 +376,10 @@ if (sw) {
 }
 
 check(await alive(), 'the browser is still running at the end');
+helperSw?.close();
 sh?.close();
-server.close();
+serverA.close();
+serverB.close();
 if (restarted) {
   try {
     const b = await connect((await (await fetch(`${base}/json/version`)).json())

@@ -108,8 +108,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // pill while it isn't the default; a click resets it.
       zoomPercent_: {state: true, type: Number},
       zoomChipHidden_: {state: true, type: Boolean},
-      // "Copied" after Ctrl+Shift+C or the URL bar's Copy URL.
-      copiedShown_: {state: true, type: Boolean},
+      // A short message over the page: "Copied" after Ctrl+Shift+C or the
+      // URL bar's Copy URL, what "Stop all agents" paused.
+      toastShown_: {state: true, type: Boolean},
+      toastText_: {state: true, type: String},
       // An Incognito window: the profile button says so.
       incognito_: {type: Boolean, reflect: true, attribute: 'incognito'},
       // The window's downloads, from the core ("koan-downloads"): the
@@ -142,12 +144,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor starred_: boolean = false;
   protected accessor zoomPercent_: number = 100;
   protected accessor zoomChipHidden_: boolean = true;
-  protected accessor copiedShown_: boolean = false;
+  protected accessor toastShown_: boolean = false;
+  protected accessor toastText_: string = '';
   protected accessor downloads_: Downloads = NO_DOWNLOADS;
   protected accessor incognito_: boolean =
       loadTimeData.valueExists('koanIncognito') &&
       loadTimeData.getBoolean('koanIncognito');
-  private copiedTimer_: number = 0;
+  private toastTimer_: number = 0;
   // A star click is waiting for the core; the star shows filled meanwhile.
   private starTimer_: number = 0;
   // Where focus goes when the bookmark editor closes.
@@ -348,16 +351,25 @@ export class WebuiBrowserAppElement extends CrLitElement {
     chrome.send('koanRunCommand', ['zoom-reset']);
   }
 
-  // Copied ----------------------------------------------------------------
+  // Toast ------------------------------------------------------------------
 
-  // The core copied the page's URL: "Copied" fades in over the top of the
-  // page and goes after a moment. Shell state, like an open menu.
-  private showCopied_() {
-    this.copiedShown_ = true;
-    clearTimeout(this.copiedTimer_);
-    this.copiedTimer_ = setTimeout(() => {
-      this.copiedShown_ = false;
-    }, 1600);
+  // A short message fades in over the top of the page and goes after
+  // `duration` ms. Shell state, like an open menu.
+  private showToast_(text: string, duration: number) {
+    this.toastText_ = text;
+    this.toastShown_ = true;
+    clearTimeout(this.toastTimer_);
+    this.toastTimer_ = setTimeout(() => {
+      this.toastShown_ = false;
+    }, duration);
+  }
+
+  // "Stop all agents" ran in this window ("koan-agents-stopped"): what it
+  // paused. "Resume agents" (URL bar, tab menu) turns them back on.
+  private showAgentsStopped_(paused: number) {
+    const text = paused === 0 ? 'Agents stopped.' :
+        `Agents stopped. ${paused} extension${paused === 1 ? '' : 's'} paused.`;
+    this.showToast_(text, 5000);
   }
 
   protected onAvatarClick_(_: Event) {
@@ -561,7 +573,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
         'koan-zoom',
         (zoom: {percent: number, isDefault: boolean, changed: boolean}) =>
             this.onZoom_(zoom.percent, zoom.isDefault, zoom.changed));
-    addWebUiListener('koan-url-copied', () => this.showCopied_());
+    addWebUiListener('koan-url-copied', () => this.showToast_('Copied', 1600));
+    addWebUiListener(
+        'koan-agents-stopped',
+        (paused: number) => this.showAgentsStopped_(paused));
     addWebUiListener(
         'koan-downloads', (downloads: Downloads) => this.downloads_ = downloads);
     addWebUiListener(

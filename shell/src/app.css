@@ -658,9 +658,10 @@ side-panel {
   box-shadow: none;
 }
 
-/* "Copied": a small chip over the top of the page (#main); fades and
- * settles in, fades out. Compositor-only (opacity, transform). */
-#copiedToast {
+/* A short message ("Copied", "Agents stopped"): a small chip over the top of
+ * the page (#main); fades and settles in, fades out. Compositor-only
+ * (opacity, transform). */
+#toast {
   position: absolute;
   z-index: 40;
   top: calc(var(--koan-gutter) + 12px);
@@ -685,12 +686,12 @@ side-panel {
       transform var(--koan-dur-base) var(--koan-ease-out);
 }
 
-#copiedToast[shown] {
+#toast[shown] {
   opacity: 1;
   transform: translate(-50%, 0);
 }
 
-#copiedToast .announce {
+#toast .announce {
   position: absolute;
   width: 1px;
   height: 1px;

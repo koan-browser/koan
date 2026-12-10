@@ -32,6 +32,7 @@ struct BrowserCommands {
 // "koan-toggle-bookmarks", "koan-search-engine" {name},
 // "koan-window-state" {maximized}, "koan-sidebar" {collapsed},
 // "koan-zoom" {percent, isDefault, changed}, "koan-url-copied",
+// "koan-agents-stopped" paused (koan_agent_scope.h),
 // "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}], "koan-agent-tabs"
 // [id] (koan_agent_tabs.h), "koan-tab-pages" {loaded: [id], unloaded: [id]}
 // (which tabs hold a page; the shell gives only those and the active tab a

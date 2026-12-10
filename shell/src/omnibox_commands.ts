@@ -33,6 +33,9 @@ export interface OmniboxCommand {
   // (Chromium's accelerator table with Koan's over it,
   // src/browser/koan_accelerators.cc); keep the two in step.
   shortcut?: [string, string];
+  // Shows only when the core says it applies ("koanCommandStates" has it
+  // true): a core that doesn't know it never offers it.
+  needsState?: boolean;
 }
 
 export const COMMANDS: OmniboxCommand[] = [
@@ -135,6 +138,10 @@ export const COMMANDS: OmniboxCommand[] = [
    keywords: ['revoke', 'detach'], icon: 'cr:close'},
   {id: 'stop-all-agents', label: 'Stop all agents',
    keywords: ['revoke', 'detach'], icon: 'cr:close'},
+  // The agent extensions "Stop all agents" paused, turned back on.
+  {id: 'resume-agents', label: 'Resume agents',
+   keywords: ['turn agents back on', 'enable', 'unpause'], icon: 'cr:history',
+   needsState: true},
   {id: 'lend-tab', label: 'Let agent use this tab',
    keywords: ['lend', 'share tab with agent'], icon: 'koan:tab'},
   {id: 'quit', label: 'Quit Koan', keywords: ['exit'], icon: 'cr:close',
@@ -256,8 +263,9 @@ export interface CommandMatches {
 export function matchCommands(
     input: string, enabled: Record<string, boolean>,
     ranking: CommandRanking): CommandMatches {
-  const available =
-      COMMANDS.filter(command => enabled[command.id] !== false);
+  const available = COMMANDS.filter(
+      command => command.needsState ? enabled[command.id] === true :
+                                      enabled[command.id] !== false);
   const rankOf = (command: OmniboxCommand) => ranking[command.id] ?? 0;
   if (isCommandsMode(input)) {
     const query = input.slice(1).trim().toLowerCase();

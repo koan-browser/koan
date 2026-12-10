@@ -115,10 +115,11 @@ constexpr char kResetPinnedTab[] = "reset-pinned-tab";
 constexpr char kToggleTile[] = "toggle-essential";
 
 // Agents (koan_agent_scope.h): stop the one in the active tab, stop all,
-// lend the active tab to the agent extension (the first, when several; the
-// tab menu names each).
+// turn back on the ones stop all paused, lend the active tab to the agent
+// extension (the first, when several; the tab menu names each).
 constexpr char kStopAgent[] = "stop-agent";
 constexpr char kStopAllAgents[] = "stop-all-agents";
+constexpr char kResumeAgents[] = "resume-agents";
 constexpr char kLendTab[] = "lend-tab";
 
 // Split view (koan_split_view.h): the active tab with the next one, side by
@@ -330,6 +331,14 @@ class ShellEventsHandler
     return true;
   }
 
+  // "Stop all agents" ran in `window` and paused `paused` agent extensions:
+  // the shell of that window says so, where it confirms a copied URL.
+  void OnAgentsStopped(BrowserWindowInterface* window, int paused) {
+    if (window == browser_ && IsJavascriptAllowed()) {
+      FireWebUIListener("koan-agents-stopped", base::Value(paused));
+    }
+  }
+
   void ShowBookmarkEditor(const GURL& url, bool already_bookmarked) {
     FireWebUIListener(
         "koan-bookmark-editor",
@@ -373,6 +382,9 @@ class ShellEventsHandler
       agent_subscription_ =
           koan::AddAgentTabsChangedCallback(base::BindRepeating(
               &ShellEventsHandler::ScheduleAgentTabs, base::Unretained(this)));
+      agents_stopped_subscription_ =
+          koan::AddAgentsStoppedCallback(base::BindRepeating(
+              &ShellEventsHandler::OnAgentsStopped, base::Unretained(this)));
     }
     pinned_tabs_ = base::Value();  // The shell is new: send in full.
     SendPinnedTabs();
@@ -391,6 +403,7 @@ class ShellEventsHandler
     watching_tabs_ = false;
     pinned_subscription_ = {};
     agent_subscription_ = {};
+    agents_stopped_subscription_ = {};
     agent_capture_.RunAndReset();
     loaded_.clear();
     load_changes_.clear();
@@ -869,7 +882,8 @@ class ShellEventsHandler
     states.Set(kUnsplit, split);
     content::WebContents* active = ActiveContents();
     states.Set(kStopAgent, koan::IsHeldByAgent(active));
-    states.Set(kStopAllAgents, koan::AnyAgentTabs());
+    states.Set(kStopAllAgents, koan::AnyAgentsToStop());
+    states.Set(kResumeAgents, koan::HasPausedAgents());
     // The command doesn't name the extension: with more than one, the tab
     // menu's "Let <extension> use this tab" is how to choose.
     states.Set(kLendTab, active && !koan::IsHeldByAgent(active) &&
@@ -924,7 +938,11 @@ class ShellEventsHandler
       return;
     }
     if (args[0].GetString() == kStopAllAgents) {
-      koan::StopAllAgents();
+      koan::StopAllAgents(browser_);
+      return;
+    }
+    if (args[0].GetString() == kResumeAgents) {
+      koan::ResumeAgents();
       return;
     }
     if (args[0].GetString() == kLendTab) {
@@ -1035,6 +1053,7 @@ class ShellEventsHandler
   // What the shell was last sent of pinned tabs.
   base::Value pinned_tabs_;
   base::CallbackListSubscription agent_subscription_;
+  base::CallbackListSubscription agents_stopped_subscription_;
   bool agent_tabs_scheduled_ = false;
   // What the shell was last sent of agent tabs.
   base::Value agent_tabs_;
@@ -1071,6 +1090,9 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
                     base::WriteJson(browser->GetProfile()->GetPrefs()->GetDict(
                                         kCommandRankingPref))
                         .value_or("{}"));
+  // "Resume agents" must not turn on an extension the user turned on and
+  // off again in chrome://extensions meanwhile.
+  WatchPausedAgents(browser->GetProfile());
   return std::make_unique<ShellEventsHandler>(browser, std::move(commands));
 }
 
