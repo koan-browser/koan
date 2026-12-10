@@ -358,6 +358,9 @@ echo "$JOBS compile jobs (set JOBS to change$([[ $FAST == 1 ]] || echo ', --fast
 # checked against its pinned SHA-256 (src/third_party/ublock/ublock.gni), or
 # just checked when already there. A mismatch stops here.
 python3 -I "$ROOT/src/third_party/ublock/fetch_ublock.py"
+# The fetched release still tells Koan's start-up hold when it can filter
+# (koan_ublock_startup_hold.cc); CI's unit tests have no zip to check.
+python3 -I "$ROOT/scripts/tests/test_ublock_bundle.py" -q FetchedZipTest
 write_args
 gn gen "$OUT"
 if [[ $MODE == gen ]]; then

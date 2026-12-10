@@ -10,7 +10,10 @@ fails on a mismatch, and the build checks it again. The zip isn't in the
 repository. These check that the pin, the README and the notices agree, that
 the fetch script keeps only a zip with the pinned SHA-256, that the build and
 the packaging use it, and, when the zip has been fetched, that it is the
-pinned MV2 release with the licence kept next to it.
+pinned MV2 release with the licence kept next to it and that it still tells
+Koan's start-up hold when it is ready. CI's unit tests have no zip and skip
+those; they run wherever fetch_ublock.py has fetched it: scripts/build.sh
+runs them before gn gen, and a pin bump runs them (README.md there).
 """
 
 import hashlib
@@ -160,6 +163,53 @@ class FetchedZipTest(unittest.TestCase):
     # Koan gives it its own ID: the release must not bring one.
     self.assertNotIn('key', manifest)
     self.assertEqual((UBLOCK / 'LICENSE.txt').read_bytes(), licence)
+
+  def test_still_registers_the_listener_the_start_up_hold_waits_for(self):
+    # Koan's start-up hold (src/browser/ublock/koan_ublock_startup_hold.cc,
+    # kStartupHoldReadyEvent in koan_ublock_logic.h) lets page loads go when
+    # uBlock Origin adds its webRequest.onResponseStarted listener, which the
+    # pinned release does only in webRequest.start(), after readyToFilter. A
+    # release that drops or moves it makes every start wait the full limit,
+    # or lets pages load before it can filter.
+    why = ('uBlock Origin ' + gni_value('ublock_version') + ' no longer adds '
+           'webRequest.onResponseStarted only once it can filter, as '
+           "Koan's start-up hold expects: re-check "
+           'src/browser/ublock/koan_ublock_startup_hold.cc and the '
+           '"uBlock Origin filters restored tabs" row of docs/REBASE.md. ')
+    root = 'uBlock0.chromium/'
+    with zipfile.ZipFile(UBLOCK / gni_value('ublock_zip')) as zf:
+      scripts = {name: zf.read(name).decode('utf-8')
+                 for name in zf.namelist() if name.endswith('.js')}
+    hold_event = re.search(
+        r'kStartupHoldReadyEvent\[\] = "([^"]+)"',
+        (ROOT / 'src' / 'browser' / 'ublock' /
+         'koan_ublock_logic.h').read_text()).group(1)
+    self.assertEqual(hold_event, 'webRequest.onResponseStarted')
+    adds = [name for name, text in scripts.items()
+            if '.webRequest.onResponseStarted.addListener(' in text]
+    self.assertEqual(adds, [root + 'js/traffic.js'],
+                     why + 'Files that add it: ' + repr(adds))
+    traffic = scripts[root + 'js/traffic.js']
+    # Added only in onResponseStarted.start() ...
+    self.assertEqual(traffic.count('.webRequest.onResponseStarted.addListener('),
+                     1, why)
+    start_fn = re.search(
+        r'onResponseStarted\.start = function\(\) \{(.*?)\n\};', traffic,
+        re.S)
+    self.assertTrue(start_fn, why + 'No onResponseStarted.start().')
+    self.assertIn('.webRequest.onResponseStarted.addListener(',
+                  start_fn.group(1), why)
+    # ... which only webRequest.start() calls ...
+    self.assertEqual(traffic.count('onResponseStarted.start()'), 1, why)
+    web_request = traffic[traffic.index('const webRequest = {'):]
+    self.assertIn('onResponseStarted.start();',
+                  web_request[:web_request.index('\n};')], why)
+    # ... which start.js calls once, after readyToFilter is set.
+    start = scripts[root + 'js/start.js']
+    self.assertEqual(start.count('webRequest.start()'), 1, why)
+    ready = start.find('µb.readyToFilter = true;')
+    self.assertGreater(ready, -1, why)
+    self.assertLess(ready, start.index('webRequest.start()'), why)
 
 
 if __name__ == '__main__':
