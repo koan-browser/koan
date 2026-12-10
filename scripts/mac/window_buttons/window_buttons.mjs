@@ -1,0 +1,273 @@
+// The traffic lights in compact mode and fullscreen (#840), read from AppKit's
+// accessibility tree: what scripts/e2e/window_buttons.mjs cannot see.
+//
+// AppKit drops a hidden standard window button from the accessibility tree,
+// so a window's direct AXButton children are the lights that show. The rule
+// (koan_shell_events.cc "koanSetWindowButtonsHidden"): all three in a normal
+// window, none in compact mode while the sidebar is away, all three while it
+// peeks, and AppKit's own in fullscreen. Each step also reads the shell over
+// CDP and checks the two agree, for each window.
+//
+//   CDP_PORT=9341 PID=<test Koan pid> \
+//     MAC='ssh -S /tmp/koan-cm.sock <user>@<mac-host>' \
+//     node scripts/mac/window_buttons/window_buttons.mjs [step ...]
+//
+// MAC is the prefix that runs a command on the Mac; leave it empty when this
+// runs on the Mac itself. PID is the test Koan's (never the user's Koan: the
+// script opens and closes windows). Needs the Accessibility grant for
+// osascript (System Events) and no real input: the pointer moves are CDP's,
+// which reach the shell only. Steps: 1 normal, 2 compact, 3 peek, 4 away,
+// 5 key change, 6 second window, 7 fullscreen, 8 compact off (default: all).
+// The test plan's pointer steps (the lights under a real pointer, leaving the
+// window from them) stay manual: the pull request of #840 lists them.
+import {execSync} from 'node:child_process';
+
+const CDP_PORT = process.env.CDP_PORT || '9341';
+const PID = process.env.PID;
+const MAC = process.env.MAC ?? '';
+if (!PID) {
+  console.error('PID (the test Koan\'s pid) is required');
+  process.exit(2);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const quote = s => `'${s.replace(/'/g, `'\\''`)}'`;
+
+function mac(command) {
+  const full = MAC ? `${MAC} ${quote(command)}` : command;
+  return execSync(full, {encoding: 'utf8'}).trim();
+}
+
+// The subroles of the window's direct buttons (the lights that show), for
+// the window whose title contains `title`. AXZoomButton is the green button
+// on older macOS, AXFullScreenButton on newer.
+function lights(title) {
+  const script = `tell application "System Events" to tell ` +
+      `(first process whose unix id is ${PID}) to get subrole of every ` +
+      `button of (first window whose name contains "${title}")`;
+  const out = mac(`osascript -e ${quote(script)}`);
+  const all = out.split(',').map(s => s.trim()).filter(Boolean);
+  return {
+    close: all.includes('AXCloseButton'),
+    minimize: all.includes('AXMinimizeButton'),
+    zoom: all.includes('AXFullScreenButton') || all.includes('AXZoomButton'),
+    raw: out,
+  };
+}
+function axFullscreen(title) {
+  const script = `tell application "System Events" to tell ` +
+      `(first process whose unix id is ${PID}) to get value of attribute ` +
+      `"AXFullScreen" of (first window whose name contains "${title}")`;
+  return mac(`osascript -e ${quote(script)}`) === 'true';
+}
+
+// --------------------------------------------------------------- CDP
+
+async function connect(url) {
+  const ws = new WebSocket(url);
+  let id = 0;
+  const pending = new Map();
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      pending.get(m.id)(m);
+      pending.delete(m.id);
+    }
+  };
+  await new Promise((res, rej) => {
+    ws.onopen = res;
+    ws.onerror = () => rej(new Error('ws error ' + url));
+    setTimeout(() => rej(new Error('ws timeout ' + url)), 4000);
+  });
+  const send = (method, params = {}) => new Promise(resolve => {
+    pending.set(++id, resolve);
+    ws.send(JSON.stringify({id, method, params}));
+    setTimeout(() => resolve({timedOut: true}), 8000);
+  });
+  const evaluate = async expression => {
+    const m = await send(
+        'Runtime.evaluate',
+        {expression, returnByValue: true, awaitPromise: true});
+    if (m.timedOut || m.result?.exceptionDetails) {
+      throw new Error(m.timedOut ? 'timed out' :
+                                   m.result.exceptionDetails.text);
+    }
+    return m.result.result.value;
+  };
+  return {send, evaluate, close: () => ws.close()};
+}
+
+const base = `http://127.0.0.1:${CDP_PORT}`;
+const browser =
+    await connect((await (await fetch(`${base}/json/version`)).json())
+                      .webSocketDebuggerUrl);
+const APP = `document.querySelector('webui-browser-app')`;
+
+// A window of our own, titled by its page, and its shell's CDP session.
+async function openWindow(title) {
+  const url = `data:text/html,<title>${title}</title><body>${title}`;
+  const created =
+      await browser.send('Target.createTarget', {url, newWindow: true});
+  const targetId = created.result?.targetId;
+  const end = Date.now() + 10000;
+  while (Date.now() < end) {
+    const list = await (await fetch(`${base}/json/list`)).json();
+    for (const t of list.filter(t => t.type === 'browser_ui')) {
+      const shell = await connect(t.webSocketDebuggerUrl);
+      const active = await shell.evaluate(`${APP}?.activeTab_?.title ?? ''`)
+                         .catch(() => '');
+      if (active === title) {
+        return {title, shell, targetId};
+      }
+      shell.close();
+    }
+    await sleep(300);
+  }
+  throw new Error(`no shell shows "${title}"`);
+}
+
+const STATE = `(() => {
+  const app = ${APP};
+  return {
+    inset: app.tabStripInset_,
+    compact: app.hasAttribute('compact'),
+    peek: app.hasAttribute('peek'),
+    fullscreen: app.windowFullscreen_,
+    core: app.windowButtonsCore_,
+  };
+})()`;
+
+let failed = 0;
+function check(what, ok, detail = '') {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`);
+  if (!ok) {
+    failed++;
+  }
+}
+
+// What the lights should be for a window's shell state, and whether AppKit
+// agrees. `expect` is 'all' or 'none'.
+async function expectLights(win, expect, what) {
+  await sleep(400);  // AppKit and the accessibility cache catch up.
+  const s = await win.shell.evaluate(STATE);
+  const l = lights(win.title);
+  const shown = [l.close, l.minimize, l.zoom];
+  const ok = expect === 'all' ? shown.every(Boolean) : !shown.some(Boolean);
+  check(`${what}: ${expect === 'all' ? 'three lights' : 'no lights'}`, ok,
+        `ax=[${l.raw}] shell=${JSON.stringify(s)}`);
+}
+
+async function waitFor(win, expression, timeout = 5000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (await win.shell.evaluate(expression)) {
+      return true;
+    }
+    await sleep(100);
+  }
+  throw new Error(`timed out: ${expression}`);
+}
+const setCompact = (win, on) => win.shell.evaluate(
+    `chrome.send('koanSetSidebarCollapsed', [${on}])`);
+const mouse = (win, x, y) =>
+    win.shell.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y});
+
+const one = await openWindow('kwb-one');
+const s0 = await one.shell.evaluate(STATE);
+if (!(s0.inset > 0) || !s0.core) {
+  console.log(`FAIL the shell and core take window buttons: ${
+      JSON.stringify(s0)} (not a Mac build with #840?)`);
+  process.exit(1);
+}
+const windows = [one];
+
+const steps = {
+  async 1() {
+    await setCompact(one, false);
+    await waitFor(one, `!${APP}.hasAttribute('compact')`);
+    await expectLights(one, 'all', '1 normal window');
+  },
+  async 2() {
+    await mouse(one, 600, 400);
+    await setCompact(one, true);
+    await waitFor(one, `${APP}.hasAttribute('compact')`);
+    await expectLights(one, 'none', '2 compact, sidebar away');
+  },
+  async 3() {
+    await mouse(one, 600, 400);
+    await mouse(one, 3, 400);
+    await waitFor(one, `${APP}.hasAttribute('peek')`);
+    await mouse(one, 40, 400);
+    await expectLights(one, 'all', '3 compact, sidebar peeks');
+  },
+  async 4() {
+    const h = await one.shell.evaluate('innerHeight');
+    await mouse(one, 600, h - 3);  // The shell's bottom gutter, off the page.
+    await waitFor(one, `!${APP}.hasAttribute('peek')`, 3000);
+    await expectLights(one, 'none', '4 compact, the sidebar went again');
+  },
+  async 5() {
+    // Another window becomes key, then this one again: AppKit must not
+    // bring the lights back.
+    const other = await openWindow('kwb-key');
+    windows.push(other);
+    await sleep(500);
+    await one.shell.send('Page.bringToFront');
+    mac(`osascript -e ${quote(`tell application "System Events" to tell ` +
+        `(first process whose unix id is ${PID}) to perform action ` +
+        `"AXRaise" of (first window whose name contains "kwb-one")`)}`);
+    await expectLights(one, 'none', '5 compact, after a key window change');
+  },
+  async 6() {
+    // A second window opened while this one is compact: whatever its own
+    // mode, its lights match it from the start (#851 review, finding 3).
+    const two = await openWindow('kwb-two');
+    windows.push(two);
+    const s = await two.shell.evaluate(STATE);
+    await expectLights(two, s.compact && !s.peek ? 'none' : 'all',
+                       `6 second window (compact=${s.compact})`);
+    if (!s.compact) {
+      await mouse(two, 600, 400);
+      await setCompact(two, true);
+      await waitFor(two, `${APP}.hasAttribute('compact')`);
+      await expectLights(two, 'none', '6 second window made compact');
+    }
+  },
+  async 7() {
+    await one.shell.evaluate(`chrome.send('koanRunCommand', ['fullscreen'])`);
+    await waitFor(one, `${APP}.windowFullscreen_`, 10000);
+    await sleep(1500);  // The transition.
+    // In fullscreen AppKit keeps the lights in its title strip.
+    check('7 fullscreen: AXFullScreen', axFullscreen('kwb-one'));
+    await expectLights(one, 'all', '7 compact and fullscreen');
+    await one.shell.evaluate(`chrome.send('koanRunCommand', ['fullscreen'])`);
+    await waitFor(one, `!${APP}.windowFullscreen_`, 10000);
+    await sleep(1500);
+    await mouse(one, 600, 400);
+    await expectLights(one, 'none', '7 out of fullscreen, still compact');
+  },
+  async 8() {
+    await setCompact(one, false);
+    await waitFor(one, `!${APP}.hasAttribute('compact')`);
+    await expectLights(one, 'all', '8 compact off');
+  },
+};
+
+const wanted = process.argv.slice(2).length ? process.argv.slice(2) :
+                                              Object.keys(steps);
+for (const s of wanted) {
+  try {
+    await steps[s]();
+  } catch (e) {
+    check(`step ${s} ran`, false, e.message);
+  }
+}
+// Close the windows this script opened.
+for (const w of windows) {
+  w.shell.close();
+  if (w.targetId) {  // Its only tab: the window goes with it.
+    await browser.send('Target.closeTarget', {targetId: w.targetId});
+  }
+}
+browser.close();
+console.log(failed ? `TOTAL ${failed} failed` : 'TOTAL all passed');
+process.exit(failed ? 1 : 0);

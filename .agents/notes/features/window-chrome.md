@@ -29,10 +29,20 @@ for them. Compact mode hides them with the sidebar and the peeking sidebar bring
 and Arc do: the shell sends `koanSetWindowButtonsHidden` [hidden] (`app.ts` `updated()`: inset, compact, no peek),
 the core sets `standardWindowButton:` hidden (`koan_window_buttons_mac.mm`, Koan code, no patch) and never while
 the window is fullscreen, where they are AppKit's title strip's. The peeking sidebar loses its top padding on the
-Mac (`:host([compact][traffic-lights])`), so its header sits in the lights' row as it does in place, and it stays
-out while the pointer leaves it for the lights' corner (the buttons aren't the shell's, so the pointer on them is a
-`mouseleave`). In fullscreen the header keeps no room: the core sends the window's own fullscreen in
-`koan-window-state` {maximized, fullscreen}, the green button's too, which upstream never tells the page.
+Mac (`:host([compact][traffic-lights])`), so its header sits in the lights' row as it does in place. The pointer on
+the lights does not leave the shell: they are in the window's frame view, outside its content view, and Chromium
+hit-tests only the content view for the page's mouse events (159 `render_widget_host_view_cocoa.mm`
+`-shouldIgnoreMouseEvent:`; drag regions go through `-mouseDownCanMoveWindow`, not hit-testing), so the peek has no
+special case for that corner and leaving the window from it hides the sidebar as anywhere else. In fullscreen the
+header keeps no room: the core sends the window's own fullscreen in `koan-window-state` {maximized, fullscreen}, the
+green button's too, which upstream never tells the page. The core declares both with the load-time boolean
+`koanWindowButtons`; the shell sends the message only when it is set, so a new shell loaded into an older core
+(`--koan-shell-source`) never sends it (an unknown message is fatal in every Koan build). The core applies the
+request to the window it observes (from `koanShellReady`, retried every 100 ms for 5 s while the shell's contents
+has no window yet, so a window that opens compact hides them as soon as it exists), again on every bounds, show
+state and activation change, and never asks a contents being torn down for its window. The lights appear and
+vanish at once while the sidebar slides (a fade is a possible follow-up). Mac check:
+`scripts/mac/window_buttons/window_buttons.mjs` reads them from the accessibility tree.
 Agent decision, owner to review: hide with the sidebar rather than keep the page clear of the buttons, which would
 cost the page a 40 px strip, or a notch in its corner, in a mode that exists to give the page the window. Checked:
 Linux CDP run of `scripts/e2e/window_buttons.mjs` (nothing sent, no padding) and the same run with the inset forced

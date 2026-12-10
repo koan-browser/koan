@@ -165,6 +165,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
   private peekTimer_: number = 0;
   // What the core was last asked for ("koanSetWindowButtonsHidden").
   private windowButtonsHidden_ = false;
+  // The core takes "koanSetWindowButtonsHidden" and reports fullscreen. An
+  // older core has neither, and an unknown message is fatal there.
+  private readonly windowButtonsCore_ =
+      loadTimeData.valueExists('koanWindowButtons') &&
+      loadTimeData.getBoolean('koanWindowButtons');
   // The active tab as last reported, so the pill can show its address again.
   private activeTab_: TabData|null = null;
 
@@ -557,8 +562,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
     // they would stay over the page's top left while compact mode keeps the
     // sidebar away. They go with it and come back with the peeking sidebar,
     // in its header (Zen, Arc). The core keeps them in fullscreen.
+    // The buttons appear and vanish at once while the sidebar slides; a
+    // fade could follow.
     const hidden = this.tabStripInset_ > 0 && this.compact_ && !this.peek_;
-    if (hidden !== this.windowButtonsHidden_) {
+    if (this.windowButtonsCore_ && hidden !== this.windowButtonsHidden_) {
       this.windowButtonsHidden_ = hidden;
       // eslint-disable-next-line no-restricted-properties
       chrome.send('koanSetWindowButtonsHidden', [hidden]);
@@ -582,9 +589,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
     addWebUiListener('koan-new-tab', () => this.openUrlBarForNewTab_());
     addWebUiListener(
         'koan-window-state',
-        (state: {maximized: boolean, fullscreen: boolean}) => {
+        (state: {maximized: boolean, fullscreen?: boolean}) => {
           this.maximized_ = state.maximized;
-          this.windowFullscreen_ = state.fullscreen;
+          // Absent from an older core: the header keeps its room.
+          this.windowFullscreen_ = state.fullscreen === true;
         });
     addWebUiListener(
         'koan-sidebar',
@@ -751,17 +759,15 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   // A short delay, so the sidebar doesn't snap away when the pointer brushes
   // past its edge.
-  protected onSidebarMouseleave_(e: MouseEvent) {
+  // (macOS: the pointer on the traffic lights does not leave the shell. They
+  // are in the window's frame view, outside its content view, which Chromium
+  // hit-tests for the page's mouse events; render_widget_host_view_cocoa.mm
+  // -shouldIgnoreMouseEvent:. So only really leaving the sidebar or the window
+  // arms the timer, wherever the pointer goes.)
+  protected onSidebarMouseleave_() {
     // Stay out while the URL bar or the bookmarks panel is being used.
     if (!this.sidebarAway_() || this.$.address.matches(':focus-within') ||
         this.bookmarksPanel_?.matches(':focus-within')) {
-      return;
-    }
-    // macOS: the traffic lights over the header are the window's, so the
-    // pointer on them leaves the shell. Stay out, or they would hide under
-    // it. (Upstream's title bar is 40px high: webui_browser_window_mac.mm.)
-    if (this.trafficLights_ && e.clientX >= 0 &&
-        e.clientX < this.tabStripInset_ && e.clientY >= 0 && e.clientY < 40) {
       return;
     }
     clearTimeout(this.peekTimer_);

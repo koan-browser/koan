@@ -9,8 +9,10 @@
 // to hide anything (its caption buttons are its own).
 //
 // Reads the shell over CDP and records what it sends to the core; it can't
-// see AppKit's buttons, so on a Mac it is paired with the screenshots of the
-// pull request's test plan.
+// see AppKit's buttons, so on a Mac it is paired with
+// scripts/mac/window_buttons/window_buttons.mjs (the accessibility tree) and
+// the pull request's test plan. The shell sends the message only to a core
+// that declares it (loadTimeData "koanWindowButtons").
 //
 //   CDP_PORT=<port> node scripts/e2e/window_buttons.mjs
 //

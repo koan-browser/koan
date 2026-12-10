@@ -22,6 +22,7 @@
 #include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
@@ -239,9 +240,14 @@ class ShellEventsHandler
   }
 
   void OnJavascriptDisallowed() override {
-    // A shell that reloads asks again; until then the buttons show.
+    // A shell that reloads asks again; until then the buttons show. Only the
+    // window already observed: the contents may be on its way out, so its
+    // native view is not asked for its window here.
     buttons_hidden_ = false;
-    ApplyWindowButtons();
+    widget_retries_ = 0;
+    if (views::Widget* widget = widget_observation_.GetSource()) {
+      SetWindowButtonsHidden(widget, false);
+    }
     widget_observation_.Reset();
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
@@ -303,6 +309,10 @@ class ShellEventsHandler
                              const gfx::Rect& new_bounds) override {
     SendWindowState(widget, /*force=*/false);
   }
+  // AppKit may show the buttons again when the window becomes key or main.
+  void OnWidgetActivationChanged(views::Widget* widget, bool active) override {
+    ApplyWindowButtons();
+  }
   void OnWidgetDestroying(views::Widget* widget) override {
     widget_observation_.Reset();
   }
@@ -357,8 +367,27 @@ class ShellEventsHandler
     WatchZoom();
     WatchCommandRanking();
     WatchDownloads();
+    widget_retries_ = 0;
+    WatchWidget();
+  }
+
+  // Observes the shell's window and sends its state. The shell's contents
+  // may not be in a window yet when the shell is ready (a window that opens
+  // compact): then it tries again shortly, so a hide request made before the
+  // window exists is applied once it does (ApplyWindowButtons()).
+  void WatchWidget() {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
     views::Widget* widget = ShellWidget();
     if (!widget) {
+      if (widget_retries_++ < kWidgetRetries) {
+        base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+            FROM_HERE,
+            base::BindOnce(&ShellEventsHandler::WatchWidget,
+                           weak_factory_.GetWeakPtr()),
+            kWidgetRetryDelay);
+      }
       return;
     }
     if (!widget_observation_.IsObservingSource(widget)) {
@@ -858,8 +887,10 @@ class ShellEventsHandler
     ApplyWindowButtons();
   }
 
+  // On the observed window only (WatchWidget()), which also re-applies the
+  // request once the window exists.
   void ApplyWindowButtons() {
-    if (views::Widget* widget = ShellWidget()) {
+    if (views::Widget* widget = widget_observation_.GetSource()) {
       SetWindowButtonsHidden(widget,
                              buttons_hidden_ && !widget->IsFullscreen());
     }
@@ -1063,6 +1094,10 @@ class ShellEventsHandler
   bool fullscreen_ = false;
   // What the shell asked for ("koanSetWindowButtonsHidden").
   bool buttons_hidden_ = false;
+  // WatchWidget()'s tries while the shell's contents has no window yet.
+  static constexpr int kWidgetRetries = 50;
+  static constexpr base::TimeDelta kWidgetRetryDelay = base::Milliseconds(100);
+  int widget_retries_ = 0;
   base::ScopedObservation<views::Widget, views::WidgetObserver>
       widget_observation_{this};
   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
@@ -1099,6 +1134,10 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
     BrowserCommands commands) {
   auto* sidebar = tabs::VerticalTabStripStateController::From(browser);
   source->AddBoolean("koanSidebarCollapsed", sidebar && sidebar->IsCollapsed());
+  // This core takes "koanSetWindowButtonsHidden" and sends "fullscreen" in
+  // "koan-window-state"; a shell loaded into an older core must not send it
+  // (an unknown message is fatal).
+  source->AddBoolean("koanWindowButtons", true);
   // The URL bar's empty text, "Search $1 or type a URL", as the Views omnibox
   // says it (upstream's searchbox says "Google" whatever the engine is); the
   // shell fills in the default engine's name ("koan-search-engine").
