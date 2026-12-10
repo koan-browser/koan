@@ -61,8 +61,13 @@ searchbox's, which would run upstream's and empty a bar queried empty) return wh
 Blink kept the focused element in the bar; the commands are rebuilt from the text when focus comes back, and a `>`
 text is never sent to autocomplete. A title or load update of the active tab doesn't replace typed text (decided by
 the focused element; `:focus-within` never matches in an unfocused window). An unfocused window fires no focusout, so
-a bar kept that way closes when the active tab changes meanwhile (an agent, a tab closed from elsewhere), and when the
-window comes back with focus outside it.
+window `blur`/`focus` and `document.hasFocus()` track an open bar (including one opened while the window is already
+unfocused, such as a new window opened behind another app): an unfocused tab switch closes it immediately, window
+`focus` resets the blur flag and closes the bar if focus is no longer inside `#addressBox`. Clicking directly on the
+guest web page in an unfocused window was checked on Linux Wayland (unpacked build): the click activates the shell
+window (`window` `focus`) and transfers focus to `#contentRegion` (`focusout` with `document.hasFocus()` true), which
+closes the kept bar and focuses the page (macOS uses the same single-WebContents SurfaceEmbed host; not yet checked
+on Mac hardware).
 
 Verified (Linux, CDP, dark): "rel" showed Reload page under the results; run 3 times from the bar it moved above them;
 "reload page" pre-selected it and Enter ran it (score 4); typing past it ("relaxx") and searching left it at 4; 5

@@ -477,12 +477,16 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
 
     const switched = this.activeTab_?.id !== tabData.id;
+    const hadAddressBar = switched && !document.hasFocus() &&
+        (this.addressKeptOnBlur_ ||
+         this.addressBox_.matches(':popover-open') ||
+         this.addressBox_.contains(this.shadowRoot.activeElement));
     // TODO(crbug.com/537801193): store and restore focus on tab switch.
     this.$.contentRegion.activateTab(tabData.id);
     this.updateUrlForActiveTab_(tabData);
     this.refreshLayout();
-    if (switched) {
-      this.sinkKeptAddressBar_(/*tabSwitched=*/ true);
+    if (hadAddressBar) {
+      this.sinkKeptAddressBar_();
     }
   }
 
@@ -582,8 +586,19 @@ export class WebuiBrowserAppElement extends CrLitElement {
     setTimeout(() => bookmarksStore.load());
     this.addEventListener(
         'koan-new-tab-request', () => this.openUrlBarForNewTab_());
-    window.addEventListener(
-        'focus', () => this.sinkKeptAddressBar_(/*tabSwitched=*/ false));
+    window.addEventListener('blur', () => {
+      this.addressKeptOnBlur_ = this.addressBox_.matches(':popover-open') ||
+          this.addressBox_.contains(this.shadowRoot.activeElement);
+    });
+    window.addEventListener('focus', () => {
+      const kept = this.addressKeptOnBlur_ ||
+          this.addressBox_.matches(':popover-open') ||
+          this.$.address.hasAttribute('dropdown-is-visible');
+      this.addressKeptOnBlur_ = false;
+      if (kept && !this.addressBox_.contains(this.shadowRoot.activeElement)) {
+        this.sinkKeptAddressBar_();
+      }
+    });
     // The URL bar asks to switch to an open tab.
     this.addEventListener('koan-switch-to-tab', (e: Event) => {
       const detail = (e as CustomEvent<{url: string, handled: boolean}>).detail;
@@ -678,22 +693,17 @@ export class WebuiBrowserAppElement extends CrLitElement {
       return;
     }
     if (this.$.address.keepsFocusOnWindowBlur(e)) {
-      this.addressKeptOnBlur_ = true;
       return;
     }
     this.sinkAddressBar_();
   }
 
-  // A bar kept through a window blur closes when the active tab changes
-  // meanwhile (an agent, a tab closed from elsewhere; what was typed was for
-  // the other tab), or when the window gets focus back and focus is not in
-  // the bar (a tab switch moved it to the page). An unfocused window fires no
-  // focusout for either, so this does what a focusout would have done.
-  private sinkKeptAddressBar_(tabSwitched: boolean) {
-    if (!this.addressKeptOnBlur_ ||
-        (!tabSwitched && this.shadowRoot.activeElement === this.$.address)) {
-      return;
-    }
+  // A bar kept while the window was unfocused closes when the active tab
+  // changes meanwhile (an agent, a tab closed from elsewhere; what was typed
+  // was for the other tab), or when the window gets focus back and focus is
+  // no longer in the bar. An unfocused window fires no focusout for either,
+  // so this does what a focusout would have done.
+  private sinkKeptAddressBar_() {
     this.addressKeptOnBlur_ = false;
     this.$.address.focusLeft();
     this.sinkAddressBar_();
