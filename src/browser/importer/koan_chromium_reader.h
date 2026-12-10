@@ -75,7 +75,7 @@ std::vector<user_data_importer::ImportedBookmarkEntry> ParseBookmarksJson(
 // visit time), read from a copy of it and its journal or WAL, made in a
 // temporary folder in `temp_parent` and deleted afterwards; the original is
 // never opened. Empty if it can't be read, is a symbolic link or is over
-// 2 GiB.
+// 2 GiB; a file that is there but refused is logged by its base name.
 std::vector<user_data_importer::ImporterURLRow> ReadHistory(
     const base::FilePath& history_file,
     const base::FilePath& temp_parent);
@@ -93,7 +93,9 @@ struct ChromiumProfileData {
 
 // Reads `items` (FAVORITES, HISTORY) of the profile in `profile_dir`.
 // History is copied first, into `temp_parent` (ReadHistory()): it is the
-// file a running browser writes most.
+// file a running browser writes most. Before that, deletes the History copies
+// earlier imports left in `temp_parent` when Koan was killed or crashed
+// during them (folders named ".koan-import-*", nothing else).
 ChromiumProfileData ReadChromiumProfile(const base::FilePath& profile_dir,
                                         uint16_t items,
                                         const base::FilePath& temp_parent);

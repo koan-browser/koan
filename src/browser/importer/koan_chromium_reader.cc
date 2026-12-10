@@ -12,11 +12,16 @@
 #include <utility>
 
 #include "base/files/file.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
 #include "base/json/json_reader.h"
+#include "base/logging.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/synchronization/lock.h"
 #include "base/values.h"
 #include "build/build_config.h"
 #include "components/user_data_importer/common/importer_type.h"
@@ -47,6 +52,11 @@ constexpr size_t kMaxBookmarksSize = 64 * 1024 * 1024;
 constexpr uint64_t kMaxHistorySize = uint64_t{2} * 1024 * 1024 * 1024;
 // Folders deeper than this are cut (a broken or hostile file).
 constexpr int kMaxDepth = 32;
+// The History copy's folder in `temp_parent` (ReadHistory()). A folder with
+// this prefix there is a copy an import left when Koan was killed or crashed
+// during it; ReadChromiumProfile() deletes those.
+constexpr base::FilePath::CharType kCopyDirPrefix[] =
+    FILE_PATH_LITERAL(".koan-import-");
 
 #if BUILDFLAG(IS_MAC)
 constexpr KnownChromiumBrowser kBrowsers[] = {
@@ -73,13 +83,64 @@ constexpr KnownChromiumBrowser kBrowsers[] = {
 };
 #endif
 
+// Logs that `file` is not read, once per file name and reason in a run: the
+// base name only, never the path (it holds the user's home folder).
+void LogRefusal(const base::FilePath& file, const char* reason) {
+  static base::NoDestructor<base::Lock> lock;
+  static base::NoDestructor<std::set<std::string>> logged;
+  const std::string name = file.BaseName().AsUTF8Unsafe();
+  {
+    base::AutoLock hold(*lock);
+    if (!logged->insert(name + '\n' + reason).second) {
+      return;
+    }
+  }
+  LOG(WARNING) << "Koan importer: not reading \"" << name << "\": " << reason;
+}
+
 // Another browser's folder may hold anything: a FIFO would block the read,
 // and a symbolic link could point at any file of the user's. Only a regular
-// file of at most `max_size` bytes, not a link (lstat), is read.
+// file of at most `max_size` bytes, not a link (lstat), is read. A file that
+// is there but refused is logged (LogRefusal()); a missing one is not.
 bool IsRegularFile(const base::FilePath& path, uint64_t max_size) {
   base::stat_wrapper_t info;
-  return base::File::Lstat(path, &info) == 0 && S_ISREG(info.st_mode) &&
-         static_cast<uint64_t>(info.st_size) <= max_size;
+  if (base::File::Lstat(path, &info) != 0) {
+    return false;
+  }
+  if (S_ISLNK(info.st_mode)) {
+    LogRefusal(path, "a symbolic link");
+    return false;
+  }
+  if (!S_ISREG(info.st_mode)) {
+    LogRefusal(path, "not a regular file");
+    return false;
+  }
+  if (static_cast<uint64_t>(info.st_size) > max_size) {
+    LogRefusal(path, "over the size limit");
+    return false;
+  }
+  return true;
+}
+
+// Deletes the copies earlier imports left in `temp_parent` (Koan killed or
+// crashed during one): folders whose name starts with kCopyDirPrefix, and
+// nothing else (not a link with that name either). A copy an import running
+// at the same time still reads stays readable: its open files outlive the
+// deletion.
+void DeleteLeftoverCopies(const base::FilePath& temp_parent) {
+  base::FileEnumerator dirs(temp_parent, /*recursive=*/false,
+                            base::FileEnumerator::DIRECTORIES);
+  std::vector<base::FilePath> leftovers;
+  for (base::FilePath dir = dirs.Next(); !dir.empty(); dir = dirs.Next()) {
+    base::stat_wrapper_t info;
+    if (base::StartsWith(dir.BaseName().value(), kCopyDirPrefix) &&
+        base::File::Lstat(dir, &info) == 0 && S_ISDIR(info.st_mode)) {
+      leftovers.push_back(dir);
+    }
+  }
+  for (const base::FilePath& dir : leftovers) {
+    base::DeletePathRecursively(dir);
+  }
 }
 
 bool ReadRegularFile(const base::FilePath& path,
@@ -155,7 +216,7 @@ bool OpenCopy(const base::FilePath& file,
               base::ScopedTempDir& temp_dir,
               sql::Database& db) {
   if (!IsRegularFile(file, kMaxHistorySize) ||
-      !temp_dir.CreateUniqueTempDirUnderPath(temp_parent)) {
+      !temp_dir.CreateUniqueTempDirUnderPath(temp_parent, kCopyDirPrefix)) {
     return false;
   }
   const base::FilePath copy = temp_dir.GetPath().Append(file.BaseName());
@@ -344,6 +405,7 @@ ChromiumProfileData ReadChromiumProfile(const base::FilePath& profile_dir,
                                         uint16_t items,
                                         const base::FilePath& temp_parent) {
   ChromiumProfileData data;
+  DeleteLeftoverCopies(temp_parent);
   if (items & user_data_importer::HISTORY) {
     data.history = ReadHistory(profile_dir.Append(kHistoryFile), temp_parent);
   }
