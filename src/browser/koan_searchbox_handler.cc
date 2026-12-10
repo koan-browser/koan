@@ -5,20 +5,42 @@
 #include "koan/browser/koan_searchbox_handler.h"
 
 #include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include "base/feature_list.h"
+#include "base/types/expected.h"
 #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
+#include "components/contextual_search/contextual_search_types.h"
 #include "components/omnibox/browser/autocomplete_classifier.h"
 #include "components/omnibox/browser/autocomplete_controller.h"
 #include "components/omnibox/browser/autocomplete_controller_config.h"
 #include "components/omnibox/browser/autocomplete_controller_emitter.h"
 #include "components/omnibox/browser/omnibox_client.h"
+#include "components/omnibox/browser/searchbox.mojom.h"
 #include "components/omnibox/common/omnibox_features.h"
+#include "ui/gfx/geometry/rect.h"
 
 namespace koan {
 
 namespace {
+
+// Selection states only WebUI handles; upstream's ConvertSelection() is
+// NOTREACHED() for them ("renderers don't send these").
+bool IsWebUIOnlySelection(
+    const searchbox::mojom::OmniboxPopupSelection& selection) {
+  switch (selection.state) {
+    case searchbox::mojom::SelectionLineState::kFocusedButtonContextEntrypoint:
+    case searchbox::mojom::SelectionLineState::kFocusedButtonVoiceSearch:
+    case searchbox::mojom::SelectionLineState::kFocusedButtonLensSearch:
+    case searchbox::mojom::SelectionLineState::kFocusedButtonContextualChip:
+    case searchbox::mojom::SelectionLineState::kFocusedButtonProfile:
+      return true;
+    default:
+      return false;
+  }
+}
 
 class SearchboxHandler : public RealboxHandler {
  public:
@@ -44,6 +66,77 @@ class SearchboxHandler : public RealboxHandler {
       const GURL& url,
       base::TimeTicks match_selection_timestamp,
       searchbox::mojom::KeywordActivationMethod activation_method) override {}
+
+  // The shell's URL bar uses the autocomplete calls only (query, stop, open,
+  // delete, actions, keyword, focus, navigation hints). The rest of
+  // RealboxHandler is the New Tab Page's: Lens, AI Mode, Drive, screen
+  // capture and tab context for Google's contextual search, some of them
+  // NOTREACHED() (fatal), the tab ones taking a process-wide tab id rather
+  // than one of this window's tabs. The shell never calls them; they are
+  // refused here so a broken or compromised shell can't reach them either.
+  void NotifySessionStarted() override {}
+  void AddFileContext(searchbox::mojom::SelectedFileInfoPtr file_info,
+                      mojo_base::BigBuffer file_bytes,
+                      AddFileContextCallback callback) override {
+    std::move(callback).Run(base::unexpected(
+        contextual_search::ContextUploadErrorType::kBrowserProcessingError));
+  }
+  void AddTabContext(int32_t tab_id,
+                     bool delay_upload,
+                     searchbox::mojom::TabAttachmentSource source,
+                     AddTabContextCallback callback) override {
+    std::move(callback).Run(base::unexpected(
+        contextual_search::ContextUploadErrorType::kBrowserProcessingError));
+  }
+  void OnDriveUploadClicked(OnDriveUploadClickedCallback callback) override {
+    std::move(callback).Run(searchbox::mojom::DriveUploadResponse::New());
+  }
+  void SubmitQuery(const std::string& query_text,
+                   uint8_t mouse_button,
+                   bool alt_key,
+                   bool ctrl_key,
+                   bool meta_key,
+                   bool shift_key,
+                   bool is_voice_search) override {}
+  void GetRecentTabs(GetRecentTabsCallback callback) override {
+    std::move(callback).Run({});
+  }
+  void GetTabPreview(int32_t tab_id, GetTabPreviewCallback callback) override {
+    std::move(callback).Run(std::nullopt);
+  }
+  void WaitForTabFaviconLoad(int32_t tab_id,
+                             WaitForTabFaviconLoadCallback callback) override {
+    std::move(callback).Run(std::nullopt);
+  }
+  void StartScreenshare(bool prefer_entire_screen,
+                        StartScreenshareCallback callback) override {
+    std::move(callback).Run(std::nullopt);
+  }
+  void CaptureRegionScreenshot(
+      CaptureRegionScreenshotCallback callback) override {
+    std::move(callback).Run(std::nullopt);
+  }
+  void ShowScreenshotMenu(const gfx::Rect& anchor_rect) override {}
+  void ShowHotkeyDropdown(const gfx::Rect& anchor_bounds,
+                          ShowHotkeyDropdownCallback callback) override {
+    std::move(callback).Run();
+  }
+  void SetPopupSelection(
+      searchbox::mojom::OmniboxPopupSelectionPtr selection) override {
+    if (!IsWebUIOnlySelection(*selection)) {
+      RealboxHandler::SetPopupSelection(std::move(selection));
+    }
+  }
+  // OpenPopupSelection() ends here too.
+  void OpenPopupSelectionWithDisposition(
+      uint32_t result_sequence_id,
+      searchbox::mojom::OmniboxPopupSelectionPtr selection,
+      ui::mojom::WindowOpenDisposition disposition) override {
+    if (!IsWebUIOnlySelection(*selection)) {
+      RealboxHandler::OpenPopupSelectionWithDisposition(
+          result_sequence_id, std::move(selection), disposition);
+    }
+  }
 
  protected:
   // ::SearchboxHandler:
