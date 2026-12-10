@@ -65,10 +65,13 @@ with the acknowledgement removed and `--disable-default-apps` shows "Review 1 ex
 
 Open on the new base:
 
-- **The extension updater asks Google about Koan's ID** at every start and every ~5 h: a `update.googleapis.com/
-  service/update2/json` request with appid `koancjiblbkecmacjenahiifpijdapjl`, OS, CPU flags, RAM and versions; Google
-  answers `error-unknownApplication`. The old build did the same. Stopping it needs a patch (skip Koan's ID in
-  `ExtensionUpdater`) or policy (`ExtensionSettings` update URL override, which shows "managed"); owner decision.
+- **The extension updater no longer asks Google about Koan's ID** (#843, owner's suggestion): it sent a
+  `update.googleapis.com/service/update2/json` request with appid `koancjiblbkecmacjenahiifpijdapjl`, OS, CPU flags,
+  RAM and versions at every start but a profile's first and every ~5 h, and Google answered `error-unknownApplication`
+  ([finding](../findings/base-network-traffic-2026-12-06.md)). `extension_updater.cc.patch` drops the ID in
+  `EraseUnupdatableIds()`; an `update_url` in the manifest can't do it (it must be a valid URL, which is then
+  fetched) and policy would show "managed". uBlock still updates with each Koan release. Check:
+  `scripts/e2e/ublock_no_update_check.py <chrome>` (unbuilt when added).
 - chrome://extensions shows upstream's orange "not from the Chrome Web Store" badge on its icon (upstream's source
   indicator for any non-store extension).
 - Remove in chrome://extensions works (checked 2026-12-06): Chrome's Views dialog ('Remove "uBlock Origin"?',

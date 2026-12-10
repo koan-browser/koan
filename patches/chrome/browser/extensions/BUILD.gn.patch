@@ -1,12 +1,13 @@
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
-index 10168a24552b0fdf20bc84858cfbaa062bdc626c..fb2903dc2ae2e969a18cf24fb44424f04d3798eb 100644
+index 10168a24552b0fdf20bc84858cfbaa062bdc626c..e656d074d47792e62ec3632d226041177e0bd677 100644
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -644,6 +644,7 @@ source_set("extensions") {
+@@ -644,6 +644,8 @@ source_set("extensions") {
      "//extensions/common",
      "//extensions/strings",
      "//google_apis/common:request_util",
 +    "//koan/browser:agent_scope_hooks",
++    "//koan/browser/ublock:ids",
      "//net",
      "//net:extras",
      "//services/device/public/mojom",
