@@ -150,6 +150,7 @@ source_set("agent_tabs") {
   ]
   public_deps = [ "//base" ]
   deps = [
+    ":agent_grant",
     "//chrome/browser/devtools",
     "//content/public/browser",
   ]

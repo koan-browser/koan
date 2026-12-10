@@ -154,16 +154,6 @@ bool IsAgentExtension(const extensions::Extension& extension) {
       extensions::mojom::APIPermissionID::kDebugger);
 }
 
-// Whether a client on `host` shows the agent dot on `contents`: one on the
-// tab's page or on the tab itself (IsAgentTab()), not on a frame of it.
-bool ShowsDot(content::WebContents* contents,
-              content::DevToolsAgentHost& host) {
-  return (content::DevToolsAgentHost::HasFor(contents) &&
-          content::DevToolsAgentHost::GetOrCreateFor(contents).get() ==
-              &host) ||
-         content::DevToolsAgentHost::GetForTab(contents).get() == &host;
-}
-
 class AgentTabData;
 
 // Every tab's AgentTabData, for "Stop all agents" (a tab may be in no window
@@ -622,7 +612,8 @@ bool MayExtensionDebug(std::string_view extension_id,
     return false;
   }
   AgentTabData* data = AgentTabData::FromWebContents(contents);
-  if (data && data->grant().Allows(extension_id, ShowsDot(contents, host))) {
+  if (data &&
+      data->grant().Allows(extension_id, IsAgentDotHost(contents, host))) {
     return true;
   }
   *error =
@@ -640,8 +631,12 @@ base::ScopedClosureRunner OnExtensionDebuggerAttached(
   // this client), and the tab's data moves to the new one.
   tabs::TabHandle tab;
   bool shows_dot = false;
+  base::ScopedClosureRunner dot_client;
   if (content::WebContents* contents = host.GetWebContents()) {
-    shows_dot = ShowsDot(contents, host);
+    shows_dot = IsAgentDotHost(contents, host);
+    if (shows_dot) {
+      dot_client = TrackExtensionAgentClient(host);
+    }
     tabs::TabInterface* tab_interface =
         tabs::TabInterface::MaybeGetFromContents(contents);
     if (AgentTabData* data = AgentTabData::FromWebContents(contents)) {
@@ -659,13 +654,14 @@ base::ScopedClosureRunner OnExtensionDebuggerAttached(
   // showed the dot, the lend ends with it.
   return base::ScopedClosureRunner(base::BindOnce(
       [](int id, tabs::TabHandle tab, const std::string& extension_id,
-         bool shows_dot) {
+         bool shows_dot, base::ScopedClosureRunner dot_client) {
         Clients::Get().Remove(id);
+        dot_client.RunAndReset();
         if (AgentTabData* data = DataForTab(tab)) {
           data->Detached(extension_id, shows_dot);
         }
       },
-      id, tab, std::string(extension_id), shows_dot));
+      id, tab, std::string(extension_id), shows_dot, std::move(dot_client)));
 }
 
 void DropAgentTabs(

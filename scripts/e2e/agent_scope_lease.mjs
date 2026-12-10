@@ -21,8 +21,12 @@
 //      agent-driven and agent-discarded-noreload are not restored;
 //      agent-stopped and the user's tab are.
 //   4. "Stop all agents" and "Resume agents": agent_debugger is paused while
-//      test_helper (which opened a tab, without debugger) stays enabled;
-//      "Resume agents" re-enables agent_debugger and clears itself.
+//      test_helper (which opened a tab, without debugger) stays enabled; the
+//      paused state and "Resume agents" survive a restart; "Resume agents"
+//      re-enables agent_debugger and clears itself; pausing again and
+//      re-enabling by hand via chrome.management drops the id from
+//      koan.agents.paused_extensions (re-disabling by hand does not re-offer
+//      "Resume agents").
 //   5. chrome.windows.create({}) with no URL: the extension may drive its tab.
 //
 // Talks to the DevTools protocol only, so it runs against any build:
@@ -286,18 +290,25 @@ await activate(userTab);
 
 const restartArgs = (process.env.KOAN_CHROME_ARGS || '').split('\n').filter(Boolean);
 let restarted = null;
+async function restartBrowser(label = 'Koan started again with the same profile') {
+  const b = await connect((await (await fetch(`${base}/json/version`)).json())
+    .webSocketDebuggerUrl);
+  await b.send('Browser.close');
+  b.close();
+  await waitFor(async () => !await alive(), 20000);
+  await sleep(1000);
+  restarted = spawn(restartArgs[0], restartArgs.slice(1), { stdio: 'ignore', detached: true });
+  check(await waitFor(alive, 30000), label);
+  await sleep(4000);  // Restore.
+}
+
 if (!restartArgs.length) {
   console.log('SKIP restart checks: KOAN_CHROME_ARGS is not set (scripts/e2e/run.sh sets it)');
 } else {
   sw.close(); helperSw?.close(); sh.close();
-  await sleep(3000);  // The session service saves on a timer too.
-  await browser.send('Browser.close');
   browser.close();
-  await waitFor(async () => !await alive(), 20000);
-  await sleep(1000);
-  restarted = spawn(restartArgs[0], restartArgs.slice(1), { stdio: 'ignore', detached: true });
-  check(await waitFor(alive, 30000), 'Koan started again with the same profile');
-  await sleep(4000);  // Restore.
+  await sleep(3000);  // The session service saves on a timer too.
+  await restartBrowser();
   const urls = (await targets()).filter(t => t.type === 'page').map(t => t.url);
   const has = t => urls.some(u => u.includes(`t=${t}`));
   check(has('user-other-port'), 'after a restart the user\'s tab is back', urls.join(' '));
@@ -314,8 +325,33 @@ if (!restartArgs.length) {
   }
 }
 
-// --- 4. Stop all agents pauses only debugger extensions; Resume agents
-// re-enables them.
+// --- 4. Stop all agents pauses only debugger extensions; paused state
+// survives a restart; Resume agents re-enables them; manual re-enable drops
+// the id from koan.agents.paused_extensions (PausedAgentsWatcher).
+async function openExtensionsPage() {
+  const ext = await connect((await (await fetch(`${base}/json/version`)).json())
+    .webSocketDebuggerUrl);
+  let page = (await targets()).find(t => t.type === 'page' &&
+    t.url.startsWith('chrome://extensions'));
+  if (!page) {
+    const { targetId: extPage } = (await ext.send('Target.createTarget',
+      { url: 'chrome://extensions' })).result;
+    page = await waitFor(async () => (await targets()).find(t => t.id === extPage &&
+      t.url.startsWith('chrome://extensions')));
+  }
+  const ep = await connect(page.webSocketDebuggerUrl);
+  await waitFor(() => evaluate(ep, 'typeof chrome.management?.get === "function"'));
+  return {
+    ext,
+    ep,
+    isEnabled: id => evaluate(ep,
+      `chrome.management.get('${id}').then(e => e.enabled, e => 'error: ' + e.message)`),
+    setEnabled: (id, enabled) => evaluate(ep,
+      `chrome.management.setEnabled('${id}', ${enabled}).then(() => true, e => 'error: ' + e.message)`),
+    close: () => { ep.close(); ext.close(); },
+  };
+}
+
 const helperId = helperSw ? await evaluate(helperSw, 'chrome.runtime.id') : null;
 if (helperSw) {
   await evaluate(helperSw,
@@ -329,19 +365,11 @@ await clearEvents();
 await runCommand(sh, 'stop-all-agents');
 await sleep(1500);
 
-const ext = await connect((await (await fetch(`${base}/json/version`)).json()).webSocketDebuggerUrl);
-const { targetId: extPage } = (await ext.send('Target.createTarget',
-  { url: 'chrome://extensions' })).result;
-const page = await waitFor(async () => (await targets()).find(t => t.id === extPage &&
-  t.url.startsWith('chrome://extensions')));
-const ep = await connect(page.webSocketDebuggerUrl);
-await waitFor(() => evaluate(ep, 'typeof chrome.management?.get === "function"'));
-const isEnabled = id => evaluate(ep,
-  `chrome.management.get('${id}').then(e => e.enabled, e => 'error: ' + e.message)`);
-check(await isEnabled(extensionId) === false,
+let extMgmt = await openExtensionsPage();
+check(await extMgmt.isEnabled(extensionId) === false,
   '"Stop all agents" pauses (disables) the agent extension');
 if (helperId) {
-  check(await isEnabled(helperId) === true,
+  check(await extMgmt.isEnabled(helperId) === true,
     '"Stop all agents" leaves a non-agent extension (that opened a tab) enabled');
 }
 
@@ -349,20 +377,102 @@ states = await commandStates(sh);
 check(states?.['resume-agents'] === true,
   '"Resume agents" is offered after "Stop all agents" paused an extension',
   JSON.stringify(states?.['resume-agents']));
+
+// Restart while paused: paused extension stays off and "Resume agents" is
+// still offered (proves koan.agents.paused_extensions persists across restart).
+let stoppedAllTab = lastTab;
+if (!restartArgs.length) {
+  console.log('SKIP paused-across-restart checks: KOAN_CHROME_ARGS is not set');
+} else {
+  extMgmt.close(); sw.close(); helperSw?.close(); sh.close();
+  await sleep(1500);  // Let prefs flush before restart.
+  await restartBrowser('Koan started again while the agent extension was paused');
+  sh = await shell();
+  helperSw = await helperWorker();
+  if (!sh) {
+    check(false, 'the shell is back after the paused-agent restart');
+    process.exit(1);
+  }
+  extMgmt = await openExtensionsPage();
+  check(await extMgmt.isEnabled(extensionId) === false,
+    'after a restart, the paused agent extension is still disabled');
+  if (helperId) {
+    check(await extMgmt.isEnabled(helperId) === true,
+      'after a restart, the non-agent extension is still enabled');
+  }
+  states = await commandStates(sh);
+  check(states?.['resume-agents'] === true,
+    'after a restart, "Resume agents" is still offered',
+    JSON.stringify(states?.['resume-agents']));
+  stoppedAllTab = null;
+}
+
 await runCommand(sh, 'resume-agents');
-await waitFor(async () => await isEnabled(extensionId) === true, 5000);
-check(await isEnabled(extensionId) === true, '"Resume agents" turns the paused extension back on');
+await waitFor(async () => await extMgmt.isEnabled(extensionId) === true, 5000);
+check(await extMgmt.isEnabled(extensionId) === true,
+  '"Resume agents" turns the paused extension back on');
 states = await commandStates(sh);
 check(states?.['resume-agents'] === false,
   '"Resume agents" clears itself after re-enabling', JSON.stringify(states?.['resume-agents']));
 sw = await agentWorker();
 check(!!sw, 'the extension runs again');
 if (sw) {
-  check(refusedAsUsers(await attach(lastTab)),
-    'a tab stopped by "Stop all agents" stays refused after the extension is back');
+  if (stoppedAllTab === null) {
+    stoppedAllTab = await waitFor(() => evaluate(sw,
+      `chrome.tabs.query({}).then(ts => ts.find(t => t.url.includes('t=agent-before-stop-all'))?.id)`));
+  }
+  if (typeof stoppedAllTab === 'number') {
+    check(refusedAsUsers(await attach(stoppedAllTab)),
+      'a tab stopped by "Stop all agents" stays refused after the extension is back');
+  } else {
+    check(false, 'found the stopped tab after restart', String(stoppedAllTab));
+  }
 }
-ep.close();
-ext.close();
+
+// Manual re-enable: PausedAgentsWatcher drops the id from
+// koan.agents.paused_extensions so Resume is no longer offered, even if the
+// user later disables the extension again by hand.
+if (sw) {
+  const manualTab = await create(originA('agent-before-manual-resume'));
+  check(await attach(manualTab) === 'attached',
+    'the extension drives a tab before the manual re-enable check');
+  // Close the chrome://extensions CDP session before "Stop all agents" (which
+  // force-detaches remote CDP sessions on every tab), then reconnect after.
+  extMgmt.close();
+  await runCommand(sh, 'stop-all-agents');
+  await sleep(1500);
+  extMgmt = await openExtensionsPage();
+  check(await extMgmt.isEnabled(extensionId) === false,
+    '"Stop all agents" pauses the extension again');
+  states = await commandStates(sh);
+  check(states?.['resume-agents'] === true,
+    '"Resume agents" is offered before manual re-enable',
+    JSON.stringify(states?.['resume-agents']));
+
+  check(await extMgmt.setEnabled(extensionId, true) === true,
+    're-enabled the paused extension by hand via chrome.management');
+  await waitFor(async () => await extMgmt.isEnabled(extensionId) === true, 5000);
+  await sleep(300);
+  states = await commandStates(sh);
+  check(states?.['resume-agents'] === false,
+    're-enabling by hand clears "Resume agents"',
+    JSON.stringify(states?.['resume-agents']));
+
+  check(await extMgmt.setEnabled(extensionId, false) === true,
+    'disabled the extension again by hand via chrome.management');
+  await waitFor(async () => await extMgmt.isEnabled(extensionId) === false, 5000);
+  await sleep(300);
+  states = await commandStates(sh);
+  check(states?.['resume-agents'] === false,
+    're-disabling by hand does not re-offer "Resume agents" (id dropped from paused_extensions)',
+    JSON.stringify(states?.['resume-agents']));
+
+  await extMgmt.setEnabled(extensionId, true);
+  await waitFor(async () => await extMgmt.isEnabled(extensionId) === true, 5000);
+  sw.close();
+  sw = await agentWorker();
+}
+extMgmt.close();
 
 // --- 5. An empty window from chrome.windows.create.
 if (sw) {

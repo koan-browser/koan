@@ -29,6 +29,30 @@ TEST(AgentGrantTest, LendTimeoutSwitchOnlyShortens) {
   EXPECT_EQ(LendTimeout("1500"), base::Milliseconds(1500));
 }
 
+TEST(AgentGrantTest, TabShowsAgentDotRule) {
+  // Nothing attached: no dot.
+  EXPECT_FALSE(TabShowsAgentDot(/*has_extension_dot_client=*/false,
+                                /*has_any_dot_host_attached=*/false,
+                                /*has_user_devtools=*/false));
+  // User's own DevTools alone: never shows the dot.
+  EXPECT_FALSE(TabShowsAgentDot(/*has_extension_dot_client=*/false,
+                                /*has_any_dot_host_attached=*/true,
+                                /*has_user_devtools=*/true));
+  // Remote client (no user DevTools): shows the dot.
+  EXPECT_TRUE(TabShowsAgentDot(/*has_extension_dot_client=*/false,
+                               /*has_any_dot_host_attached=*/true,
+                               /*has_user_devtools=*/false));
+  // Extension client alone: shows the dot.
+  EXPECT_TRUE(TabShowsAgentDot(/*has_extension_dot_client=*/true,
+                               /*has_any_dot_host_attached=*/true,
+                               /*has_user_devtools=*/false));
+  // Extension client while user's own DevTools is also open: still shows the
+  // dot (matches the lend's "live while the dot shows" rule).
+  EXPECT_TRUE(TabShowsAgentDot(/*has_extension_dot_client=*/true,
+                               /*has_any_dot_host_attached=*/true,
+                               /*has_user_devtools=*/true));
+}
+
 TEST(AgentGrantTest, AUserTabAllowsNoOne) {
   AgentGrant grant;
   EXPECT_FALSE(grant.HasGrant());

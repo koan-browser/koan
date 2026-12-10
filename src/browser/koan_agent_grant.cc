@@ -19,6 +19,13 @@ base::TimeDelta LendTimeout(std::string_view switch_value) {
   return base::Milliseconds(ms);
 }
 
+bool TabShowsAgentDot(bool has_extension_dot_client,
+                      bool has_any_dot_host_attached,
+                      bool has_user_devtools) {
+  return has_extension_dot_client ||
+         (has_any_dot_host_attached && !has_user_devtools);
+}
+
 AgentGrant::AgentGrant() = default;
 AgentGrant::AgentGrant(const AgentGrant&) = default;
 AgentGrant& AgentGrant::operator=(const AgentGrant&) = default;

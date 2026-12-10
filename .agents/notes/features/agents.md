@@ -97,8 +97,11 @@ browser can: showing which tabs an agent is in, and keeping screenshots working 
   reads, no other extensions' pages); browse's relay adds a CDP deny-list (`guardrails.rs`) and refuses
   `Page.bringToFront`.
 - **Which tabs** (`koan_agent_tabs.cc`): a process-wide `content::DevToolsAgentHostObserver`; a tab is an agent's
-  while its page host or its tab host `IsAttached()` and `DevToolsWindow::GetInstanceForInspectedWebContents()` is
-  null. Notifications are coalesced into one task per burst. Any remote debugging client counts as an agent too.
+  (`TabShowsAgentDot()`) while an extension client is attached to its page or tab host (`TrackExtensionAgentClient()`,
+  even if the user's own DevTools window is also open on that tab), or another client (remote debugging) is attached
+  while `DevToolsWindow::GetInstanceForInspectedWebContents()` is null. The user's DevTools alone never shows the dot.
+  `IsAgentDotHost()` is shared with `koan_agent_scope.cc` so the lend's "live while the dot shows" rule and
+  `IsAgentTab()` always agree. Notifications are coalesced into one task per burst.
 - **Shell** (`koan_shell_events.cc`): per window, `koan-agent-tabs` [tab handle] on change; the tab strip keeps a set
   and sets `agent` on tab rows and group headers (`TabTree.tabIdsIn` finds a collapsed group's tabs).
 - **Window keeps drawing**: while the window has an agent tab, its shell contents hold

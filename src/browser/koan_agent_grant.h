@@ -25,6 +25,15 @@ inline constexpr base::TimeDelta kLendTimeout = base::Seconds(60);
 // anything else (empty, not a number, negative, longer) is kLendTimeout.
 base::TimeDelta LendTimeout(std::string_view switch_value);
 
+// Whether the agent dot shows on a tab: true whenever an agent client (not the
+// user's own DevTools window) is attached to a dot host of the tab (even if the
+// user's DevTools is also open), or another client (remote debugging) is
+// attached while the user's DevTools is not open. The user's DevTools alone
+// never shows the dot.
+bool TabShowsAgentDot(bool has_extension_dot_client,
+                      bool has_any_dot_host_attached,
+                      bool has_user_devtools);
+
 // Which extensions may attach chrome.debugger to one tab, and whether the tab
 // is an agent's for session restore (koan_agent_scope.cc keeps one per tab).
 // A plain value: the owner runs the lend's timer and passes in what happened.
