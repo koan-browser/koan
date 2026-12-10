@@ -53,7 +53,22 @@ for x in /Applications/Xcode*.app; do
   if [[ -L $x && ! -e $x ]]; then sudo rm -f "$x"; fi
 done
 sudo xcode-select --switch "$XCODE/Contents/Developer"
+if [[ -n ${SDKROOT:-} ]]; then
+  echo "incoming SDKROOT was set to $SDKROOT; unsetting"
+fi
+unset SDKROOT
 export DEVELOPER_DIR="$XCODE/Contents/Developer"
+echo "==> Xcode and macOS SDK"
+xcodebuild -version
+xcode_sdk_version="$(xcodebuild -sdk macosx -version SDKVersion)"
+xcode_sdk_path="$(xcodebuild -sdk macosx -version Path)"
+xcrun_sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+echo "xcodebuild macosx SDK: $xcode_sdk_version ($xcode_sdk_path)"
+echo "xcrun --sdk macosx version: $xcrun_sdk_version"
+if [[ -z $xcode_sdk_version || -z $xcode_sdk_path || "$xcrun_sdk_version" != "$xcode_sdk_version" ]]; then
+  echo "SDK mismatch: xcodebuild reports '$xcode_sdk_version' ($xcode_sdk_path), xcrun reports '$xcrun_sdk_version'" >&2
+  exit 1
+fi
 # Check that the Metal toolchain works (scripts/build.sh points ANGLE at
 # it), and install it if it doesn't.
 metal_check() {
