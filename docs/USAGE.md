@@ -140,6 +140,28 @@ it in `chrome://extensions` (Developer mode, Load unpacked), then pair it with `
 DRM video (Widevine) works: Chromium downloads Google's CDM by itself on first start (`chrome://components`); a
 restart may be needed before the first DRM video plays.
 
+## Saved passwords, cookies and the keyring
+
+Koan encrypts saved passwords, cookies and saved card numbers with a key it keeps in your keyring. The key is Koan's
+own, never Chromium's, so it isn't shared with a Chromium on the same computer:
+
+- **macOS:** the login keychain item "Koan Safe Storage" (account "Koan").
+- **GNOME Keyring, KeePassXC and other Secret Service keyrings:** the item "Koan Safe Storage" (in Seahorse: Passwords
+  and Keys > Login), with the attribute `application` = `koan`.
+- **KWallet (KDE):** the entry "Koan Safe Storage" in the folder "Koan Keys" of your network wallet.
+- With no keyring, or with `--password-store=basic`, Koan falls back to a fixed key, as Chromium does, which protects
+  nothing on disk.
+
+These are the names the old build used, so a profile from the old build keeps its passwords and sign-ins.
+
+**Profiles made by new-base builds before this fix** (the alphas since 2026-12-08) used Chromium's item, "Chromium Safe
+Storage" (`application` = `chromium`, KWallet folder "Chromium Keys"). Koan doesn't read it: it may belong to a
+Chromium on the same computer, and the key is per app, not per profile, so Koan can't tell which profile needs which
+key. After the update such a profile is signed out of sites once, and its saved passwords can't be read (on macOS
+Chromium's password store deletes them). Tabs, bookmarks and history stay. To keep your passwords, export them before
+you update (`chrome://password-manager/settings`, Export passwords), import the file after the update on the same page,
+and delete the file. Koan leaves Chromium's item alone; delete it only if no Chromium on this computer uses it.
+
 ## Settings
 
 Settings are Chrome's own `chrome://settings`, in a tab: the app menu in the sidebar footer, or the URL bar's
