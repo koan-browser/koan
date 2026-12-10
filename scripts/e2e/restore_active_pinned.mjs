@@ -1,18 +1,33 @@
-// End-to-end test of the active tab after a clean quit (#842): with a pinned
+// End-to-end check of the active tab after a clean quit (#842): with a pinned
 // tab selected and a chrome://bookmarks tab last, quitting and starting again
 // selects the pinned tab, not the last one. The Mac no-input test of the new
-// base saw chrome://bookmarks come back selected after the app menu's Quit;
-// the Linux build kept the pinned tab after Browser.close, the app menu's
-// Exit and a tab picked through DevTools. This runs the case on either
-// platform; on macOS, also quit with the menu bar's Quit Koan by hand.
+// base saw chrome://bookmarks come back selected after the app menu's Quit.
+// #842's pull request changes nothing for it: this is a check, not proof of
+// a fix.
+//
+// - macOS (scripts/mac/suite.sh, e2e.list): quits the way the bug was seen,
+//   with a real Cmd+Q (keypress2, AppKit's key path to the menu bar's Quit;
+//   local_state/restore_active_pinned.json turns off "Hold Cmd+Q to Quit"),
+//   so it needs the tester's real-input grant and skips without it. CDP's
+//   Browser.close takes another path (DevTools' exit, not AppController's
+//   terminate) and could pass with the bug present.
+// - Linux: a smoke test. It quits with Browser.close; the bug was never seen
+//   on Linux (not after Browser.close, the app menu's Exit or a tab picked
+//   through DevTools), so it passes with or without any change.
 //
 //   scripts/e2e/run.sh restore_active_pinned
 //
 // Reads the shell (the browser_ui target) for the selected row: the tabs
 // restored unloaded are not DevTools targets.
 import { spawn } from 'node:child_process';
-import { ACCEL, CDP_PORT, SHIFT, browserCall, check, finish, key, pages, sleep, waitFor }
-  from './lib/koan.mjs';
+import { ACCEL, CDP_PORT, IS_MAC, SHIFT, browserCall, check, finish, key, pages, sleep,
+         waitFor } from './lib/koan.mjs';
+import { makeKey, realInput, realInputWhyNot, realKey } from './lib/mac.mjs';
+
+if (IS_MAC && !realInput()) {
+  console.log(`SKIP on macOS: quits with a real Cmd+Q, as the bug was seen; ${realInputWhyNot()}`);
+  process.exit(77);
+}
 
 const VK_D = 68;
 const args = process.env.KOAN_CHROME_ARGS.split('\n').filter(Boolean);
@@ -65,8 +80,14 @@ check('Before the quit: three tabs, the pinned first page selected', !!before,
 // The session service writes on a timer: give it one.
 await sleep(3000);
 
-// 2. A clean quit, and a start on the same profile.
-await browserCall('Browser.close').catch(() => {});
+// 2. A clean quit (macOS: a real Cmd+Q to the menu bar, with Koan's window
+// key; Linux: Browser.close), and a start on the same profile.
+if (IS_MAC) {
+  if (!(await makeKey(first))) console.log('  (the first page\'s window never got the focus)');
+  await realKey('q', 'c', 500);
+} else {
+  await browserCall('Browser.close').catch(() => {});
+}
 check('Koan quits', !!await waitFor(async () => !(await up()), 15000));
 relaunched = spawn(args[0], args.slice(1), { stdio: 'ignore' });
 await waitFor(up, 30000);
