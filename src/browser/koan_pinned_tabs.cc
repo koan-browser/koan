@@ -723,7 +723,8 @@ class PinnedTabsController : public BrowserCollectionObserver,
   // removed in this run is closed quietly when it only shows its pinned page
   // (nothing is lost), and unpinned into a normal tab when someone may be
   // using it: it is the selected tab, or it is away from its pinned page. A
-  // copy whose entry this run never knew is always unpinned.
+  // copy whose entry this run never knew is unpinned while the list is empty
+  // (the list was lost), and otherwise closed unless it is selected.
   void Reconcile(BrowserWindowInterface* browser) {
     TabStripModel* model = browser->GetTabStripModel();
     Profile* profile = browser->GetProfile();
@@ -788,15 +789,20 @@ class PinnedTabsController : public BrowserCollectionObserver,
         model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
       }
     };
+    // A copy whose id this run never knew, while the list has no entries at
+    // all: the list pref was lost or reset, or the profile was copied without
+    // its Preferences. Nothing says the user dropped it, so it stays,
+    // unpinned. With a non-empty list such an id is an entry removed in an
+    // earlier run (a reopened window still holds it), and the copy goes like
+    // any other stale copy: closed unless it is selected.
+    const bool list_lost = list->entries().empty();
     for (tabs::TabInterface* tab : stale) {
-      // An id the list never had in this run (the list pref lost or reset,
-      // a profile copied without its Preferences, or an entry removed long
-      // ago): nothing says the user dropped it, so the tab stays, unpinned.
       const GURL pinned_url = list->UrlOf(IdOf(tab));
       const GURL& url = tab->GetContents()->GetLastCommittedURL();
-      release(tab, !pinned_url.is_valid() ||
-                       (!IsTabUnloaded(tab) && url.is_valid() &&
-                        !IsSamePage(url, pinned_url)));
+      release(tab, pinned_url.is_valid()
+                       ? !IsTabUnloaded(tab) && url.is_valid() &&
+                             !IsSamePage(url, pinned_url)
+                       : list_lost);
     }
     for (tabs::TabInterface* tab : duplicates) {
       release(tab, !IsTabUnloaded(tab));

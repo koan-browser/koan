@@ -63,10 +63,12 @@ reordering or a tile change in one window reaches the others in the next task; a
 pin closes quietly unless it is selected or away from its pinned page (then it becomes a normal tab, so nothing is
 lost); a duplicated pinned tab becomes a normal tab; restart and crash come back from Chrome's session and are then
 brought in line with the list (a pin made seconds before a crash comes back as a pinned unloaded tab, its page as a
-normal tab). A pinned tab whose entry id the list doesn't know and didn't remove in this run (the list pref lost or
-reset, a profile copied without `Preferences`, a pin removed just before a crash) becomes a normal tab, never closed
-(#843; before, every such copy but the selected one was closed). Incognito has its own list in memory, shared by
-that session's incognito windows.
+normal tab). A pinned tab whose entry id the list doesn't know and didn't remove in this run is judged by whether
+the list has any entries (#843). While the list is empty (the list pref lost or reset, a profile copied without
+`Preferences`), every such tab becomes a normal tab, never closed; before, every such copy but the selected one was
+closed. With a non-empty list such an id is a pin removed in an earlier run (a window reopened from Recently closed
+after a restart still holds it), and the copy is closed unless it is selected, as before. Incognito has its own list
+in memory, shared by that session's incognito windows.
 
 ## Why this model (and what was ruled out)
 

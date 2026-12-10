@@ -3,19 +3,26 @@
 // Use of this source code is governed by the MIT license that can be found in
 // the LICENSE file.
 
-// Pinned tabs whose list is lost are kept, unpinned, not closed (#843;
-// src/browser/koan_pinned_tabs.cc, PinnedTabsController::Reconcile).
+// Pinned tabs whose list is lost are kept, unpinned, not closed, and a pin
+// removed in an earlier run still goes while the list has other entries
+// (#843; src/browser/koan_pinned_tabs.cc, PinnedTabsController::Reconcile).
 //
 //   node scripts/e2e/pinned_tabs_lost_list.mjs <chrome> [--keep <dir>]
 //
-// Starts the build headless on a fresh profile with three local pages and a
-// small test extension (chrome.tabs only), pins two of the pages through it,
-// quits, removes the profile's pinned list ("koan.pinned_tabs") from
-// Preferences, as a reset or lost Preferences file would, and starts again.
-// Session restore brings the two tabs back pinned, with entry ids the list
-// no longer has. Passes when both pages are still open afterwards and
-// neither is pinned. Before the fix, the copies that were not the selected
-// tab were closed. Exits 0 on pass, 1 on fail, 2 when the run did not work.
+// Two runs, each on a fresh profile, with three local pages and a small test
+// extension (chrome.tabs only). Each pins two of the pages (a and b) through
+// the extension, selects the third (c), quits, edits the profile's pinned
+// list ("koan.pinned_tabs") in Preferences and starts again. Session restore
+// brings the two tabs back pinned.
+//
+// - Lost list: the list is removed, as a reset or lost Preferences file
+//   would. Passes when a and b are still open and neither is pinned. Before
+//   the fix, the copies that were not the selected tab were closed.
+// - Removed pin: only b's entry is removed, as a pin removed in an earlier
+//   run while a window still held it. Passes when a is still pinned and b is
+//   closed (it is not the selected tab).
+//
+// Exits 0 when both pass, 1 when one fails, 2 when a run did not work.
 
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -32,7 +39,7 @@ if (!chrome) {
 const keep = args[1] === '--keep' ? args[2] : null;
 const work = keep ?? fs.mkdtempSync(path.join(os.tmpdir(), 'koan-pinned-'));
 fs.mkdirSync(work, {recursive: true});
-const profile = path.join(work, 'profile');
+let profile = null;
 const ext = path.join(work, 'ext');
 fs.mkdirSync(ext, {recursive: true});
 fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify({
@@ -124,16 +131,21 @@ const tabsOf = `chrome.tabs.query({}).then(ts => ts.map(t => ({
     url: t.url || t.pendingUrl || '', pinned: t.pinned, active: t.active})))`;
 const ours = tabs => tabs.filter(t => t.url.startsWith(site));
 
-let code = 2;
-try {
+// One run: pin a and b, select c, quit, let `edit` change the list, start
+// again, and return the tabs on our site after the restart.
+async function run(name, edit) {
+  profile = path.join(work, `profile-${name}`);
   start([`${site}/a`, `${site}/b`, `${site}/c`]);
   await sleep(4000);
   await inExtension(`chrome.tabs.query({}).then(ts => Promise.all(ts
       .filter(t => /\\/(a|b)$/.test(t.url))
       .map(t => chrome.tabs.update(t.id, {pinned: true}))))`);
+  await inExtension(`chrome.tabs.query({}).then(ts => Promise.all(ts
+      .filter(t => /\\/c$/.test(t.url))
+      .map(t => chrome.tabs.update(t.id, {active: true}))))`);
   await sleep(2000);
   const before = ours(await inExtension(tabsOf));
-  console.log('before quit:', JSON.stringify(before));
+  console.log(`${name}: before quit:`, JSON.stringify(before));
   if (before.filter(t => t.pinned).length !== 2) {
     throw new Error('could not pin the two pages');
   }
@@ -144,27 +156,46 @@ try {
   const prefsFile = path.join(profile, 'Default', 'Preferences');
   const prefs = JSON.parse(fs.readFileSync(prefsFile, 'utf8'));
   const list = prefs.koan?.pinned_tabs ?? [];
-  console.log('pinned list entries before the reset:', list.length);
+  console.log(`${name}: pinned list entries before the edit:`, list.length);
   if (list.length !== 2) {
     throw new Error('the pinned list was not written');
   }
-  delete prefs.koan.pinned_tabs;
+  edit(prefs);
   fs.writeFileSync(prefsFile, JSON.stringify(prefs));
 
   start([]);
   await sleep(8000);
   const after = ours(await inExtension(tabsOf));
-  console.log('after restart:', JSON.stringify(after));
-  const open = name => after.some(t => t.url === `${site}/${name}`);
-  const pinned = after.filter(t => t.pinned).length;
-  if (open('a') && open('b') && pinned === 0) {
-    console.log('PASS: both pages kept, unpinned');
-    code = 0;
-  } else {
-    console.log(`FAIL: a open ${open('a')}, b open ${open('b')}, ` +
-                `${pinned} pinned`);
-    code = 1;
-  }
+  console.log(`${name}: after restart:`, JSON.stringify(after));
+  await stop();
+  return after;
+}
+const tab = (tabs, name) => tabs.find(t => t.url === `${site}/${name}`);
+
+let code = 2;
+try {
+  const lost = await run('lost-list', prefs => {
+    delete prefs.koan.pinned_tabs;
+  });
+  const lostPinned = lost.filter(t => t.pinned).length;
+  const lostOk = !!tab(lost, 'a') && !!tab(lost, 'b') && lostPinned === 0;
+  console.log(lostOk ? 'PASS lost-list: both pages kept, unpinned'
+                     : `FAIL lost-list: a open ${!!tab(lost, 'a')}, ` +
+                       `b open ${!!tab(lost, 'b')}, ${lostPinned} pinned`);
+
+  const removed = await run('removed-pin', prefs => {
+    prefs.koan.pinned_tabs = prefs.koan.pinned_tabs.filter(
+        e => !String(e.url ?? '').endsWith('/b'));
+    if (prefs.koan.pinned_tabs.length !== 1) {
+      throw new Error('could not find the entry of b in the list');
+    }
+  });
+  const removedOk = !!tab(removed, 'a')?.pinned && !tab(removed, 'b');
+  console.log(removedOk ? 'PASS removed-pin: a still pinned, b closed'
+                        : `FAIL removed-pin: a ${JSON.stringify(
+                              tab(removed, 'a'))}, b ${JSON.stringify(
+                              tab(removed, 'b'))}`);
+  code = lostOk && removedOk ? 0 : 1;
 } catch (e) {
   console.log('FAIL to run:', e.message);
   code = 2;
