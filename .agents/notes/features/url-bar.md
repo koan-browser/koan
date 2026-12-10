@@ -34,8 +34,9 @@ named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-ta
   `passedOverCommands` in `shell/src/omnibox_commands.ts`.
 - **Placement.** Typed in (3+ chars), learned commands (score > 0) show in a group **above** Chrome's results, the
   rest under them as before; within each, the whole label typed first, then score, then match quality, 3 rows at
-  most. A command takes Enter (pre-selected) only when the text is its whole label and its score is > 0 (Zen gives it
-  to any match). In `>` mode the list is sorted the same way, so used commands lead and passed-over ones trail.
+  most. A command takes Enter (pre-selected) only when the text is its whole label of two words or more, its score
+  is > 0 and it is not marked `destructive` (Zen gives it to any match); destructive ones run only from `>` mode
+  (#842). In `>` mode the list is sorted the same way, so used commands lead and passed-over ones trail.
   Arrows walk the rows in screen order (Up from the first result reaches the group above).
 - **Decay and reset.** No time decay: the −5..+5 bound is the decay (a command used 5 times sinks to 0 after 5
   pass-overs). "Reset command ranking" (shown only once something was learned, never in Incognito) clears the pref and

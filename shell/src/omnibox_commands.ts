@@ -19,8 +19,8 @@
 // reads it. A used command rises, one shown and passed over sinks, once per
 // engagement (passedOverCommands). Learned commands (score > 0) come first
 // and, typed in, show above the results; one wins Enter only when the text is
-// its whole label. Note: .agents/notes/features/url-bar.md ("Command
-// ranking").
+// its whole label of two words or more, and never a destructive one. Note:
+// .agents/notes/features/url-bar.md ("Command ranking").
 
 // TODO(koan): localize the labels with the rest of the shell's strings.
 
@@ -33,6 +33,9 @@ export interface OmniboxCommand {
   // (Chromium's accelerator table with Koan's over it,
   // src/browser/koan_accelerators.cc); keep the two in step.
   shortcut?: [string, string];
+  // Closes, quits or stops something: runs only from commands mode, never
+  // from Enter on a typed label (matchCommands).
+  destructive?: boolean;
 }
 
 export const COMMANDS: OmniboxCommand[] = [
@@ -41,13 +44,14 @@ export const COMMANDS: OmniboxCommand[] = [
   {id: 'new-incognito-window', label: 'New incognito window',
    keywords: ['private'], icon: 'cr:security',
    shortcut: ['⇧⌘N', 'Ctrl+Shift+N']},
-  {id: 'close-tab', label: 'Close tab', icon: 'cr:close',
+  {id: 'close-tab', label: 'Close tab', icon: 'cr:close', destructive: true,
    shortcut: ['⌘W', 'Ctrl+W']},
   {id: 'reopen-closed-tab', label: 'Reopen closed tab',
    keywords: ['restore tab', 'undo close'], icon: 'cr:history',
    shortcut: ['⇧⌘T', 'Ctrl+Shift+T']},
   {id: 'duplicate-tab', label: 'Duplicate tab', icon: 'koan:copy'},
-  {id: 'close-other-tabs', label: 'Close other tabs', icon: 'cr:close'},
+  {id: 'close-other-tabs', label: 'Close other tabs', icon: 'cr:close',
+   destructive: true},
   {id: 'pin-tab', label: 'Pin or unpin tab', icon: 'koan:pin',
    shortcut: ['⇧⌘D', 'Ctrl+Shift+D']},
   {id: 'reset-pinned-tab', label: 'Back to pinned page',
@@ -122,7 +126,7 @@ export const COMMANDS: OmniboxCommand[] = [
    icon: 'cr:chrome-extension-filled'},
   {id: 'clear-browsing-data', label: 'Clear browsing data',
    keywords: ['delete history', 'cookies', 'cache'], icon: 'cr:delete',
-   shortcut: ['⇧⌘⌫', 'Ctrl+Shift+Del']},
+   destructive: true, shortcut: ['⇧⌘⌫', 'Ctrl+Shift+Del']},
   {id: 'devtools', label: 'Developer tools',
    keywords: ['inspect', 'console'], icon: 'cr:computer',
    shortcut: ['⌥⌘I', 'Ctrl+Shift+I']},
@@ -132,13 +136,13 @@ export const COMMANDS: OmniboxCommand[] = [
    icon: 'cr:computer', shortcut: ['', 'Shift+Esc']},
   // Agents (src/browser/koan_agent_scope.h); each shows only when it applies.
   {id: 'stop-agent', label: 'Stop agent in this tab',
-   keywords: ['revoke', 'detach'], icon: 'cr:close'},
+   keywords: ['revoke', 'detach'], icon: 'cr:close', destructive: true},
   {id: 'stop-all-agents', label: 'Stop all agents',
-   keywords: ['revoke', 'detach'], icon: 'cr:close'},
+   keywords: ['revoke', 'detach'], icon: 'cr:close', destructive: true},
   {id: 'lend-tab', label: 'Let agent use this tab',
    keywords: ['lend', 'share tab with agent'], icon: 'koan:tab'},
   {id: 'quit', label: 'Quit Koan', keywords: ['exit'], icon: 'cr:close',
-   shortcut: ['⌘Q', 'Ctrl+Shift+Q']},
+   destructive: true, shortcut: ['⌘Q', 'Ctrl+Shift+Q']},
   // Shows only once something was learned, and never in Incognito.
   {id: 'reset-command-ranking', label: 'Reset command ranking',
    keywords: ['forget learned commands'], icon: 'cr:history'},
@@ -284,9 +288,13 @@ export function matchCommands(
           .slice(0, MIXED_LIMIT);
   const above = rows.filter(scored => scored.rank > 0).length;
   // A command takes Enter from the results only for its whole label, and
-  // only once the user ran it from here (Zen lets any match take it).
+  // only once the user ran it from here (Zen lets any match take it). Never
+  // a destructive one (Quit, Close other tabs: those run from commands mode
+  // only), and never a one-word label ("History", "Settings", "Print"),
+  // which is as likely a plain search.
   const first = rows[0];
-  const enterIndex = first && first.rank > 0 &&
+  const enterIndex = first && first.rank > 0 && !first.command.destructive &&
+          first.command.label.includes(' ') &&
           first.command.label.toLowerCase() === query ?
       0 :
       -1;

@@ -570,7 +570,9 @@ export class WebuiBrowserSearchboxElement extends
   // result reaches the commands under it, up from the first command goes
   // back.
   private handleCommandKey_(e: KeyboardEvent): boolean {
-    if (e.altKey || e.ctrlKey || e.metaKey) {
+    // Keys inside an IME composition are the IME's: Enter confirms the
+    // composition and must not run a command.
+    if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) {
       return false;
     }
     const input = this.$.input.inputElement;
