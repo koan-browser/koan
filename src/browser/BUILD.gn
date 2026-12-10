@@ -285,7 +285,10 @@ source_set("accelerators") {
     "koan_accelerators.cc",
     "koan_accelerators.h",
   ]
-  public_deps = [ "//chrome/browser/ui:accelerator_table" ]
+  public_deps = [
+    ":menu_keys_hooks",
+    "//chrome/browser/ui:accelerator_table",
+  ]
   deps = [
     ":shell_events",
     ":split_view",
@@ -300,6 +303,14 @@ source_set("accelerators") {
     "//ui/events:event_constants",
     "//ui/events:events_base",
   ]
+}
+
+# The macOS menu bar's keys from Koan's table (koan_menu_keys.h). The header
+# alone is what AcceleratorsCocoa (//chrome/browser/ui/cocoa) includes; the
+# definition links through :accelerators.
+source_set("menu_keys_hooks") {
+  sources = [ "koan_menu_keys.h" ]
+  public_deps = [ "//ui/base" ]
 }
 
 source_set("searchbox_handler") {

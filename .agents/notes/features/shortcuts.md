@@ -84,8 +84,11 @@ Audit 2026-12-06 (every table key, page and URL-bar focus): [findings/shortcuts-
 shell sees them, and a key a page leaves goes back to the menu bar through the Mac `HandleKeyboardEvent()`. Upstream,
 that made Cmd+T open a tab and, with a page focused, Cmd+S run Save Page As (Chrome's menu keys won). Koan's patch on
 `webui_browser_window_mac.mm` runs the shell's commands first in `ExecuteCommand()` (key and menu bar) and Koan's table
-first in `HandleKeyboardEvent()` (REBASE "Koan's keys on macOS"). The menu bar still shows Chrome's keys for moved
-commands: open, in [findings/mac-static-review-2026-12-06](../findings/mac-static-review-2026-12-06.md). Zen's
+first in `HandleKeyboardEvent()` (REBASE "Koan's keys on macOS"). Since #841 the menu bar shows and runs Koan's keys:
+`AcceleratorsCocoa` goes through `koan::ApplyKoanMenuKeys()` (`koan_menu_keys.h`, the same rule as `Accelerators()`),
+so View > Collapse Vertical Tabs (compact mode) is ⌘S, Save Page As ⌥⇧⌘S, Pin Tab ⇧⌘D, Bookmark All Tabs has no key,
+and ⇧⌘L does nothing; the View items for what Koan doesn't have (bookmarks bar, toolbar in full screen, full URLs,
+Lens, AI Mode, search shortcuts, vertical tabs) are gone (REBASE "macOS menu bar"). Not run on a Mac yet. Zen's
 Cmd+Opt+H/L/U took macOS's Hide Others, Chrome's Downloads and View Source; since 2026-12-06 the Mac uses Aside's
 split keys (⇧⌘\\, ⇧⌘-), Arc's close split (⌃⇧-) and Chrome's own Inspect (⌥⌘C), so all three go back to macOS and
 Chrome ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)).

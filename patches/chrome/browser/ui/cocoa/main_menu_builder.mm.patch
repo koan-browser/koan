@@ -1,0 +1,44 @@
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 5e507eb268a573f8dd8f2b68facffe2c85344e0c..6384c9d45124941587e1cd96cec92b557a392e9b 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -293,23 +293,32 @@ NSMenuItem* BuildViewMenu(NSApplication* nsapp,
+       Item(IDS_VIEW_MENU_MAC)
+           .tag(IDC_VIEW_MENU)
+           .submenu({
++              // Koan: no item for what Koan's shell doesn't have: a
++              // bookmarks bar, a toolbar in full screen, Chrome's omnibox
++              // and its options, horizontal tabs (koan_menu_keys.h).
+               Item(IDS_BOOKMARK_BAR_ALWAYS_SHOW_MAC)
+                   .command_id(IDC_SHOW_BOOKMARK_BAR)
+-                  .remove_if(is_pwa),
++                  .remove_if(true),
+               Item(IDS_TOGGLE_FULLSCREEN_TOOLBAR_MAC)
+-                  .command_id(IDC_TOGGLE_FULLSCREEN_TOOLBAR),
++                  .command_id(IDC_TOGGLE_FULLSCREEN_TOOLBAR)
++                  .remove_if(true),
+               Item(IDS_CONTEXT_MENU_SHOW_FULL_URLS)
+-                  .command_id(IDC_SHOW_FULL_URLS),
++                  .command_id(IDC_SHOW_FULL_URLS)
++                  .remove_if(true),
+               Item(IDS_CONTEXT_MENU_SHOW_GOOGLE_LENS_SHORTCUT)
+-                  .command_id(IDC_SHOW_GOOGLE_LENS_SHORTCUT),
++                  .command_id(IDC_SHOW_GOOGLE_LENS_SHORTCUT)
++                  .remove_if(true),
+                Item(IDS_AI_MODE_ENTRYPOINT_CONTEXT_MENU_SHOW)
+                    .string_format_1(
+                        l10n_util::GetStringUTF16(IDS_AI_MODE_ENTRYPOINT_LABEL))
+-                   .command_id(IDC_SHOW_AI_MODE_OMNIBOX_BUTTON),
++                   .command_id(IDC_SHOW_AI_MODE_OMNIBOX_BUTTON)
++                   .remove_if(true),
+               Item(IDS_CONTEXT_MENU_SHOW_SEARCH_TOOLS)
+-                  .command_id(IDC_SHOW_SEARCH_TOOLS),
++                  .command_id(IDC_SHOW_SEARCH_TOOLS)
++                  .remove_if(true),
+                Item(IDS_SWITCH_TO_VERTICAL_TAB_MAC)
+-                   .command_id(IDC_TOGGLE_VERTICAL_TABS),
++                   .command_id(IDC_TOGGLE_VERTICAL_TABS)
++                   .remove_if(true),
+               Item(IDS_VERTICAL_TABS_VIEW_MENU_TOGGLE_COLLAPSE)
+                   .command_id(IDC_TOGGLE_VERTICAL_TABS_COLLAPSE)
+                   .key_equivalent(@"L", NSEventModifierFlagCommand),

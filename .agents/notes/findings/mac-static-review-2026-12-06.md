@@ -45,6 +45,9 @@ Every arg in `build/koan-mac.gn` is declared at M159. Every script, file and art
    work (Koan's run first) but the labels lie. Fixing it needs a patch on the Cocoa key table or the menu builder;
    decide after the first build. Same for the View menu's tab strip switch and "Always Show Bookmarks Bar" (the
    vertical switch is undone by `KeepTabsVertical()`, `koan_shell_events.cc:804`).
+   Fixed by #841 (2026-12-10, unbuilt on the Mac): `AcceleratorsCocoa` takes Koan's keys through
+   `koan::ApplyKoanMenuKeys()`, and the View items for a bookmarks bar, a full screen toolbar, Chrome's omnibox
+   options and the tab strip switch are gone (REBASE "macOS menu bar").
 3. **Owner decision: Zen's keys against macOS's.** Cmd+Opt+H (split stacked, `koan_accelerators.cc:57`) takes macOS's
    "Hide Others"; Cmd+Opt+L (Inspect, `koan_accelerators.cc:45`) takes Chrome's hidden Downloads key; Cmd+Opt+U
    (unsplit) takes View Source. **Fixed 2026-12-06** (owner: "see what aside does"): `⇧⌘\` / ⇧⌘- / ⌃⇧- for split and
