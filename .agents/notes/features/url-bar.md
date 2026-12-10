@@ -1,6 +1,6 @@
 # URL bar and new tab page
 
-> Status: partly on the new base: shell URL bar, Brave default, blank new tab, commands with ranking yes (Linux); old Views bar, pill looks, Koan NTP no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
+> Status: partly on the new base: shell URL bar, Brave default, blank new tab, commands with ranking yes (Linux); old Views bar, pill looks, Koan NTP no, old build only · Platforms: macOS, Linux · Updated: 2026-12-10
 > Code: `src/browser/ui/views/koan_url_bar*`, `koan_url_pill_buttons.h`, `koan_omnibox_*`, `koan_zero_suggest.*`, `koan_history_matches.*`, `koan_blank_page.*`, `src/browser/omnibox/koan_omnibox_hooks.h`, `src/browser/koan_new_tab_page.*`, `src/browser/ui/webui/koan_new_tab_ui.*`
 > Related: [command-palette](command-palette.md), [shortcuts](shortcuts.md), [sidebar-tabs](sidebar-tabs.md), [compact-mode](compact-mode.md), [glance](glance.md), [split-view](split-view.md), [quick-window](quick-window.md), [space-profiles](../upstream/space-containers.md), [themes-look](themes-look.md), [settings](settings.md), [upstream audit §2](../upstream/tab-groups-omnibox-fullscreen.md), [omnibox lockdown](../upstream/omnibox-lockdown.md), [trailing space](../upstream/omnibox-trailing-space.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
@@ -16,6 +16,17 @@ the Views omnibox's string (`IDS_OMNIBOX_PLACEHOLDER_TEXT`, load-time `koanSearc
 short name, which the core sends at load (`koanSearchEngine`) and on every change ("koan-search-engine",
 `TemplateURLServiceObserver` in `koan_shell_events.cc`); no engine, no text, as upstream. Upstream's searchbox string
 named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-tabs](sidebar-tabs.md)).
+
+**Close-tab key over the new-tab bar (#862, 2026-12-10):** Ctrl+W / Cmd+W (and Ctrl+F4, File > Close Tab: every
+`IDC_CLOSE_TAB`) while the bar floats for a tab not made yet (Ctrl+T, File > New Tab, "+ New Tab") closes the bar as
+Esc does and closes no tab. The key is a reserved browser accelerator: `PreHandleKeyboardEvent` runs it before the
+shell's renderer sees it, so the shell can't cancel it. The shell tells the core when that bar opens and closes
+("koanNewTabBar" [open], from `setNewTabMode_()` in `shell/src/app.ts`, sent only when load-time
+`koanNewTabBarCore` is set); `RunShellAccelerator` gives `IDC_CLOSE_TAB` to `CloseNewTabBar()`
+(`koan_shell_events.cc`), which fires "koan-close-new-tab-bar" while it is open and otherwise lets the tab close.
+Ctrl+L's bar over an existing tab is not new-tab mode, so Ctrl+W still closes that tab. A shell reload clears the
+state. Known gap: a close key that reaches the core before the shell's "open" message (one IPC hop after Ctrl+T)
+still closes the tab. E2e: `scripts/e2e/close_tab_new_tab_bar.mjs`.
 
 **New shell, 2026-12-06 (Command ranking):** the bar learns which commands get used (research/omnibox.md c2 and
 "Learning", after Zen's `ZenUBResultsLearner` and the old build's learner, [command-palette](command-palette.md)).

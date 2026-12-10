@@ -549,6 +549,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // floating; the pick opens a new tab, Esc opens nothing.
   private listenForNewTab_() {
     addWebUiListener('koan-new-tab', () => this.openUrlBarForNewTab_());
+    // Ctrl+W / Cmd+W with the bar open for a new tab: close the bar, as Esc
+    // does, not the tab behind it.
+    addWebUiListener('koan-close-new-tab-bar', () => {
+      this.sinkAddressBar_();
+      this.$.contentRegion.activeWebview?.setActive(true);
+    });
     addWebUiListener(
         'koan-window-state',
         (state: {maximized: boolean}) => this.maximized_ = state.maximized);
@@ -600,10 +606,24 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   private openUrlBarForNewTab_() {
-    this.$.address.newTabMode = true;
+    this.setNewTabMode_(true);
     this.floatAddressBar_();
     this.$.address.setInputText('');
     this.$.address.focusInput();
+  }
+
+  // The core closes the bar, not the tab behind it, on the close-tab key
+  // while it is open for a new tab, so it is told (a core that knows the
+  // message says so in loadTimeData).
+  private setNewTabMode_(on: boolean) {
+    if (this.$.address.newTabMode === on) {
+      return;
+    }
+    this.$.address.newTabMode = on;
+    if (loadTimeData.valueExists('koanNewTabBarCore')) {
+      // eslint-disable-next-line no-restricted-properties
+      chrome.send('koanNewTabBar', [on]);
+    }
   }
 
   private get addressBox_(): HTMLElement {
@@ -622,7 +642,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // What was typed and not opened is dropped: the pill shows the page's
   // address again (a navigation it started updates it once more).
   private sinkAddressBar_() {
-    this.$.address.newTabMode = false;
+    this.setNewTabMode_(false);
     const box = this.addressBox_;
     if (box.matches(':popover-open')) {
       box.hidePopover();

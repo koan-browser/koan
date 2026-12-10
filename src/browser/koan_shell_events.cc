@@ -226,6 +226,10 @@ class ShellEventsHandler
         "koanPlacePinnedTab",
         base::BindRepeating(&ShellEventsHandler::HandlePlacePinnedTab,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanNewTabBar",
+        base::BindRepeating(&ShellEventsHandler::HandleNewTabBar,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptAllowed() override {
@@ -234,6 +238,7 @@ class ShellEventsHandler
   }
 
   void OnJavascriptDisallowed() override {
+    new_tab_bar_open_ = false;
     widget_observation_.Reset();
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
@@ -330,6 +335,17 @@ class ShellEventsHandler
     return true;
   }
 
+  // The close-tab key while the URL bar is open for a tab not made yet: the
+  // shell closes the bar, as Esc does, and no tab closes. False otherwise.
+  bool CloseNewTabBar() {
+    if (!new_tab_bar_open_) {
+      return false;
+    }
+    new_tab_bar_open_ = false;
+    Fire("koan-close-new-tab-bar");
+    return true;
+  }
+
   void ShowBookmarkEditor(const GURL& url, bool already_bookmarked) {
     FireWebUIListener(
         "koan-bookmark-editor",
@@ -340,6 +356,7 @@ class ShellEventsHandler
 
  private:
   void HandleReady(const base::ListValue&) {
+    new_tab_bar_open_ = false;  // A reloaded shell has no bar open.
     AllowJavascript();
     DriveSidebar();
     WatchTabs();
@@ -357,6 +374,12 @@ class ShellEventsHandler
       widget_observation_.Observe(widget);
     }
     SendWindowState(widget, /*force=*/true);
+  }
+
+  // "koanNewTabBar" [open]: the URL bar opened for a new tab (Ctrl+T, "+ New
+  // Tab") or closed.
+  void HandleNewTabBar(const base::ListValue& args) {
+    new_tab_bar_open_ = !args.empty() && args[0].is_bool() && args[0].GetBool();
   }
 
   // Pinned tabs ---------------------------------------------------------------
@@ -1018,6 +1041,8 @@ class ShellEventsHandler
   base::CallbackListSubscription mode_subscription_;
   base::CallbackListSubscription zoom_subscription_;
   bool maximized_ = false;
+  // Whether the shell's URL bar is open for a new tab, as the shell said.
+  bool new_tab_bar_open_ = false;
   base::ScopedObservation<views::Widget, views::WidgetObserver>
       widget_observation_{this};
   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
@@ -1063,6 +1088,9 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
   // An Incognito window: the shell marks it.
   source->AddBoolean("koanIncognito",
                      browser->GetProfile()->IsIncognitoProfile());
+  // This core takes "koanNewTabBar"; a shell loaded into an older binary
+  // doesn't send it.
+  source->AddBoolean("koanNewTabBarCore", true);
   // The URL bar's learned command ranking, as JSON {id: score}, so the first
   // keystroke already uses it; "koan-command-ranking" sends changes.
   source->AddString("koanCommandRanking",
@@ -1079,6 +1107,11 @@ bool OpenUrlBarForNewTab(content::WebContents* shell_contents) {
   }
   it->second->Fire("koan-new-tab");
   return true;
+}
+
+bool CloseNewTabBar(content::WebContents* shell_contents) {
+  auto it = Handlers().find(shell_contents);
+  return it != Handlers().end() && it->second->CloseNewTabBar();
 }
 
 bool RunSplitCommand(content::WebContents* shell_contents, int command_id) {

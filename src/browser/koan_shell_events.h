@@ -67,6 +67,13 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
 // False when no shell listens there (Chromium then opens a tab as usual).
 bool OpenUrlBarForNewTab(content::WebContents* shell_contents);
 
+// Ctrl+W / Cmd+W while the shell in `shell_contents` has its URL bar open for
+// a new tab that doesn't exist yet (it says so with "koanNewTabBar"): asks it
+// to close the bar ("koan-close-new-tab-bar"), as Esc does, so the tab behind
+// the bar stays. False otherwise (the key closes the active tab).
+// Note: .agents/notes/features/url-bar.md
+bool CloseNewTabBar(content::WebContents* shell_contents);
+
 // Zen's split keys (koan_split_view.h's command ids): runs one in the window
 // of the shell in `shell_contents`. False when `command_id` isn't one or no
 // shell listens there.
