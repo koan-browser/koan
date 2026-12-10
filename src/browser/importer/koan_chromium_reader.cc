@@ -42,6 +42,9 @@ constexpr char kLocalStateFile[] = "Local State";
 constexpr char kDefaultProfileDir[] = "Default";
 constexpr size_t kMaxLocalStateSize = 16 * 1024 * 1024;
 constexpr size_t kMaxBookmarksSize = 64 * 1024 * 1024;
+// Years of use make a History file of hundreds of MB; past this it is broken
+// or not a browser's. Its journal or WAL has the same cap.
+constexpr uint64_t kMaxHistorySize = uint64_t{2} * 1024 * 1024 * 1024;
 // Folders deeper than this are cut (a broken or hostile file).
 constexpr int kMaxDepth = 32;
 
@@ -70,21 +73,20 @@ constexpr KnownChromiumBrowser kBrowsers[] = {
 };
 #endif
 
-// Another browser's folder may hold anything; a FIFO would block the read.
+// Another browser's folder may hold anything: a FIFO would block the read,
+// and a symbolic link could point at any file of the user's. Only a regular
+// file of at most `max_size` bytes, not a link (lstat), is read.
+bool IsRegularFile(const base::FilePath& path, uint64_t max_size) {
+  base::stat_wrapper_t info;
+  return base::File::Lstat(path, &info) == 0 && S_ISREG(info.st_mode) &&
+         static_cast<uint64_t>(info.st_size) <= max_size;
+}
+
 bool ReadRegularFile(const base::FilePath& path,
                      size_t max_size,
                      std::string& contents) {
-  base::stat_wrapper_t info;
-  if (base::File::Stat(path, &info) != 0 || !S_ISREG(info.st_mode) ||
-      static_cast<uint64_t>(info.st_size) > max_size) {
-    return false;
-  }
-  return base::ReadFileToStringWithMaxSize(path, &contents, max_size);
-}
-
-bool IsRegularFile(const base::FilePath& path) {
-  base::stat_wrapper_t info;
-  return base::File::Stat(path, &info) == 0 && S_ISREG(info.st_mode);
+  return IsRegularFile(path, max_size) &&
+         base::ReadFileToStringWithMaxSize(path, &contents, max_size);
 }
 
 bool IsImportableUrl(const GURL& url) {
@@ -144,12 +146,16 @@ void AddBookmarkNode(const base::DictValue& node,
   path.pop_back();
 }
 
-// Opens a copy of `file` (and its journal or WAL) in `temp_dir`: the browser
-// may be running and hold the file locked, and its files are never written.
+// Opens a copy of `file` (and its journal or WAL) in a temporary folder in
+// `temp_parent`: the browser may be running and hold the file locked, and its
+// files are never written. Not the system's temporary folder: on Linux that
+// is often a tmpfs, so a large History would be copied into memory.
 bool OpenCopy(const base::FilePath& file,
+              const base::FilePath& temp_parent,
               base::ScopedTempDir& temp_dir,
               sql::Database& db) {
-  if (!IsRegularFile(file) || !temp_dir.CreateUniqueTempDir()) {
+  if (!IsRegularFile(file, kMaxHistorySize) ||
+      !temp_dir.CreateUniqueTempDirUnderPath(temp_parent)) {
     return false;
   }
   const base::FilePath copy = temp_dir.GetPath().Append(file.BaseName());
@@ -158,7 +164,7 @@ bool OpenCopy(const base::FilePath& file,
   }
   for (const char* suffix : {"-journal", "-wal"}) {
     const base::FilePath side(file.value() + suffix);
-    if (IsRegularFile(side)) {
+    if (IsRegularFile(side, kMaxHistorySize)) {
       base::CopyFile(side, base::FilePath(copy.value() + suffix));
     }
   }
@@ -224,10 +230,10 @@ std::vector<SourceProfile> DetectChromiumSources(const base::FilePath& home) {
     for (const ChromiumProfileDir& dir : ParseLocalState(local_state)) {
       const base::FilePath path = user_data.Append(dir.dir);
       uint16_t items = 0;
-      if (IsRegularFile(path.Append(kBookmarksFile))) {
+      if (IsRegularFile(path.Append(kBookmarksFile), kMaxBookmarksSize)) {
         items |= user_data_importer::FAVORITES;
       }
-      if (IsRegularFile(path.Append(kHistoryFile))) {
+      if (IsRegularFile(path.Append(kHistoryFile), kMaxHistorySize)) {
         items |= user_data_importer::HISTORY;
       }
       if (!items) {
@@ -299,14 +305,16 @@ std::vector<ImportedBookmarkEntry> ParseBookmarksJson(std::string_view json) {
   return entries;
 }
 
-std::vector<ImporterURLRow> ReadHistory(const base::FilePath& history_file) {
+std::vector<ImporterURLRow> ReadHistory(const base::FilePath& history_file,
+                                        const base::FilePath& temp_parent) {
   std::vector<ImporterURLRow> rows;
   base::ScopedTempDir temp_dir;
   sql::Database db(kDatabaseTag);
   static constexpr char kQuery[] =
       "SELECT url, title, visit_count, typed_count, last_visit_time, hidden "
       "FROM urls WHERE last_visit_time > 0";
-  if (!OpenCopy(history_file, temp_dir, db) || !db.IsSQLValid(kQuery)) {
+  if (!OpenCopy(history_file, temp_parent, temp_dir, db) ||
+      !db.IsSQLValid(kQuery)) {
     return rows;
   }
   sql::Statement s(db.GetUniqueStatement(kQuery));
@@ -333,10 +341,11 @@ ChromiumProfileData& ChromiumProfileData::operator=(ChromiumProfileData&&) =
 ChromiumProfileData::~ChromiumProfileData() = default;
 
 ChromiumProfileData ReadChromiumProfile(const base::FilePath& profile_dir,
-                                        uint16_t items) {
+                                        uint16_t items,
+                                        const base::FilePath& temp_parent) {
   ChromiumProfileData data;
   if (items & user_data_importer::HISTORY) {
-    data.history = ReadHistory(profile_dir.Append(kHistoryFile));
+    data.history = ReadHistory(profile_dir.Append(kHistoryFile), temp_parent);
   }
   std::string json;
   if ((items & user_data_importer::FAVORITES) &&
