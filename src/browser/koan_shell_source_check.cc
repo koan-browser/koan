@@ -6,31 +6,25 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <grp.h>
-#include <pwd.h>
 #include <stdio.h>
 #include <unistd.h>
 
 #include <utility>
 #include <vector>
 
-#include "base/compiler_specific.h"
 #include "base/files/file.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_file.h"
+#include "base/no_destructor.h"
 #include "base/posix/eintr_wrapper.h"
+#include "base/posix/safe_strerror.h"
 #include "base/strings/string_split.h"
+#include "base/strings/stringprintf.h"
 #include "build/build_config.h"
 
 namespace koan {
 
 namespace {
-
-// A buffer size for getpwuid_r() and getgrgid_r().
-size_t NssBufferSize(int name) {
-  const long size = sysconf(name);
-  return size > 0 ? static_cast<size_t>(size) : 16384;
-}
 
 // Opens `path` for reading without following it into a FIFO's wait: a FIFO
 // (or any other non-regular file) is refused after the open.
@@ -39,36 +33,61 @@ base::ScopedFD OpenForReading(const base::FilePath& path) {
       open(path.value().c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)));
 }
 
+// " (Permission denied)" for the last error.
+std::string Because(int error) {
+  return " (" + base::safe_strerror(error) + ")";
+}
+
 // Why the open file `fd`, called `name` in messages, may not be served.
 std::optional<std::string> CheckOpenFile(int fd, const std::string& name) {
   struct stat st;
   if (fstat(fd, &st) != 0) {
-    return name + " cannot be read";
+    const int error = errno;
+    return name + " cannot be read" + Because(error);
   }
   if (!S_ISREG(st.st_mode)) {
     return name + " is not a regular file";
   }
-  const uid_t euid = geteuid();
-  if (std::optional<std::string> why =
-          CheckOwnership(st, euid, PrivateGroupOf(euid))) {
+  if (std::optional<std::string> why = CheckOwnership(st, geteuid())) {
     return name + " " + *why;
   }
   return std::nullopt;
 }
 
+std::optional<std::string> ComputeRootRefusal() {
+  if (geteuid() != 0) {
+    return std::nullopt;
+  }
+#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+  std::string uid_map;
+  if (!base::ReadFileToString(base::FilePath("/proc/self/uid_map"), &uid_map)) {
+    return "Koan runs as uid 0 and /proc/self/uid_map can't be read, so it "
+           "may be the real root";
+  }
+  if (!IsInitialUserNamespace(uid_map)) {
+    return std::nullopt;  // Root of a user namespace: an ordinary user.
+  }
+#endif
+  return "Koan is running as root (start it as your own user)";
+}
+
 }  // namespace
 
-std::optional<std::string> CheckOwnership(const struct stat& st,
-                                          uid_t euid,
-                                          std::optional<gid_t> private_gid) {
-  if (st.st_uid != euid) {
-    return "is not owned by you";
+std::optional<std::string> CheckOwnership(const struct stat& st, uid_t euid) {
+  const unsigned mode = st.st_mode & 07777;
+  if (st.st_uid != euid && st.st_uid != 0) {
+    return base::StringPrintf(
+        "is owned by uid %u, not by you (uid %u) or root (copy the build "
+        "into a folder you own)",
+        static_cast<unsigned>(st.st_uid), static_cast<unsigned>(euid));
   }
   if (st.st_mode & S_IWOTH) {
-    return "is writable by other users";
+    return base::StringPrintf(
+        "is writable by other users (mode %04o; run chmod go-w on it)", mode);
   }
-  if ((st.st_mode & S_IWGRP) && st.st_gid != private_gid) {
-    return "is writable by its group";
+  if (st.st_mode & S_IWGRP) {
+    return base::StringPrintf(
+        "is writable by its group (mode %04o; run chmod g-w on it)", mode);
   }
   return std::nullopt;
 }
@@ -86,80 +105,51 @@ bool IsInitialUserNamespace(std::string_view uid_map) {
          fields[2] == "4294967295";
 }
 
-bool IsRealRoot() {
-  if (geteuid() != 0) {
-    return false;
-  }
-#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
-  std::string uid_map;
-  if (base::ReadFileToString(base::FilePath("/proc/self/uid_map"), &uid_map)) {
-    return IsInitialUserNamespace(uid_map);
-  }
-  // No /proc: assume the worst.
-#endif
-  return true;
-}
-
-std::optional<gid_t> PrivateGroupOf(uid_t euid) {
-  struct passwd pwd;
-  struct passwd* user = nullptr;
-  std::vector<char> pwd_buffer(NssBufferSize(_SC_GETPW_R_SIZE_MAX));
-  if (getpwuid_r(euid, &pwd, pwd_buffer.data(), pwd_buffer.size(), &user) !=
-          0 ||
-      !user) {
-    return std::nullopt;
-  }
-  struct group grp;
-  struct group* group = nullptr;
-  std::vector<char> grp_buffer(NssBufferSize(_SC_GETGR_R_SIZE_MAX));
-  if (getgrgid_r(user->pw_gid, &grp, grp_buffer.data(), grp_buffer.size(),
-                 &group) != 0 ||
-      !group) {
-    return std::nullopt;
-  }
-  // The user's primary group, with nobody else listed in it. (On the Mac the
-  // primary group is "staff", shared by every user: it never passes, and the
-  // Mac's umask is 022 anyway.)
-  const std::string_view name(user->pw_name);
-  // SAFETY: gr_mem is a null-terminated array of C strings (getgrgid_r(3)).
-  for (char** member = group->gr_mem; member && *member;) {
-    if (std::string_view(*member) != name) {
-      return std::nullopt;
-    }
-    UNSAFE_BUFFERS(++member);
-  }
-  return user->pw_gid;
+std::optional<std::string> RootRefusal() {
+  static const base::NoDestructor<std::optional<std::string>> refusal(
+      ComputeRootRefusal());
+  return *refusal;
 }
 
 std::optional<std::string> CheckShellFolder(const base::FilePath& folder) {
-  if (IsRealRoot()) {
-    return "Koan is running as root";
+  if (std::optional<std::string> why = RootRefusal()) {
+    return why;
   }
   struct stat st;
   if (stat(folder.value().c_str(), &st) != 0) {
-    return errno == ENOENT ? "the folder does not exist"
-                           : "the folder cannot be read";
+    const int error = errno;
+    if (error == ENOENT) {
+      return "the folder does not exist (is the shell built, and is the "
+             "folder visible inside any sandbox Koan runs in?)";
+    }
+    return "the folder cannot be read" + Because(error);
   }
   if (!S_ISDIR(st.st_mode)) {
     return "it is not a folder";
   }
-  const uid_t euid = geteuid();
-  if (std::optional<std::string> why =
-          CheckOwnership(st, euid, PrivateGroupOf(euid))) {
+  if (std::optional<std::string> why = CheckOwnership(st, geteuid())) {
     return "the folder " + *why;
   }
   if (access(folder.value().c_str(), R_OK | X_OK) != 0) {
-    return "the folder cannot be read";
+    const int error = errno;
+    return "the folder cannot be read" + Because(error);
   }
   base::ScopedFD entry = OpenForReading(folder.Append(kShellEntryModule));
   if (!entry.is_valid()) {
-    return errno == ENOENT
-               ? std::string("the folder has no ") + kShellEntryModule +
-                     " (is it the shell's out folder?)"
-               : std::string(kShellEntryModule) + " cannot be read";
+    const int error = errno;
+    if (error == ENOENT) {
+      return std::string("the folder has no ") + kShellEntryModule +
+             " (is it the shell's out folder?)";
+    }
+    return std::string(kShellEntryModule) + " cannot be read" + Because(error);
   }
   return CheckOpenFile(entry.get(), kShellEntryModule);
 }
+
+ShellFileRead::ShellFileRead() = default;
+ShellFileRead::ShellFileRead(ShellFileRead&&) = default;
+ShellFileRead& ShellFileRead::operator=(ShellFileRead&&) = default;
+ShellFileRead::~ShellFileRead() = default;
 
 ShellFileRead ReadShellFile(const base::FilePath& folder,
                             const base::FilePath& relative) {
@@ -169,8 +159,9 @@ ShellFileRead ReadShellFile(const base::FilePath& folder,
   if (!fd.is_valid()) {
     // A file the folder doesn't have comes from the binary (generated Mojo
     // bindings, strings). One it has but can't read is an error.
-    if (errno != ENOENT && errno != ENOTDIR) {
-      result.refusal = name + " cannot be read";
+    const int error = errno;
+    if (error != ENOENT && error != ENOTDIR) {
+      result.refusal = name + " cannot be read" + Because(error);
     }
     return result;
   }
@@ -192,6 +183,46 @@ ShellFileRead ReadShellFile(const base::FilePath& folder,
   }
   result.bytes = base::MakeRefCounted<base::RefCountedString>(std::move(bytes));
   return result;
+}
+
+ShellSourceLoad::ShellSourceLoad(base::FilePath folder)
+    : folder_(std::move(folder)) {}
+
+ShellSourceLoad::~ShellSourceLoad() = default;
+
+ShellFileRead ShellSourceLoad::Read(const base::FilePath& relative) {
+  ShellFileRead result;
+  if (refusal() || relative.empty() || relative.IsAbsolute() ||
+      relative.ReferencesParent()) {
+    return result;
+  }
+  std::optional<std::string> why = CheckShellFolder(folder_);
+  if (!why) {
+    result = ReadShellFile(folder_, relative);
+    if (result.bytes) {
+      return result;
+    }
+    why = std::move(result.refusal);
+    result.refusal.reset();
+  }
+  if (why && Refuse(*why)) {
+    result.refusal = std::move(why);
+  }
+  return result;
+}
+
+bool ShellSourceLoad::Refuse(std::string reason) {
+  base::AutoLock lock(lock_);
+  if (refusal_) {
+    return false;
+  }
+  refusal_ = std::move(reason);
+  return true;
+}
+
+std::optional<std::string> ShellSourceLoad::refusal() const {
+  base::AutoLock lock(lock_);
+  return refusal_;
 }
 
 }  // namespace koan

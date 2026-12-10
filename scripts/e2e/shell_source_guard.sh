@@ -22,6 +22,12 @@
 #   F  a world-writable file in a good folder: refused, served from the binary.
 #   G  as root of a user namespace (unshare -r) with the good copy: served.
 #      Skipped without unprivileged user namespaces.
+#   H  a group-writable copy (775): refused, "writable by its group".
+#   I  a refusal is not sticky: one Koan serves a copy, the copy is removed
+#      and the shell reloaded (refused, "does not exist", built-in shell),
+#      then the copy is put back and the shell reloaded again (served).
+#   J  a copy owned by root, mode 755/644: served. Needs `sudo -n`; skipped
+#      without it (a root-owned folder can't be made otherwise).
 #
 # Exit 0 if every leg passed. One PASS/FAIL/SKIP line per leg.
 set -u
@@ -58,10 +64,12 @@ cp -r "$src" "$good"
 chmod -R go-w "$good"
 echo 'globalThis.koanShellSourceMarker = "from-folder";' >> "$good/webui_browser.js"
 
-# marker <port>: prints the shell page's marker ("from-folder" or "none").
+# marker <port> [reload]: prints the shell page's marker ("from-folder" or
+# "none"), after reloading the shell page first if asked.
 marker() {
-  node --input-type=module - "$1" <<'EOF'
+  node --input-type=module - "$1" "${2:-}" <<'EOF'
 const port = process.argv[2];
+const reload = process.argv[3] === 'reload';
 for (let i = 0; i < 60; i++) {
   try {
     const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -69,6 +77,10 @@ for (let i = 0; i < 60; i++) {
     if (ui) {
       const ws = new WebSocket(ui.webSocketDebuggerUrl);
       await new Promise((r) => ws.addEventListener('open', r));
+      if (reload) {
+        ws.send(JSON.stringify({ id: 1000, method: 'Page.reload', params: {} }));
+        await new Promise((r) => setTimeout(r, 1500));
+      }
       // The shell's modules may still be loading: ask a few times.
       for (let j = 0; j < 20; j++) {
         const reply = await new Promise((r) => {
@@ -133,6 +145,48 @@ bad="$work/badfile"
 cp -r "$good" "$bad"
 chmod 646 "$bad/webui_browser.js"
 leg F none "webui_browser.js is writable by other users" -- "$bad"
+
+group="$work/group"
+cp -r "$good" "$group"
+chmod 775 "$group"
+leg H none "refused, the folder is writable by its group" -- "$group"
+
+# I: one Koan across three loads of the shell.
+live="$work/live"
+cp -r "$good" "$live"
+dir="$work/run-I" port=$((9500 + RANDOM % 400))
+mkdir -p "$dir/home"
+env HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" \
+  XDG_CACHE_HOME="$dir/home/.cache" "$chrome" --ozone-platform=headless \
+  --in-process-gpu --disable-gpu --no-first-run --no-default-browser-check \
+  --disable-component-update --password-store=basic --enable-logging=stderr \
+  --user-data-dir="$dir/profile" --remote-debugging-port=$port \
+  "--koan-shell-source=$live" >"$dir.out" 2>"$dir.err" &
+pid=$!
+first="$(marker $port)"
+rm -rf "$live"
+second="$(marker $port reload)"
+cp -r "$good" "$live"
+third="$(marker $port reload)"
+stop_koan
+if [[ $first/$second/$third != from-folder/none/from-folder ]]; then
+  report FAIL I "markers $first/$second/$third, expected from-folder/none/from-folder"
+elif ! grep -qF "refused, the folder does not exist" "$dir.err"; then
+  report FAIL I "no 'refused, the folder does not exist' in the log"
+else
+  report PASS I
+fi
+
+if sudo -n true 2>/dev/null; then
+  rooted="$work/rooted"
+  sudo -n cp -r "$good" "$rooted"
+  sudo -n chown -R root:root "$rooted"
+  sudo -n chmod -R u=rwX,go=rX "$rooted"
+  leg J from-folder "Koan's shell is served from" -- "$rooted"
+  sudo -n rm -rf "$rooted"
+else
+  report SKIP J "needs sudo -n to make a root-owned folder"
+fi
 
 if unshare -r true 2>/dev/null; then
   # Chromium's own root check wants --no-sandbox as uid 0, even in a user

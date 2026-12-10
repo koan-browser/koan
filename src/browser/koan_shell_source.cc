@@ -4,7 +4,6 @@
 
 #include "koan/browser/koan_shell_source.h"
 
-#include <atomic>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,10 +14,13 @@
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/memory/ref_counted_memory.h"
-#include "base/no_destructor.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/strings/string_util.h"
 #include "base/task/thread_pool.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_user_data.h"
 #include "content/public/browser/web_ui_data_source.h"
 #include "koan/browser/koan_shell_source_check.h"
 #include "ui/base/resource/resource_bundle.h"
@@ -29,31 +31,67 @@ namespace {
 
 using PathToId = base::flat_map<std::string, int>;
 
-// The refusal and who to tell about it. UI thread.
-struct Status {
-  std::optional<std::string> refusal;
-  base::RepeatingClosureList callbacks;
+// The shell load showing in one shell page's WebContents, and who to tell when
+// it changes (the window's badge). UI thread.
+class ShellSourceTracker
+    : public content::WebContentsUserData<ShellSourceTracker> {
+ public:
+  ShellSourceTracker(const ShellSourceTracker&) = delete;
+  ShellSourceTracker& operator=(const ShellSourceTracker&) = delete;
+  ~ShellSourceTracker() override = default;
+
+  // The load showing, or null before the first one.
+  const scoped_refptr<ShellSourceLoad>& load() const { return load_; }
+
+  void StartLoad(scoped_refptr<ShellSourceLoad> load) {
+    load_ = std::move(load);
+    callbacks_.Notify();
+  }
+
+  // `load` was refused. Only the load showing changes the badge: an older
+  // one's late request is about a page that is gone.
+  void Refused(const ShellSourceLoad* load) {
+    if (load == load_.get()) {
+      callbacks_.Notify();
+    }
+  }
+
+  base::CallbackListSubscription AddCallback(base::RepeatingClosure callback) {
+    return callbacks_.Add(std::move(callback));
+  }
+
+  base::WeakPtr<ShellSourceTracker> GetWeakPtr() {
+    return weak_factory_.GetWeakPtr();
+  }
+
+ private:
+  friend WebContentsUserData;
+  explicit ShellSourceTracker(content::WebContents* web_contents)
+      : WebContentsUserData(*web_contents) {}
+
+  scoped_refptr<ShellSourceLoad> load_;
+  base::RepeatingClosureList callbacks_;
+  base::WeakPtrFactory<ShellSourceTracker> weak_factory_{this};
+
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
 };
 
-Status& GetStatus() {
-  static base::NoDestructor<Status> status;
-  return *status;
+WEB_CONTENTS_USER_DATA_KEY_IMPL(ShellSourceTracker);
+
+std::optional<base::FilePath> SwitchFolder() {
+  const base::CommandLine& command_line =
+      *base::CommandLine::ForCurrentProcess();
+  if (!command_line.HasSwitch(kShellSourceSwitch)) {
+    return std::nullopt;
+  }
+  return command_line.GetSwitchValuePath(kShellSourceSwitch);
 }
 
-// Set by the worker that first refuses the folder: from then on nothing more
-// is read from it, so a refused folder can't fill in part of the shell.
-std::atomic<bool> g_refused{false};
-
-void Refuse(std::string reason) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Status& status = GetStatus();
-  if (status.refusal) {
-    return;
-  }
-  LOG(ERROR) << "--" << kShellSourceSwitch << ": refused, " << reason
-             << "; Koan's built-in shell is served instead";
-  status.refusal = std::move(reason);
-  status.callbacks.Notify();
+void LogRefusal(const ShellSourceLoad& load, const std::string& reason) {
+  LOG(ERROR) << "--" << kShellSourceSwitch << "=" << load.folder()
+             << ": refused, " << reason
+             << "; Koan's built-in shell is served for this load (fix it, "
+                "then reload the shell)";
 }
 
 // "tab_strip/tab.js?v=1" -> "tab_strip/tab.js".
@@ -74,58 +112,46 @@ bool IsServedFromFolder(const PathToId& paths, const std::string& request) {
   return paths.contains(path) || base::EndsWith(path, ".js");
 }
 
-struct Served {
-  scoped_refptr<base::RefCountedMemory> bytes;
-  std::optional<std::string> refusal;
-};
-
-// Runs on a worker thread: checks the folder (koan_shell_source_check.h) and
-// reads `path` under it, or falls back to the binary's copy (resource `id`)
-// when the folder doesn't have the file or was refused.
-Served Read(const base::FilePath& folder, const std::string& path, int id) {
-  Served served;
-  if (!g_refused.load()) {
-    served.refusal = CheckShellFolder(folder);
-    const base::FilePath relative = base::FilePath::FromUTF8Unsafe(path);
-    if (!served.refusal && !relative.IsAbsolute() &&
-        !relative.ReferencesParent()) {
-      ShellFileRead file = ReadShellFile(folder, relative);
-      if (file.bytes) {
-        served.bytes = std::move(file.bytes);
-        return served;
-      }
-      served.refusal = std::move(file.refusal);
-    }
-    if (served.refusal) {
-      g_refused.store(true);
-    }
-  }
-  if (id) {
-    served.bytes =
+// Runs on a worker thread: the folder's copy of `path` (checked by `load`),
+// or the binary's copy (resource `id`) when the folder doesn't have the file
+// or this load was refused.
+ShellFileRead Read(scoped_refptr<ShellSourceLoad> load,
+                   const std::string& path,
+                   int id) {
+  ShellFileRead read = load->Read(base::FilePath::FromUTF8Unsafe(path));
+  if (!read.bytes && id) {
+    read.bytes =
         ui::ResourceBundle::GetSharedInstance().LoadDataResourceBytes(id);
   }
-  return served;  // Null bytes: neither the folder nor the binary has it.
+  return read;  // Null bytes: neither the folder nor the binary has it.
 }
 
-void Reply(content::WebUIDataSource::GotDataCallback callback, Served served) {
-  if (served.refusal) {
-    Refuse(std::move(*served.refusal));
+void Reply(base::WeakPtr<ShellSourceTracker> tracker,
+           scoped_refptr<ShellSourceLoad> load,
+           content::WebUIDataSource::GotDataCallback callback,
+           ShellFileRead read) {
+  if (read.refusal) {
+    LogRefusal(*load, *read.refusal);
+    if (tracker) {
+      tracker->Refused(load.get());
+    }
   }
-  std::move(callback).Run(std::move(served.bytes));
+  std::move(callback).Run(std::move(read.bytes));
 }
 
-void Serve(const base::FilePath& folder,
+void Serve(base::WeakPtr<ShellSourceTracker> tracker,
+           scoped_refptr<ShellSourceLoad> load,
            const PathToId& paths,
            const std::string& path,
            content::WebUIDataSource::GotDataCallback callback) {
   const std::string file(StripQuery(path));
+  const auto it = paths.find(file);
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE,
       {base::MayBlock(), base::TaskPriority::USER_BLOCKING,
        base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
-      base::BindOnce(&Read, folder, file,
-                     paths.contains(file) ? paths.at(file) : 0),
-      base::BindOnce(&Reply, std::move(callback)));
+      base::BindOnce(&Read, load, file, it == paths.end() ? 0 : it->second),
+      base::BindOnce(&Reply, tracker, load, std::move(callback)));
 }
 
 }  // namespace
@@ -136,41 +162,54 @@ ShellSourceState& ShellSourceState::operator=(const ShellSourceState&) =
     default;
 ShellSourceState::~ShellSourceState() = default;
 
-std::optional<ShellSourceState> GetShellSourceState() {
+std::optional<ShellSourceState> GetShellSourceState(
+    content::WebContents* web_contents) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  const base::CommandLine& command_line =
-      *base::CommandLine::ForCurrentProcess();
-  if (!command_line.HasSwitch(kShellSourceSwitch)) {
+  std::optional<base::FilePath> folder = SwitchFolder();
+  if (!folder) {
     return std::nullopt;
   }
   ShellSourceState state;
-  state.folder = command_line.GetSwitchValuePath(kShellSourceSwitch);
-  state.refusal = GetStatus().refusal;
-  if (!state.refusal && !state.folder.IsAbsolute()) {
+  state.folder = std::move(*folder);
+  const ShellSourceTracker* tracker =
+      web_contents ? ShellSourceTracker::FromWebContents(web_contents)
+                   : nullptr;
+  if (tracker && tracker->load()) {
+    state.refusal = tracker->load()->refusal();
+  } else if (!state.folder.IsAbsolute()) {
     state.refusal = "the path is not absolute";
   }
   return state;
 }
 
 base::CallbackListSubscription AddShellSourceStateCallback(
+    content::WebContents* web_contents,
     base::RepeatingClosure callback) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  return GetStatus().callbacks.Add(std::move(callback));
+  return ShellSourceTracker::GetOrCreateForWebContents(web_contents)
+      ->AddCallback(std::move(callback));
 }
 
 void MaybeServeShellFromFolder(
+    content::WebContents* web_contents,
     content::WebUIDataSource* source,
     std::initializer_list<base::span<const webui::ResourcePath>> resources) {
-  const std::optional<ShellSourceState> state = GetShellSourceState();
-  if (!state) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  std::optional<base::FilePath> folder = SwitchFolder();
+  if (!folder) {
     return;
   }
+  ShellSourceTracker* tracker =
+      ShellSourceTracker::GetOrCreateForWebContents(web_contents);
+  auto load = base::MakeRefCounted<ShellSourceLoad>(std::move(*folder));
   // Absolute only: resolving a relative path would read the working directory
   // here, on the UI thread. Refused; the window badge says so.
-  if (!state->folder.IsAbsolute()) {
+  if (!load->folder().IsAbsolute()) {
+    load->Refuse("the path is not absolute");
     LOG(ERROR) << "--" << kShellSourceSwitch
                << " needs an absolute folder path; Koan's built-in shell is "
                   "served instead";
+    tracker->StartLoad(std::move(load));
     return;
   }
 
@@ -180,10 +219,12 @@ void MaybeServeShellFromFolder(
       paths.emplace(resource.path, resource.id);
     }
   }
-  LOG(WARNING) << "Koan's shell is served from " << state->folder;
+  LOG(WARNING) << "Koan's shell is served from " << load->folder();
 
-  source->SetRequestFilter(base::BindRepeating(&IsServedFromFolder, paths),
-                           base::BindRepeating(&Serve, state->folder, paths));
+  source->SetRequestFilter(
+      base::BindRepeating(&IsServedFromFolder, paths),
+      base::BindRepeating(&Serve, tracker->GetWeakPtr(), load, paths));
+  tracker->StartLoad(std::move(load));
 }
 
 }  // namespace koan

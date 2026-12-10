@@ -5,7 +5,7 @@
 #   scripts/linux-dev/koan-dev.sh fetch   fetch Chromium at CHROMIUM_VERSION (first time: ~30 GB)
 #   scripts/linux-dev/koan-dev.sh build   build Koan (out/Koan, a component build)
 #   scripts/linux-dev/koan-dev.sh run     (re)start Koan on the desktop with the shell
-#                                         served from shell/out
+#                                         served from (a copy of) shell/out
 #   scripts/linux-dev/koan-dev.sh sh      a root shell in the container
 #
 # The desktop: a real XFCE session streamed with Selkies (WebRTC), at
@@ -21,6 +21,12 @@
 # The shell loop: run `pnpm dev` in shell/ on the Mac, edit shell/src, then
 # reload the shell (Ctrl+R in its DevTools) or `run` again (it restarts
 # Koan). Only C++ or patch changes need `build`.
+#
+# Koan serves the shell only from a folder owned by the user running it (or
+# root) and writable by nobody else (--koan-shell-source). On the mount,
+# shell/out belongs to the Mac's uid, not the desktop user's, so `run` keeps a
+# copy in /config/shell-out up to date once a second (koan-mirror.sh): a
+# reload picks up a rebuild within a second.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -49,7 +55,7 @@ as_desktop() {
 KOAN_CMD="/koan/chromium/src/out/Koan/chrome --no-sandbox \
 --user-data-dir=/config/koan-profile --no-first-run \
 --remote-debugging-port=9222 \
---koan-shell-source=/koan/shell/out"
+--koan-shell-source=/config/shell-out"
 
 up() {
   if ! colima list 2>/dev/null | grep -q "^$PROFILE .*Running"; then
@@ -90,7 +96,7 @@ launcher() {
 [Desktop Entry]
 Type=Application
 Name=Koan (dev)
-Comment=Koan with the shell from shell/out
+Comment=Koan with the shell from shell/out (copied to /config/shell-out)
 Exec=$KOAN_CMD
 Icon=/koan/branding/out/logo_128.png
 Terminal=false
@@ -108,9 +114,11 @@ run() {
   # Chromium's sandbox needs a setuid helper or user namespaces, which this
   # container doesn't give; --no-sandbox here only, never in a shipped build.
   # Exact names: pkill -f would match this very command line.
-  in_box 'pkill -x chrome || true'
+  in_box 'pkill -x chrome || true; pkill -x koan-mirror.sh || true'
   desktop_settings
   launcher
+  as_desktop '/koan/scripts/linux-dev/koan-mirror.sh --once &&
+    nohup /koan/scripts/linux-dev/koan-mirror.sh >/tmp/koan-mirror.log 2>&1 &'
   as_desktop "nohup $KOAN_CMD $* >/tmp/koan.log 2>&1 &"
   echo "Koan started on the desktop (http://localhost:3000); log: /tmp/koan.log in the container"
 }
@@ -122,5 +130,5 @@ case "${1:-}" in
   build) in_box 'cd /koan && scripts/apply_patches.sh apply && scripts/apply_branding.sh && scripts/build.sh --fast chrome' ;;
   run) shift; run "$@" ;;
   sh) docker_ exec -it "$NAME" bash ;;
-  *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

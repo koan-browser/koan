@@ -17,13 +17,17 @@
 #include "base/callback_list.h"
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
+#include "build/build_config.h"
+#include "content/public/browser/web_contents.h"
 #include "koan/browser/koan_shell_source.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
@@ -36,15 +40,23 @@ namespace koan {
 
 namespace {
 
-// Distance from the window's right and bottom edges, and the widest the badge
-// gets (a long folder path is elided in the middle; the tooltip has it all).
+// Distance from the window's right and bottom edges; the widest the badge
+// gets (a long folder path is elided in the middle; a refusal wraps to at
+// most kMaxLines lines); the narrowest (so a tiny window can't shrink it away).
 constexpr int kMarginRight = 24;
 constexpr int kMarginBottom = 10;
 constexpr int kMaxWidth = 460;
+constexpr int kMinWidth = 48;
+constexpr size_t kMaxLines = 3;
+// The shell's sidebar (--koan-sidebar-width, 248 px in shell/src/motion.css)
+// plus a gap: the badge stays right of it in a narrow window, so it doesn't
+// cover the sidebar's footer, until it would get narrower than kMinWidth.
+constexpr int kSidebarClearance = 260;
 
 class ShellSourceBadge : public views::WidgetObserver {
  public:
-  explicit ShellSourceBadge(views::Widget* window) : window_(window) {
+  ShellSourceBadge(views::Widget* window, content::WebContents* web_contents)
+      : window_(window), web_contents_(web_contents->GetWeakPtr()) {
     badge_ = std::make_unique<views::Widget>();
     views::Widget::InitParams params(
         views::Widget::InitParams::CLIENT_OWNS_WIDGET,
@@ -54,16 +66,19 @@ class ShellSourceBadge : public views::WidgetObserver {
     params.opacity = views::Widget::InitParams::WindowOpacity::kTranslucent;
     // As the find bar: never takes activation from the browser window.
     params.activatable = views::Widget::InitParams::Activatable::kNo;
+    // The pointer goes through to the page under it: the badge only shows.
+    params.accept_events = false;
     badge_->Init(std::move(params));
 
     auto label = std::make_unique<views::Label>();
     label->SetAutoColorReadabilityEnabled(false);
     label->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4, 10)));
-    label->SetElideBehavior(gfx::ELIDE_MIDDLE);
+    label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     label_ = badge_->SetContentsView(std::move(label));
 
     observation_.Observe(window);
     subscription_ = AddShellSourceStateCallback(
+        web_contents,
         base::BindRepeating(&ShellSourceBadge::Update, base::Unretained(this)));
     Update();
     badge_->ShowInactive();
@@ -76,7 +91,10 @@ class ShellSourceBadge : public views::WidgetObserver {
   // views::WidgetObserver:
   void OnWidgetBoundsChanged(views::Widget* window,
                              const gfx::Rect& new_bounds) override {
-    Place();
+    // A move needs nothing: the badge's bounds are relative to the window.
+    if (new_bounds.size() != window_size_) {
+      Place();
+    }
   }
   void OnWidgetDestroyed(views::Widget* window) override {
     // The window's native window took the badge's with it.
@@ -87,54 +105,84 @@ class ShellSourceBadge : public views::WidgetObserver {
 
  private:
   void Update() {
-    const std::optional<ShellSourceState> state = GetShellSourceState();
+    // Runs only from the constructor and the page's own callback list, so
+    // the page is alive; checked anyway.
+    if (!web_contents_) {
+      return;
+    }
+    const std::optional<ShellSourceState> state =
+        GetShellSourceState(web_contents_.get());
     if (!state) {
       return;
     }
-    const std::u16string folder = state->folder.LossyDisplayName();
     std::u16string text;
-    std::u16string tooltip;
     if (state->refusal) {
-      const std::u16string why = base::UTF8ToUTF16(*state->refusal);
-      text = base::StrCat({u"Shell folder refused: ", why});
-      tooltip = base::StrCat(
-          {u"--koan-shell-source=", folder, u" was refused: ", why,
-           u". Koan serves its built-in shell. Fix it and restart Koan."});
+      // The reason says how to fix it (koan_shell_source_check.h).
+      text = base::StrCat({u"Shell folder refused, built-in shell shown: ",
+                           base::UTF8ToUTF16(*state->refusal),
+                           u". Fix it, then reload the shell."});
+      // Multi-line labels elide only at the tail: set that first (Label
+      // CHECKs the pair).
+      label_->SetElideBehavior(gfx::ELIDE_TAIL);
+      label_->SetMultiLine(true);
+      label_->SetMaxLines(kMaxLines);
       label_->SetBackground(views::CreateRoundedRectBackground(
           SkColorSetRGB(0xB3, 0x26, 0x1E), 6.0f));
       label_->SetEnabledColor(SK_ColorWHITE);
     } else {
-      text = base::StrCat({u"Shell loaded from ", folder});
-      tooltip = base::StrCat(
-          {u"This window's shell (sidebar, tabs, URL bar) runs code from ",
-           folder,
-           u", because Koan was started with --koan-shell-source. "
-           u"Remove the switch to use the built-in shell."});
+      text = base::StrCat(
+          {u"Shell loaded from ", state->folder.LossyDisplayName()});
+      label_->SetMultiLine(false);
+      label_->SetMaxLines(0);
+      label_->SetElideBehavior(gfx::ELIDE_MIDDLE);
       label_->SetBackground(views::CreateRoundedRectBackground(
           SkColorSetRGB(0xFF, 0xC1, 0x07), 6.0f));
       label_->SetEnabledColor(SK_ColorBLACK);
     }
+    if (text == label_->GetText()) {
+      return;
+    }
     label_->SetText(text);
-    label_->SetCustomTooltipText(tooltip);
-    label_->GetViewAccessibility().SetName(tooltip);
+    label_->GetViewAccessibility().SetName(text);
+    preferred_.reset();
     Place();
   }
 
-  // Bottom right of the window, in its client area's coordinates.
+  // Bottom right of the window. A child widget's bounds are relative to its
+  // parent: on Aura to the parent's native window, whose client area is the
+  // whole window (no title bar: KoanFramelessFrameView); on the Mac to the
+  // window's frame origin (NativeWidgetMac::ConvertBoundsToScreenIfNeeded),
+  // and Webium's NSWindow has a full-size content view, so the frame's size is
+  // the one to measure from.
   void Place() {
-    const gfx::Size area = window_->GetClientAreaBoundsInScreen().size();
-    const gfx::Size preferred = label_->GetPreferredSize();
-    const int width = std::max(0, std::min({preferred.width(), kMaxWidth,
-                                            area.width() - 2 * kMarginRight}));
-    const int height = preferred.height();
+#if BUILDFLAG(IS_MAC)
+    window_size_ = window_->GetWindowBoundsInScreen().size();
+#else
+    window_size_ = window_->GetClientAreaBoundsInScreen().size();
+#endif
+    const gfx::Size area = window_size_;
+    if (!preferred_) {
+      preferred_ = label_->GetPreferredSize();
+    }
+    const int room = std::max(
+        std::min(kMaxWidth, area.width() - kSidebarClearance - kMarginRight),
+        kMinWidth);
+    const int width = std::min(preferred_->width(), room);
+    const int height = label_->GetMultiLine() ? label_->GetHeightForWidth(width)
+                                              : preferred_->height();
     badge_->SetBounds(gfx::Rect(
         std::max(0, area.width() - width - kMarginRight),
         std::max(0, area.height() - height - kMarginBottom), width, height));
   }
 
   raw_ptr<views::Widget> window_;
+  // The window's shell page, which may go before the window does.
+  base::WeakPtr<content::WebContents> web_contents_;
   std::unique_ptr<views::Widget> badge_;
   raw_ptr<views::Label> label_ = nullptr;
+  gfx::Size window_size_;
+  // The label's preferred size, until its text changes.
+  std::optional<gfx::Size> preferred_;
   base::ScopedObservation<views::Widget, views::WidgetObserver> observation_{
       this};
   base::CallbackListSubscription subscription_;
@@ -142,11 +190,12 @@ class ShellSourceBadge : public views::WidgetObserver {
 
 }  // namespace
 
-void MaybeShowShellSourceBadge(views::Widget* window) {
-  if (!window || !GetShellSourceState()) {
+void MaybeShowShellSourceBadge(views::Widget* window,
+                               content::WebContents* web_contents) {
+  if (!window || !web_contents || !GetShellSourceState(web_contents)) {
     return;
   }
-  new ShellSourceBadge(window);  // Deletes itself with `window`.
+  new ShellSourceBadge(window, web_contents);  // Deletes itself with `window`.
 }
 
 }  // namespace koan

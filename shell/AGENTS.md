@@ -155,8 +155,9 @@ The shell starts as a copy of Chromium 159's Webium frontend (`chrome/browser/re
   A new file goes into its lists (`scripts/tests/test_shell_build_gn.py` checks).
 - Koan started with `--koan-shell-source=<absolute path to out/>` serves those files instead of its own
   (`src/browser/koan_shell_source.cc`), and every window shows an amber "Shell loaded from" badge. The folder must be
-  yours and not writable by others, and Koan must not run as root; otherwise a red "Shell folder refused" badge says
-  why and the built-in shell is served
+  yours (or root's) and not writable by its group or others (`pnpm build` writes 0755/0644 whatever the umask), and
+  Koan must not run as root; otherwise a red "Shell folder refused" badge says why and how to fix it, and the built-in
+  shell is served until the next reload
   ([decision](../.agents/notes/decisions/2026-12-05-shell-dev-switch-every-build.md)). Reload the shell (Ctrl+R in its DevTools, or CDP
   `Page.reload` on the `browser_ui` target) to see a change; tabs and the page come back. A crashed shell renderer
   reloads itself (`src/browser/koan_shell_recovery.cc`).
