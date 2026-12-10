@@ -25,8 +25,13 @@
   close on Esc, and crashed in any window whose profile had another profile beside it: `ProfileMenuView` reads
   `ColorProviderBrowserHelper`, which `BrowserWindowFeatures` makes only for a `BrowserView` (#831). Agent
   decision, owner to review: the same submenu as the app menu rather than a shell list, so there is no new
-  shell API and #827's small menu ("Profiles…") lands on it unchanged. No header row names the current profile
-  (the app menu's row has the name; a title added to a model-built menu would have no model item behind it).
+  shell API and #827's small menu ("Profiles…") lands on it unchanged. A title row on top names the window's
+  profile (label and avatar of the app menu's "Your Koan" row, no new string; added by Koan's
+  `MenuModelAdapter` subclass). Anchor `kBubbleTopRight`: above the button, towards the page, below only when
+  the screen has no room above (X11, Mac). On Wayland the compositor places every top-level views menu below
+  its anchor and flips it only at the output's edge, so there it opens below the button unless the window is
+  near the screen's bottom; making it prefer above there needs a `menu_controller.cc` hook (not done). Commands
+  run from a posted task and the models are freed after the menu closes (a command can close the window).
 - **Tab-modal dialogs** (print preview, auth and permission prompts) hang from the page card's top edge, centred on
   the card: `koan::TabModalDialogPosition()` (`koan_modal_dialogs.cc`) from
   `WebUIBrowserModalDialogHost::GetDialogPosition()` (patch; REBASE "Tab-modal dialogs over the page card").

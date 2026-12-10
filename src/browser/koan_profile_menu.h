@@ -24,9 +24,21 @@ namespace koan {
 // The sidebar's Profile button (and the Incognito chip in its place) opens
 // the app menu's profile submenu, the one under "Your Koan": customize and
 // close this profile, the other profiles (a click switches to one), add a
-// profile, the Guest profile and the profile manager. It is a native menu
-// anchored on the button, so it opens above a button at the bottom of the
-// window and closes on Escape or a click elsewhere, on Linux and the Mac.
+// profile, the Guest profile and the profile manager, under a title row with
+// this window's profile name and avatar. It is a native menu anchored on the
+// button that closes on Escape or a click elsewhere, on Linux and the Mac.
+//
+// Where it opens: with screen coordinates (X11, the Mac) MenuController puts
+// it above the button, starting at the button's left edge and reaching
+// towards the page, and below only when the screen has no room above. On
+// Wayland the compositor places it from Chromium's xdg_positioner request,
+// which for every top-level views menu is "below the anchor, flip if it does
+// not fit on the output": below the button, above only near the screen's
+// bottom edge.
+//
+// A chosen command runs from a posted task, and the menu's models are
+// released by another one after it, once the menu has closed: a command may
+// close the window and destroy `shell`, which owns them.
 //
 // Chromium's profile bubble is not used: it opens below its anchor, off
 // screen for a footer button, and it crashes in a window without a

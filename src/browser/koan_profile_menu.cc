@@ -6,13 +6,21 @@
 
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 
+#include "base/functional/bind.h"
+#include "base/location.h"
+#include "base/memory/weak_ptr.h"
+#include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/ui/browser_element_identifiers.h"
 #include "chrome/browser/ui/interaction/browser_elements.h"
 #include "chrome/browser/ui/toolbar/app_menu_model.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "ui/base/interaction/element_tracker.h"
+#include "ui/base/models/image_model.h"
+#include "ui/base/models/menu_model.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/menus/simple_menu_model.h"
@@ -25,44 +33,148 @@ namespace koan {
 
 namespace {
 
-// The open profile menu of one window, kept by its shell's WebContents (as
+// The profile submenu with a title row on top that names this window's
+// profile (the label and avatar of the app menu's "Your Koan" row), and with
+// every chosen command posted, so it runs once the menu's own code has left
+// the stack.
+class ProfileMenuAdapter : public views::MenuModelAdapter {
+ public:
+  ProfileMenuAdapter(ui::MenuModel* profiles,
+                     std::u16string profile_name,
+                     ui::ImageModel avatar,
+                     base::RepeatingClosure on_menu_closed)
+      : views::MenuModelAdapter(profiles, std::move(on_menu_closed)),
+        profile_name_(std::move(profile_name)),
+        avatar_(std::move(avatar)) {}
+  ProfileMenuAdapter(const ProfileMenuAdapter&) = delete;
+  ProfileMenuAdapter& operator=(const ProfileMenuAdapter&) = delete;
+  ~ProfileMenuAdapter() override = default;
+
+  // Drops the commands posted and not run yet.
+  void DropPendingCommands() { weak_factory_.InvalidateWeakPtrs(); }
+
+  // views::MenuModelAdapter:
+  void BuildMenu(views::MenuItemView* menu) override {
+    views::MenuModelAdapter::BuildMenu(menu);
+    if (profile_name_.empty()) {
+      return;
+    }
+    // A title, as the submenu's own headings: not selectable, no command.
+    menu->AddMenuItemAt(0, ui::MenuModel::kTitleId, profile_name_,
+                        std::u16string(), std::u16string(), ui::ImageModel(),
+                        avatar_, views::MenuItemView::Type::kTitle,
+                        ui::NORMAL_SEPARATOR);
+    menu->AddSeparatorAt(1);
+    menu->ChildrenChanged();
+  }
+
+ protected:
+  // views::MenuModelAdapter:
+  bool IsCommandVisible(int id) const override {
+    // The title row is not in the model (a Guest or Incognito submenu has no
+    // title of its own), so the model cannot say it is visible.
+    return id == ui::MenuModel::kTitleId ||
+           views::MenuModelAdapter::IsCommandVisible(id);
+  }
+
+  void ExecuteCommand(int id) override {
+    ExecuteCommand(id, /*mouse_event_flags=*/0);
+  }
+
+  // MenuRunner runs this from inside its OnMenuClosed(), with the runner,
+  // this adapter and the models on the stack. A command such as "Close this
+  // profile" may close the window, and so destroy the shell's WebContents and
+  // the ProfileMenu that owns them, so it is posted instead.
+  void ExecuteCommand(int id, int mouse_event_flags) override {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&ProfileMenuAdapter::RunCommand,
+                       weak_factory_.GetWeakPtr(), id, mouse_event_flags));
+  }
+
+ private:
+  void RunCommand(int id, int mouse_event_flags) {
+    views::MenuModelAdapter::ExecuteCommand(id, mouse_event_flags);
+  }
+
+  const std::u16string profile_name_;
+  const ui::ImageModel avatar_;
+  base::WeakPtrFactory<ProfileMenuAdapter> weak_factory_{this};
+};
+
+// One open (or just closed) profile menu. Members are destroyed in reverse:
+// the runner first (it cancels a menu still open, which uses the adapter and
+// the models), then the adapter, then the models.
+struct OpenMenu {
+  std::unique_ptr<AppMenuModel> app_menu;
+  std::unique_ptr<ProfileMenuAdapter> adapter;
+  std::unique_ptr<views::MenuRunner> runner;
+};
+
+// The profile menu of one window, kept by its shell's WebContents (as
 // WebUIBrowserPageHandler keeps the app menu's model and runner).
 class ProfileMenu : public content::WebContentsUserData<ProfileMenu> {
  public:
   ProfileMenu(const ProfileMenu&) = delete;
   ProfileMenu& operator=(const ProfileMenu&) = delete;
-  ~ProfileMenu() override = default;
+
+  ~ProfileMenu() override {
+    weak_factory_.InvalidateWeakPtrs();
+    if (!menu_) {
+      return;
+    }
+    // A posted command may be what is closing this window: it is still on
+    // the stack, so the menu goes later. Commands not run yet are dropped.
+    menu_->adapter->DropPendingCommands();
+    base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
+        FROM_HERE, std::move(menu_));
+  }
 
   void Show(BrowserWindowInterface* browser,
             ui::AcceleratorProvider* accelerators,
             views::Widget* parent,
             const gfx::Rect& anchor) {
-    Close();
+    // Called from the shell's mojo handler, never from the menu: the menu
+    // still open (if any) can go now. Its runner cancels it first, so the
+    // new one is not refused as a second active menu.
+    menu_.reset();
+
+    auto menu = std::make_unique<OpenMenu>();
     // The whole app menu is built for its "Your Koan" submenu: that submenu's
     // model is private to app_menu_model.cc, and it hands its commands to
     // AppMenuModel (add, manage, guest, customize, close; another profile is
     // opened by the submenu itself).
-    app_menu_ = std::make_unique<AppMenuModel>(accelerators, browser);
-    app_menu_->Init();
-    const std::optional<size_t> index =
-        app_menu_->GetIndexOfCommandId(AppMenuModel::kProfileMenuPlaceholder);
+    menu->app_menu = std::make_unique<AppMenuModel>(accelerators, browser);
+    menu->app_menu->Init();
+    const std::optional<size_t> index = menu->app_menu->GetIndexOfCommandId(
+        AppMenuModel::kProfileMenuPlaceholder);
     if (!index) {
-      Close();
       return;
     }
-    ui::MenuModel* profiles = app_menu_->GetSubmenuModelAt(*index);
+    ui::MenuModel* profiles = menu->app_menu->GetSubmenuModelAt(*index);
     if (!profiles) {
-      Close();
       return;
     }
-    adapter_ = std::make_unique<views::MenuModelAdapter>(profiles);
-    runner_ = std::make_unique<views::MenuRunner>(
-        adapter_->CreateMenu(), views::MenuRunner::HAS_MNEMONICS);
-    // As the app menu: below the button when there is room, else above it
-    // (the menu controller flips it), so a footer button gets it above.
-    runner_->RunMenuAt(parent, /*button_controller=*/nullptr, anchor,
-                       views::MenuAnchorPosition::kTopRight,
-                       ui::mojom::MenuSourceType::kMouse);
+    // The "Your Koan" row's label is this window's profile name ("Guest",
+    // "Incognito" for those windows) and its icon the profile's avatar.
+    menu->adapter = std::make_unique<ProfileMenuAdapter>(
+        profiles, menu->app_menu->GetLabelAt(*index),
+        menu->app_menu->GetIconAt(*index),
+        base::BindRepeating(&ProfileMenu::OnMenuClosed,
+                            weak_factory_.GetWeakPtr()));
+    menu->runner = std::make_unique<views::MenuRunner>(
+        menu->adapter->CreateMenu(), views::MenuRunner::HAS_MNEMONICS);
+    menu_ = std::move(menu);
+    // A bubble anchor that opens above: MenuController puts a kBubbleTopRight
+    // menu above the anchor when it fits between the anchor and the top of
+    // the screen, else below, and starts it at the button's left edge so it
+    // reaches towards the page (to the left of the button when it would pass
+    // the screen's right edge). It compares with the screen, not the window;
+    // the button is at the bottom of the window, so above is inside it. On
+    // Wayland the compositor places the menu instead (see the note).
+    menu_->runner->RunMenuAt(parent, /*button_controller=*/nullptr, anchor,
+                             views::MenuAnchorPosition::kBubbleTopRight,
+                             ui::mojom::MenuSourceType::kMouse);
   }
 
  private:
@@ -71,18 +183,24 @@ class ProfileMenu : public content::WebContentsUserData<ProfileMenu> {
   explicit ProfileMenu(content::WebContents* contents)
       : content::WebContentsUserData<ProfileMenu>(*contents) {}
 
-  // The runner goes first: it cancels a menu still open, which uses the
-  // adapter and the model.
-  void Close() {
-    runner_.reset();
-    adapter_.reset();
-    app_menu_.reset();
+  // From the adapter, inside MenuRunner's OnMenuClosed() and after the chosen
+  // command was posted: the models are released by a task posted after that
+  // command, never under the runner's own call.
+  void OnMenuClosed() {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ProfileMenu::ReleaseClosedMenu,
+                                  weak_factory_.GetWeakPtr()));
   }
 
-  // Declared in the order they are made, so they are destroyed in reverse.
-  std::unique_ptr<AppMenuModel> app_menu_;
-  std::unique_ptr<views::MenuModelAdapter> adapter_;
-  std::unique_ptr<views::MenuRunner> runner_;
+  void ReleaseClosedMenu() {
+    // A new menu may have been opened since: keep that one.
+    if (menu_ && !menu_->runner->IsRunning()) {
+      menu_.reset();
+    }
+  }
+
+  std::unique_ptr<OpenMenu> menu_;
+  base::WeakPtrFactory<ProfileMenu> weak_factory_{this};
 
   WEB_CONTENTS_USER_DATA_KEY_DECL();
 };
