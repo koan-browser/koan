@@ -6,7 +6,9 @@
 
 #include <algorithm>
 
+#include "base/functional/callback.h"
 #include "base/logging.h"
+#include "base/memory/weak_ptr.h"
 #include "base/process/kill.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
@@ -112,6 +114,14 @@ class ShellRecovery : public content::WebContentsObserver,
   }
 
   void Reload() {
+    // The timer may wait up to kMaxRetryDelay, and in that time the shell can
+    // come back by another route (a reload over DevTools, a navigation from
+    // other Koan code). WebContents::IsCrashed() turns false once the main
+    // frame's renderer is recreated, so a shell that is back is left alone
+    // instead of being reloaded under the user.
+    if (!web_contents()->IsCrashed()) {
+      return;
+    }
     last_reload_ = base::TimeTicks::Now();
     web_contents()->GetController().Reload(content::ReloadType::NORMAL,
                                            /*check_for_repost=*/false);

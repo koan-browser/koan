@@ -373,6 +373,12 @@ export class ContentRegionElement extends CrLitElement {
     this.tabIds_.set(handleOf(tabId), tabId);
     if (isActive) {
       this.activateTab(tabId);
+    } else if (this.splits_.some(s => s.tabIds.includes(tabId) &&
+                                    s.tabIds.includes(this.activeTab_))) {
+      // The tab strip reports a split ("splits-changed") before the
+      // "tab-added" of a tab inserted straight into it, so the split of the
+      // active tab was skipped then: both of its tabs are known now.
+      this.layoutSplit_(false);
     } else if (this.loaded_.has(handleOf(tabId))) {
       this.createWebView_(tabId);
     }

@@ -860,9 +860,19 @@ export class TabStripElement extends CrLitElement implements
     }
   }
 
+  // A group or split moved in from another window comes as one collection
+  // with its tabs in it, and no onTabsCreated: the page card hears of those
+  // tabs here, after the splits (content_region.ts draws a split once both of
+  // its tabs are known).
   onCollectionCreated(event: OnCollectionCreatedEvent) {
-    this.tree_?.insertCollection(event.collection, event.position);
+    if (!this.tree_) {
+      return;
+    }
+    const id = this.tree_.insertCollection(event.collection, event.position);
     this.refresh_();
+    for (const tabId of this.tree_.tabIdsIn(id)) {
+      this.tabArrived_(this.tree_.tab(tabId)!);
+    }
   }
 
   onNodeMoved(event: OnNodeMovedEvent) {
@@ -876,7 +886,10 @@ export class TabStripElement extends CrLitElement implements
     this.added_.add(tab.id);
     this.tree_?.insertTab(tab, position);
     this.refresh_();
+    this.tabArrived_(tab);
+  }
 
+  private tabArrived_(tab: Tab) {
     if (tab.isActive) {
       this.setActiveTab_(tab.id);
     }
@@ -1065,12 +1078,14 @@ export class TabStripElement extends CrLitElement implements
     }
   }
 
+  // A group or split moved out to another window goes as one node, so every
+  // tab under it is closed here for the page card.
   private removeItem(id: NodeId) {
-    const wasTab = !!this.tree_?.tab(id);
+    const tabIds = this.tree_?.tabIdsIn(id) ?? [];
     this.tree_?.remove(id);
     this.refresh_();
-    if (wasTab) {
-      this.fire<TabClosed>('tab-closed', id);
+    for (const tabId of tabIds) {
+      this.fire<TabClosed>('tab-closed', tabId);
     }
   }
 

@@ -24,7 +24,11 @@ Native Linux, Wayland, clean M159 base, shell from `--koan-shell-source`. Driven
   capture (`koan_shell_recovery_mac.mm`). It relies on the shell being a view of the core's state
   (`shell/AGENTS.md`). A shell-side cause it guards against: `getGuestIdForTabId` for a tab that has gone is a bad
   Mojo message that kills the shell's renderer, so `content_region.ts` makes a webview only for tabs its tree still
-  has. e2e: `scripts/e2e/shell_crash_recovery.py`.
+  has. A pending delayed reload is skipped when the shell is no longer crashed (`WebContents::IsCrashed()`). The tab
+  strip tells the page card of every tab in a group or split moved in from another window (one
+  `onCollectionCreated` with the tabs inside, no `onTabsCreated`) and of every tab in one moved out (one closed
+  node); without that, those tabs were unknown and showed nothing. Such a split is reported before its tabs, so
+  `addTab` draws the active tab's split when its other tab arrives. e2e: `scripts/e2e/shell_crash_recovery.mjs`.
 - Self-reload and the tab case (2026-12-06): `koan::OpenShellURLInShell()` loads a current-tab chrome://webui-browser
   URL from the shell into the shell; `WebUIBrowserUIConfig::CreateWebUIController` gives any WebContents that isn't a
   window's shell `koan::CreateInertShellController()` (no chrome.send, no Mojo), so the page is blank instead of a
