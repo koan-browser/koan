@@ -36,12 +36,15 @@ Koan, and Arc shuts down 2026-12-22.
 - **Import again**: only bookmarks Koan doesn't have (by URL) come; none new, nothing written. History repeats add a
   second visit at the same time per page: `chrome://history` folds it and visit counts don't change.
 - **The source may be running**: `History` is read from a copy (with its journal or WAL) in a temporary folder in
-  the Koan profile's own folder (not `/tmp`, often a tmpfs: years of history are hundreds of MB), deleted after the
-  read; only `Local State`, `Bookmarks` and `History` are opened, never written. Koan's Flatpak may read exactly
+  the Koan profile's own folder (`.koan-import-XXXXXX`; not `/tmp`, often a tmpfs: years of history are hundreds of
+  MB), deleted after the read. A copy left by an import Koan was killed or crashed during is deleted at the start of
+  the next import (`ReadChromiumProfile`: folders with exactly that prefix, never a link or anything else); only `Local State`, `Bookmarks` and `History` are opened, never written. Koan's Flatpak may read exactly
   those browsers' folders, read-only (`flatpak/dev.koan.Koan.yml`).
 - **Limits** (#843): only regular files are read, never a symbolic link (`lstat`; a profile folder that is itself a
   link is fine); `Local State` up to 16 MiB, `Bookmarks` 64 MiB, `History` and its journal or WAL 2 GiB each, JSON
-  nesting 32. A file over its cap is left out: the source shows without that item. The files are still parsed in
+  nesting 32. A file over its cap is left out: the source shows without that item, or not at all when it was the
+  only item (a symbolic `Local State` leaves only `Default`). Each refusal (a link, not a regular file, over the
+  cap) is logged once per run as a warning, with the file's base name only, never its path. The files are still parsed in
   the browser process (SQLite and JSON of another browser, see the decision for why not the utility process); a
   sandboxed reader is open work, not done.
 - **What comes from Firefox** (upstream): bookmarks (toolbar into the bookmarks bar folder, the menu into "Imported
