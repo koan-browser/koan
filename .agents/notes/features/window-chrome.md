@@ -18,6 +18,15 @@
   "Incognito"), in the footer where the profile button sits, like Chrome's Incognito avatar button. Colours are
   Chrome's Incognito theme already (`--color-*`), so the window is dark even in light mode. Core: load-time
   `koanIncognito` (`koan_shell_events.cc`). Agent decision, owner to review: chip in the footer, no extra tint.
+- **Profile button** (and the Incognito chip): opens the app menu's "Your Koan" submenu (customize, close, the
+  other profiles, add, Guest, manage) as a native menu on the button: `koan::ShowProfileMenu()`
+  (`koan_profile_menu.cc`) from `WebUIBrowserPageHandler::OpenProfileMenu()` (patch; REBASE "Profile button opens
+  the app menu's profile submenu"). Chromium's profile bubble opened below the footer button, off screen, did not
+  close on Esc, and crashed in any window whose profile had another profile beside it: `ProfileMenuView` reads
+  `ColorProviderBrowserHelper`, which `BrowserWindowFeatures` makes only for a `BrowserView` (#831). Agent
+  decision, owner to review: the same submenu as the app menu rather than a shell list, so there is no new
+  shell API and #827's small menu ("Profiles…") lands on it unchanged. No header row names the current profile
+  (the app menu's row has the name; a title added to a model-built menu would have no model item behind it).
 - **Tab-modal dialogs** (print preview, auth and permission prompts) hang from the page card's top edge, centred on
   the card: `koan::TabModalDialogPosition()` (`koan_modal_dialogs.cc`) from
   `WebUIBrowserModalDialogHost::GetDialogPosition()` (patch; REBASE "Tab-modal dialogs over the page card").
