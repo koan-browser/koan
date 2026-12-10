@@ -261,13 +261,8 @@ export class TabStripElement extends CrLitElement implements
   override connectedCallback() {
     super.connectedCallback();
 
-    // One observation for the element's life: upstream's TabStripObservation
-    // can't be closed, so a second one after a move in the DOM would apply
-    // every event twice. A detached strip keeps its tree in step.
-    if (!this.tabStripObservation_) {
-      this.tabStripObservation_ = new TabStripObservation(this);
-      this.loadTabStripModel_(this.tabStripObservation_);
-    }
+    this.tabStripObservation_ = new TabStripObservation(this);
+    this.loadTabStripModel_(this.tabStripObservation_);
     this.pinnedListener_ = addWebUiListener(
         'koan-pinned-tabs',
         (tabs: PinnedTabInfo[]) => this.onPinnedTabs_(tabs));
@@ -321,6 +316,7 @@ export class TabStripElement extends CrLitElement implements
 
   override disconnectedCallback() {
     super.disconnectedCallback();
+    this.tabStripObservation_ = undefined;
     if (this.pinnedListener_) {
       removeWebUiListener(this.pinnedListener_);
       this.pinnedListener_ = null;
