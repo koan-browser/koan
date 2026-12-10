@@ -12,7 +12,7 @@
 // --koan-shell-source refuses a folder or file writable by its group or by
 // other users.
 import {execFileSync} from 'node:child_process';
-import {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, watch, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, watch, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -43,11 +43,13 @@ function write(file, code) {
 }
 
 // Deletes what isn't in `written` under `dir`; true if `dir` is left empty.
+// Uses lstatSync so symlinks (including dangling ones) are unlinked directly
+// and never followed out of out/.
 function prune(dir) {
   let empty = true;
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) {
+    if (lstatSync(path).isDirectory()) {
       if (prune(path)) {
         rmdirSync(path);
       } else {
