@@ -345,19 +345,42 @@ source_set("menus") {
 # the button (koan_profile_menu.h). Called from
 # WebUIBrowserPageHandler::OpenProfileMenu(); webui_browser:impl gets it
 # through :shell_events' public_deps.
+source_set("profile_menu_slot") {
+  sources = [
+    "koan_profile_menu_slot.cc",
+    "koan_profile_menu_slot.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
+# autoninja -C out/Koan koan/browser:koan_profile_menu_unittests
+test("koan_profile_menu_unittests") {
+  sources = [ "koan_profile_menu_slot_unittest.cc" ]
+  deps = [
+    ":profile_menu_slot",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//testing/gtest",
+  ]
+}
+
 source_set("profile_menu") {
   sources = [
     "koan_profile_menu.cc",
     "koan_profile_menu.h",
   ]
   deps = [
+    ":profile_menu_slot",
     "//base",
     "//chrome/browser/ui:browser_element_identifiers",
+    "//chrome/browser/ui:layout_constants",
     "//chrome/browser/ui/interaction",
     "//chrome/browser/ui/toolbar",
     "//content/public/browser",
     "//ui/base",
     "//ui/base/mojom:ui_base_types",
+    "//ui/gfx",
     "//ui/gfx/geometry",
     "//ui/menus",
     "//ui/views",
