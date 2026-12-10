@@ -28,9 +28,12 @@
   shell API and #827's small menu ("Profiles…") lands on it unchanged. A title row on top names the window's
   profile (label and avatar of the app menu's "Your Koan" row, no new string; added by Koan's
   `MenuModelAdapter` subclass). Anchor `kBubbleTopRight`: above the button, towards the page, below only when
-  the screen has no room above (X11, Mac). On Wayland the compositor places every top-level views menu below
-  its anchor and flips it only at the output's edge, so there it opens below the button unless the window is
-  near the screen's bottom; making it prefer above there needs a `menu_controller.cc` hook (not done). Commands
+  the screen has no room above (X11, Mac). On Wayland the compositor places menus from Chromium's
+  `xdg_positioner` request, which upstream makes "below the anchor, flip Y" for every top-level menu
+  (`MenuController::SetAnchorParametersForItem`), so it opened below the button, outside the window, unless the
+  window was near the screen's bottom. Owner decision (12-10): a `menu_controller.cc` hook asks "above the
+  anchor, flip Y" for the `kBubbleTop*` anchors only (no Linux menu but Koan's uses them), so Wayland matches
+  X11 and the Mac (REBASE "Menus anchored above open above on Wayland"). Commands
   run from a posted task and the models are freed after the menu closes (a command can close the window).
 - **Tab-modal dialogs** (print preview, auth and permission prompts) hang from the page card's top edge, centred on
   the card: `koan::TabModalDialogPosition()` (`koan_modal_dialogs.cc`) from

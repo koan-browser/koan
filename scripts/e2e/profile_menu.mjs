@@ -10,11 +10,14 @@
 //
 // Where it opens: above the button and reaching towards the page
 // (MenuAnchorPosition::kBubbleTopRight), below it only when the screen has no
-// room above. That is MenuController's choice with screen coordinates (X11,
-// the Mac, and the headless platform run.sh uses). On Wayland the compositor
-// places it (xdg_positioner): below the button, flipped above only at the
-// screen's bottom edge, so with KOAN_RD (the private Wayland desktop) the
-// "above" checks only report where it opened.
+// room above. With screen coordinates (X11, the Mac, and the headless platform
+// run.sh uses) MenuController chooses that. On Wayland the compositor places
+// the menu from Chromium's xdg_positioner request, which upstream makes
+// "below the anchor, flip if it does not fit" for every top-level menu; Koan's
+// menu_controller.cc hook asks for "above, flip if it does not fit" for this
+// anchor. With KOAN_RD (the private Wayland Mutter) the test checks that in a
+// window that leaves room for the menu below the button, measured from a
+// screenshot, where upstream's request would have put it below.
 //
 // Steps, each checked:
 //   1. One profile: the button opens a native menu (a title row with this
@@ -51,11 +54,16 @@
 // desktop, whose D-Bus is in the environment) the click on the button and
 // Escape are real pointer and key events, and the window is maximized first
 // so page coordinates are screen pixels (a Wayland client does not know its
-// window's position). Without it they are UI DevTools events to the menu,
+// window's position); the smaller window is measured from a screenshot, and
+// moved up with Mutter's keyboard move if it is too near the screen's bottom
+// to tell "above" from a flip. Without it they are UI DevTools events to the menu,
 // which show the menu handles them, not that the platform delivers them.
 //
 // Menu items are found by position (UI DevTools can't read their labels).
 import { execFileSync, spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { browserCall, check, connect, finish, half, keyToWidget, openMenus, sleep,
          viewTree, visiblePage, waitFor } from './lib/koan.mjs';
@@ -76,6 +84,43 @@ function rd(...steps) {
 const rdClick = (x, y) => rd(`move:${x - 40},${y}`, 'wait:0.5', `move:${x},${y}`, 'wait:0.5',
                              `click:${x},${y}`, 'wait:0.5');
 const rdKey = name => rd('key:Shift_L', 'wait:0.5', `key:${name}`, 'wait:0.5');
+
+// The window on the private desktop's screen, from a screenshot: the box of
+// the grey (window) pixels, rows and columns with enough of them so the
+// pointer and the blue wallpaper do not count. {left, top, right, bottom,
+// screenW, screenH} in monitor pixels, or null.
+const WINDOW_BOX = `
+import sys, gi
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import GdkPixbuf
+p = GdkPixbuf.Pixbuf.new_from_file(sys.argv[1])
+w, h, n, rs, px = p.get_width(), p.get_height(), p.get_n_channels(), p.get_rowstride(), p.get_pixels()
+rows, cols = [0] * h, [0] * w
+for y in range(h):
+  for x in range(0, w, 2):
+    o = y * rs + x * n
+    r, g, b = px[o], px[o + 1], px[o + 2]
+    if abs(b - r) < 12 and abs(g - r) < 12:
+      rows[y] += 1
+      cols[x] += 1
+ys = [y for y in range(h) if rows[y] > 60]
+xs = [x for x in range(w) if cols[x] > 60]
+print(f'{min(xs)} {min(ys)} {max(xs) + 1} {max(ys) + 1} {w} {h}' if ys and xs else '')
+`;
+function windowOnScreen() {
+  const shot = join(tmpdir(), `koan-profile-menu-${process.pid}.png`);
+  try {
+    rd(`shot:${shot}`);
+    const out = execFileSync('python3', ['-I', '-c', WINDOW_BOX, shot]).toString().trim();
+    if (!out) return null;
+    const [left, top, right, bottom, screenW, screenH] = out.split(' ').map(Number);
+    return { left, top, right, bottom, screenW, screenH };
+  } catch {
+    return null;
+  } finally {
+    rmSync(shot, { force: true });
+  }
+}
 
 // The first window's bounds (CDP), for a window that does not reach the
 // bottom of the screen.
@@ -131,7 +176,8 @@ async function clickProfileButton(shell) {
       small.querySelector('button').click();
     }
     return { left: screenX + r.left, top: screenY + r.top, right: screenX + r.right,
-             bottom: screenY + r.bottom, screenW: screen.width, screenH: screen.height };
+             bottom: screenY + r.bottom, screenW: screen.width, screenH: screen.height,
+             gapBelow: innerHeight - r.bottom };
   })()`);
 }
 
@@ -196,14 +242,9 @@ async function openAndCheck(shell, what, items) {
   // slack.)
   const above = !!box && box.y + box.h <= button.top + 16;
   const towardsPage = !!box && box.x >= button.left - 16 && box.x + box.w > button.right;
-  if (RD) {
-    console.log(`note: ${what}: on Wayland the compositor placed the menu ` +
-                `${above ? 'above' : 'below'} the button (${detail})`);
-  } else {
-    check(`${what}: the menu opens above the button`, above, detail);
-    check(`${what}: the menu starts at the button and reaches towards the page`,
-          towardsPage, detail);
-  }
+  check(`${what}: the menu opens above the button`, above, detail);
+  check(`${what}: the menu starts at the button and reaches towards the page`,
+        towardsPage, detail);
   return { menu, button, box };
 }
 
@@ -263,15 +304,47 @@ async function closeChecks(what) {
 await closeChecks('one profile');
 
 // The same in a window that does not reach the bottom of the screen (it
-// opened below the button there with Chromium's below-first anchor).
-if (!RD) {
-  await setFirstWindowBounds({ left: 80, top: 60, width: 1000, height: 560 });
-  opened = await openAndCheck(first, 'window off the screen\'s bottom');
-  if (opened) {
-    const { menu, box } = opened;
-    await pressAt(menu, box, box.x + box.w + 100, Math.max(0, box.y - 30));
+// opened below the button there with Chromium's below-first anchor, and on
+// Wayland with upstream's below-first xdg_positioner request).
+{
+  const what = 'window off the screen\'s bottom';
+  if (RD) {
+    // A Wayland client cannot place its window: Mutter does. Measure it.
+    await setFirstWindowBounds({ width: 900, height: 420 });
+    let win = windowOnScreen();
+    if (win && win.bottom > win.screenH - 360) {
+      // Move it up with Mutter's keyboard move (10 px a key).
+      const ups = Math.ceil((win.bottom - (win.screenH - 400)) / 10);
+      rd('key:Shift_L', 'wait:0.5', 'key:Alt_L+F7', 'wait:0.5',
+         ...Array(ups).fill('key:Up'), 'wait:0.3', 'key:Return', 'wait:0.5');
+      await sleep(800);
+      win = windowOnScreen();
+    }
+    opened = await openAndCheck(first, what);
+    if (opened && win) {
+      // Room under the button on screen: upstream's request would have opened
+      // the menu there, so "above" is Koan's hook, not a flip.
+      const buttonBottom = win.bottom - opened.button.gapBelow;
+      check(`${what}: the screen has room for the menu below the button`,
+            win.screenH - buttonBottom >= opened.box.h + 8,
+            `window ${JSON.stringify(win)}, button bottom ${buttonBottom}, menu ${opened.box.h} high`);
+    } else {
+      check(`${what}: the window is found on the screenshot`, !!win);
+    }
+    if (opened) {
+      rdKey('Escape');
+      await sleep(800);
+      check(`${what}: Escape closes the menu (${how})`, !(await openMenu()));
+    }
+  } else {
+    await setFirstWindowBounds({ left: 80, top: 60, width: 1000, height: 560 });
+    opened = await openAndCheck(first, what);
+    if (opened) {
+      const { menu, box } = opened;
+      await pressAt(menu, box, box.x + box.w + 100, Math.max(0, box.y - 30));
+    }
+    await closeChecks(what);
   }
-  await closeChecks('window off the screen\'s bottom');
   await setFirstWindowBounds({ windowState: 'maximized' });
 }
 

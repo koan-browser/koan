@@ -171,7 +171,9 @@ class ProfileMenu : public content::WebContentsUserData<ProfileMenu> {
     // reaches towards the page (to the left of the button when it would pass
     // the screen's right edge). It compares with the screen, not the window;
     // the button is at the bottom of the window, so above is inside it. On
-    // Wayland the compositor places the menu instead (see the note).
+    // Wayland the compositor places the menu from the xdg_positioner request,
+    // which Koan's menu_controller.cc hook makes "above, flip if it does not
+    // fit" for this anchor (upstream asks below-first for every menu).
     menu_->runner->RunMenuAt(parent, /*button_controller=*/nullptr, anchor,
                              views::MenuAnchorPosition::kBubbleTopRight,
                              ui::mojom::MenuSourceType::kMouse);

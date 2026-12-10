@@ -31,10 +31,11 @@ namespace koan {
 // Where it opens: with screen coordinates (X11, the Mac) MenuController puts
 // it above the button, starting at the button's left edge and reaching
 // towards the page, and below only when the screen has no room above. On
-// Wayland the compositor places it from Chromium's xdg_positioner request,
-// which for every top-level views menu is "below the anchor, flip if it does
-// not fit on the output": below the button, above only near the screen's
-// bottom edge.
+// Wayland the compositor places it from Chromium's xdg_positioner request;
+// upstream asks "below the anchor, flip if it does not fit" for every
+// top-level menu, and Koan's menu_controller.cc hook asks "above the anchor,
+// flip if it does not fit" for a kBubbleTop* anchor, so it opens above the
+// button there too.
 //
 // A chosen command runs from a posted task, and the menu's models are
 // released by another one after it, once the menu has closed: a command may
