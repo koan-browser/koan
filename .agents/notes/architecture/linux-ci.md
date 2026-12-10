@@ -328,6 +328,27 @@ sandbox patches, on Flathub's big builders):
   through **zypak**, which turns Chromium's sandbox into Flatpak's
   (`flatpak-spawn --sandbox`). zypak is built in the manifest (same tag as
   com.google.Chrome); `chrome-sandbox` is a stub that fails if called.
+- **Chromium's relaunch (#694)** (chrome://restart, Settings' Relaunch,
+  `chrome::AttemptRelaunch`): the browser re-execs `/app/koan/chrome`
+  (`upgrade_util::GetRelaunchCommandLine`, `base::LaunchProcess`); zypak's
+  `execvp` override sees its own exe and, as cobalt sets
+  `ZYPAK_SPAWN_LATEST_ON_REEXEC=1` and `CHROME_WRAPPER=/app/bin/koan`, runs
+  `zypak-helper exec-latest /app/bin/koan ...`: the portal's Spawn with
+  `--latest-version`, a new sandbox. Flatpak 1.18's portal runs `flatpak run
+  --clear-env` with the instance's `run-environ` (the host environment the
+  first `flatpak run` had) through `--env-fd`, applied after Flatpak's own
+  values: PATH, SHELL and XDG_DATA_DIRS are the host's, and LD_LIBRARY_PATH,
+  TMPDIR, PYTHONPATH and the rest Flatpak normally drops come in; the
+  XDG_*_HOME and FLATPAK_ID are still the sandbox's. So `exec cobalt` failed
+  ("not found") and Koan quit. `flatpak/koan.sh` takes a PATH without
+  `/app/bin` as that case and puts back Flatpak's defaults
+  (`default_exports` in `common/flatpak-run.c`), guarded by
+  `scripts/tests/test_flatpak_launcher.py`. Checked 2026-12-10 with the base
+  bundle re-exported as `dev.koan.KoanTest` on the private desktop.
+  Flathub's com.google.Chrome and org.chromium.Chromium end in the same
+  `exec cobalt "$@"`, with no such step. Koan's own "Restart to update"
+  (old build #639) passed PATH and XDG_* in its Spawn call for the same
+  reason.
 - finish-args are com.google.Chrome's without its dconf module (GNOME proxy
   settings).
 - The profile is `~/.var/app/dev.koan.Koan/config/koan` in the old build and
