@@ -770,9 +770,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
       return;
     }
     e.preventDefault();
-    // Already open (Ctrl+L or Ctrl+T before the page was ready): keep what
-    // is being typed.
-    if (!this.$.address.matches(':focus-within')) {
+    // Already open (Ctrl+L, Ctrl+T, or pill edit before the page was ready):
+    // keep what is being typed. Check the bar's own state rather than
+    // :focus-within, which never matches in an unfocused window.
+    if (!this.addressBox_.matches(':popover-open') &&
+        !this.$.address.newTabMode &&
+        this.shadowRoot.activeElement !== this.$.address) {
       this.setFocusToLocationBar(/*isUserInitiated=*/ false);
     }
   }

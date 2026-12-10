@@ -78,7 +78,9 @@ initial focus was `TabWebviewElement.updated()` focusing the page when its guest
 tab was added; a bar floated earlier lost focus to it and `onAddressFocusout_` closed it (the attempt in #856). Now
 that focus is a cancelable "koan-page-attach" event from the webview: `onKoanPageAttach_` in `app.ts` cancels it for
 an active `chrome://newtab` tab (Chrome's rule; Incognito's page is `chrome://newtab` too) and calls
-`setFocusToLocationBar(false)`, so the page never takes focus and the bar stays until Esc or a click on the page.
+`setFocusToLocationBar(false)` only if the bar is not already open (`:popover-open`, `newTabMode`, or
+`shadowRoot.activeElement === address`, not `:focus-within`, so a window blur between Ctrl+T and attach never wipes
+typed text), so the page never takes focus and the bar stays until Esc or a click on the page.
 The same applies to a new tab page opened later in a window (an extension's `chrome.tabs.create()`, New Tab to the
 right), as Chrome focuses its omnibox there. Agent decisions, owner to review: Chrome's new-tab-page rule rather than
 "only at window start"; the bar is the plain floating bar on the blank tab, not the Ctrl+T new-tab mode. Not changed:
