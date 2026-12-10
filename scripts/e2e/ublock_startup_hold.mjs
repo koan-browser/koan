@@ -122,10 +122,17 @@ for (let n = 1; n <= RUNS; n++) {
   const r = await waitFor(outcome, 40000);
   const fcp = r ? Math.round(r.fcp - t0) : NaN;
   paints.push(fcp);
+  // When uBlock Origin itself said it was ready, in ms after launch.
+  const bg = await waitFor(uboPage, 20000);
+  const uboAt = bg && await waitFor(() => evalIn(bg, `(() => {
+      const a = self.µBlock?.supportStats?.allReadyAfter;
+      return a && a !== '?' ? vAPI.T0 + parseInt(a, 10) : 0; })()`).catch(() => 0), 30000);
+  const ubo = uboAt ? Math.round(uboAt - t0) : NaN;
   const held = fs.readFileSync(log, 'utf8').match(/start-up hold over \(ready\) after (\d+) ms, (\d+)/);
   check(`Restart ${n}: the restored tab's ad never reaches the network`,
         !!r && adHits === 0,
-        `${r?.ad ?? 'no restored ad page'}, ${adHits} ad request(s), first paint ${fcp} ms`);
+        `${r?.ad ?? 'no restored ad page'}, ${adHits} ad request(s), first paint ${fcp} ms, ` +
+        `uBlock Origin ready at ${ubo} ms`);
   check(`Restart ${n}: Koan held the page until uBlock Origin was ready`, !!held,
         held ? `${held[1]} ms, ${held[2]} page load(s) held` : `no hold line in ${log}`);
   await quit();
