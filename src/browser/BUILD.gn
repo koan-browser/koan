@@ -308,6 +308,7 @@ source_set("searchbox_handler") {
     "koan_searchbox_handler.h",
   ]
   public_deps = [ "//chrome/browser/ui/webui/searchbox" ]
+  deps = [ "//components/contextual_search:types" ]
 }
 
 # Session defaults: reopen the user's tabs on start and after a crash. Called

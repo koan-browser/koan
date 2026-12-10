@@ -68,12 +68,15 @@ class SearchboxHandler : public RealboxHandler {
       searchbox::mojom::KeywordActivationMethod activation_method) override {}
 
   // The shell's URL bar uses the autocomplete calls only (query, stop, open,
-  // delete, actions, keyword, focus, navigation hints). The rest of
-  // RealboxHandler is the New Tab Page's: Lens, AI Mode, Drive, screen
-  // capture and tab context for Google's contextual search, some of them
-  // NOTREACHED() (fatal), the tab ones taking a process-wide tab id rather
-  // than one of this window's tabs. The shell never calls them; they are
-  // refused here so a broken or compromised shell can't reach them either.
+  // delete, actions, keyword, focus, navigation hints). The overrides below
+  // refuse the New Tab Page's entry points that reach Lens, AI Mode, Drive,
+  // screen capture and tab context for Google's contextual search (some of
+  // them NOTREACHED(), which is fatal; the tab ones take a process-wide tab
+  // id rather than one of this window's tabs). The shell never calls them;
+  // they are refused so a broken or compromised shell can't reach them
+  // either. ContextualSearchboxHandler's other calls (session, context and
+  // file bookkeeping, input state, smart compose and tab sharing state, the
+  // Drive disclaimer, page classification) are left upstream's.
   void NotifySessionStarted() override {}
   void AddFileContext(searchbox::mojom::SelectedFileInfoPtr file_info,
                       mojo_base::BigBuffer file_bytes,
