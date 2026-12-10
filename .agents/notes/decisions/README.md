@@ -116,3 +116,4 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-06 | [The new base replaces develop's old build; later old-build work dropped](2026-12-06-rethink-replaces-develop.md) | owner |
 | 2026-12-06 | [uBlock's zip goes into the Mac framework only, through one line in chrome/BUILD.gn](2026-12-06-ublock-mac-framework-only.md) | accepted |
 | 2026-12-06 | [Mac keys that clash with macOS or Chrome take Aside's, Arc's or Chrome's own](2026-12-06-mac-keys-after-aside.md) | accepted |
+| 2026-12-10 | [The new base's integration branch is a second trusted base line, and nothing is published from it](2026-12-10-new-base-trusted-line.md) | accepted (owner's instruction; base rule agent decision, owner to review) |
