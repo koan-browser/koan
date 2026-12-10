@@ -32,9 +32,11 @@ void Start();
 // tabs restored at start-up don't load their ads first
 // (koan_ublock_startup_hold.cc). Ready is the moment uBlock Origin registers
 // its webRequest.onResponseStarted listener, which it does only once its
-// filters are loaded; a hold ends after at most 10 s whatever happens, and
-// there is none when the profile has no enabled uBlock Origin. Called by
-// Start()'s profile watcher.
+// filters are loaded; a hold ends after at most 10 s whatever happens (it
+// then logs when uBlock Origin did get ready), and there is none when the
+// profile has no enabled uBlock Origin or the kill switch
+// koan::features::kKoanUBlockStartupHold is off. Called by Start()'s profile
+// watcher.
 void HoldPageLoadsUntilReady(Profile* profile);
 
 // Adds the hold's throttle to a navigation of a held profile. Called from

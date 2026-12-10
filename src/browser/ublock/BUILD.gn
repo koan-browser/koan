@@ -10,14 +10,15 @@ source_set("ids") {
   sources = [ "koan_ublock_ids.h" ]
 }
 
-# When Koan installs or updates it in a profile (koan_ublock_logic.h). Pure
-# logic.
+# When Koan installs or updates it in a profile, and the start-up hold's
+# decisions (koan_ublock_logic.h). Pure logic.
 source_set("logic") {
   sources = [
     "koan_ublock_logic.cc",
     "koan_ublock_logic.h",
   ]
   public_deps = [ "//base" ]
+  deps = [ ":ids" ]
 }
 
 # The header upstream's hooks include (ChromeBrowserMainParts, the profile's
@@ -55,6 +56,7 @@ source_set("ublock") {
     "//extensions/browser",
     "//extensions/browser:crx_installer",
     "//extensions/common",
+    "//koan/browser:features",
     "//third_party/zlib/google:zip",
   ]
 

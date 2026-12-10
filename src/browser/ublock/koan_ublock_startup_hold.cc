@@ -23,16 +23,22 @@
 // js/traffic.js in the pinned release), and webRequest listeners reach the
 // browser through the EventRouter (WebRequestAPI observes the same
 // registration). A hold ends after kMaxHold whatever happens, so a broken or
-// slow extension costs at most that once per start. No hold when uBlock Origin
-// is not installed and enabled when the profile's extensions have loaded
-// (removed, turned off, or not installed yet in a new profile).
+// slow extension costs at most that once per start; it then keeps watching,
+// only to log when uBlock Origin did get ready (a limit too short and an
+// extension that never got ready look different in the log). No hold when
+// uBlock Origin is not installed and enabled when the profile's extensions
+// have loaded (removed, turned off, or not installed yet in a new profile),
+// and none with the kill switch koan::features::kKoanUBlockStartupHold off.
+// The decisions are StartupHold's (koan_ublock_logic.h, unit-tested).
 
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
 
 #include "base/check.h"
 #include "base/containers/flat_map.h"
+#include "base/feature_list.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
@@ -52,25 +58,22 @@
 #include "extensions/browser/event_router.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_system.h"
+#include "koan/browser/koan_features.h"
 #include "koan/browser/ublock/koan_ublock.h"
 #include "koan/browser/ublock/koan_ublock_ids.h"
+#include "koan/browser/ublock/koan_ublock_logic.h"
 #include "url/gurl.h"
 
 namespace koan::ublock {
 
 namespace {
 
-// The longest a profile's page loads wait. uBlock Origin was ready 2 to 15 s
-// after its page started on a heavily loaded Linux machine (load average 60 to
-// 90), well under a second on an idle one; past this, pages load unfiltered
-// as they did before the hold.
+// The longest a profile's page loads wait, from when the profile is added.
+// uBlock Origin was ready 5 to 20 s after launch on a heavily loaded Linux
+// machine (load average 60 to 90, 8 restarts); on an idle one it is not
+// measured yet. Past this, pages load unfiltered as they did before the hold.
+// Agent decision, owner to pick the value from the first build's numbers.
 constexpr base::TimeDelta kMaxHold = base::Seconds(10);
-
-// uBlock Origin registers a listener for it only once it can filter.
-constexpr char kReadyEvent[] = "webRequest.onResponseStarted";
-
-// Why a hold ended.
-enum class End { kReady, kNoUBlock, kTimeLimit };
 
 class ProfileHold;
 
@@ -104,7 +107,8 @@ class HoldThrottle : public content::NavigationThrottle {
 
 // One profile's hold, from the profile being added until its uBlock Origin is
 // ready, kMaxHold has passed, or it turns out there is no uBlock Origin to
-// wait for. Lives as long as the profile, released or not.
+// wait for; after kMaxHold it watches on for a late ready. Lives as long as
+// the profile, released or not.
 class ProfileHold : public extensions::EventRouter::Observer,
                     public ProfileObserver {
  public:
@@ -113,7 +117,7 @@ class ProfileHold : public extensions::EventRouter::Observer,
   ProfileHold& operator=(const ProfileHold&) = delete;
   ~ProfileHold() override;
 
-  bool held() const { return held_; }
+  bool held() const { return state_.holds(); }
   void Defer(base::WeakPtr<HoldThrottle> throttle) {
     throttles_.push_back(std::move(throttle));
   }
@@ -127,12 +131,15 @@ class ProfileHold : public extensions::EventRouter::Observer,
 
  private:
   void OnExtensionsReady();
-  void Release(End why);
+  void OnTimeLimit();
+  // Does what `step` says, then stops what the new state no longer needs.
+  void Apply(StartupHold::Step step);
+  void ReleaseThrottles();
   void StopObservingEvents();
 
   raw_ptr<Profile> profile_;
   raw_ptr<extensions::EventRouter> event_router_ = nullptr;
-  bool held_ = true;
+  StartupHold state_;
   const base::TimeTicks start_ = base::TimeTicks::Now();
   base::OneShotTimer time_limit_;
   std::vector<base::WeakPtr<HoldThrottle>> throttles_;
@@ -165,13 +172,14 @@ ProfileHold::ProfileHold(Profile* profile) : profile_(profile) {
   profile_observation_.Observe(profile);
   event_router_ = extensions::EventRouter::Get(profile);
   if (!event_router_) {
-    held_ = false;
+    // Nothing would ever release the hold: give it up at once.
+    state_.OnExtensionsReady(false);
     return;
   }
-  event_router_->RegisterObserver(this, kReadyEvent);
-  time_limit_.Start(FROM_HERE, kMaxHold,
-                    base::BindOnce(&ProfileHold::Release,
-                                   base::Unretained(this), End::kTimeLimit));
+  event_router_->RegisterObserver(this, kStartupHoldReadyEvent);
+  time_limit_.Start(
+      FROM_HERE, kMaxHold,
+      base::BindOnce(&ProfileHold::OnTimeLimit, base::Unretained(this)));
   // Installed extensions are in the registry once the extension system is
   // ready (the end of ExtensionService::Init()), normally before the profile
   // is added; Post() runs the check on a later task either way.
@@ -186,14 +194,13 @@ ProfileHold::~ProfileHold() {
 
 void ProfileHold::OnListenerAdded(
     const extensions::EventListenerInfo& details) {
-  // Only a listener of a running page counts: a lazy one is a registration
-  // kept from an earlier run, and says nothing about the filters now.
-  if (!held_ || details.is_lazy || details.extension_id != kUBlockOriginId ||
-      details.browser_context.get() !=
-          static_cast<content::BrowserContext*>(profile_.get())) {
+  if (!IsReadyListener(
+          details.extension_id, details.is_lazy,
+          details.browser_context.get() ==
+              static_cast<content::BrowserContext*>(profile_.get()))) {
     return;
   }
-  Release(End::kReady);
+  Apply(state_.OnReadyListener());
 }
 
 void ProfileHold::OnProfileWillBeDestroyed(Profile* profile) {
@@ -203,29 +210,61 @@ void ProfileHold::OnProfileWillBeDestroyed(Profile* profile) {
 }
 
 void ProfileHold::OnExtensionsReady() {
-  if (held_ && !HasEnabledUBlock(profile_)) {
-    Release(End::kNoUBlock);
+  Apply(state_.OnExtensionsReady(HasEnabledUBlock(profile_)));
+}
+
+void ProfileHold::OnTimeLimit() {
+  Apply(state_.OnTimeLimit());
+}
+
+void ProfileHold::Apply(StartupHold::Step step) {
+  if (step == StartupHold::Step::kNone) {
+    return;
+  }
+  // Before any throttle resumes: the state is already the new one, so
+  // nothing that runs from Resume() is held again or sees a stale timer.
+  if (!state_.holds()) {
+    time_limit_.Stop();
+  }
+  if (!state_.watches()) {
+    StopObservingEvents();
+  }
+  const int64_t since_added =
+      (base::TimeTicks::Now() - start_).InMilliseconds();
+  switch (step) {
+    case StartupHold::Step::kNone:
+      break;
+    case StartupHold::Step::kReleaseReady:
+    case StartupHold::Step::kReleaseNoUBlock:
+      VLOG(1) << "uBlock Origin: start-up hold over ("
+              << (step == StartupHold::Step::kReleaseReady
+                      ? "ready"
+                      : "not installed or off")
+              << ") after " << since_added << " ms, " << throttles_.size()
+              << " page loads held";
+      ReleaseThrottles();
+      break;
+    case StartupHold::Step::kReleaseTimeLimit:
+      LOG(WARNING) << "uBlock Origin: not ready after " << since_added
+                   << " ms, " << throttles_.size()
+                   << " held page loads go on unfiltered";
+      ReleaseThrottles();
+      break;
+    case StartupHold::Step::kLateReady:
+      // Same level as the limit's warning: the pair tells a limit that was
+      // too short from an extension that never got ready.
+      LOG(WARNING) << "uBlock Origin: ready " << since_added
+                   << " ms after the profile was added, after the start-up "
+                      "hold's limit";
+      break;
+    case StartupHold::Step::kStopWatching:
+      VLOG(1) << "uBlock Origin: not installed or off, " << since_added
+              << " ms after the profile was added";
+      break;
   }
 }
 
-void ProfileHold::Release(End why) {
-  if (!held_) {
-    return;
-  }
-  held_ = false;
-  time_limit_.Stop();
-  StopObservingEvents();
-  const base::TimeDelta waited = base::TimeTicks::Now() - start_;
-  if (why == End::kTimeLimit) {
-    LOG(WARNING) << "uBlock Origin: not ready after " << waited.InMilliseconds()
-                 << " ms, " << throttles_.size()
-                 << " held page loads go on unfiltered";
-  } else {
-    VLOG(1) << "uBlock Origin: start-up hold over ("
-            << (why == End::kReady ? "ready" : "not installed or off")
-            << ") after " << waited.InMilliseconds() << " ms, "
-            << throttles_.size() << " page loads held";
-  }
+void ProfileHold::ReleaseThrottles() {
   // Resume() runs the rest of a navigation's throttles, which can end other
   // navigations; work on a copy.
   std::vector<base::WeakPtr<HoldThrottle>> throttles;
@@ -248,7 +287,9 @@ void ProfileHold::StopObservingEvents() {
 
 void HoldPageLoadsUntilReady(Profile* profile) {
   CHECK(profile);
-  if (Holds().contains(profile)) {
+  // The kill switch: no hold, no observer, no throttle.
+  if (!base::FeatureList::IsEnabled(koan::features::kKoanUBlockStartupHold) ||
+      Holds().contains(profile)) {
     return;
   }
   extensions::ExtensionSystem* system =
