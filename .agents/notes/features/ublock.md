@@ -1,7 +1,7 @@
 # Ad blocking: built-in uBlock Origin and Manifest V2
 
 > Status: new base: built and run on Linux (Mac unbuilt); start-up hold (#839) unbuilt · Platforms: macOS, Linux · Updated: 2026-12-10
-> Code (new base): `src/browser/ublock/`, `src/third_party/ublock/`; hooks in `patches/chrome/browser/chrome_browser_main.cc.patch`, `patches/chrome/browser/profiles/pref_service_builder_utils.cc.patch`, `patches/chrome/browser/chrome_content_browser_client_navigation_throttles.cc.patch` (+ BUILD.gn deps), Mac bundle in `patches/chrome/BUILD.gn.patch`; MV2: ungoogled's `extensions-manifestv2` (four patches, `docs/REBASE.md`)
+> Code (new base): `src/browser/ublock/`, `src/third_party/ublock/`; hooks in `patches/chrome/browser/chrome_browser_main.cc.patch`, `patches/chrome/browser/profiles/pref_service_builder_utils.cc.patch`, `patches/chrome/browser/chrome_content_browser_client_navigation_throttles.cc.patch` (+ BUILD.gn deps), kill switch in `src/browser/koan_features.h`, Mac bundle in `patches/chrome/BUILD.gn.patch`; MV2: ungoogled's `extensions-manifestv2` (four patches, `docs/REBASE.md`)
 > Related: [importer](importer.md), [updates](updates.md), [upstream audit](../upstream/manifest-v2-ublock.md), [decision](../decisions/2026-12-06-ublock-new-base.md)
 > The "New base" section is what exists now. Everything after it is the **current (old) build, before the
 > 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec**. Zen parity was dropped on
@@ -49,13 +49,34 @@ build did, but enters through upstream extension points instead of a patch in `E
   navigation) until uBO registers its `webRequest.onResponseStarted` listener, which it does only in
   `webRequest.start()`, after its filters load (`js/start.js`, `js/traffic.js` of the pinned release; re-check
   on every bump). Seen through upstream's `EventRouter::Observer`, the same path `WebRequestAPI` uses. At most
-  10 s per profile (`kMaxHold`), then pages load unfiltered and a WARNING is logged; no hold when uBO is off,
-  removed or not yet installed (a new profile's first page is still unfiltered). One hook patch:
+  10 s per profile (`kMaxHold`, from when the profile is added), then pages load unfiltered and a WARNING is
+  logged; the hold keeps watching, and when uBO's listener comes later it logs a second WARNING with the time
+  since the profile was added, then stops (released page loads are never held again; reloading the tabs that
+  loaded unfiltered is the owner's call, not done). No hold when uBO is off, removed or not yet installed (a new
+  profile's first page is still unfiltered). Kill switch: feature `KoanUBlockStartupHold`
+  (`koan::features::kKoanUBlockStartupHold`, `src/browser/koan_features.h`, on); off, there is no hold, no
+  observer and no throttle. Every test but the uBO ones runs with it off (`KOAN_TEST_DISABLED_FEATURES` in
+  `scripts/koan_test_env.sh`, the same list in `scripts/mac/suite.sh`); `ublock_startup_hold.flags` turns it
+  on. The decisions are `StartupHold` and `IsReadyListener()` in `koan_ublock_logic.h`
+  (`KoanUBlockStartupHoldTest` in `koan_ublock_unittests`). `scripts/tests/test_ublock_bundle.py` fails when the
+  fetched release no longer adds `webRequest.onResponseStarted` only in `webRequest.start()` after
+  `readyToFilter` (run by `scripts/build.sh` before `gn gen`; CI's unit tests have no zip and skip it). One hook
+  patch:
   `chrome_content_browser_client_navigation_throttles.cc` adds the throttle after `UserScriptListener`'s. Log:
   `--enable-logging=stderr --vmodule=koan_ublock_startup_hold=1` prints how long each hold took. Test:
   `scripts/e2e/ublock_startup_hold.mjs`. **Agent decisions, owner to review:** the 10 s limit, holding
   navigations only (a page's own requests can't start before it commits; preconnects, service-worker and
-  extension fetches are not held), and http/https only.
+  extension fetches are not held), and http/https only. The limit's value is the owner's, from the first
+  build's numbers (test plan below).
+- **Start-up hold, test plan for the first build** (nothing of it has run yet): (1) on an otherwise idle
+  machine, `scripts/e2e/run.sh ublock_startup_hold` and again with `UBO_NO_SELFIE=1`: record each restart's
+  printed first paint and uBO ready time; (2) a second profile: start twice with a window of it open, and open a
+  window of it after start: its first page waits for its own uBO and loads filtered; (3) the first start after a
+  build that bumps the uBO pin (a profile from the previous build): pages end filtered, and the log
+  (`--enable-logging=stderr --vmodule=koan_ublock_startup_hold=1`) has `hold over (ready)` or the limit's
+  WARNING followed by the late-ready one; (4) Mac: the same by hand on the Mac build (an ad page, quit, start:
+  the ad is blocked without a reload, and the hold line is in the log); (5) `restored_tab_titles`,
+  `spaces_relaunch` and `pinned` once with `KOAN_FLAGS=--enable-features=KoanUBlockStartupHold`.
 - **Shipping:** pin in `src/third_party/ublock/ublock.gni` (1.77.4, SHA-256
   `fe5c6ed9c6edfaf0dce1cff875b2629f647be40b8ac571c1a5f8fece8d22e5c4`, still gorhill's Latest on 2026-12-06), zip not
   in git, `fetch_ublock.py` from `scripts/build.sh` before `gn gen`, `:verify_zip` in the build. Linux:
@@ -68,8 +89,9 @@ build did, but enters through upstream extension points instead of a patch in `E
 - **Dropped from the old build:** the kill-switch features (`kKoanBuiltInUBlockOrigin`, `kKoanManifestV2Extensions`),
   the `ExtensionService::Init()` and `extension_safety_check_utils.cc` patches, the
   importer IDs (no importer on the new base yet), the browser tests (no browser test target on the new base).
-- **Tests:** `koan_ublock_unittests` (`autoninja -C out/Koan koan/browser/ublock:koan_ublock_unittests`, 6 pass;
-  not built by CI, which builds `chrome` only); `scripts/tests/test_ublock_bundle.py`.
+- **Tests:** `koan_ublock_unittests` (`autoninja -C out/Koan koan/browser/ublock:koan_ublock_unittests`, 6 passed
+  before the start-up hold's 6 were added; not built by CI, which builds `chrome` only);
+  `scripts/tests/test_ublock_bundle.py`.
 
 Verified on Linux (dev build, fresh profiles, 2026-12-06, screenshots in the session's `.tmp/ublock2/`):
 installed and on at first start, icon in the shell's extensions bar; ad scripts fetched from a page
