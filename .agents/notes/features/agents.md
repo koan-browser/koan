@@ -83,7 +83,9 @@ browser can: showing which tabs an agent is in, and keeping screenshots working 
   compositor draws only on damage. Why it is needed: [finding](../findings/agent-background-screenshots-2026-12-06.md).
 - **Scope** (`koan_agent_scope.cc`): an `AgentTabData` per tab (`WebContentsUserData` + observer) holds the extension
   that opened it, the extensions it is lent to, and whether the user stopped it. `OpenTabHelper::OpenTab` and
-  `WindowsCreateFunction` call `OnExtensionOpenedTab()`; `DidOpenRequestedURL` hands a page-opened tab the opener's
+  `WindowsCreateFunction` call `OnExtensionOpenedTab()` with `ExtensionFunction::extension()`, which is null when a WebUI
+  page calls them (chrome://bookmarks opens its tabs through bookmarkManagerPrivate and `OpenTab`; that tab stays the
+  user's; calling `extension_id()` there crashed the browser, #829); `DidOpenRequestedURL` hands a page-opened tab the opener's
   owner; `DebuggerAttachFunction::Run` asks `MayExtensionDebug()`. Chromium already keeps an untrusted extension's
   sessions at `TargetHandler::AccessMode::kAutoAttachOnly`, so `chrome.debugger.attach` is the only door to another
   tab; auto-attached children (OOPIFs, workers) of an allowed tab stay allowed.

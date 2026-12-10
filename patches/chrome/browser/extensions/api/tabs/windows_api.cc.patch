@@ -16,7 +16,7 @@ index 06739fb17452e7061844ca3d74d40a6456016e7e..1ae7785d407ca123aeafbe57001ff964
        Navigate(&navigate_params);
 +      // Koan: the extension may drive the tabs it opens (koan_agent_scope.h).
 +      koan::OnExtensionOpenedTab(
-+          extension_id(), navigate_params.navigated_or_inserted_contents);
++          extension(), navigate_params.navigated_or_inserted_contents);
      }
    }
  

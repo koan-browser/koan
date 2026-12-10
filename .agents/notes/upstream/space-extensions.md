@@ -78,7 +78,9 @@ topSites hooks (#544) do the same since #604: no WebUI page calls those APIs tod
 starts to (as the bookmarks side panel did with `tabs.query`) would crash them, so a caller with no
 extension asks with an empty id, which is off nowhere. `captureVisibleTab` is the one hook that
 still calls `extension_id()`: upstream dereferences `extension()` on its next line. Every new hook
-in an extension function asks `extension() ? extension()->id() : std::string()`.
+in an extension function asks `extension() ? extension()->id() : std::string()`. The new base forgot this once: its
+agent scope hook in `OpenTabHelper::OpenTab` called `function.extension_id()`, and chrome://bookmarks' Open in new tab
+and Open all (bookmarkManagerPrivate, which shares `OpenTab`) crashed the browser (#829); it now passes `extension()`.
 
 ### Which profile a request is in
 
