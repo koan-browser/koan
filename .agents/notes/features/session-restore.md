@@ -50,11 +50,13 @@ and pins don't break it.
   Local State's `profile.show_picker_on_startup` is on (Chromium's default). Koan's default is off
   (`koan::SetLocalStatePrefDefaults`, called at the end of `RegisterLocalState()`), so `StartupBrowserCreator` opens
   each profile in `profile.last_active_profiles` and each restores its own session. When the picker does show,
-  `koan::MoveOntoVisibleScreen` (from `ProfilePickerView::Init`) moves it wholly onto a screen if no screen holds it:
-  on the Mac the screens are those `CGGetActiveDisplayList` reports, not the cached display list. Why it landed at
-  x = -1302 on the Mac (#864), inferred from the numbers, not reproduced: -1302 is a 1024 pt picker centred on a
-  1470 pt work area with its left edge at x = -1525 (y = 83 is that work area's vertical centre), so the display list
-  it was centred on still had the screen where an unplugged external display's layout put it.
+  `koan::MoveOntoVisibleScreen` (from `ProfilePickerView::Init`) moves it wholly onto a screen if no screen holds it.
+  On the Mac, `ShownScreens()` filters `NSScreen.screens` by `CGGetActiveDisplayList` to exclude sleeping or inactive
+  displays that `ScreenMac` (`CGGetOnlineDisplayList` + `NSScreen.screens`) keeps. Why the picker landed at x = -1302
+  on the Mac (#864) is an unconfirmed hypothesis: `ScreenMac` is rebuilt on relaunch and `GetMatchingScreen` reads
+  `NSScreen.screens` live, so `CGGetActiveDisplayList` covers an inactive/sleeping display still listed by AppKit, but
+  not a phantom or virtual display that macOS still reports as active; only a Mac run after unplugging an external
+  monitor can confirm it.
 - **The shell keeps a webview only for tabs that hold a page, and the active tab.** A Webium tab is shown through a
   Surface Embed `<cr-tab-webview>`; attaching one makes the tab visible, and a visible tab that needs loading loads
   (`NavigationControllerImpl::SetActive`). Upstream's shell made one per tab, so every restored tab loaded and the

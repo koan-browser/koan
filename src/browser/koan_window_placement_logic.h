@@ -14,8 +14,9 @@ namespace koan {
 
 // Where a window at `window` (screen coordinates) has to go for the user to
 // see all of it, given the work areas of the screens shown now:
-// - std::nullopt when one work area already holds the whole window, or when
-//   `work_areas` is empty (nothing known to move it to);
+// - std::nullopt when one work area already holds the whole window, when
+//   `window` is empty, or when every work area and `fallback` are empty
+//   (nothing valid to move it to);
 // - otherwise the window fitted into the work area that shows most of it
 //   (moved, and shrunk only if it is larger than that area);
 // - when no work area shows any of it, the window centred on `fallback` (the

@@ -27,9 +27,10 @@
 // The starts reuse KOAN_CHROME_ARGS (the profile, without the URLs).
 import { spawn } from 'node:child_process';
 import { openSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 
-import { CDP_PORT, check, connect, finish, sleep } from './lib/koan.mjs';
+import { CDP_PORT, UI_PORT, check, connect, finish, sleep } from './lib/koan.mjs';
 
 const args = process.env.KOAN_CHROME_ARGS.split('\n').filter(Boolean);
 const LOCAL_STATE = join(process.env.KOAN_PROFILE, 'Local State');
@@ -38,11 +39,70 @@ const PAGE_DEFAULT = 'data:text/html,<title>Koan 864 first</title>first';
 const PAGE_SECOND = 'data:text/html,<title>Koan 864 second</title>second';
 
 const started = [];
-// Never leave a started Koan running (it would hold the test ports).
-process.on('exit', () => started.forEach(p => p.kill('SIGKILL')));
+const ownedPids = new Set();
+if (process.env.KOAN_PID) {
+  const initialPid = Number(process.env.KOAN_PID);
+  if (Number.isInteger(initialPid) && initialPid > 0) ownedPids.add(initialPid);
+}
 
-const up = async () =>
-  !!await fetch(`${CDP}/json/version`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+// Never leave a Koan this script started running (it would hold the test ports).
+process.on('exit', () => {
+  for (const p of started) {
+    if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
+  }
+});
+
+// Verifies that `port` is unbound on 127.0.0.1 before starting a new Koan.
+function assertPortFree(port, label) {
+  if (!port) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once('error', e => reject(new Error(`${label} (${port}) is already in use: ${e.message}`)));
+    s.listen(Number(port), '127.0.0.1', () => s.close(resolve));
+  });
+}
+
+async function assertPortsFree() {
+  await assertPortFree(CDP_PORT, 'CDP_PORT');
+  await assertPortFree(UI_PORT, 'UI_PORT');
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Connects to the browser on CDP_PORT and verifies via SystemInfo.getProcessInfo
+// that its browser PID belongs to this test (KOAN_PID from run.sh/suite.sh or a
+// child spawned by launch()). Refuses to talk to a foreign browser.
+async function connectOwnedBrowser() {
+  const r = await fetch(`${CDP}/json/version`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+  if (!r?.ok) return null;
+  const v = await r.json().catch(() => null);
+  if (!v?.webSocketDebuggerUrl) return null;
+  const browser = await connect(v.webSocketDebuggerUrl).catch(() => null);
+  if (!browser) return null;
+  const info = await browser.send('SystemInfo.getProcessInfo');
+  const pid = info.result?.processInfo?.find(p => p.type === 'browser')?.id;
+  if (!ownedPids.has(pid)) {
+    browser.close();
+    throw new Error(
+        `refusing to control foreign browser on CDP port ${CDP_PORT} ` +
+        `(browser pid ${pid}, owned pids: [${[...ownedPids].join(', ')}])`);
+  }
+  return { browser, pid };
+}
+
+const up = async () => {
+  const owned = await connectOwnedBrowser();
+  if (!owned) return false;
+  owned.browser.close();
+  return true;
+};
 const targets = async () =>
   (await fetch(`${CDP}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
 const shells = async () => (await targets()).filter(t => t.url.startsWith('chrome://webui-browser'));
@@ -67,21 +127,31 @@ function launch(extra = []) {
   const log = process.env.KOAN_LOG ? openSync(process.env.KOAN_LOG, 'a') : 'ignore';
   const p = spawn(args[0], [...args.slice(1), ...extra], { stdio: ['ignore', log, log] });
   started.push(p);
+  if (p.pid) ownedPids.add(p.pid);
   return p;
 }
 
 async function quit() {
-  const v = await (await fetch(`${CDP}/json/version`)).json();
-  const browser = await connect(v.webSocketDebuggerUrl);
-  await browser.send('Browser.close');
-  browser.close();
-  for (let i = 0; i < 60 && await up(); i++) await sleep(500);
+  const owned = await connectOwnedBrowser();
+  if (!owned) {
+    throw new Error(`no owned Koan answering on CDP port ${CDP_PORT} to close`);
+  }
+  await owned.browser.send('Browser.close');
+  owned.browser.close();
+  for (let i = 0; i < 60 && pidAlive(owned.pid); i++) await sleep(500);
   await sleep(2000);
 }
 
-async function start() {
+async function startFresh() {
+  await assertPortsFree();
   launch();
-  await waitFor(up, 30000);
+  if (!await waitFor(up, 30000)) {
+    throw new Error(`owned Koan did not come up on CDP port ${CDP_PORT}`);
+  }
+}
+
+async function start() {
+  await startFresh();
   // The profiles load and their sessions restore.
   await sleep(6000);
 }
@@ -150,8 +220,7 @@ await quit();
 const state = localState();
 state.profile = { ...state.profile, show_picker_on_startup: true };
 writeFileSync(LOCAL_STATE, JSON.stringify(state));
-launch();
-await waitFor(up, 30000);
+await startFresh();
 const shown = await waitFor(picker, 20000);
 check('4. with "Show on startup" ticked the picker opens', !!shown,
       JSON.stringify((await targets()).map(t => t.url)));

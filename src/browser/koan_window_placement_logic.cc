@@ -17,8 +17,15 @@ std::optional<gfx::Rect> BoundsOnVisibleScreen(
     return std::nullopt;
   }
   const gfx::Rect* best = nullptr;
+  const gfx::Rect* first_non_empty = nullptr;
   int best_area = 0;
   for (const gfx::Rect& area : work_areas) {
+    if (area.IsEmpty()) {
+      continue;
+    }
+    if (!first_non_empty) {
+      first_non_empty = &area;
+    }
     if (area.Contains(window)) {
       return std::nullopt;
     }
@@ -34,7 +41,12 @@ std::optional<gfx::Rect> BoundsOnVisibleScreen(
     fitted.AdjustToFit(*best);
     return fitted;
   }
-  const gfx::Rect target = fallback.IsEmpty() ? work_areas.front() : fallback;
+  const gfx::Rect target =
+      !fallback.IsEmpty() ? fallback
+                          : (first_non_empty ? *first_non_empty : gfx::Rect());
+  if (target.IsEmpty()) {
+    return std::nullopt;
+  }
   gfx::Size size = window.size();
   size.SetToMin(target.size());
   return gfx::Rect(

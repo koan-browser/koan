@@ -65,6 +65,15 @@ TEST(KoanWindowPlacementTest, NothingKnownLeavesItAlone) {
             BoundsOnVisibleScreen({-1302, 83, 1024, 822}, {}, kBuiltIn));
   const std::vector<gfx::Rect> areas = {kBuiltIn};
   EXPECT_EQ(std::nullopt, BoundsOnVisibleScreen({}, areas, kBuiltIn));
+  const std::vector<gfx::Rect> all_empty = {gfx::Rect(), {10, 20, 0, 500}};
+  EXPECT_EQ(std::nullopt, BoundsOnVisibleScreen({-1302, 83, 1024, 822},
+                                                all_empty, gfx::Rect()));
+}
+
+TEST(KoanWindowPlacementTest, EmptyWorkAreaIsSkippedForFallback) {
+  const std::vector<gfx::Rect> areas = {gfx::Rect(), kBuiltIn};
+  EXPECT_EQ(gfx::Rect(223, 83, 1024, 822),
+            BoundsOnVisibleScreen({5000, 83, 1024, 822}, areas, gfx::Rect()));
 }
 
 }  // namespace

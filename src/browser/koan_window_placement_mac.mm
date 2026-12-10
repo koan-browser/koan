@@ -22,10 +22,16 @@ namespace koan {
 
 namespace {
 
-// The screens the window server shows now. -[NSScreen screens] and
-// display::Screen can still list a display that is gone; an inactive one
-// (unplugged, asleep, mirrored away) is not in CGGetActiveDisplayList. If no
-// screen is active (every display asleep), all of AppKit's screens.
+// Filters NSScreen.screens to displays reported by CGGetActiveDisplayList.
+// ScreenMac builds its display list from CGGetOnlineDisplayList and
+// NSScreen.screens (which intentionally includes sleeping/inactive displays).
+// Hypothesis for #864 (unconfirmed until tested on a Mac after unplugging an
+// external monitor): if macOS kept an inactive or sleeping display in
+// NSScreen.screens, filtering by CGGetActiveDisplayList excludes it so the
+// picker moves onto an active display. This does not cover a virtual or
+// phantom display that macOS still reports as active in
+// CGGetActiveDisplayList. If no screen is active (every display asleep),
+// falls back to all of NSScreen.screens.
 NSArray<NSScreen*>* ShownScreens() {
   constexpr uint32_t kMaxDisplays = 32;
   std::array<CGDirectDisplayID, kMaxDisplays> active;

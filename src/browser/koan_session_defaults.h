@@ -26,7 +26,7 @@ bool RestoreAfterCrashWithoutAsking();
 // windows of every profile that was open at quit, each with its tabs, instead
 // of showing Chromium's profile picker first: the picker's "Show on startup"
 // is off by default. The user can tick it in the picker, and the
-// BrowserProfilePickerAvailabilityOnStartup policy still wins.
+// ProfilePickerOnStartupAvailability policy still wins.
 // Decision: .agents/notes/decisions/2026-12-10-no-profile-picker-on-start.md
 //
 // Called at the end of RegisterLocalState()

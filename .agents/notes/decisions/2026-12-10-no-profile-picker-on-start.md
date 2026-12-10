@@ -12,11 +12,14 @@
   ([always restore](2026-12-05-always-restore-tabs.md)). If no window was open at quit, the last used profile opens.
 - **The picker stays reachable and the choice stays the user's.** It opens from the Profile menu's "Manage Koan
   profiles" (and the app menu's), and ticking its "Show on startup" brings it back at every start. The
-  `BrowserProfilePickerAvailabilityOnStartup` policy still wins (forced or disabled). Only the default changes: a
+  `ProfilePickerOnStartupAvailability` policy still wins (forced or disabled). Only the default changes: a
   user who ticked or unticked the box keeps that choice; a user who never touched it no longer sees the picker.
 - **The picker, when it shows, is moved wholly onto a screen the user can see**
   (`koan::MoveOntoVisibleScreen`, from `ProfilePickerView::Init`). On the Mac it was placed at x = -1302 on the only
-  (1470 pt) screen, so a start showed no window at all.
+  (1470 pt) screen, so a start showed no window at all. On macOS, `ShownScreens()` filters `NSScreen.screens` by
+  `CGGetActiveDisplayList`: this excludes sleeping or inactive displays that `ScreenMac` keeps (a hypothesis for #864
+  that only a Mac run with an external display unplugged can confirm; it does not cover a phantom or virtual display
+  that macOS still reports as active).
 - **Its logo is Koan's**: `scripts/branding.py` now copies `branding/logo.svg` over Chromium's
   `product_logo.svg` and `product_logo_animation.svg` (`IDR_PRODUCT_LOGO_SVG`), which the picker and Chromium's
   other sign-in, intro and search engine choice pages show. The wording already said Koan.
