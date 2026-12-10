@@ -99,6 +99,10 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
           KOAN_SHELL_PLATFORM=mac pnpm build
+      # The shell's pure modules, with node's test runner and esbuild.
+      - name: Shell unit tests
+        working-directory: shell
+        run: node --test tools/test_*.mjs
 
   lint:
     name: Lint

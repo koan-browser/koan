@@ -19,7 +19,7 @@
 // reads it. A used command rises, one shown and passed over sinks, once per
 // engagement (passedOverCommands). Learned commands (score > 0) come first
 // and, typed in, show above the results; one wins Enter only when the text is
-// its whole label of two words or more, and never a destructive one. Note:
+// its whole label of two words or more, and only a harmless one. Note:
 // .agents/notes/features/url-bar.md ("Command ranking").
 
 // TODO(koan): localize the labels with the rest of the shell's strings.
@@ -33,116 +33,122 @@ export interface OmniboxCommand {
   // (Chromium's accelerator table with Koan's over it,
   // src/browser/koan_accelerators.cc); keep the two in step.
   shortcut?: [string, string];
-  // Closes, quits or stops something: runs only from commands mode, never
-  // from Enter on a typed label (matchCommands).
-  destructive?: boolean;
+  // Harmless when run by mistake (it opens, shows or moves something): it may
+  // take Enter from a typed label, and lead a ">" list before two characters
+  // are typed (matchCommands). Opt-in, so a new command is safe by default.
+  // Commands that close, quit, stop, clear, reset or grant something never
+  // set it: they run from ">" mode, picked (shell/tools/
+  // test_omnibox_commands.mjs checks the ids).
+  harmless?: boolean;
 }
 
 export const COMMANDS: OmniboxCommand[] = [
   {id: 'new-window', label: 'New window', icon: 'cr:open-in-new',
-   shortcut: ['⌘N', 'Ctrl+N']},
+   shortcut: ['⌘N', 'Ctrl+N'], harmless: true},
   {id: 'new-incognito-window', label: 'New incognito window',
    keywords: ['private'], icon: 'cr:security',
-   shortcut: ['⇧⌘N', 'Ctrl+Shift+N']},
-  {id: 'close-tab', label: 'Close tab', icon: 'cr:close', destructive: true,
+   shortcut: ['⇧⌘N', 'Ctrl+Shift+N'], harmless: true},
+  {id: 'close-tab', label: 'Close tab', icon: 'cr:close',
    shortcut: ['⌘W', 'Ctrl+W']},
   {id: 'reopen-closed-tab', label: 'Reopen closed tab',
    keywords: ['restore tab', 'undo close'], icon: 'cr:history',
-   shortcut: ['⇧⌘T', 'Ctrl+Shift+T']},
-  {id: 'duplicate-tab', label: 'Duplicate tab', icon: 'koan:copy'},
-  {id: 'close-other-tabs', label: 'Close other tabs', icon: 'cr:close',
-   destructive: true},
+   shortcut: ['⇧⌘T', 'Ctrl+Shift+T'], harmless: true},
+  {id: 'duplicate-tab', label: 'Duplicate tab', icon: 'koan:copy',
+   harmless: true},
+  {id: 'close-other-tabs', label: 'Close other tabs', icon: 'cr:close'},
   {id: 'pin-tab', label: 'Pin or unpin tab', icon: 'koan:pin',
-   shortcut: ['⇧⌘D', 'Ctrl+Shift+D']},
+   shortcut: ['⇧⌘D', 'Ctrl+Shift+D'], harmless: true},
   {id: 'reset-pinned-tab', label: 'Back to pinned page',
    keywords: ['reset pinned tab', 'home'], icon: 'cr:arrow-back'},
   {id: 'toggle-essential', label: 'Add to or remove from Essentials',
-   keywords: ['tile', 'favorite', 'favourite', 'pin'], icon: 'koan:star-outline'},
-  {id: 'group-tab', label: 'Add tab to new group', icon: 'cr:group-filled'},
+   keywords: ['tile', 'favorite', 'favourite', 'pin'], icon: 'koan:star-outline',
+   harmless: true},
+  {id: 'group-tab', label: 'Add tab to new group', icon: 'cr:group-filled',
+   harmless: true},
   {id: 'move-tab-to-new-window', label: 'Move tab to new window',
-   keywords: ['detach'], icon: 'koan:tab'},
+   keywords: ['detach'], icon: 'koan:tab', harmless: true},
   {id: 'split-tabs', label: 'Split view with next tab',
    keywords: ['side by side', 'split'], icon: 'koan:split',
-   shortcut: ['⇧⌘\\', 'Ctrl+Alt+V']},
+   shortcut: ['⇧⌘\\', 'Ctrl+Alt+V'], harmless: true},
   {id: 'split-stacked', label: 'Split view, stacked',
    keywords: ['split', 'top and bottom'], icon: 'koan:split',
-   shortcut: ['⇧⌘−', 'Ctrl+Alt+H']},
+   shortcut: ['⇧⌘−', 'Ctrl+Alt+H'], harmless: true},
   {id: 'unsplit', label: 'Unsplit', keywords: ['split', 'close split view'],
    icon: 'koan:split', shortcut: ['⌃⇧−', 'Ctrl+Alt+U']},
   {id: 'split-view', label: 'Split view with a tab you pick',
    keywords: ['side by side', 'split'], icon: 'koan:split',
-   shortcut: ['⌥⌘N', 'Alt+Shift+N']},
+   shortcut: ['⌥⌘N', 'Alt+Shift+N'], harmless: true},
   {id: 'next-tab', label: 'Next tab', icon: 'cr:arrow-forward',
-   shortcut: ['⌃Tab', 'Ctrl+Tab']},
+   shortcut: ['⌃Tab', 'Ctrl+Tab'], harmless: true},
   {id: 'previous-tab', label: 'Previous tab', icon: 'cr:arrow-back',
-   shortcut: ['⌃⇧Tab', 'Ctrl+Shift+Tab']},
+   shortcut: ['⌃⇧Tab', 'Ctrl+Shift+Tab'], harmless: true},
   {id: 'mute-site', label: 'Mute or unmute site',
-   keywords: ['sound', 'audio'], icon: 'koan:volume-off'},
+   keywords: ['sound', 'audio'], icon: 'koan:volume-off', harmless: true},
   {id: 'reload', label: 'Reload page', keywords: ['refresh'], icon: 'koan:refresh',
-   shortcut: ['⌘R', 'Ctrl+R']},
+   shortcut: ['⌘R', 'Ctrl+R'], harmless: true},
   {id: 'hard-reload', label: 'Hard reload', keywords: ['refresh', 'cache'],
-   icon: 'koan:refresh', shortcut: ['⇧⌘R', 'Ctrl+Shift+R']},
+   icon: 'koan:refresh', shortcut: ['⇧⌘R', 'Ctrl+Shift+R'], harmless: true},
   {id: 'copy-url', label: 'Copy URL', keywords: ['copy link', 'share'],
-   icon: 'koan:copy', shortcut: ['⇧⌘C', 'Ctrl+Shift+C']},
+   icon: 'koan:copy', shortcut: ['⇧⌘C', 'Ctrl+Shift+C'], harmless: true},
   {id: 'bookmark-tab', label: 'Bookmark this tab', keywords: ['star'],
-   icon: 'cr:star-filled', shortcut: ['⌘D', 'Ctrl+D']},
+   icon: 'cr:star-filled', shortcut: ['⌘D', 'Ctrl+D'], harmless: true},
   {id: 'find', label: 'Find in page', icon: 'cr:search',
-   shortcut: ['⌘F', 'Ctrl+F']},
+   shortcut: ['⌘F', 'Ctrl+F'], harmless: true},
   {id: 'print', label: 'Print', icon: 'cr:print-filled',
-   shortcut: ['⌘P', 'Ctrl+P']},
+   shortcut: ['⌘P', 'Ctrl+P'], harmless: true},
   {id: 'save-page', label: 'Save page as', icon: 'cr:download',
-   shortcut: ['⌥⇧⌘S', 'Ctrl+Alt+Shift+S']},
+   shortcut: ['⌥⇧⌘S', 'Ctrl+Alt+Shift+S'], harmless: true},
   {id: 'qr-code', label: 'Create QR code', keywords: ['share'],
-   icon: 'koan:qr-code'},
+   icon: 'koan:qr-code', harmless: true},
   {id: 'zoom-in', label: 'Zoom in', keywords: ['bigger'],
-   icon: 'koan:zoom-in', shortcut: ['⌘+', 'Ctrl++']},
+   icon: 'koan:zoom-in', shortcut: ['⌘+', 'Ctrl++'], harmless: true},
   {id: 'zoom-out', label: 'Zoom out', keywords: ['smaller'],
-   icon: 'koan:zoom-out', shortcut: ['⌘−', 'Ctrl+−']},
+   icon: 'koan:zoom-out', shortcut: ['⌘−', 'Ctrl+−'], harmless: true},
   {id: 'zoom-reset', label: 'Reset zoom', keywords: ['actual size'],
    icon: 'cr:search', shortcut: ['⌘0', 'Ctrl+0']},
   {id: 'fullscreen', label: 'Full screen', icon: 'cr:fullscreen',
-   shortcut: ['⌃⌘F', 'F11']},
+   shortcut: ['⌃⌘F', 'F11'], harmless: true},
   {id: 'toggle-sidebar', label: 'Toggle sidebar',
    keywords: ['compact mode', 'hide sidebar'], icon: 'webui-browser:sidebar',
-   shortcut: ['⌘S', 'Ctrl+S']},
+   shortcut: ['⌘S', 'Ctrl+S'], harmless: true},
   {id: 'history', label: 'History', icon: 'cr:history',
-   shortcut: ['⌘Y', 'Ctrl+H']},
+   shortcut: ['⌘Y', 'Ctrl+H'], harmless: true},
   {id: 'downloads', label: 'Downloads', icon: 'cr:download',
-   shortcut: ['⇧⌘J', 'Ctrl+J']},
+   shortcut: ['⇧⌘J', 'Ctrl+J'], harmless: true},
   // Run by the shell itself: the sidebar's bookmarks panel.
   {id: 'bookmarks-panel', label: 'Bookmarks', keywords: ['favorites', 'saved'],
-   icon: 'cr:star-filled', shortcut: ['⇧⌘B', 'Ctrl+Shift+B']},
+   icon: 'cr:star-filled', shortcut: ['⇧⌘B', 'Ctrl+Shift+B'], harmless: true},
   {id: 'bookmark-manager', label: 'Bookmark manager',
    keywords: ['organize bookmarks'], icon: 'cr:star-filled',
-   shortcut: ['⌥⌘B', 'Ctrl+Shift+O']},
+   shortcut: ['⌥⌘B', 'Ctrl+Shift+O'], harmless: true},
   {id: 'settings', label: 'Settings', keywords: ['preferences', 'options'],
-   icon: 'cr:settings-filled', shortcut: ['⌘,', '']},
+   icon: 'cr:settings-filled', shortcut: ['⌘,', ''], harmless: true},
   // Chrome's import dialog (.agents/notes/features/importer.md).
   {id: 'import-data', label: 'Import browser data',
    keywords: ['import from another browser', 'import bookmarks', 'passwords',
               'firefox', 'chrome', 'switch', 'migrate'],
-   icon: 'cr:download'},
+   icon: 'cr:download', harmless: true},
   {id: 'extensions', label: 'Extensions', keywords: ['add-ons'],
-   icon: 'cr:chrome-extension-filled'},
+   icon: 'cr:chrome-extension-filled', harmless: true},
   {id: 'clear-browsing-data', label: 'Clear browsing data',
    keywords: ['delete history', 'cookies', 'cache'], icon: 'cr:delete',
-   destructive: true, shortcut: ['⇧⌘⌫', 'Ctrl+Shift+Del']},
+   shortcut: ['⇧⌘⌫', 'Ctrl+Shift+Del']},
   {id: 'devtools', label: 'Developer tools',
    keywords: ['inspect', 'console'], icon: 'cr:computer',
-   shortcut: ['⌥⌘I', 'Ctrl+Shift+I']},
+   shortcut: ['⌥⌘I', 'Ctrl+Shift+I'], harmless: true},
   {id: 'view-source', label: 'View page source', icon: 'cr:computer',
-   shortcut: ['⌥⌘U', 'Ctrl+U']},
+   shortcut: ['⌥⌘U', 'Ctrl+U'], harmless: true},
   {id: 'task-manager', label: 'Task manager', keywords: ['memory'],
-   icon: 'cr:computer', shortcut: ['', 'Shift+Esc']},
+   icon: 'cr:computer', shortcut: ['', 'Shift+Esc'], harmless: true},
   // Agents (src/browser/koan_agent_scope.h); each shows only when it applies.
   {id: 'stop-agent', label: 'Stop agent in this tab',
-   keywords: ['revoke', 'detach'], icon: 'cr:close', destructive: true},
+   keywords: ['revoke', 'detach'], icon: 'cr:close'},
   {id: 'stop-all-agents', label: 'Stop all agents',
-   keywords: ['revoke', 'detach'], icon: 'cr:close', destructive: true},
+   keywords: ['revoke', 'detach'], icon: 'cr:close'},
   {id: 'lend-tab', label: 'Let agent use this tab',
    keywords: ['lend', 'share tab with agent'], icon: 'koan:tab'},
   {id: 'quit', label: 'Quit Koan', keywords: ['exit'], icon: 'cr:close',
-   destructive: true, shortcut: ['⌘Q', 'Ctrl+Shift+Q']},
+   shortcut: ['⌘Q', 'Ctrl+Q']},
   // Shows only once something was learned, and never in Incognito.
   {id: 'reset-command-ranking', label: 'Reset command ranking',
    keywords: ['forget learned commands'], icon: 'cr:history'},
@@ -270,11 +276,18 @@ export function matchCommands(
             .filter(scored => scored.score > MODE_THRESHOLD) :
         available.map(
             command => ({command, score: 0, rank: rankOf(command), matched: []}));
-    // In commands mode the first row is what Enter runs.
+    rows.sort(compareScored);
+    // In commands mode the first row is what Enter runs, unless it isn't
+    // harmless and fewer than two characters are typed (">", ">c", Tab on an
+    // empty bar), where a much-used Close tab would lead: then nothing is
+    // selected, Enter does nothing, and the arrows reach every row.
+    const first = rows[0];
     return {
-      rows: rows.sort(compareScored),
+      rows,
       above: 0,
-      enterIndex: rows.length ? 0 : -1,
+      enterIndex: first && (first.command.harmless || query.length >= 2) ?
+          0 :
+          -1,
     };
   }
   const query = input.trim().toLowerCase();
@@ -288,12 +301,12 @@ export function matchCommands(
           .slice(0, MIXED_LIMIT);
   const above = rows.filter(scored => scored.rank > 0).length;
   // A command takes Enter from the results only for its whole label, and
-  // only once the user ran it from here (Zen lets any match take it). Never
-  // a destructive one (Quit, Close other tabs: those run from commands mode
-  // only), and never a one-word label ("History", "Settings", "Print"),
-  // which is as likely a plain search.
+  // only once the user ran it from here (Zen lets any match take it). Only a
+  // harmless one (Quit, Close other tabs run from commands mode only), and
+  // never a one-word label ("History", "Settings", "Print"), which is as
+  // likely a plain search.
   const first = rows[0];
-  const enterIndex = first && first.rank > 0 && !first.command.destructive &&
+  const enterIndex = first && first.rank > 0 && first.command.harmless &&
           first.command.label.includes(' ') &&
           first.command.label.toLowerCase() === query ?
       0 :

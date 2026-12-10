@@ -155,6 +155,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
   private peekTimer_: number = 0;
   // The active tab as last reported, so the pill can show its address again.
   private activeTab_: TabData|null = null;
+  // The window lost focus while the bar had it, and the bar stayed
+  // (sinkKeptAddressBar_).
+  private addressKeptOnBlur_ = false;
 
   constructor() {
     super();
@@ -473,10 +476,14 @@ export class WebuiBrowserAppElement extends CrLitElement {
       return;
     }
 
+    const switched = this.activeTab_?.id !== tabData.id;
     // TODO(crbug.com/537801193): store and restore focus on tab switch.
     this.$.contentRegion.activateTab(tabData.id);
     this.updateUrlForActiveTab_(tabData);
     this.refreshLayout();
+    if (switched) {
+      this.sinkKeptAddressBar_(/*tabSwitched=*/ true);
+    }
   }
 
   // `revert` replaces what is being typed; otherwise an edit in progress
@@ -515,7 +522,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
     this.showLocationIconButton_ = !isNTP;
     this.updateStar_();
-    if (revert || switched || !this.$.address.matches(':focus-within')) {
+    // By the focused element, not :focus-within, which an unfocused window
+    // never matches: a title change there would replace what was typed.
+    if (revert || switched || this.shadowRoot.activeElement !== this.$.address) {
       this.$.address.setInputText(displayUrl);
     }
     this.$.contentRegion.classList.toggle('modalScrim', active.isBlocked);
@@ -573,6 +582,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
     setTimeout(() => bookmarksStore.load());
     this.addEventListener(
         'koan-new-tab-request', () => this.openUrlBarForNewTab_());
+    window.addEventListener(
+        'focus', () => this.sinkKeptAddressBar_(/*tabSwitched=*/ false));
     // The URL bar asks to switch to an open tab.
     this.addEventListener('koan-switch-to-tab', (e: Event) => {
       const detail = (e as CustomEvent<{url: string, handled: boolean}>).detail;
@@ -622,6 +633,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // What was typed and not opened is dropped: the pill shows the page's
   // address again (a navigation it started updates it once more).
   private sinkAddressBar_() {
+    this.addressKeptOnBlur_ = false;
     this.$.address.newTabMode = false;
     const box = this.addressBox_;
     if (box.matches(':popover-open')) {
@@ -662,9 +674,28 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // back to it with the window.
   protected onAddressFocusout_(e: FocusEvent) {
     const next = e.relatedTarget as Node | null;
-    if ((next && this.addressBox_.contains(next)) || !document.hasFocus()) {
+    if (next && this.addressBox_.contains(next)) {
       return;
     }
+    if (this.$.address.keepsFocusOnWindowBlur(e)) {
+      this.addressKeptOnBlur_ = true;
+      return;
+    }
+    this.sinkAddressBar_();
+  }
+
+  // A bar kept through a window blur closes when the active tab changes
+  // meanwhile (an agent, a tab closed from elsewhere; what was typed was for
+  // the other tab), or when the window gets focus back and focus is not in
+  // the bar (a tab switch moved it to the page). An unfocused window fires no
+  // focusout for either, so this does what a focusout would have done.
+  private sinkKeptAddressBar_(tabSwitched: boolean) {
+    if (!this.addressKeptOnBlur_ ||
+        (!tabSwitched && this.shadowRoot.activeElement === this.$.address)) {
+      return;
+    }
+    this.addressKeptOnBlur_ = false;
+    this.$.address.focusLeft();
     this.sinkAddressBar_();
   }
 

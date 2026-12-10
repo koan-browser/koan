@@ -35,9 +35,16 @@ named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-ta
 - **Placement.** Typed in (3+ chars), learned commands (score > 0) show in a group **above** Chrome's results, the
   rest under them as before; within each, the whole label typed first, then score, then match quality, 3 rows at
   most. A command takes Enter (pre-selected) only when the text is its whole label of two words or more, its score
-  is > 0 and it is not marked `destructive` (Zen gives it to any match); destructive ones run only from `>` mode
-  (#842). In `>` mode the list is sorted the same way, so used commands lead and passed-over ones trail.
-  Arrows walk the rows in screen order (Up from the first result reaches the group above).
+  is > 0 and it opts in as `harmless` (Zen gives it to any match). The flag is opt-in, so a new command can't take
+  Enter by default; commands that close, quit, stop, clear, reset or grant something (Close tab, Quit Koan, Back to
+  pinned page, Let agent use this tab, Reset command ranking, Reset zoom, Unsplit) never set it and run only from `>`
+  mode (#842; `shell/tools/test_omnibox_commands.mjs` checks the ids). One-word commands (History, Settings,
+  Downloads, Bookmarks, Extensions, Print) never take Enter from typed text however often they are used, since the
+  word is as likely a search: they stay one `>` or one arrow press away, and their learning only orders the rows
+  (owner's call, a departure from Zen). In `>` mode the list is sorted the same way, so used commands lead and
+  passed-over ones trail; the first row is pre-selected, except one that isn't `harmless` while fewer than two
+  characters follow `>` (`>`, `>c`, Tab on an empty bar): then nothing is, Enter does nothing, and the arrows reach
+  it. Arrows walk the rows in screen order (Up from the first result reaches the group above).
 - **Decay and reset.** No time decay: the −5..+5 bound is the decay (a command used 5 times sinks to 0 after 5
   pass-overs). "Reset command ranking" (shown only once something was learned, never in Incognito) clears the pref and
   is never learned itself. Clear browsing data doesn't touch it.
@@ -47,6 +54,15 @@ named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-ta
   profile seeded with a ranking, 59 keys incl. "settings", "reload", "history", "copy url", 3 runs each: key to first
   dropdown update 22.8 → 23.4 ms mean, key to paint 39.6 → 40.3, shell script time 205 → 212 ms per run, no long
   tasks: within run-to-run noise ([method](../findings/omnibox-latency-2026-12-05.md)).
+
+**Window blur (new shell, #842).** The window losing focus is not leaving the bar: the text, the `>` list and its
+selection stay, and focus comes back to the bar with the window. Both focusout handlers (the app's and the
+searchbox's, which would run upstream's and empty a bar queried empty) return when `document.hasFocus()` is false and
+Blink kept the focused element in the bar; the commands are rebuilt from the text when focus comes back, and a `>`
+text is never sent to autocomplete. A title or load update of the active tab doesn't replace typed text (decided by
+the focused element; `:focus-within` never matches in an unfocused window). An unfocused window fires no focusout, so
+a bar kept that way closes when the active tab changes meanwhile (an agent, a tab closed from elsewhere), and when the
+window comes back with focus outside it.
 
 Verified (Linux, CDP, dark): "rel" showed Reload page under the results; run 3 times from the bar it moved above them;
 "reload page" pre-selected it and Enter ran it (score 4); typing past it ("relaxx") and searching left it at 4; 5

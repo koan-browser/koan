@@ -15,8 +15,9 @@ commands Koan redirects or hides), which the palette's Chrome actions run throug
 - Actions are URL-bar rows, not a separate window. Works in every URL bar look (floating, pill, toolbar).
 - Typing never steals navigation: the start of an address or a search still wins Enter. A typed action becomes
   the Enter default only when the text is its whole label, the label has two words or more ("History" or "Print"
-  is as likely a search), the user has run it from the palette before, and it is not destructive: Close tab, Close
-  other tabs, Clear browsing data, Stop agent, Stop all agents and Quit run only from `>` mode (#842).
+  is as likely a search), the user has run it from the palette before, and it is marked `harmless` (opt-in): what
+  closes, quits, stops, clears, resets or grants something (Close tab, Quit, Back to pinned page, Let agent use this
+  tab, ...) runs only from `>` mode, and is not pre-selected there before two characters are typed (#842).
 - Only actions that apply now are offered (Unpin Tab on a pinned tab, Next Space with two Spaces, Collapse All
   Folders while one is expanded, Switch to Dark Mode unless already dark).
 - Labels and order are Zen's (`zen-command-palette.ftl`, `ZenUBGlobalActions.sys.mjs`). Each row shows the
