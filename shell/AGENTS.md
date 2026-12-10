@@ -151,8 +151,12 @@ The shell starts as a copy of Chromium 159's Webium frontend (`chrome/browser/re
 - `pnpm dev` builds `src/` into `out/` and rebuilds a file when it changes.
 - The binary's copy is built by `src/BUILD.gn` (`build_webui`, label `//koan/shell` through the `src/shell` symlink),
   which replaces upstream Webium's frontend under the same resource names. It type-checks strictly and runs Chromium's
-  WebUI ESLint and Stylelint rules, which `pnpm dev` doesn't: build `koan/shell:resources` (seconds) before pushing.
-  A new file goes into its lists (`scripts/tests/test_shell_build_gn.py` checks).
+  WebUI ESLint and Stylelint rules. A new file goes into its lists (`scripts/tests/test_shell_build_gn.py` checks).
+- `pnpm build` and `pnpm dev` don't run Chromium's WebUI lint; only the full build does (`//koan/shell:lint_ts` and
+  `:lint_css`), hours in, and one error there stops the whole build. So run `tools/webui_lint.sh` (about 20 seconds,
+  no Chromium checkout; also `KOAN_SHELL_PLATFORM=mac`) before pushing any shell change; CI's "Shell builds" job
+  runs it too. Without Chromium's generated declarations it turns off the type-aware rules, which the full build
+  still checks: with a local Chromium build, `KOAN_WEBUI_LINT_GEN=<out dir>/gen tools/webui_lint.sh` runs them all.
 - Koan started with `--koan-shell-source=<absolute path to out/>` serves those files instead of its own
   (`src/browser/koan_shell_source.cc`). Reload the shell (Ctrl+R in its DevTools, or CDP
   `Page.reload` on the `browser_ui` target) to see a change; tabs and the page come back. A crashed shell renderer

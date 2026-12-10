@@ -399,6 +399,12 @@ Slice 2 (the shell) did not take these up; they stay open for the slice that har
 - Slice 2 is unbuilt: its C++ was checked only by a syntax-only compile against the local Chromium 158 tree and by
   reading 159's source, and its shell by a type check and Chromium's ESLint and Stylelint rules against 158's
   generated declarations, plus a look at it in slice 1's binary with the stand-in core.
+- That ESLint run did not cover the later fix that bound one handler, `onDialogPointer_`, to both `click` and
+  `pointermove` on the prompt dialog: `@webui-eslint/lit-element-template-structure` (present at 158 and 159)
+  wants one listener per event named after it, and the first full build of #828 stopped on it at
+  `//koan/shell:lint_ts` after about seven hours. The dialog now has `onDialogClick_` and `onDialogPointermove_`
+  sharing one body, and `shell/tools/webui_lint.sh` runs Chromium's WebUI ESLint and Stylelint on the whole shell
+  in the "Shell builds" CI job (type-aware rules off there; see the script).
 - The link path of `koan::CreateProxyPrefTransformer()` and `CreateWebRtcPrefTransformer()`: they are defined in
   `:profiles`, which only `webui_browser:impl` pulls in; check that every binary linking
   `chrome_extensions_browser_client` links them in the first build.
