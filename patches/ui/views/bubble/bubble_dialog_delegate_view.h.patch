@@ -1,0 +1,18 @@
+diff --git a/ui/views/bubble/bubble_dialog_delegate_view.h b/ui/views/bubble/bubble_dialog_delegate_view.h
+index 234d2e1a6a954f64872df368ca28fc474464c0c6..8438b92b990b6172fec3d22ce70d9f692922cdb3 100644
+--- a/ui/views/bubble/bubble_dialog_delegate_view.h
++++ b/ui/views/bubble/bubble_dialog_delegate_view.h
+@@ -376,7 +376,12 @@ class VIEWS_EXPORT BubbleDialogDelegate
+   // Whether the arrow will be automatically adjusted and the bubble bounds
+   // clamped if needed to fit the bubble within the available screen bounds
+   // (work area).
+-  bool adjust_if_offscreen() const { return adjust_if_offscreen_; }
++  // Koan: a bubble anchored to a WebUI element (a button in Koan's shell, such
++  // as one in the sidebar footer) always adjusts, on Linux too, and fits in
++  // its anchor's window (BubbleFrameView::GetAvailableAnchorWindowBounds()).
++  bool adjust_if_offscreen() const {
++    return adjust_if_offscreen_ || static_cast<bool>(anchor_tracked_element_);
++  }
+   void set_adjust_if_offscreen(bool adjust) { adjust_if_offscreen_ = adjust; }
+ 
+   //////////////////////////////////////////////////////////////////////////////

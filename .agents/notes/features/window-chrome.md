@@ -22,6 +22,13 @@
   the card: `koan::TabModalDialogPosition()` (`koan_modal_dialogs.cc`) from
   `WebUIBrowserModalDialogHost::GetDialogPosition()` (patch; REBASE "Tab-modal dialogs over the page card").
   Upstream lifted them 10 px above the contents, which put print preview's top at the window's edge.
+- **Bubbles anchored in the sidebar footer** (an extension's popup, the extensions menu and its dialogs, the
+  Profile menu) open inside the window: above the button and towards the page (#845, 2026-12-10). Upstream gives them
+  a fixed `TOP_RIGHT` arrow (below the anchor, right-aligned), and on Linux never moves a bubble that doesn't fit
+  (`PlatformStyle::kAdjustBubbleIfOffscreen` is false there), so each opened below the window, or below the screen
+  in a maximized one. A hook in `ui/views` (REBASE "Bubbles anchored in the shell stay in its window") makes every
+  bubble anchored to a WebUI element flip to fit its anchor's window, on every platform; the native menus (app menu,
+  extension context menu) already did. A bubble anchored at the top (site info) still opens below.
 
 Verified (Linux, CDP, AT-SPI): F11 full bleed, no window buttons, edge peek; leaving fullscreen restores everything;
 Incognito chip in dark and light; print preview's position logged at the card's top (card at 252,8, dialog 764 wide
