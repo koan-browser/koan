@@ -19,8 +19,8 @@
 # mounted at /koan.
 #
 # The shell loop: run `pnpm dev` in shell/ on the Mac, edit shell/src, then
-# `run` again (it restarts Koan). Reloading the shell in place crashes the
-# browser today. Only C++ or patch changes need `build`.
+# reload the shell (Ctrl+R in its DevTools) or `run` again (it restarts
+# Koan). Only C++ or patch changes need `build`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -41,18 +41,48 @@ source_set("component_filter") {
   ]
 }
 
-# --koan-shell-source: serve the shell from a folder. Called from
-# WebUIBrowserUI's constructor.
+# --koan-shell-source: serve the shell from a folder, with the window badge
+# that says so. Called from WebUIBrowserUI's and WebUIBrowserWindow's
+# constructors.
 source_set("shell_source") {
   sources = [
     "koan_shell_source.cc",
     "koan_shell_source.h",
+    "koan_shell_source_badge.cc",
   ]
   public_deps = [
     "//base",
     "//ui/base",
   ]
-  deps = [ "//content/public/browser" ]
+  deps = [
+    ":shell_source_check",
+    "//content/public/browser",
+    "//skia",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/views",
+  ]
+}
+
+# Who may provide the shell's folder (koan_shell_source_check.h). Pure POSIX
+# and //base, so its test needs nothing else.
+source_set("shell_source_check") {
+  sources = [
+    "koan_shell_source_check.cc",
+    "koan_shell_source_check.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
+# autoninja -C out/Koan koan/browser:koan_shell_source_unittests
+test("koan_shell_source_unittests") {
+  sources = [ "koan_shell_source_check_unittest.cc" ]
+  deps = [
+    ":shell_source_check",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+  ]
 }
 
 # The frame of a shell window on Linux (no title bar, resizable edges). Called

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_window.cc b/chrome/browser/ui/webui_browser/webui_browser_window.cc
-index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64faf3319cee 100644
+index f62a8f30e551dc4fb94c5cfa252053c1c7467137..ad5654b86ecc58923443d456a702c89ec905c738 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_window.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_window.cc
-@@ -10,6 +10,10 @@
+@@ -10,6 +10,11 @@
  #include "chrome/browser/app_mode/app_mode_utils.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "content/public/browser/navigation_controller.h"
@@ -10,10 +10,11 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
 +#include "koan/browser/koan_downloads.h"
 +#include "koan/browser/koan_frameless_frame_view.h"
 +#include "koan/browser/koan_shell_events.h"
++#include "koan/browser/koan_shell_source.h"
  #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
  #if BUILDFLAG(IS_MAC)
  #include "chrome/browser/global_keyboard_shortcuts_mac.h"
-@@ -125,6 +129,8 @@ class WebUIBrowserWindow::WidgetDelegate : public views::WidgetDelegate {
+@@ -125,6 +130,8 @@ class WebUIBrowserWindow::WidgetDelegate : public views::WidgetDelegate {
        gfx::Rect* bounds,
        ui::mojom::WindowShowState* show_state) const override;
    views::ClientView* CreateClientView(views::Widget* widget) override;
@@ -22,7 +23,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
    std::u16string GetWindowTitle() const override;
    bool ShouldDescendIntoChildForEventHandling(
        gfx::NativeView child,
-@@ -162,7 +168,9 @@ WebUIBrowserWindow::WebUIBrowserWindow(BrowserWindowInterface* browser)
+@@ -162,7 +169,9 @@ WebUIBrowserWindow::WebUIBrowserWindow(BrowserWindowInterface* browser)
                                             &params.show_state);
    params.delegate = widget_delegate_.get();
    params.native_widget = CreateNativeWidget();
@@ -33,7 +34,17 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
    params.remove_standard_frame = true;
  #endif
    widget_->Init(std::move(params));
-@@ -691,7 +699,8 @@ void WebUIBrowserWindow::LoadAccelerators() {
+@@ -195,6 +204,9 @@ WebUIBrowserWindow::WebUIBrowserWindow(BrowserWindowInterface* browser)
+ 
+   web_view->LoadInitialURL(GURL(chrome::kChromeUIWebuiBrowserURL));
+   web_view_ = widget_->SetClientContentsView(std::move(web_view));
++  // Koan: a window whose shell comes from --koan-shell-source says so, in a
++  // badge the shell's own code can't reach (koan_shell_source.h).
++  koan::MaybeShowShellSourceBadge(widget_.get());
+   // Set the ColorProviderSource after attaching to the WebView otherwise
+   // attaching overwrites it.
+   // TODO(webium): |widget_| should use |this| as its ColorProviderSource as
+@@ -691,7 +703,8 @@ void WebUIBrowserWindow::LoadAccelerators() {
        browser_->GetProfile()->IsOffTheRecord() &&
        browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
  #endif
@@ -43,7 +54,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
      // In app mode, only allow accelerators of allowlisted commands to pass
      // through.
      if (is_app_mode &&
-@@ -734,6 +743,15 @@ bool WebUIBrowserWindow::AcceleratorPressed(
+@@ -734,6 +747,15 @@ bool WebUIBrowserWindow::AcceleratorPressed(
      return false;
    }
  
@@ -59,7 +70,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
    return chrome::ExecuteCommand(browser_.get(), command_id,
                                  accelerator.time_stamp());
  }
-@@ -961,6 +979,11 @@ void WebUIBrowserWindow::ShowIntentPickerBubble(
+@@ -961,6 +983,11 @@ void WebUIBrowserWindow::ShowIntentPickerBubble(
  
  void WebUIBrowserWindow::ShowBookmarkBubble(const GURL& url,
                                              bool already_bookmarked) {
@@ -71,7 +82,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
    NOTIMPLEMENTED_LOG_ONCE();
  }
  
-@@ -991,7 +1014,10 @@ void WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
+@@ -991,7 +1018,10 @@ void WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
      int download_count,
      UnloadController::DownloadCloseType dialog_type,
      base::OnceCallback<void(bool)> callback) {
@@ -83,7 +94,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
  }
  
  void WebUIBrowserWindow::UserChangedTheme(
-@@ -1068,6 +1094,12 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+@@ -1068,6 +1098,12 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -96,7 +107,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
    // TODO(webium): Handle shortcuts that are registered in the FocusManager.
    // We handle only browser window shortcuts here. Secondary UIs can
    // registered their own shortcuts (e.g. Ctrl+Enter closes the Find Bar) via
-@@ -1090,7 +1122,8 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+@@ -1090,7 +1126,8 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
  #if !BUILDFLAG(IS_MAC)
  bool WebUIBrowserWindow::HandleKeyboardEvent(
      const input::NativeWebKeyboardEvent& event) {
@@ -106,7 +117,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..a9217d48dbb447bf828299db71ce64fa
  }
  
  views::NativeWidget* WebUIBrowserWindow::CreateNativeWidget() {
-@@ -1312,6 +1345,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
+@@ -1312,6 +1349,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
                                      TransferOwnershipOfContentsView());
  }
  

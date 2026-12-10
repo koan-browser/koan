@@ -1,8 +1,9 @@
 // Builds the shell into out/ the way Chromium's build_webui() lays it out
 // (one .js module per .ts file, one .css.js per .css file), so a Koan
 // started with --koan-shell-source=<abs path to out> serves it instead of
-// its own copy. --watch rebuilds a file when it changes; restart Koan to see
-// it (reloading the shell in place crashes the browser today).
+// its own copy. --watch rebuilds a file when it changes; reload the shell to
+// see it (Ctrl+R in its DevTools, or CDP Page.reload on the browser_ui
+// target).
 import {execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';

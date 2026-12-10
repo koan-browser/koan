@@ -4,6 +4,7 @@
 
 #include "koan/browser/koan_shell_source.h"
 
+#include <atomic>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -11,13 +12,15 @@
 #include "base/command_line.h"
 #include "base/containers/flat_map.h"
 #include "base/files/file_path.h"
-#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/memory/ref_counted_memory.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "base/task/thread_pool.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/web_ui_data_source.h"
+#include "koan/browser/koan_shell_source_check.h"
 #include "ui/base/resource/resource_bundle.h"
 
 namespace koan {
@@ -25,6 +28,33 @@ namespace koan {
 namespace {
 
 using PathToId = base::flat_map<std::string, int>;
+
+// The refusal and who to tell about it. UI thread.
+struct Status {
+  std::optional<std::string> refusal;
+  base::RepeatingClosureList callbacks;
+};
+
+Status& GetStatus() {
+  static base::NoDestructor<Status> status;
+  return *status;
+}
+
+// Set by the worker that first refuses the folder: from then on nothing more
+// is read from it, so a refused folder can't fill in part of the shell.
+std::atomic<bool> g_refused{false};
+
+void Refuse(std::string reason) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Status& status = GetStatus();
+  if (status.refusal) {
+    return;
+  }
+  LOG(ERROR) << "--" << kShellSourceSwitch << ": refused, " << reason
+             << "; Koan's built-in shell is served instead";
+  status.refusal = std::move(reason);
+  status.callbacks.Notify();
+}
 
 // "tab_strip/tab.js?v=1" -> "tab_strip/tab.js".
 std::string_view StripQuery(std::string_view path) {
@@ -44,22 +74,44 @@ bool IsServedFromFolder(const PathToId& paths, const std::string& request) {
   return paths.contains(path) || base::EndsWith(path, ".js");
 }
 
-// Runs on a worker thread: reads `path` under `folder`, or falls back to the
-// binary's copy (resource `id`) when the folder doesn't have it.
-scoped_refptr<base::RefCountedMemory> Read(const base::FilePath& folder,
-                                           const std::string& path,
-                                           int id) {
-  const base::FilePath relative = base::FilePath::FromUTF8Unsafe(path);
-  if (!relative.IsAbsolute() && !relative.ReferencesParent()) {
-    std::string bytes;
-    if (base::ReadFileToString(folder.Append(relative), &bytes)) {
-      return base::MakeRefCounted<base::RefCountedString>(std::move(bytes));
+struct Served {
+  scoped_refptr<base::RefCountedMemory> bytes;
+  std::optional<std::string> refusal;
+};
+
+// Runs on a worker thread: checks the folder (koan_shell_source_check.h) and
+// reads `path` under it, or falls back to the binary's copy (resource `id`)
+// when the folder doesn't have the file or was refused.
+Served Read(const base::FilePath& folder, const std::string& path, int id) {
+  Served served;
+  if (!g_refused.load()) {
+    served.refusal = CheckShellFolder(folder);
+    const base::FilePath relative = base::FilePath::FromUTF8Unsafe(path);
+    if (!served.refusal && !relative.IsAbsolute() &&
+        !relative.ReferencesParent()) {
+      ShellFileRead file = ReadShellFile(folder, relative);
+      if (file.bytes) {
+        served.bytes = std::move(file.bytes);
+        return served;
+      }
+      served.refusal = std::move(file.refusal);
+    }
+    if (served.refusal) {
+      g_refused.store(true);
     }
   }
-  if (!id) {
-    return nullptr;  // Neither the folder nor the binary has it: a 404.
+  if (id) {
+    served.bytes =
+        ui::ResourceBundle::GetSharedInstance().LoadDataResourceBytes(id);
   }
-  return ui::ResourceBundle::GetSharedInstance().LoadDataResourceBytes(id);
+  return served;  // Null bytes: neither the folder nor the binary has it.
+}
+
+void Reply(content::WebUIDataSource::GotDataCallback callback, Served served) {
+  if (served.refusal) {
+    Refuse(std::move(*served.refusal));
+  }
+  std::move(callback).Run(std::move(served.bytes));
 }
 
 void Serve(const base::FilePath& folder,
@@ -73,26 +125,52 @@ void Serve(const base::FilePath& folder,
        base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
       base::BindOnce(&Read, folder, file,
                      paths.contains(file) ? paths.at(file) : 0),
-      std::move(callback));
+      base::BindOnce(&Reply, std::move(callback)));
 }
 
 }  // namespace
 
-void MaybeServeShellFromFolder(
-    content::WebUIDataSource* source,
-    std::initializer_list<base::span<const webui::ResourcePath>> resources) {
+ShellSourceState::ShellSourceState() = default;
+ShellSourceState::ShellSourceState(const ShellSourceState&) = default;
+ShellSourceState& ShellSourceState::operator=(const ShellSourceState&) =
+    default;
+ShellSourceState::~ShellSourceState() = default;
+
+std::optional<ShellSourceState> GetShellSourceState() {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   const base::CommandLine& command_line =
       *base::CommandLine::ForCurrentProcess();
   if (!command_line.HasSwitch(kShellSourceSwitch)) {
+    return std::nullopt;
+  }
+  ShellSourceState state;
+  state.folder = command_line.GetSwitchValuePath(kShellSourceSwitch);
+  state.refusal = GetStatus().refusal;
+  if (!state.refusal && !state.folder.IsAbsolute()) {
+    state.refusal = "the path is not absolute";
+  }
+  return state;
+}
+
+base::CallbackListSubscription AddShellSourceStateCallback(
+    base::RepeatingClosure callback) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return GetStatus().callbacks.Add(std::move(callback));
+}
+
+void MaybeServeShellFromFolder(
+    content::WebUIDataSource* source,
+    std::initializer_list<base::span<const webui::ResourcePath>> resources) {
+  const std::optional<ShellSourceState> state = GetShellSourceState();
+  if (!state) {
     return;
   }
   // Absolute only: resolving a relative path would read the working directory
-  // here, on the UI thread.
-  const base::FilePath folder =
-      command_line.GetSwitchValuePath(kShellSourceSwitch);
-  if (!folder.IsAbsolute()) {
+  // here, on the UI thread. Refused; the window badge says so.
+  if (!state->folder.IsAbsolute()) {
     LOG(ERROR) << "--" << kShellSourceSwitch
-               << " needs an absolute folder path";
+               << " needs an absolute folder path; Koan's built-in shell is "
+                  "served instead";
     return;
   }
 
@@ -102,10 +180,10 @@ void MaybeServeShellFromFolder(
       paths.emplace(resource.path, resource.id);
     }
   }
-  LOG(WARNING) << "Koan's shell is served from " << folder;
+  LOG(WARNING) << "Koan's shell is served from " << state->folder;
 
   source->SetRequestFilter(base::BindRepeating(&IsServedFromFolder, paths),
-                           base::BindRepeating(&Serve, folder, paths));
+                           base::BindRepeating(&Serve, state->folder, paths));
 }
 
 }  // namespace koan
