@@ -1,0 +1,5 @@
+# The probe extension opens, discards and groups the tabs
+# (scripts/e2e/tab_batch_scale.mjs); few renderers keep thousands of tabs in
+# memory.
+--load-extension={root}/scripts/e2e/extensions/tab_batch_probe
+--renderer-process-limit=2

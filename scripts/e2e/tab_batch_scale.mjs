@@ -1,0 +1,314 @@
+// A batch of tab changes costs the sidebar one rebuild of its row list, not
+// one per tab (#835), and keeps frames short at 1000 and 5000 tabs.
+//
+//   scripts/e2e/run.sh tab_batch_scale
+//   TAB_COUNTS=1000,5000 TAB_URL=http://127.0.0.1:8000/p.html scripts/e2e/run.sh tab_batch_scale
+//
+// Works against any build with the new base's shell, with or without
+// --koan-shell-source. The probe extension (tab_batch_scale.flags) opens the
+// tabs and discards them, so thousands cost little memory. For each count
+// it measures, on the shell's main thread:
+//   - opening the tabs one by one (time per 100; not a batch),
+//   - Close other tabs (the browser command, one TabStripModel batch),
+//   - closing a tab group of all but one tab (the tab strip API's
+//     closeNodes on the group, as the shell would),
+//   - reopening that group (Ctrl+Shift+T's command) with the shell up,
+// and reports how long until the sidebar showed the result, how many row
+// list rebuilds (refresh_) it took, the longest animation frame, the
+// longest gap between frames and the main thread's busy time.
+//
+// Checks: each single-frame batch rebuilds the list at most twice (once for
+// the batch, once when closed rows finish fading out), multi-frame moves and
+// restores rebuild far fewer times than tabs, and no shell main-thread task
+// is longer than MAX_TASK_MS (default 250; shell/AGENTS.md's budget is 50 ms,
+// which this dcheck build does not meet yet: see the PR).
+// Prints one JSON line per scenario, for the PR's before/after table.
+
+const port = process.env.CDP_PORT || '9601';
+const counts = (process.env.TAB_COUNTS || '1000').split(',').map(Number);
+const tabUrl = process.env.TAB_URL ||
+    'data:text/html,<title>Many</title><body>tab</body>';
+const maxTask = Number(process.env.MAX_TASK_MS || 250);
+const restoreCount = Number(process.env.RESTORE_COUNT || 50);
+const base = `http://127.0.0.1:${port}`;
+
+let failed = 0;
+function check(what, ok, detail = '') {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? ` (${detail})` : ''}`);
+  if (!ok) {
+    failed++;
+  }
+}
+
+async function connect(url) {
+  const ws = new WebSocket(url);
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  let id = 0;
+  const pending = new Map();
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      pending.get(m.id)(m);
+      pending.delete(m.id);
+    }
+  };
+  const send = (method, params = {}) => new Promise(resolve => {
+    const i = ++id;
+    pending.set(i, resolve);
+    ws.send(JSON.stringify({id: i, method, params}));
+  });
+  const evaluate = async expression => {
+    const r = await send('Runtime.evaluate',
+        {expression, awaitPromise: true, returnByValue: true});
+    if (r.result?.exceptionDetails) {
+      throw new Error(
+          r.result.exceptionDetails.exception?.description ??
+          JSON.stringify(r.result.exceptionDetails));
+    }
+    return r.result?.result?.value;
+  };
+  return {send, evaluate, close: () => ws.close()};
+}
+
+async function target(match) {
+  for (let i = 0; i < 60; i++) {
+    const list = await (await fetch(`${base}/json/list`)).json();
+    const t = list.find(match);
+    if (t?.webSocketDebuggerUrl) {
+      return t;
+    }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  throw new Error('target not found');
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const STRIP = `document.querySelector('webui-browser-app')?.shadowRoot` +
+    `?.querySelector('webui-browser-tab-strip')`;
+
+// Counts rebuilds and observer calls, and records long animation frames and
+// frame gaps while a scenario runs.
+const PROBE = `(() => {
+  const ts = ${STRIP};
+  if (window.__batchProbe) return;
+  const p = window.__batchProbe =
+      {loaf: [], tasks: [], gaps: [], refresh: 0, calls: 0};
+  new PerformanceObserver(list => {
+    for (const e of list.getEntries()) {
+      p.loaf.push(e.duration);
+    }
+  }).observe({type: 'long-animation-frame'});
+  new PerformanceObserver(list => {
+    for (const e of list.getEntries()) {
+      p.tasks.push(e.duration);
+    }
+  }).observe({type: 'longtask'});
+  const refresh = ts.refresh_;
+  ts.refresh_ = function(...args) {
+    p.refresh++;
+    return refresh.apply(this, args);
+  };
+  for (const name of ['onTabsCreated', 'onNodesClosed', 'onDataChanged',
+                      'onNodeMoved', 'onCollectionCreated']) {
+    const f = ts[name];
+    ts[name] = function(e) {
+      p.calls++;
+      return f.call(this, e);
+    };
+  }
+  let last = 0;
+  const tick = now => {
+    if (!p.on) return;
+    p.gaps.push(now - last);
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  p.start = () => {
+    p.loaf = []; p.tasks = []; p.gaps = []; p.refresh = 0; p.calls = 0;
+    p.on = true;
+    last = performance.now();
+    requestAnimationFrame(tick);
+  };
+  p.stop = () => { p.on = false; };
+})()`;
+
+const shellIds = async () =>
+    (await (await fetch(`${base}/json/list`)).json())
+        .filter(t => t.url.startsWith('chrome://webui-browser'))
+        .map(t => t.id);
+
+// The shell of the window that opened after the shells in `known`.
+async function attachShell(known = []) {
+  const t = await target(t => t.url.startsWith('chrome://webui-browser') &&
+                             !known.includes(t.id));
+  const c = await connect(t.webSocketDebuggerUrl);
+  for (let i = 0; i < 60; i++) {
+    if (await c.evaluate(`!!(${STRIP})?.tabStripService_`)) {
+      break;
+    }
+    await sleep(500);
+  }
+  await c.send('Performance.enable');
+  await c.evaluate(PROBE);
+  c.id = t.id;
+  return c;
+}
+
+let shell = await attachShell();
+const workerTarget = await target(
+    t => t.type === 'service_worker' &&
+        t.url.startsWith('chrome-extension://') &&
+        t.url.endsWith('/worker.js'));
+const worker = await connect(workerTarget.webSocketDebuggerUrl);
+
+// The sidebar's tab count, and whether rows are still fading out.
+const stripState = (c = shell) => c.evaluate(`(() => {
+  const ts = ${STRIP};
+  return {tabs: ts?.tabCount_ ?? -1, leaving: ts?.leaving_.size ?? 0};
+})()`);
+
+async function taskDuration() {
+  const r = await shell.send('Performance.getMetrics');
+  return r.result.metrics.find(m => m.name === 'TaskDuration').value * 1000;
+}
+
+function report(result, expected, shown, maxRefreshes = 2) {
+  console.log(JSON.stringify(result));
+  const at = `${result.scenario} at ${result.tabs}`;
+  check(`${at}: the sidebar shows ${expected} tabs`, shown === expected,
+        `shows ${shown}`);
+  if (result.refreshes !== undefined) {
+    check(`${at}: at most ${maxRefreshes} rebuilds of the row list`,
+          result.refreshes <= maxRefreshes, `${result.refreshes}`);
+  }
+  if (result.longestTaskMs !== undefined) {
+    check(`${at}: no shell task over ${maxTask} ms`,
+          result.longestTaskMs <= maxTask, `${result.longestTaskMs} ms`);
+  }
+}
+
+// Waits until the sidebar shows `expected` tabs with nothing fading out.
+async function waitFor(expected, t0, c = shell) {
+  let shown = 0;
+  let state;
+  while (Date.now() - t0 < 300000) {
+    state = await stripState(c);
+    if (state.tabs === expected) {
+      shown ||= Date.now() - t0;
+      if (!state.leaving) {
+        break;
+      }
+    }
+    await sleep(50);
+  }
+  return {shown, tabs: state?.tabs};
+}
+
+// Runs `action` (a JS expression for the shell, or a function), waits until
+// the sidebar shows `expected` tabs, and measures.
+async function scenario(name, n, action, expected, maxRefreshes = 2) {
+  await sleep(1500);
+  const busy0 = await taskDuration();
+  await shell.evaluate('window.__batchProbe.start()');
+  const t0 = Date.now();
+  if (typeof action === 'function') {
+    await action();
+  } else {
+    await shell.evaluate(action);
+  }
+  const {shown, tabs} = await waitFor(expected, t0);
+  await sleep(750);
+  await shell.evaluate('window.__batchProbe.stop()');
+  const busy = Math.round(await taskDuration() - busy0);
+  const p = await shell.evaluate(`(() => {
+    const p = window.__batchProbe;
+    return {refresh: p.refresh, calls: p.calls, loaf: p.loaf, tasks: p.tasks,
+            gap: Math.max(0, ...p.gaps.slice(1))};
+  })()`);
+  report({
+    scenario: name,
+    tabs: n,
+    shownMs: shown,
+    refreshes: p.refresh,
+    observerCalls: p.calls,
+    longestTaskMs: Math.round(Math.max(0, ...p.tasks)),
+    tasksOver50: p.tasks.length,
+    longestFrameMs: Math.round(Math.max(0, ...p.loaf)),
+    framesOver50: p.loaf.filter(d => d > 50).length,
+    longestGapMs: Math.round(p.gap),
+    mainThreadMs: busy,
+  }, expected, tabs, maxRefreshes);
+}
+
+const url = JSON.stringify(tabUrl);
+const groupId = () => shell.evaluate(
+    `${STRIP}.items_.find(r => r.type === 'group')?.id ?? ''`);
+
+for (const n of counts) {
+  const [main] = await worker.evaluate('windows()');
+  // Start from one tab.
+  if (await worker.evaluate(`count(${main})`) > 1) {
+    await shell.evaluate(`chrome.send('koanRunCommand', ['close-other-tabs'])`);
+    await waitFor(1, Date.now());
+  }
+  const t0 = Date.now();
+  const per100 = await worker.evaluate(`make(${n - 1}, ${url}, ${main})`);
+  console.log(JSON.stringify({
+    scenario: 'open one by one',
+    tabs: n,
+    totalMs: Date.now() - t0,
+    first100Ms: per100[0],
+    last100Ms: per100[per100.length - 1],
+  }));
+
+  await scenario('close other tabs', n,
+                 `chrome.send('koanRunCommand', ['close-other-tabs'])`, 1);
+
+  await worker.evaluate(`make(${n - 1}, ${url}, ${main})`);
+  await scenario('group all but one', n,
+                 () => worker.evaluate(`groupAllButFirst(${main})`), n);
+  const group = await groupId();
+  check(`a group exists at ${n}`, !!group);
+  await scenario('close group', n,
+                 `${STRIP}.tabStripService_.closeNodes([${
+                     JSON.stringify(group)}])`,
+                 1);
+
+  // N tabs arriving in one batch with the shell up (as a bookmark folder's
+  // "Open all" would, #829): moved in from another window in one call.
+  // Moving across windows spans multiple frames in the browser, so check
+  // per-frame batching (far fewer rebuilds than tabs).
+  const other = await worker.evaluate(`newWindow(${url})`);
+  await worker.evaluate(`make(${n - 1}, ${url}, ${other})`);
+  await worker.evaluate(`focus(${main})`);
+  await scenario('move in from a window', n,
+                 () => worker.evaluate(`moveAll(${other}, ${main})`), n + 1,
+                 Math.max(2, Math.ceil(n / 10)));
+
+  // Restoring a closed group with the shell already up (Ctrl+Shift+T):
+  // tabs must commit before discard so TabRestoreService keeps them.
+  await shell.evaluate(`chrome.send('koanRunCommand', ['close-other-tabs'])`);
+  await waitFor(1, Date.now());
+  await worker.evaluate(
+      `make(${restoreCount}, ${url}, ${main}, 200, 25, true)`);
+  await worker.evaluate(`groupAllButFirst(${main})`);
+  await sleep(500);
+  const restoreGroup = await groupId();
+  check(`a restore group exists at ${restoreCount}`, !!restoreGroup);
+  await shell.evaluate(
+      `${STRIP}.tabStripService_.closeNodes([${JSON.stringify(restoreGroup)}])`);
+  await waitFor(1, Date.now());
+  await scenario('reopen closed group', restoreCount,
+                 `chrome.send('koanRunCommand', ['reopen-closed-tab'])`,
+                 restoreCount + 1, Math.max(2, Math.ceil(restoreCount / 5)));
+  await worker.evaluate('discardAll()');
+}
+
+shell.close();
+worker.close();
+console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
+process.exit(failed ? 1 : 0);

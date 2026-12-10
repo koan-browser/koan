@@ -216,6 +216,18 @@ export class TabStripElement extends CrLitElement implements
   // may start) or a move reshuffles the list, and the row then slid in as if
   // new under the pointer.
   private added_ = new Set<string>();
+  // The core's events change the tree at once; the rows are rebuilt from it
+  // at most once a frame, however many events came (shell/AGENTS.md, "Work
+  // follows what changed": deltas batched per frame). "Close other tabs" on
+  // 1000 tabs rebuilt the list 1000 times, and tabs the browser adds one
+  // by one arrive one task each (#835). Anything that reads the rows before
+  // the frame (a render, a key, a drag, a close) brings them up to date
+  // first (flushRows_()).
+  private rebuildPending_ = false;
+  // Tabs whose own data changed (title, icon, loading) since, when nothing
+  // needs a rebuild: their rows are patched, in one copy of the list.
+  private patched_ = new Map<string, Tab>();
+  private flushFrame_ = 0;
 
   // The list is virtual (shell/AGENTS.md, "Work follows what changed"): the
   // pinned section is always drawn; of the rest, only the rows within half
@@ -316,6 +328,10 @@ export class TabStripElement extends CrLitElement implements
 
   override disconnectedCallback() {
     super.disconnectedCallback();
+    if (this.flushFrame_) {
+      cancelAnimationFrame(this.flushFrame_);
+      this.flushFrame_ = 0;
+    }
     this.tabStripObservation_ = undefined;
     if (this.pinnedListener_) {
       removeWebUiListener(this.pinnedListener_);
@@ -369,6 +385,8 @@ export class TabStripElement extends CrLitElement implements
 
   override willUpdate(changedProperties: PropertyValues<this>) {
     super.willUpdate(changedProperties);
+    // A render for any reason draws the tree as it is now.
+    this.flushRows_();
 
     if (changedProperties.has('activeTab_' as keyof TabStripElement)) {
       const previous =
@@ -740,6 +758,7 @@ export class TabStripElement extends CrLitElement implements
     if (e.altKey || e.ctrlKey || e.metaKey) {
       return;
     }
+    this.flushRows_();
     const id = this.rowIdIn_(e);
     const i = this.index_.get(id);
     if (i === undefined) {
@@ -851,7 +870,7 @@ export class TabStripElement extends CrLitElement implements
       case OnDataChangedEventFieldTags.SPLIT_TAB: {
         const split = onDataChangedEvent.splitTab!.data;
         this.tree_?.updateSplit(split.id, split.data);
-        this.refresh_();
+        this.scheduleRebuild_();
         break;
       }
       default:
@@ -862,12 +881,12 @@ export class TabStripElement extends CrLitElement implements
 
   onCollectionCreated(event: OnCollectionCreatedEvent) {
     this.tree_?.insertCollection(event.collection, event.position);
-    this.refresh_();
+    this.scheduleRebuild_();
   }
 
   onNodeMoved(event: OnNodeMovedEvent) {
     this.tree_?.move(event.id, event.to);
-    this.refresh_();
+    this.scheduleRebuild_();
   }
 
   // End TabStripObserver impl:
@@ -875,7 +894,7 @@ export class TabStripElement extends CrLitElement implements
   private addTab(tab: Tab, position: Position) {
     this.added_.add(tab.id);
     this.tree_?.insertTab(tab, position);
-    this.refresh_();
+    this.scheduleRebuild_();
 
     if (tab.isActive) {
       this.setActiveTab_(tab.id);
@@ -894,6 +913,7 @@ export class TabStripElement extends CrLitElement implements
   }
 
   private closeTab_(id: string) {
+    this.flushRows_();
     if (!this.isPinned_(id)) {
       this.tabStripService_.closeNodes([id]);
       return;
@@ -922,7 +942,7 @@ export class TabStripElement extends CrLitElement implements
     this.closing_.clear();
     this.tileOverride_.clear();
     if (!this.dragInProgress_) {
-      this.refresh_();  // Tiles may have changed.
+      this.scheduleRebuild_();  // Tiles may have changed.
     }
   }
 
@@ -1014,7 +1034,7 @@ export class TabStripElement extends CrLitElement implements
 
   private updateTabGroup(group: TabGroup) {
     this.tree_?.updateGroup(group.id, group.data);
-    this.refresh_();
+    this.scheduleRebuild_();
   }
 
   // A group header's click: collapse or expand it in Chrome; the change comes
@@ -1044,17 +1064,18 @@ export class TabStripElement extends CrLitElement implements
     this.tree_?.updateTab(tab);
     // A tab's own change (title, icon, loading) redraws its row alone. Only
     // a change of which tab is active can show or hide a row: a collapsed
-    // group shows its active tab.
-    const i = this.index_.get(tab.id);
-    const row = i === undefined ? undefined : this.items_[i];
-    const activeChanged = !!old && old.isActive !== tab.isActive;
-    if (row?.type === 'tab' && !(activeChanged && row.groupId)) {
-      const items = [...this.items_];
-      const isActive = tab.id === this.activeTab_;
-      items[i!] = {...row, tabData: {...tab, isActive}};
-      this.items_ = items;
-    } else if (row || activeChanged) {
-      this.refresh_();
+    // group shows its active tab. A rebuild already pending reads the tree,
+    // and the index isn't up to date until it has run.
+    if (!this.rebuildPending_) {
+      const i = this.index_.get(tab.id);
+      const row = i === undefined ? undefined : this.items_[i];
+      const activeChanged = !!old && old.isActive !== tab.isActive;
+      if (row?.type === 'tab' && !(activeChanged && row.groupId)) {
+        this.patched_.set(tab.id, tab);
+        this.queueFlush_();
+      } else if (row || activeChanged) {
+        this.scheduleRebuild_();
+      }
     }
 
     if (updated) {
@@ -1068,7 +1089,7 @@ export class TabStripElement extends CrLitElement implements
   private removeItem(id: NodeId) {
     const wasTab = !!this.tree_?.tab(id);
     this.tree_?.remove(id);
-    this.refresh_();
+    this.scheduleRebuild_();
     if (wasTab) {
       this.fire<TabClosed>('tab-closed', id);
     }
@@ -1088,7 +1109,50 @@ export class TabStripElement extends CrLitElement implements
     }
   }
 
+  private scheduleRebuild_() {
+    this.rebuildPending_ = true;
+    this.queueFlush_();
+  }
+
+  private queueFlush_() {
+    if (!this.flushFrame_) {
+      this.flushFrame_ = requestAnimationFrame(() => {
+        this.flushFrame_ = 0;
+        this.flushRows_();
+      });
+    }
+  }
+
+  // Applies the events since the last frame to the rows now.
+  private flushRows_() {
+    if (this.flushFrame_) {
+      cancelAnimationFrame(this.flushFrame_);
+      this.flushFrame_ = 0;
+    }
+    if (this.rebuildPending_) {
+      this.refresh_();
+    } else if (this.patched_.size) {
+      this.patchRows_();
+    }
+  }
+
+  // The rows of the tabs in patched_, with their new data.
+  private patchRows_() {
+    const items = [...this.items_];
+    for (const [id, tab] of this.patched_) {
+      const i = this.index_.get(id);
+      const row = i === undefined ? undefined : items[i];
+      if (row?.type === 'tab') {
+        items[i!] = {...row, tabData: {...tab, isActive: id === this.activeTab_}};
+      }
+    }
+    this.patched_.clear();
+    this.items_ = items;
+  }
+
   private refresh_() {
+    this.rebuildPending_ = false;
+    this.patched_.clear();
     if (!this.tree_) {
       return;
     }
@@ -1232,6 +1296,7 @@ export class TabStripElement extends CrLitElement implements
   }
 
   get itemsForDrag() {
+    this.flushRows_();
     return this.items_ as TabStripItem[];
   }
 
@@ -1244,6 +1309,7 @@ export class TabStripElement extends CrLitElement implements
     if (!this.tree_) {
       return;
     }
+    this.flushRows_();
     const rows = this.items_.filter(
         (r): r is TabRow => r.type === 'tab' && !this.isLeaving_(r.id));
     const dragged = rows.find(r => r.id === nodeId);

@@ -52,6 +52,12 @@ middle click closes a tab ([pinned-tabs](pinned-tabs.md)).
   moving rebuild the row list from the tree (O(n) script, ~5-10 ms at 5000 in the dcheck build). Numbers:
   [finding](../findings/tab-list-scale-2026-12-06.md) (5000 tabs: switch 3 s -> 52 ms to the frame, renderer
   858 -> 126 MB, flat from 1000 to 5000).
+- **Batched per frame** ([#835](https://github.com/koan-browser/koan/issues/835)): events update the tree at once;
+  the rebuild (and the row patches) wait for the next animation frame (`scheduleRebuild_`, `queueFlush_`), so a
+  batch of N tabs costs one rebuild, not N. Whatever reads the rows first (a render's `willUpdate`, a key, a drag,
+  a close, `commitDrag`) calls `flushRows_()`. The toolbar's back/forward state is asked for only when the active
+  tab is added or closed, once per task (`app.ts`). Numbers:
+  [finding](../findings/tab-batch-scale-2026-12-10.md); e2e: `scripts/e2e/tab_batch_scale.mjs`.
 - **Active tab in view**: whenever it changes (click, Ctrl+Tab, new tab, close, restore) the list scrolls to it,
   gliding within a screen, jumping further (`scrollFor_`).
 - **Motion**: rows slide in only when new to the list (`entering`), not when scrolled into view; moves still FLIP

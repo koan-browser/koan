@@ -125,7 +125,7 @@ export class TabTree {
     if (!node || !parent) {
       return;
     }
-    parent.children = parent.children.filter(child => child !== node);
+    detach(parent, node);
     this.unindex_(node);
   }
 
@@ -135,7 +135,7 @@ export class TabTree {
     if (!node || !parent) {
       return;
     }
-    parent.children = parent.children.filter(child => child !== node);
+    detach(parent, node);
     this.parents_.delete(id);
     this.place_(node, to);
   }
@@ -312,6 +312,15 @@ export class TabTree {
     this.nodes_.delete(node.id);
     this.parents_.delete(node.id);
     node.children.forEach(child => this.unindex_(child));
+  }
+}
+
+// Takes `node` out of its parent's children in place: closing or moving
+// thousands of tabs in one batch must not copy the list for each one (#835).
+function detach(parent: Node, node: Node) {
+  const i = parent.children.indexOf(node);
+  if (i !== -1) {
+    parent.children.splice(i, 1);
   }
 }
 
