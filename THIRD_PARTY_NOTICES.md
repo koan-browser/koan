@@ -81,9 +81,11 @@ listed inside it (`lib/*/LICENSE`, `css/fonts/`, `img/fontawesome/`,
 Koan's user experience follows Zen Browser
 (https://github.com/zen-browser/desktop), Copyright the Zen Browser
 contributors, whose source is under the Mozilla Public License 2.0
-(https://mozilla.org/MPL/2.0/). Some Koan files take Zen's values, key
-tables or scoring rules, and name the Zen sources they draw on in their
-comments:
+(https://mozilla.org/MPL/2.0/). Some Koan files port Zen's code, data
+tables, strings or style values. Those files are covered by the MPL-2.0 as a
+whole, Koan's changes included. Each says so in its header and names the Zen
+sources it draws on. The MPL-2.0 applies file by file, so the rest of Koan
+remains MIT-licensed. Source for every file is in this repository.
 
 | Koan file | From Zen |
 | --- | --- |
