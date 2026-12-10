@@ -21,15 +21,20 @@ source_set("logic") {
 }
 
 # The header upstream's hooks include (ChromeBrowserMainParts, the profile's
-# RegisterProfilePrefs), so their targets need no Koan dependencies; the
-# definitions link through //chrome/browser/ui/webui_browser:impl.
+# RegisterProfilePrefs, CreateAndAddChromeThrottlesForNavigation), so their
+# targets need no Koan dependencies; the definitions link through
+# //chrome/browser/ui/webui_browser:impl.
 source_set("hooks") {
   sources = [ "koan_ublock.h" ]
 }
 
-# Installs the bundled release into each profile (koan_ublock.h).
+# Installs the bundled release into each profile, and holds a profile's page
+# loads at start-up until it can filter them (koan_ublock.h).
 source_set("ublock") {
-  sources = [ "koan_ublock.cc" ]
+  sources = [
+    "koan_ublock.cc",
+    "koan_ublock_startup_hold.cc",
+  ]
   defines = [
     "KOAN_UBLOCK_VERSION=\"$ublock_version\"",
     "KOAN_UBLOCK_ZIP=\"$ublock_zip\"",
@@ -46,6 +51,7 @@ source_set("ublock") {
     "//chrome/common:constants",
     "//chrome/common/extensions/api",
     "//components/prefs",
+    "//content/public/browser",
     "//extensions/browser",
     "//extensions/browser:crx_installer",
     "//extensions/common",

@@ -1,7 +1,7 @@
 # Ad blocking: built-in uBlock Origin and Manifest V2
 
-> Status: new base: built and run on Linux (Mac unbuilt) · Platforms: macOS, Linux · Updated: 2026-12-06
-> Code (new base): `src/browser/ublock/`, `src/third_party/ublock/`; hooks in `patches/chrome/browser/chrome_browser_main.cc.patch`, `patches/chrome/browser/profiles/pref_service_builder_utils.cc.patch` (+ BUILD.gn deps), Mac bundle in `patches/chrome/BUILD.gn.patch`; MV2: ungoogled's `extensions-manifestv2` (four patches, `docs/REBASE.md`)
+> Status: new base: built and run on Linux (Mac unbuilt); start-up hold (#839) unbuilt · Platforms: macOS, Linux · Updated: 2026-12-10
+> Code (new base): `src/browser/ublock/`, `src/third_party/ublock/`; hooks in `patches/chrome/browser/chrome_browser_main.cc.patch`, `patches/chrome/browser/profiles/pref_service_builder_utils.cc.patch`, `patches/chrome/browser/chrome_content_browser_client_navigation_throttles.cc.patch` (+ BUILD.gn deps), Mac bundle in `patches/chrome/BUILD.gn.patch`; MV2: ungoogled's `extensions-manifestv2` (four patches, `docs/REBASE.md`)
 > Related: [importer](importer.md), [updates](updates.md), [upstream audit](../upstream/manifest-v2-ublock.md), [decision](../decisions/2026-12-06-ublock-new-base.md)
 > The "New base" section is what exists now. Everything after it is the **current (old) build, before the
 > 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec**. Zen parity was dropped on
@@ -39,6 +39,23 @@ build did, but enters through upstream extension points instead of a patch in `E
   the off-store warning ("Koan can't verify where this extension comes from") is silenced and malware or policy
   verdicts still show. Store-installed MV2 extensions are not covered (the old hook skipped them too); none exist
   today since the store serves no MV2 item.
+- **Start-up hold (#839):** restored tabs used to load their ads: uBO's MV2 background page starts in parallel
+  with session restore and filters only once its filters are read back (measured on the base: the restored tab
+  requested at 0.8 to 5.5 s, uBO was ready 5 to 20 s after launch on a loaded machine, the ad got through on 19
+  of 19 restarts). On Chromium uBO can't make a request wait (its blocking listener answers at once; it only
+  marks the tab "not filtered"), and upstream's only start-up hold, `UserScriptListener`, waits for content
+  scripts, not background pages. So `koan_ublock_startup_hold.cc` holds every http and https navigation of a
+  profile at `WillStartRequest` from the moment the profile is added (before session restore's first
+  navigation) until uBO registers its `webRequest.onResponseStarted` listener, which it does only in
+  `webRequest.start()`, after its filters load (`js/start.js`, `js/traffic.js` of the pinned release; re-check
+  on every bump). Seen through upstream's `EventRouter::Observer`, the same path `WebRequestAPI` uses. At most
+  10 s per profile (`kMaxHold`), then pages load unfiltered and a WARNING is logged; no hold when uBO is off,
+  removed or not yet installed (a new profile's first page is still unfiltered). One hook patch:
+  `chrome_content_browser_client_navigation_throttles.cc` adds the throttle after `UserScriptListener`'s. Log:
+  `--enable-logging=stderr --vmodule=koan_ublock_startup_hold=1` prints how long each hold took. Test:
+  `scripts/e2e/ublock_startup_hold.mjs`. **Agent decisions, owner to review:** the 10 s limit, holding
+  navigations only (a page's own requests can't start before it commits; preconnects, service-worker and
+  extension fetches are not held), and http/https only.
 - **Shipping:** pin in `src/third_party/ublock/ublock.gni` (1.77.4, SHA-256
   `fe5c6ed9c6edfaf0dce1cff875b2629f647be40b8ac571c1a5f8fece8d22e5c4`, still gorhill's Latest on 2026-12-06), zip not
   in git, `fetch_ublock.py` from `scripts/build.sh` before `gn gen`, `:verify_zip` in the build. Linux:
@@ -107,6 +124,8 @@ does, so the ad blocker people switch for works without setup. Not a Zen feature
 - No Settings row (optional item in [#643](https://github.com/koan-browser/koan/issues/643), not done).
 - A brand-new profile's first ~seconds are unfiltered: install takes about a second, then uBO loads its lists. The
   first page is Welcome or the new tab page.
+- At every later start, web pages wait (at most 10 s) until uBO can filter them: restored tabs show their titles
+  at once and their pages when uBO is ready.
 - No agent or CLI surface.
 
 ## Tech

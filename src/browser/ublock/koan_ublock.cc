@@ -258,6 +258,8 @@ class ProfileWatcher : public ProfileManagerObserver {
     if (!system) {
       return;
     }
+    // Before session restore's first navigation (koan_ublock.h).
+    HoldPageLoadsUntilReady(profile);
     system->ready().Post(
         FROM_HERE, base::BindOnce(&OnExtensionsReady, profile->GetWeakPtr()));
   }

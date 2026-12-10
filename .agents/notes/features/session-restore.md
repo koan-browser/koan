@@ -29,6 +29,8 @@ and pins don't break it.
   these sites active", `chrome://discards`, extensions' `chrome.tabs.discard`. A discarded tab reloads when selected.
   Closing a pinned tab sends it home and unloads it ([pinned-tabs](pinned-tabs.md)).
 - **Agents' tabs don't come back** after a restart ([agents](agents.md)).
+- **Restored pages load filtered**: their network loads wait until the profile's uBlock Origin is ready, at most
+  10 s ([ublock](ublock.md), "Start-up hold"); the window and the tab list show at once.
 - **No "close tabs I haven't used"** and no "Unload tab" command in this version
   ([decision](../decisions/2026-12-06-session-restore-unload.md)).
 
