@@ -1,0 +1,30 @@
+diff --git a/components/browser_apis/tab_drag/sessions/tab_drag_session.cc b/components/browser_apis/tab_drag/sessions/tab_drag_session.cc
+index af8bb83ad07cc035b342d4c1c2100e0c38601916..282d030bd0780deda012e5f2f59e418cf1567769 100644
+--- a/components/browser_apis/tab_drag/sessions/tab_drag_session.cc
++++ b/components/browser_apis/tab_drag/sessions/tab_drag_session.cc
+@@ -17,6 +17,16 @@
+ 
+ namespace tabs_api {
+ 
++namespace {
++
++// Koan: tabs never tear off into a new window. A drag out of the drop target
++// stays attached and goes on reaching it, which decides what a drop outside it
++// does (Koan's shell puts the tab back: shell/src/tab_strip/
++// tab_drag_delegate.ts). A drag of every tab of a window still moves it.
++constexpr bool kKoanTabsTearOff = false;
++
++}  // namespace
++
+ TabDragSession::TabDragSession(TabDragSessionParams params,
+                                base::OnceClosure end_callback,
+                                TabDragSessionInjector* injector)
+@@ -148,7 +158,7 @@ void TabDragSession::HandleMoveWhileAttached(const gfx::Point& screen_point) {
+     return;
+   }
+ 
+-  if (ShouldTearOff(screen_point)) {
++  if (kKoanTabsTearOff && ShouldTearOff(screen_point)) {
+     DetachAndStartWindowDrag(screen_point);
+   } else {
+     injector_->GetSessionListener().OnDragMoved(screen_point);

@@ -1296,6 +1296,10 @@ export class TabStripElement extends CrLitElement implements
     this.setItems_(items as Row[]);
   }
 
+  restoreItemsForDrag() {
+    this.refresh_();
+  }
+
   activateTabForDrag(id: string) {
     this.activateTab(id);
   }

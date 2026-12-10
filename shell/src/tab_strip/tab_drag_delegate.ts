@@ -4,10 +4,15 @@
 // found in the LICENSE file.
 
 // Koan: dragging tabs in the vertical sidebar. Chromium's TabDragService
-// drives the drag natively (and tears a tab out into a new window when it
-// leaves the strip); this side moves rows within the list: the dragged row
-// lifts and follows the pointer, neighbours slide out of its way, and the drop
-// moves the tab in Chrome to the place it was dropped.
+// drives the drag natively; this side moves rows within the list: the dragged
+// row lifts and follows the pointer, neighbours slide out of its way, and the
+// drop moves the tab in Chrome to the place it was dropped.
+//
+// A tab never tears off into a new window (kKoanTabsTearOff, Koan's patch of
+// upstream's tab_drag_session.cc), so the drag goes on over the page and out
+// of the window. There the rows go back to the tab tree's order and the
+// dragged row to its slot, and a drop there changes nothing: like Escape, it
+// puts the tab back where it was.
 
 import type {NodeId} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
 
@@ -20,9 +25,12 @@ import type {Row, TabRow} from './tab_tree.js';
 // Most tiles (koan::kMaxPinnedTiles, src/browser/koan_pinned_tabs.h).
 const MAX_TILES = 12;
 
+// How far outside the sidebar the pointer still counts as over it (upstream's
+// tear-off threshold, kTearThreshold in tab_drag_session.cc).
+const DROP_MARGIN = 15;
+
 interface DragSession {
   draggedTabId: string;
-  initialItems: TabStripItem[];
   // Where in the row (or tile) the pointer holds it, from its top left.
   grabOffsetX: number;
   grabOffsetY: number;
@@ -37,6 +45,9 @@ interface DragSession {
   // Whether it is a tile now: a row and a tile differ in size, so the grab
   // point moves to the middle when it turns from one into the other.
   tile: boolean;
+  // The pointer is outside the sidebar: the rows are the tree's and the
+  // dragged row sits in its slot.
+  outside: boolean;
 }
 
 export class TabDragDelegate {
@@ -140,7 +151,6 @@ export class TabDragDelegate {
         localPoint.x >= originLeft && localPoint.x <= originLeft + rowWidth;
     this.session_ = {
       draggedTabId: nodeId,
-      initialItems: [...this.host_.itemsForDrag],
       grabOffsetX: grabbed ? localPoint.x - originLeft : rowWidth / 2,
       grabOffsetY: grabbed ? localPoint.y - originTop : rowHeight / 2,
       lastMouseX: localPoint.x,
@@ -151,6 +161,7 @@ export class TabDragDelegate {
       originLeft,
       originTop,
       tile: !!element?.hasAttribute('tile'),
+      outside: false,
     };
     element?.setAttribute('dragging', '');
     this.onMojoDrag(localPoint);
@@ -163,6 +174,17 @@ export class TabDragDelegate {
     }
     session.lastMouseX = localPoint.x;
     session.lastMouseY = localPoint.y;
+    const outside = !this.isOverSidebar_(localPoint);
+    if (outside !== session.outside) {
+      session.outside = outside;
+      if (outside) {
+        this.host_.restoreItemsForDrag();
+      }
+    }
+    if (outside) {
+      this.moveTo_(localPoint.x, localPoint.y);
+      return;
+    }
     const top = session.originTop + this.moveTo_(localPoint.x, localPoint.y);
     const middle = top + session.rowHeight / 2;
 
@@ -282,12 +304,16 @@ export class TabDragDelegate {
   }
 
   onMojoDragLeave() {
-    this.clear_();
-    this.host_.requestUpdate();
+    this.cancel_();
   }
 
-  onMojoDrop(nodeId: NodeId, _localPoint: {x: number, y: number}) {
+  // A drop outside the sidebar is a cancel.
+  onMojoDrop(nodeId: NodeId, localPoint: {x: number, y: number}) {
     if (!this.session_) {
+      return;
+    }
+    if (!this.isOverSidebar_(localPoint)) {
+      this.cancel_();
       return;
     }
     const items = this.host_.itemsForDrag;
@@ -299,14 +325,9 @@ export class TabDragDelegate {
     this.host_.requestUpdate();
   }
 
+  // Escape, a lost capture, or the window closing.
   onMojoDragCancelled() {
-    const session = this.session_;
-    if (session &&
-        session.initialItems.some(item => item.id === session.draggedTabId)) {
-      this.host_.setItemsForDrag(session.initialItems);
-    }
-    this.clear_();
-    this.host_.requestUpdate();
+    this.cancel_();
   }
 
   onRecalculateBounds() {
@@ -316,6 +337,26 @@ export class TabDragDelegate {
   }
 
   // Internals ----------------------------------------------------------------
+
+  // Ends the drag with nothing moved. The rows are rebuilt from the tab tree,
+  // not from a copy taken when the drag started: tabs may have closed, opened
+  // or changed their titles meanwhile.
+  private cancel_() {
+    const dragging = this.session_ !== null;
+    this.clear_();
+    if (dragging) {
+      this.host_.restoreItemsForDrag();
+    }
+    this.host_.requestUpdate();
+  }
+
+  private isOverSidebar_(point: {x: number, y: number}): boolean {
+    const rect = this.host_.getBoundingClientRect();
+    return point.x >= rect.left - DROP_MARGIN &&
+        point.x <= rect.right + DROP_MARGIN &&
+        point.y >= rect.top - DROP_MARGIN &&
+        point.y <= rect.bottom + DROP_MARGIN;
+  }
 
   // Puts the dragged row under the pointer, kept inside the strip (a row
   // only moves up and down, a tile anywhere); returns its vertical offset
@@ -327,6 +368,10 @@ export class TabDragDelegate {
     }
     const element = this.host_.getTabElementForDrag(session.draggedTabId);
     if (!element) {
+      return 0;
+    }
+    if (session.outside) {
+      element.style.transform = '';
       return 0;
     }
     const bounds = session.containerBounds;

@@ -17,6 +17,8 @@ export interface TabDragHost {
   // Any row's element (a tab, a group header, the pinned divider).
   getRowElementForDrag(id: string): HTMLElement|null;
   setItemsForDrag(items: TabStripItem[]): void;
+  // The rows rebuilt from the tab tree, as they are outside a drag.
+  restoreItemsForDrag(): void;
   setDragInProgressForDrag(value: boolean): void;
   setTabStripNoDrag(noDrag: boolean): void;
   requestUpdate(): void;

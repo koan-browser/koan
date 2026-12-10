@@ -41,6 +41,9 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
   makes nothing.
 - **Compact mode** (Ctrl+S, or the sidebar's top-left button) hides the sidebar; move the pointer to the left edge
   to peek at it. Each window keeps its own state, also across restarts.
+- **Reorder tabs** by dragging them in the sidebar. Esc, or letting go anywhere outside the sidebar (over the page,
+  outside the window), puts the tab back where it was: a tab never tears off into a new window. The tab menu's "Move
+  tab to new window" and "Move tab to another window" move it to another window.
 - **Pinned tabs** sit above a line at the top of the tab list. Drag a tab across the line, press Ctrl+Shift+D, or
   use the tab menu to pin or unpin. A pinned tab remembers its page: closing it (Ctrl+W, its close button, middle
   click) sends it back to that page and unloads it instead of closing it; the tab menu's Close removes the pin. A
