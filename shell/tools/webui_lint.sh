@@ -124,6 +124,8 @@ if [[ ${#packages[@]} != 11 ]]; then
   exit 1
 fi
 echo "installing ${packages[*]}"
+# Out of the way, or npm installs every package Chromium lists there.
+mv "$NODE_DIR/package.json" "$WORK/chromium-node-package.json"
 (cd "$NODE_DIR" && npm install --no-save --no-package-lock --no-audit --no-fund \
   --loglevel=error "${packages[@]}" >/dev/null)
 
