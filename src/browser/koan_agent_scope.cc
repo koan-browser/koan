@@ -37,15 +37,20 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_details.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
+#include "extensions/browser/disable_reason.h"
 #include "extensions/browser/extension_action_manager.h"
+#include "extensions/browser/extension_registrar.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/common/permissions/permissions_data.h"
+#include "koan/browser/koan_agent_grant.h"
 #include "koan/browser/koan_agent_tabs.h"
+#include "net/base/schemeful_site.h"
 
 namespace koan {
 
@@ -79,15 +84,20 @@ void RegisterEntryHandler() {
                                     std::make_unique<AgentEntryInfoHandler>());
 }
 
-// Marks entries [from, to) of `contents` and tells the session about them
-// again, now with the mark.
-void MarkEntries(content::WebContents* contents, int from, int to) {
+// Adds the mark to entries [from, to) of `contents` (`mark`), or removes it
+// from every entry, and tells the session about them again.
+void SetMarks(content::WebContents* contents, bool mark, int from, int to) {
   content::NavigationController& controller = contents->GetController();
-  from = std::max(from, 0);
-  to = std::min(to, controller.GetEntryCount());
+  from = mark ? std::max(from, 0) : 0;
+  to = mark ? std::min(to, controller.GetEntryCount())
+            : controller.GetEntryCount();
   for (int i = from; i < to; ++i) {
-    controller.GetEntryAtIndex(i)->SetUserData(
-        kAgentTabKey, std::make_unique<AgentEntryMark>());
+    content::NavigationEntry* entry = controller.GetEntryAtIndex(i);
+    if (mark) {
+      entry->SetUserData(kAgentTabKey, std::make_unique<AgentEntryMark>());
+    } else {
+      entry->RemoveUserData(kAgentTabKey);
+    }
   }
   SessionService* service = SessionServiceFactory::GetForProfileIfExisting(
       Profile::FromBrowserContext(contents->GetBrowserContext()));
@@ -108,54 +118,73 @@ void MarkEntries(content::WebContents* contents, int from, int to) {
   }
 }
 
-// Who may drive a tab. A tab without it is the user's.
+// Marks the entries around the current one (as many as the session keeps).
+void MarkAround(content::WebContents* contents) {
+  const int current = contents->GetController().GetCurrentEntryIndex();
+  SetMarks(contents, /*mark=*/true,
+           current - sessions::gMaxPersistNavigationCount,
+           current + sessions::gMaxPersistNavigationCount);
+}
+
+class AgentTabData;
+
+// Every tab's AgentTabData, for "Stop all agents" (a tab may be in no window
+// at that moment: mid-drag, a popup not yet inserted).
+std::set<AgentTabData*>& AllData() {
+  static base::NoDestructor<std::set<AgentTabData*>> all;
+  return *all;
+}
+
+// Who may drive a tab (AgentGrant). A tab without it is the user's. A
+// discard replaces the tab's contents: the new contents gets a copy.
 class AgentTabData : public content::WebContentsUserData<AgentTabData>,
                      public content::WebContentsObserver {
  public:
-  ~AgentTabData() override = default;
+  ~AgentTabData() override { AllData().erase(this); }
 
-  bool Allows(std::string_view extension_id) const {
-    return lent_to_.contains(std::string(extension_id)) ||
-           (!stopped_ && opened_by_ == extension_id);
-  }
-  bool HasGrant() const {
-    return !lent_to_.empty() || (!stopped_ && !opened_by_.empty());
-  }
+  AgentGrant& grant() { return grant_; }
 
-  void SetOpenedBy(std::string_view extension_id) {
-    opened_by_ = std::string(extension_id);
-  }
   void Lend(std::string_view extension_id) {
-    lent_to_.insert(std::string(extension_id));
-  }
-  void Stop() {
-    stopped_ = true;
-    lent_to_.clear();
+    lent_site_ = net::SchemefulSite(web_contents()->GetLastCommittedURL());
+    grant_.Lend(extension_id);
   }
 
-  // The extension that opened the tab attached to it: from now on the tab
-  // isn't restored after a restart.
-  void Driven(std::string_view extension_id) {
-    if (driven_ || opened_by_ != extension_id) {
-      return;
+  void Stop() {
+    const bool was_marked = grant_.marked();
+    grant_.Stop();
+    if (was_marked) {
+      SetMarks(web_contents(), /*mark=*/false, 0, 0);
     }
-    driven_ = true;
-    const int current = web_contents()->GetController().GetCurrentEntryIndex();
-    MarkEntries(web_contents(), current - sessions::gMaxPersistNavigationCount,
-                current + sessions::gMaxPersistNavigationCount);
+  }
+
+  // A debugger client of `extension_id` attached.
+  void Attached(std::string_view extension_id) {
+    if (grant_.Attached(extension_id)) {
+      MarkAround(web_contents());
+    }
   }
 
   // content::WebContentsObserver:
   void NavigationEntryCommitted(
       const content::LoadCommittedDetails& details) override {
-    if (driven_ && details.entry) {
+    if (grant_.marked() && details.entry) {
       const int index =
           web_contents()->GetController().GetLastCommittedEntryIndex();
-      MarkEntries(web_contents(), index, index + 1);
+      SetMarks(web_contents(), /*mark=*/true, index, index + 1);
     }
   }
-  // A page in an agent's tab opened a tab or window (a link to a new tab,
-  // window.open): it is the agent's too.
+  // A lend is for the site the user lent it on.
+  void DidFinishNavigation(content::NavigationHandle* navigation) override {
+    if (grant_.HasLends() && navigation->IsInPrimaryMainFrame() &&
+        navigation->HasCommitted() && !navigation->IsSameDocument() &&
+        net::SchemefulSite(navigation->GetURL()) != lent_site_) {
+      grant_.EndLends();
+    }
+  }
+  // A page in an agent's tab opened a new tab or window (a link to a new
+  // tab, window.open): it is the agent's too. Not a tab that already showed
+  // a page (a link captured into an existing app window, a switch to an open
+  // tab): that one is the user's.
   void DidOpenRequestedURL(content::WebContents* new_contents,
                            content::RenderFrameHost* source_render_frame_host,
                            const GURL& url,
@@ -164,14 +193,34 @@ class AgentTabData : public content::WebContentsUserData<AgentTabData>,
                            ui::PageTransition transition,
                            bool started_from_context_menu,
                            bool renderer_initiated) override {
-    if (stopped_ || opened_by_.empty() || !new_contents ||
+    if (grant_.stopped() || grant_.opened_by().empty() || !new_contents ||
         new_contents == web_contents()) {
+      return;
+    }
+    content::NavigationEntry* last =
+        new_contents->GetController().GetLastCommittedEntry();
+    if (last && !last->IsInitialEntry()) {
       return;
     }
     AgentTabData::CreateForWebContents(new_contents);
     AgentTabData* data = AgentTabData::FromWebContents(new_contents);
-    if (data->opened_by_.empty()) {
-      data->SetOpenedBy(opened_by_);
+    if (data->grant_.opened_by().empty()) {
+      data->grant_.SetOpenedBy(grant_.opened_by());
+    }
+  }
+  // Called before the new contents has its entries or is in the tab strip.
+  void AboutToBeDiscarded(content::WebContents* new_contents) override {
+    AgentTabData::CreateForWebContents(new_contents);
+    AgentTabData* data = AgentTabData::FromWebContents(new_contents);
+    data->grant_ = grant_;
+    data->lent_site_ = lent_site_;
+  }
+  // On the new contents, once it has the old one's entries and is in the
+  // tab strip: the entries were copied without the mark (the mark isn't
+  // cloned, so a duplicated tab is the user's).
+  void WasDiscarded() override {
+    if (grant_.marked()) {
+      MarkAround(web_contents());
     }
   }
 
@@ -180,12 +229,12 @@ class AgentTabData : public content::WebContentsUserData<AgentTabData>,
 
   explicit AgentTabData(content::WebContents* contents)
       : content::WebContentsUserData<AgentTabData>(*contents),
-        content::WebContentsObserver(contents) {}
+        content::WebContentsObserver(contents) {
+    AllData().insert(this);
+  }
 
-  std::string opened_by_;
-  std::set<std::string, std::less<>> lent_to_;
-  bool stopped_ = false;
-  bool driven_ = false;
+  AgentGrant grant_;
+  net::SchemefulSite lent_site_;
 
   WEB_CONTENTS_USER_DATA_KEY_DECL();
 };
@@ -195,6 +244,14 @@ WEB_CONTENTS_USER_DATA_KEY_IMPL(AgentTabData);
 AgentTabData& DataFor(content::WebContents* contents) {
   AgentTabData::CreateForWebContents(contents);
   return *AgentTabData::FromWebContents(contents);
+}
+
+// The data of the tab `handle` is now (a discard replaces its contents).
+AgentTabData* DataForTab(tabs::TabHandle handle) {
+  tabs::TabInterface* tab = handle.Get();
+  return tab && tab->GetContents()
+             ? AgentTabData::FromWebContents(tab->GetContents())
+             : nullptr;
 }
 
 // Extensions' debugger clients, each with how to stop it.
@@ -237,20 +294,37 @@ class Clients {
     }
   }
 
+  // The extensions with a client attached, with the profile of its tab.
+  void CollectExtensions(
+      std::set<std::pair<Profile*, std::string>>& extensions) const {
+    for (const auto& [id, client] : clients_) {
+      if (content::WebContents* contents = client.host->GetWebContents()) {
+        extensions.emplace(
+            Profile::FromBrowserContext(contents->GetBrowserContext())
+                ->GetOriginalProfile(),
+            client.extension_id);
+      }
+    }
+  }
+
  private:
   std::map<int, Client> clients_;
   int last_id_ = 0;
 };
 
+// Clients other than extensions (a program on the remote debugging port) on
+// the tab, its frames and its tab target: detached. Not while the user's own
+// DevTools window is open on the tab: its sessions are on the same hosts.
 void ForceDetachOthers(content::WebContents* contents) {
-  // Clients other than extensions (a program on the remote debugging port):
-  // detached, never the user's own DevTools window.
-  if (!IsAgentTab(contents)) {
+  if (!contents ||
+      DevToolsWindow::GetInstanceForInspectedWebContents(contents)) {
     return;
   }
-  if (content::DevToolsAgentHost::HasFor(contents)) {
-    content::DevToolsAgentHost::GetOrCreateFor(contents)
-        ->ForceDetachAllSessions();
+  for (const scoped_refptr<content::DevToolsAgentHost>& host :
+       content::DevToolsAgentHost::GetAll()) {
+    if (host->GetWebContents() == contents && host->IsAttached()) {
+      host->ForceDetachAllSessions();
+    }
   }
   if (scoped_refptr<content::DevToolsAgentHost> tab =
           content::DevToolsAgentHost::GetForTab(contents)) {
@@ -266,7 +340,7 @@ void OnExtensionOpenedTab(std::string_view extension_id,
     return;
   }
   RegisterEntryHandler();
-  DataFor(contents).SetOpenedBy(extension_id);
+  DataFor(contents).grant().SetOpenedBy(extension_id);
 }
 
 bool MayExtensionDebug(std::string_view extension_id,
@@ -278,7 +352,7 @@ bool MayExtensionDebug(std::string_view extension_id,
     return false;
   }
   AgentTabData* data = AgentTabData::FromWebContents(contents);
-  if (data && data->Allows(extension_id)) {
+  if (data && data->grant().Allows(extension_id)) {
     return true;
   }
   *error =
@@ -292,15 +366,30 @@ base::ScopedClosureRunner OnExtensionDebuggerAttached(
     std::string_view extension_id,
     content::DevToolsAgentHost& host,
     base::OnceClosure stop) {
+  // The tab, not its contents: a discard replaces the contents (and detaches
+  // this client), and the tab's data moves to the new one.
+  tabs::TabHandle tab;
   if (content::WebContents* contents = host.GetWebContents()) {
+    if (tabs::TabInterface* tab_interface =
+            tabs::TabInterface::MaybeGetFromContents(contents)) {
+      tab = tab_interface->GetHandle();
+    }
     if (AgentTabData* data = AgentTabData::FromWebContents(contents)) {
-      data->Driven(extension_id);
+      data->Attached(extension_id);
     }
   }
   const int id =
       Clients::Get().Add({std::string(extension_id), &host, std::move(stop)});
-  return base::ScopedClosureRunner(
-      base::BindOnce([](int id) { Clients::Get().Remove(id); }, id));
+  // The client went (detached by the extension, by the user's stop, or with
+  // its target): its lend of the tab ends with it.
+  return base::ScopedClosureRunner(base::BindOnce(
+      [](int id, tabs::TabHandle tab, const std::string& extension_id) {
+        Clients::Get().Remove(id);
+        if (AgentTabData* data = DataForTab(tab)) {
+          data->grant().Detached(extension_id);
+        }
+      },
+      id, tab, std::string(extension_id)));
 }
 
 void DropAgentTabs(
@@ -353,7 +442,7 @@ bool IsHeldByAgent(content::WebContents* contents) {
     return false;
   }
   AgentTabData* data = AgentTabData::FromWebContents(contents);
-  return (data && data->HasGrant()) || IsAgentTab(contents);
+  return (data && data->grant().HasGrant()) || IsAgentTab(contents);
 }
 
 void StopAgentsInTab(content::WebContents* contents) {
@@ -367,21 +456,39 @@ void StopAgentsInTab(content::WebContents* contents) {
 }
 
 void StopAllAgents() {
-  std::vector<content::WebContents*> tabs;
+  // The extensions that hold a tab, paused below; collected first.
+  std::set<std::pair<Profile*, std::string>> extensions;
+  Clients::Get().CollectExtensions(extensions);
+  std::set<content::WebContents*> tabs;
+  const std::vector<AgentTabData*> all(AllData().begin(), AllData().end());
+  for (AgentTabData* data : all) {
+    Profile* profile =
+        Profile::FromBrowserContext(data->web_contents()->GetBrowserContext())
+            ->GetOriginalProfile();
+    for (const std::string& holder : data->grant().Holders()) {
+      extensions.emplace(profile, holder);
+    }
+    data->Stop();
+    tabs.insert(data->web_contents());
+  }
   for (BrowserWindowInterface* browser : GetAllBrowserWindowInterfaces()) {
     TabStripModel* model = browser->GetTabStripModel();
     for (int i = 0; model && i < model->count(); ++i) {
-      content::WebContents* contents = model->GetWebContentsAt(i);
-      if (AgentTabData* data = AgentTabData::FromWebContents(contents)) {
-        data->Stop();
-      }
-      tabs.push_back(contents);
+      tabs.insert(model->GetWebContentsAt(i));
     }
   }
   // Extensions hear "canceled_by_user" before anything else detaches them.
   Clients::Get().Stop(nullptr);
   for (content::WebContents* contents : tabs) {
     ForceDetachOthers(contents);
+  }
+  // Paused: an agent can't open new tabs at once either. The user turns it
+  // back on in chrome://extensions.
+  for (const auto& [profile, extension_id] : extensions) {
+    if (auto* registrar = extensions::ExtensionRegistrar::Get(profile)) {
+      registrar->DisableExtension(
+          extension_id, {extensions::disable_reason::DISABLE_USER_ACTION});
+    }
   }
 }
 

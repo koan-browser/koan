@@ -1,9 +1,10 @@
 # Agents (OpenCode Browse in Koan)
 
 > Status: first and second (trust controls) slices built and run on Linux (rethink/v1); macOS unbuilt · Platforms:
-> macOS, Linux · Updated: 2026-12-06
+> macOS, Linux · Updated: 2026-12-10
 > Code: `src/browser/koan_agent_tabs.{h,cc}` (which tabs an agent drives), `src/browser/koan_agent_scope.{h,cc}` (which
-> tabs an extension may drive, stop, lend, restore), `src/browser/koan_shell_events.cc` (`koan-agent-tabs`, the
+> tabs an extension may drive, stop, lend, restore), `src/browser/koan_agent_grant.{h,cc}` (the per-tab rules,
+> unit-tested in `koan_agent_grant_unittest.cc`), `src/browser/koan_shell_events.cc` (`koan-agent-tabs`, the
 > window's capturer, the URL bar's agent commands), `src/browser/koan_menus.cc` (tab menu items),
 > `shell/src/omnibox_commands.ts`, `shell/src/tab_strip/` (`tab.*`, `tab_group.*`, `tab_strip.*`, `tab_tree.ts`: the
 > dots). Patches: `debugger_api.cc`, `open_tab_helper.cc`, `windows_api.cc`, `session_restore.cc` and three `BUILD.gn`
@@ -34,20 +35,34 @@ browser can: showing which tabs an agent is in, and keeping screenshots working 
   (`chrome.tabs.create`, `chrome.windows.create`), the tabs a page in those tabs opened (a link to a new tab,
   `window.open`), and tabs the user lent it. Anything else is refused by the browser with a message the agent reads
   ("This tab is the user's ... ask the user to lend this one"). Other targets (workers, extension pages) are refused.
-  Applies to every extension, not only browse.
-- **Lend**: "Let agent use this tab" in the URL bar's commands (the active tab, to the first agent extension) or "Let
-  <extension> use this tab" in the tab's right-click menu. Koan records the lend and runs the extension's toolbar
-  action on that tab, which is browse's own lend gesture, so browse attaches and lists the tab as `lent`. Clicking
-  browse's own toolbar button on a user's tab is refused (Koan only learns of a lend through its own UI).
+  Applies to every extension, not only browse. A tab a page opens counts only if it is new: a link that lands in a
+  tab that already showed a page (an installed app's window, a switch to an open tab) leaves that tab the user's.
+  `chrome.windows.create` with no URL gives the extension its one new tab (it shows the new tab page, which
+  `chrome.debugger` never attaches to, so the agent navigates it first).
+- **Lend**: "Let agent use this tab" in the URL bar's commands (the active tab; offered only while exactly one agent
+  extension is installed, since the command doesn't name it) or "Let <extension> use this tab" in the tab's
+  right-click menu. Koan records the lend and runs the extension's toolbar action on that tab, which is browse's own
+  lend gesture, so browse attaches and lists the tab as `lent`. Clicking browse's own toolbar button on a user's tab
+  is refused (Koan only learns of a lend through its own UI).
+- **A lend is a lease**: it ends when the extension's last debugger client on the tab goes (browse gives the tab back,
+  the extension is reloaded, the tab's page target goes), when the tab commits a page on another site (scheme and
+  registrable domain), and on stop. A lend the extension never used ends the same way; until then the tab menu shows
+  "Stop agent in this tab" for it. After that the tab is the user's again and the agent needs a new lend.
 - **Stop**: "Stop agent in this tab" (URL bar command on the active tab, tab menu) and "Stop all agents" (URL bar, tab
   menu; shown while any agent is attached). Extension clients are detached the way Chrome's debugging bar Cancel does
   (`canceled_by_user`): browse forgets the tab, gives a lent tab back to the user, leaves an agent-opened one in its
   group for idle cleanup, and tells the agent "the user dismissed the browser's debugging bar" (browse's wording).
-  The tab then refuses that agent until the user lends it again: nothing reattaches on its own. Other DevTools clients
-  on the tab (a program on the remote debugging port) are force-detached; the user's own DevTools window never is. The
-  pairing stays: an agent can still open new tabs of its own. Unpairing is browse's (`browse pair --revoke`).
-- **After a restart**, tabs an extension opened and drove are not restored (quit or crash); the user's tabs, lent
-  tabs and the user's groups are. A window holding only agent tabs doesn't come back either.
+  The tab then refuses that agent until the user lends it again: nothing reattaches on its own, and the tab is the
+  user's for restore too (its not-restored mark is removed from every entry). Other DevTools clients on the tab, its
+  frames and its tab target (a program on the remote debugging port) are force-detached, except while the user's own
+  DevTools window is open on that tab (its sessions are on the same hosts, and there is no upstream way to detach only
+  the others). "Stop all agents" also stops tabs that are in no window at that moment, then **pauses** every extension
+  that held a tab (disables it, as the chrome://extensions toggle does), so none can open new tabs at once; the user
+  turns it back on in chrome://extensions. The pairing is kept in the extension's storage. "Stop agent in this tab"
+  pauses nothing. Unpairing is browse's (`browse pair --revoke`).
+- **After a restart**, tabs an extension opened and drove are not restored (quit or crash), discarded ones included;
+  the user's tabs, lent tabs, tabs where the user stopped the agent and the user's groups are. A window holding only
+  agent tabs doesn't come back either.
 
 ## Flow (dev, today)
 
@@ -81,8 +96,18 @@ browser can: showing which tabs an agent is in, and keeping screenshots working 
   `VideoCaptureLock` and `DesktopWindowTreeHostPlatform` keeps the compositor visible when minimized. Released when the
   last agent tab in the window lets go, or the shell reloads. Costs nothing while the window is shown; minimized, the
   compositor draws only on damage. Why it is needed: [finding](../findings/agent-background-screenshots-2026-12-06.md).
-- **Scope** (`koan_agent_scope.cc`): an `AgentTabData` per tab (`WebContentsUserData` + observer) holds the extension
-  that opened it, the extensions it is lent to, and whether the user stopped it. `OpenTabHelper::OpenTab` and
+- **Scope** (`koan_agent_scope.cc`): an `AgentTabData` per tab (`WebContentsUserData` + observer) holds an
+  `AgentGrant` (`koan_agent_grant.h`): the extension that opened it, the extensions it is lent to, the debugger
+  clients per extension, whether the user stopped it and whether it is marked for restore. Each client's runner keeps
+  the tab's `tabs::TabHandle` and ends that extension's lend when its last client goes; `DidFinishNavigation` ends
+  lends on a primary main-frame commit whose `net::SchemefulSite` differs from the one the lend was made on.
+  **Discard**: a discard (`TabLifecycleUnit::FinishDiscard`; `kWebContentsDiscard`, which keeps the contents, is off
+  on desktop at 159) replaces the contents; `AboutToBeDiscarded` copies the data to the new contents and its
+  `WasDiscarded` marks the copied entries again. Memory Saver and the other automatic discards skip a page with a
+  DevTools client attached (`discard_eligibility_policy.cc`, `kDevToolsOpen`, set by `PageLiveStateDecoratorHelper`
+  for page hosts, which `chrome.debugger.attach({tabId})` uses), but an explicit discard (`chrome.tabs.discard`,
+  Koan's pinned-tab unload, chrome://discards) does not check, and an agent tab with nothing attached is
+  discardable by every path. `OpenTabHelper::OpenTab` and
   `WindowsCreateFunction` call `OnExtensionOpenedTab()`; `DidOpenRequestedURL` hands a page-opened tab the opener's
   owner; `DebuggerAttachFunction::Run` asks `MayExtensionDebug()`. Chromium already keeps an untrusted extension's
   sessions at `TargetHandler::AccessMode::kAutoAttachOnly`, so `chrome.debugger.attach` is the only door to another
@@ -92,7 +117,8 @@ browser can: showing which tabs an agent is in, and keeping screenshots working 
   `target_closed`, which browse answers by reattaching (`debugger.ts` `recover`).
 - **Restore**: when the extension that opened a tab first attaches to it, every navigation entry gets the
   `koan_agent_tab` extended info (`sessions::ExtendedInfoHandler`, registered on first use; entries saved again
-  through `SessionService::UpdateTabNavigation`, new commits too). `SessionRestoreImpl::ProcessSessionWindows` calls
+  through `SessionService::UpdateTabNavigation`, new commits too). Stop removes the mark from every entry and saves
+  them again the same way. `SessionRestoreImpl::ProcessSessionWindows` calls
   `DropAgentTabs()`: tabs with the mark go, the selected index follows, emptied groups (restore `at()`s every group)
   and windows go. The mark isn't cloned (a duplicate is the user's) nor restored by reopen-closed-tab.
 - **Old gateway not brought back**: no socket, pairing, policy table, lease, capture path or CLI from
@@ -105,6 +131,10 @@ browser can: showing which tabs an agent is in, and keeping screenshots working 
 - 2026-12-06: trust controls in the browser: debugger scope to opened or lent tabs, stop as `canceled_by_user`, agent
   tabs not restored, lend through the extension's action; four hook patches; no password code yet (agent decision,
   owner to review). [decision](../decisions/2026-12-06-agent-trust-controls.md)
+- 2026-12-10 (#834): a lend is a lease (ends with the extension's last client on the tab, on another site, on stop); Stop
+  makes the tab the user's for restore; the grant and the mark follow a discard; a page-opened tab counts only if new;
+  the URL bar's lend only with exactly one agent extension; "Stop all agents" pauses (disables) the extensions that
+  held a tab (agent decisions, owner to review).
 
 ## Open questions
 
@@ -145,8 +175,10 @@ browser can: showing which tabs an agent is in, and keeping screenshots working 
 - **Group header stop**: Webium's group header has no context menu; stop is per tab and "Stop all agents".
 - **Tab menu items unverified on screen**: the native menu can't be driven over CDP; the same functions run from the
   URL bar commands, which were verified.
-- **"Stop all agents" leaves the pairing**: agents can open new tabs right after. Whether it should also pause the
-  extension (disable until the user turns it back on) is open.
+- **Stop all agents pauses the extension** (2026-12-10, #834, agent decision): no Koan UI says it is paused or turns it
+  back on; chrome://extensions does. Unchecked with browse itself: that it reconnects to its relay when turned back on.
+- **Stop with the user's DevTools open** leaves a remote-debugging client attached to that tab (no upstream API to
+  detach one session of a host). A remote client attached directly to a worker of the tab is not detached either.
 - Agent tabs are throttled like any background tab between calls (browse emulates focus only during a call).
 - macOS: the indicator and scope are shared code; the minimized-window capture relies on `WebContentsViewMac`'s
   lock, unbuilt.

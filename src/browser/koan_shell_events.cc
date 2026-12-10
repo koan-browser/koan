@@ -870,8 +870,10 @@ class ShellEventsHandler
     content::WebContents* active = ActiveContents();
     states.Set(kStopAgent, koan::IsHeldByAgent(active));
     states.Set(kStopAllAgents, koan::AnyAgentTabs());
+    // The command doesn't name the extension: with more than one, the tab
+    // menu's "Let <extension> use this tab" is how to choose.
     states.Set(kLendTab, active && !koan::IsHeldByAgent(active) &&
-                             !koan::GetAgentExtensions(active).empty());
+                             koan::GetAgentExtensions(active).size() == 1);
     PrefService* ranking_prefs = WritableRankingPrefs();
     states.Set(
         kResetCommandRanking,
@@ -929,7 +931,7 @@ class ShellEventsHandler
       content::WebContents* active = ActiveContents();
       std::vector<koan::AgentExtension> agents =
           koan::GetAgentExtensions(active);
-      if (active && !koan::IsHeldByAgent(active) && !agents.empty()) {
+      if (active && !koan::IsHeldByAgent(active) && agents.size() == 1) {
         koan::LendTab(agents.front().id, active);
       }
       return;

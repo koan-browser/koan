@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/extensions/api/tabs/windows_api.cc b/chrome/browser/extensions/api/tabs/windows_api.cc
-index 06739fb17452e7061844ca3d74d40a6456016e7e..1ae7785d407ca123aeafbe57001ff9643d9e3a71 100644
+index 06739fb17452e7061844ca3d74d40a6456016e7e..6737cd2f4d2b4b135bd4c5931914245a3cbb3fff 100644
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
 @@ -41,6 +41,7 @@
@@ -19,4 +19,16 @@ index 06739fb17452e7061844ca3d74d40a6456016e7e..1ae7785d407ca123aeafbe57001ff964
 +          extension_id(), navigate_params.navigated_or_inserted_contents);
      }
    }
+ 
+@@ -887,6 +891,11 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
+     // TODO(crbug.com/452431839) Make a new NewTabTypes value for
+     // when new tabs are made because of an empty window.
+     chrome::NewTab(new_window, NewTabTypes::kNoUserAction);
++    // Koan: the extension may drive the tab it opened (koan_agent_scope.h).
++    if (tab_list->GetTabCount() == 1) {
++      koan::OnExtensionOpenedTab(extension_id(),
++                                 tab_list->GetTab(0)->GetContents());
++    }
+   }
+ #endif
  

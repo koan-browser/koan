@@ -118,11 +118,13 @@ it in `chrome://extensions` (Developer mode, Load unpacked), then pair it with `
   lend it. Anything else is refused.
 - A dot on a tab's icon (and on its group) shows an agent is driving it. Agent tabs open in a collapsed "Agents"
   group; your active tab and window focus don't change.
-- **Lend a tab**: "Let agent use this tab" in the URL bar's commands, or "Let <extension> use this tab" in the tab
-  menu.
+- **Lend a tab**: "Let agent use this tab" in the URL bar's commands (when one agent extension is installed), or
+  "Let <extension> use this tab" in the tab menu. The lend lasts while the agent stays on the tab: once it lets the
+  tab go, or the tab goes to another site, the tab is yours again.
 - **Stop**: "Stop agent in this tab" or "Stop all agents" (URL bar commands, tab menu). A stopped tab refuses that
-  agent until you lend it again.
-- Tabs an agent opened are not restored after a restart.
+  agent until you lend it again, and it is restored after a restart like your other tabs. "Stop all agents" also
+  turns the agent's extension off, so it can't open new tabs; turn it back on in `chrome://extensions`.
+- Tabs an agent opened and used are not restored after a restart, unless you stopped the agent in them.
 
 ## Privacy defaults
 
