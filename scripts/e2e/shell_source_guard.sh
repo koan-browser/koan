@@ -41,6 +41,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/koan-ssg.XXXXXX")"
 chmod 755 "$work"
 status=0
 pid=""
+rooted=""
 
 stop_koan() {
   if [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; then
@@ -51,8 +52,17 @@ stop_koan() {
   [[ -n $pid ]] && wait "$pid" 2>/dev/null
   pid=""
 }
-cleanup() { stop_koan; chmod -R u+rwX "$work" 2>/dev/null; rm -rf "$work"; }
+cleanup() {
+  stop_koan
+  if [[ -n $rooted && -e $rooted ]]; then
+    sudo -n rm -rf "$rooted" 2>/dev/null || true
+  fi
+  chmod -R u+rwX "$work" 2>/dev/null || true
+  rm -rf "$work"
+}
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 report() {  # PASS|FAIL|SKIP <name> [detail]
   echo "$1  $2${3:+: $3}"
@@ -77,18 +87,55 @@ for (let i = 0; i < 60; i++) {
     if (ui) {
       const ws = new WebSocket(ui.webSocketDebuggerUrl);
       await new Promise((r) => ws.addEventListener('open', r));
+      let nextId = 1;
+      const pending = new Map();
+      const eventWaiters = [];
+      ws.addEventListener('message', (m) => {
+        const msg = JSON.parse(m.data);
+        if (msg.id && pending.has(msg.id)) {
+          const resolve = pending.get(msg.id);
+          pending.delete(msg.id);
+          resolve(msg);
+        } else if (msg.method) {
+          for (let k = eventWaiters.length - 1; k >= 0; k--) {
+            if (eventWaiters[k].method === msg.method) {
+              eventWaiters.splice(k, 1)[0].resolve(msg);
+            }
+          }
+        }
+      });
+      const send = (method, params = {}) => new Promise((resolve) => {
+        const id = nextId++;
+        pending.set(id, resolve);
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+      const waitEvent = (method, timeoutMs = 15000) => new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), timeoutMs);
+        eventWaiters.push({
+          method,
+          resolve: (msg) => { clearTimeout(timer); resolve(msg); },
+        });
+      });
+      const evalValue = async (expression) => {
+        const reply = await send('Runtime.evaluate', { expression });
+        return reply.result?.result?.value;
+      };
       if (reload) {
-        ws.send(JSON.stringify({ id: 1000, method: 'Page.reload', params: {} }));
-        await new Promise((r) => setTimeout(r, 1500));
+        await send('Page.enable');
+        const beforeOrigin = await evalValue('performance.timeOrigin');
+        const loaded = waitEvent('Page.loadEventFired');
+        await send('Page.reload');
+        await loaded;
+        for (let k = 0; k < 40; k++) {
+          const afterOrigin = await evalValue('performance.timeOrigin');
+          if (afterOrigin && afterOrigin !== beforeOrigin) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
       }
       // The shell's modules may still be loading: ask a few times.
       for (let j = 0; j < 20; j++) {
-        const reply = await new Promise((r) => {
-          ws.addEventListener('message', (m) => r(JSON.parse(m.data)), { once: true });
-          ws.send(JSON.stringify({ id: j + 1, method: 'Runtime.evaluate',
-            params: { expression: 'globalThis.koanShellSourceMarker ?? (customElements.get("webui-browser-app") ? "none" : "")' } }));
-        });
-        const v = reply.result?.result?.value;
+        const v = await evalValue(
+          'globalThis.koanShellSourceMarker ?? (customElements.get("webui-browser-app") ? "none" : "")');
         if (v) { console.log(v); process.exit(0); }
         await new Promise((r) => setTimeout(r, 250));
       }
@@ -184,6 +231,7 @@ if sudo -n true 2>/dev/null; then
   sudo -n chmod -R u=rwX,go=rX "$rooted"
   leg J from-folder "Koan's shell is served from" -- "$rooted"
   sudo -n rm -rf "$rooted"
+  rooted=""
 else
   report SKIP J "needs sudo -n to make a root-owned folder"
 fi
