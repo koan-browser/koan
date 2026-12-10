@@ -30,7 +30,7 @@ struct BrowserCommands {
 // Messages between the core and the shell. Core to shell: WebUI listener
 // events, once the shell says "koanShellReady" ("koan-new-tab",
 // "koan-toggle-bookmarks", "koan-search-engine" {name},
-// "koan-window-state" {maximized}, "koan-sidebar" {collapsed},
+// "koan-window-state" {maximized, fullscreen}, "koan-sidebar" {collapsed},
 // "koan-zoom" {percent, isDefault, changed}, "koan-url-copied",
 // "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}], "koan-agent-tabs"
 // [id] (koan_agent_tabs.h), "koan-tab-pages" {loaded: [id], unloaded: [id]}
@@ -40,7 +40,8 @@ struct BrowserCommands {
 // bar's commands, "koanCommandStates" (which of them are enabled now),
 // "koanRunCommand" (run one by name) and "koanRecordCommandUse" [used,
 // [passedOver]] (one engagement, for the ranking), and
-// "koanSetSidebarCollapsed" [collapsed], "koanOpenBookmark" [id, disposition]
+// "koanSetSidebarCollapsed" [collapsed], "koanSetWindowButtonsHidden"
+// [hidden] (koan_window_buttons.h), "koanOpenBookmark" [id, disposition]
 // from the bookmarks panel, "koanClosePinnedTab" [id], "koanResetPinnedTab"
 // [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h),
 // "koanSetTabMuted" [id, muted] (a tab row's speaker),

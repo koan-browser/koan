@@ -56,6 +56,7 @@
 #include "koan/browser/koan_downloads.h"
 #include "koan/browser/koan_pinned_tabs.h"
 #include "koan/browser/koan_split_view.h"
+#include "koan/browser/koan_window_buttons.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/views/widget/widget.h"
@@ -199,6 +200,10 @@ class ShellEventsHandler
         base::BindRepeating(&ShellEventsHandler::HandleSetSidebarCollapsed,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "koanSetWindowButtonsHidden",
+        base::BindRepeating(&ShellEventsHandler::HandleSetWindowButtonsHidden,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "koanOpenBookmark",
         base::BindRepeating(&ShellEventsHandler::HandleOpenBookmark,
                             base::Unretained(this)));
@@ -234,6 +239,9 @@ class ShellEventsHandler
   }
 
   void OnJavascriptDisallowed() override {
+    // A shell that reloads asks again; until then the buttons show.
+    buttons_hidden_ = false;
+    ApplyWindowButtons();
     widget_observation_.Reset();
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
@@ -284,8 +292,10 @@ class ShellEventsHandler
     engine_observation_.Reset();
   }
 
-  // views::WidgetObserver: the window's state, for the caption buttons
-  // ("koan-window-state", {maximized}). Sent when it changes.
+  // views::WidgetObserver: the window's state, for the caption buttons and
+  // the room the header keeps for the traffic lights ("koan-window-state",
+  // {maximized, fullscreen}). Sent when it changes. On macOS a fullscreen
+  // transition ends with OnWidgetShowStateChanged(), the green button's too.
   void OnWidgetShowStateChanged(views::Widget* widget) override {
     SendWindowState(widget, /*force=*/false);
   }
@@ -347,8 +357,7 @@ class ShellEventsHandler
     WatchZoom();
     WatchCommandRanking();
     WatchDownloads();
-    views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
-        web_ui()->GetWebContents()->GetNativeView());
+    views::Widget* widget = ShellWidget();
     if (!widget) {
       return;
     }
@@ -837,17 +846,49 @@ class ShellEventsHandler
     sidebar_->RequestCollapse(args[0].GetBool());
   }
 
+  // [hidden]: the shell hides the window's buttons (macOS's traffic lights)
+  // while compact mode keeps the sidebar out of view, and shows them with the
+  // peeking sidebar, whose header has room for them (Zen, Arc). They stay in
+  // fullscreen, where AppKit shows them in its title strip, above the window.
+  void HandleSetWindowButtonsHidden(const base::ListValue& args) {
+    if (args.empty() || !args[0].is_bool()) {
+      return;
+    }
+    buttons_hidden_ = args[0].GetBool();
+    ApplyWindowButtons();
+  }
+
+  void ApplyWindowButtons() {
+    if (views::Widget* widget = ShellWidget()) {
+      SetWindowButtonsHidden(widget,
+                             buttons_hidden_ && !widget->IsFullscreen());
+    }
+  }
+
+  views::Widget* ShellWidget() {
+    content::WebContents* contents =
+        web_ui() ? web_ui()->GetWebContents() : nullptr;
+    return contents ? views::Widget::GetTopLevelWidgetForNativeView(
+                          contents->GetNativeView())
+                    : nullptr;
+  }
+
   void SendWindowState(views::Widget* widget, bool force) {
+    ApplyWindowButtons();  // Fullscreen shows them (cheap when unchanged).
     if (!IsJavascriptAllowed()) {
       return;
     }
     const bool maximized = widget->IsMaximized();
-    if (!force && maximized == maximized_) {
+    const bool fullscreen = widget->IsFullscreen();
+    if (!force && maximized == maximized_ && fullscreen == fullscreen_) {
       return;
     }
     maximized_ = maximized;
-    FireWebUIListener("koan-window-state", base::Value(base::DictValue().Set(
-                                               "maximized", maximized)));
+    fullscreen_ = fullscreen;
+    FireWebUIListener("koan-window-state",
+                      base::Value(base::DictValue()
+                                      .Set("maximized", maximized)
+                                      .Set("fullscreen", fullscreen)));
   }
 
   // [callbackId] -> {name: enabled} for every command in kCommands.
@@ -1018,6 +1059,10 @@ class ShellEventsHandler
   base::CallbackListSubscription mode_subscription_;
   base::CallbackListSubscription zoom_subscription_;
   bool maximized_ = false;
+  // The window's own fullscreen (macOS's green button too), as last sent.
+  bool fullscreen_ = false;
+  // What the shell asked for ("koanSetWindowButtonsHidden").
+  bool buttons_hidden_ = false;
   base::ScopedObservation<views::Widget, views::WidgetObserver>
       widget_observation_{this};
   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>

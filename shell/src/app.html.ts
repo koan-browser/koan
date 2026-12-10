@@ -12,7 +12,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
   <div id="hotZone" @mouseenter="${this.onHotZoneMouseenter_}"></div>
   <div id="sidebar" @mouseenter="${this.onSidebarMouseenter_}"
       @mouseleave="${this.onSidebarMouseleave_}">
-    <div id="sidebarHeader" style="padding-left:${this.tabStripInset_}px">
+    <div id="sidebarHeader"
+        style="padding-left:${this.trafficLights_ ? this.tabStripInset_ : 0}px">
       <cr-icon-button id="compactButton" iron-icon="webui-browser:sidebar"
           title="Toggle sidebar" @click="${this.onToggleCompactClick_}">
       </cr-icon-button>

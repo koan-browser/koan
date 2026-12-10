@@ -28,6 +28,7 @@ import {loadTimeData} from '//resources/js/load_time_data.js';
 import type {Tab as TabData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
 import {TrackedElementManager} from 'chrome://resources/js/tracked_element/tracked_element_manager.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getCss} from './app.css.js';
 import {getHtml} from './app.html.js';
@@ -87,6 +88,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
       showLocationIconButton_: {type: Boolean, reflect: true},
       locationIcon_: {state: true, type: String},
       tabStripInset_: {state: true, type: Number},
+      // The window is fullscreen (macOS's green button too), from the core
+      // ("koan-window-state"). AppKit then hides the traffic lights.
+      windowFullscreen_: {state: true, type: Boolean},
+      // macOS: the traffic lights are at the window's top left, so the
+      // sidebar's header keeps room for them (tabStripInset_).
+      trafficLights_:
+          {type: Boolean, reflect: true, attribute: 'traffic-lights'},
       // Compact mode: the sidebar hides and peeks over the page when the
       // pointer reaches the window's left edge. The core owns it ("koan-sidebar",
       // upstream's vertical tab strip collapse state: per window, restored
@@ -132,6 +140,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
       loadTimeData.valueExists('tabStripInset') ?
       loadTimeData.getInteger('tabStripInset') :
       0;
+  protected accessor windowFullscreen_: boolean = false;
+  protected accessor trafficLights_: boolean = false;
   protected accessor inactive_: boolean = false;
   protected accessor compact_: boolean =
       loadTimeData.valueExists('koanSidebarCollapsed') &&
@@ -153,6 +163,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // Where focus goes when the bookmark editor closes.
   private editorFromStar_ = false;
   private peekTimer_: number = 0;
+  // What the core was last asked for ("koanSetWindowButtonsHidden").
+  private windowButtonsHidden_ = false;
   // The active tab as last reported, so the pill can show its address again.
   private activeTab_: TabData|null = null;
 
@@ -534,6 +546,25 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
   }
 
+  override willUpdate(changed: PropertyValues<this>) {
+    super.willUpdate(changed);
+    this.trafficLights_ = this.tabStripInset_ > 0 && !this.windowFullscreen_;
+  }
+
+  override updated(changed: PropertyValues<this>) {
+    super.updated(changed);
+    // macOS: the traffic lights belong to the window, not the sidebar, so
+    // they would stay over the page's top left while compact mode keeps the
+    // sidebar away. They go with it and come back with the peeking sidebar,
+    // in its header (Zen, Arc). The core keeps them in fullscreen.
+    const hidden = this.tabStripInset_ > 0 && this.compact_ && !this.peek_;
+    if (hidden !== this.windowButtonsHidden_) {
+      this.windowButtonsHidden_ = hidden;
+      // eslint-disable-next-line no-restricted-properties
+      chrome.send('koanSetWindowButtonsHidden', [hidden]);
+    }
+  }
+
   protected override firstUpdated() {
     browserProxyFactory.getInstance()
         .callbackRouter.setFocusToLocationBar.addListener(
@@ -551,7 +582,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
     addWebUiListener('koan-new-tab', () => this.openUrlBarForNewTab_());
     addWebUiListener(
         'koan-window-state',
-        (state: {maximized: boolean}) => this.maximized_ = state.maximized);
+        (state: {maximized: boolean, fullscreen: boolean}) => {
+          this.maximized_ = state.maximized;
+          this.windowFullscreen_ = state.fullscreen;
+        });
     addWebUiListener(
         'koan-sidebar',
         (state: {collapsed: boolean}) => this.setCompact_(state.collapsed));
@@ -717,10 +751,17 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   // A short delay, so the sidebar doesn't snap away when the pointer brushes
   // past its edge.
-  protected onSidebarMouseleave_() {
+  protected onSidebarMouseleave_(e: MouseEvent) {
     // Stay out while the URL bar or the bookmarks panel is being used.
     if (!this.sidebarAway_() || this.$.address.matches(':focus-within') ||
         this.bookmarksPanel_?.matches(':focus-within')) {
+      return;
+    }
+    // macOS: the traffic lights over the header are the window's, so the
+    // pointer on them leaves the shell. Stay out, or they would hide under
+    // it. (Upstream's title bar is 40px high: webui_browser_window_mac.mm.)
+    if (this.trafficLights_ && e.clientX >= 0 &&
+        e.clientX < this.tabStripInset_ && e.clientY >= 0 && e.clientY < 40) {
       return;
     }
     clearTimeout(this.peekTimer_);
