@@ -22,6 +22,8 @@
 #include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
@@ -65,6 +67,11 @@
 namespace koan {
 
 namespace {
+
+// How long the core takes the new-tab bar as open after "koan-new-tab" without
+// the shell's answer: a shell that dropped the event (reloading, hung) must
+// not swallow the close-tab key for longer than this.
+constexpr base::TimeDelta kNewTabBarConfirmTime = base::Seconds(3);
 
 // The browser commands the URL bar can run, by the names the shell uses
 // (shell/src/omnibox_commands.ts). The shell is privileged, but a short list
@@ -238,7 +245,8 @@ class ShellEventsHandler
   }
 
   void OnJavascriptDisallowed() override {
-    new_tab_bar_open_ = false;
+    shell_reports_new_tab_bar_ = false;
+    SetNewTabBarOpen(false);
     widget_observation_.Reset();
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
@@ -338,11 +346,31 @@ class ShellEventsHandler
   // The close-tab key while the URL bar is open for a tab not made yet: the
   // shell closes the bar, as Esc does, and no tab closes. False otherwise.
   bool CloseNewTabBar() {
-    if (!new_tab_bar_open_) {
+    if (!new_tab_bar_open_ || !IsJavascriptAllowed()) {
       return false;
     }
-    new_tab_bar_open_ = false;
+    SetNewTabBarOpen(false);
     Fire("koan-close-new-tab-bar");
+    return true;
+  }
+
+  // Ctrl+T, File > New Tab: the shell opens the URL bar for a new tab. A
+  // shell that reports the bar (see HandleReady) is taken to have it open
+  // from here, so a close key that comes before its "koanNewTabBar" [true]
+  // closes the bar too; the shell answers the event with its state, and an
+  // answer that doesn't come within kNewTabBarConfirmTime drops the guess.
+  bool OpenNewTabBar() {
+    if (!IsJavascriptAllowed()) {
+      return false;
+    }
+    if (shell_reports_new_tab_bar_) {
+      SetNewTabBarOpen(true);
+      new_tab_bar_expiry_.Start(
+          FROM_HERE, kNewTabBarConfirmTime,
+          base::BindOnce(&ShellEventsHandler::SetNewTabBarOpen,
+                         base::Unretained(this), false));
+    }
+    Fire("koan-new-tab");
     return true;
   }
 
@@ -355,8 +383,15 @@ class ShellEventsHandler
   }
 
  private:
-  void HandleReady(const base::ListValue&) {
-    new_tab_bar_open_ = false;  // A reloaded shell has no bar open.
+  // "koanShellReady" [reportsNewTabBar]: the shell's document is ready. A
+  // shell that sends "koanNewTabBar" for every open and close says so (it
+  // does when load-time koanNewTabBarCore is set); an older one sends no
+  // argument.
+  void HandleReady(const base::ListValue& args) {
+    // A reloaded shell has no bar open.
+    SetNewTabBarOpen(false);
+    shell_reports_new_tab_bar_ =
+        !args.empty() && args[0].is_bool() && args[0].GetBool();
     AllowJavascript();
     DriveSidebar();
     WatchTabs();
@@ -377,9 +412,19 @@ class ShellEventsHandler
   }
 
   // "koanNewTabBar" [open]: the URL bar opened for a new tab (Ctrl+T, "+ New
-  // Tab") or closed.
+  // Tab") or closed; also the shell's answer to "koan-new-tab".
   void HandleNewTabBar(const base::ListValue& args) {
-    new_tab_bar_open_ = !args.empty() && args[0].is_bool() && args[0].GetBool();
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    SetNewTabBarOpen(!args.empty() && args[0].is_bool() && args[0].GetBool());
+  }
+
+  // The core's idea of the shell's new-tab bar; any change ends the wait for
+  // the shell to confirm a guessed "open".
+  void SetNewTabBarOpen(bool open) {
+    new_tab_bar_expiry_.Stop();
+    new_tab_bar_open_ = open;
   }
 
   // Pinned tabs ---------------------------------------------------------------
@@ -1041,8 +1086,13 @@ class ShellEventsHandler
   base::CallbackListSubscription mode_subscription_;
   base::CallbackListSubscription zoom_subscription_;
   bool maximized_ = false;
-  // Whether the shell's URL bar is open for a new tab, as the shell said.
+  // Whether the shell's URL bar is open for a new tab: as the shell said, or
+  // (until it answers) as the core guessed when it sent "koan-new-tab".
   bool new_tab_bar_open_ = false;
+  // Whether the shell reports the bar's state ("koanShellReady" [true]); only
+  // then does the core guess.
+  bool shell_reports_new_tab_bar_ = false;
+  base::OneShotTimer new_tab_bar_expiry_;
   base::ScopedObservation<views::Widget, views::WidgetObserver>
       widget_observation_{this};
   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
@@ -1105,8 +1155,7 @@ bool OpenUrlBarForNewTab(content::WebContents* shell_contents) {
   if (it == Handlers().end()) {
     return false;
   }
-  it->second->Fire("koan-new-tab");
-  return true;
+  return it->second->OpenNewTabBar();
 }
 
 bool CloseNewTabBar(content::WebContents* shell_contents) {

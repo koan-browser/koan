@@ -17,16 +17,23 @@ short name, which the core sends at load (`koanSearchEngine`) and on every chang
 `TemplateURLServiceObserver` in `koan_shell_events.cc`); no engine, no text, as upstream. Upstream's searchbox string
 named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-tabs](sidebar-tabs.md)).
 
-**Close-tab key over the new-tab bar (#862, 2026-12-10):** Ctrl+W / Cmd+W (and Ctrl+F4, File > Close Tab: every
-`IDC_CLOSE_TAB`) while the bar floats for a tab not made yet (Ctrl+T, File > New Tab, "+ New Tab") closes the bar as
-Esc does and closes no tab. The key is a reserved browser accelerator: `PreHandleKeyboardEvent` runs it before the
-shell's renderer sees it, so the shell can't cancel it. The shell tells the core when that bar opens and closes
-("koanNewTabBar" [open], from `setNewTabMode_()` in `shell/src/app.ts`, sent only when load-time
-`koanNewTabBarCore` is set); `RunShellAccelerator` gives `IDC_CLOSE_TAB` to `CloseNewTabBar()`
-(`koan_shell_events.cc`), which fires "koan-close-new-tab-bar" while it is open and otherwise lets the tab close.
-Ctrl+L's bar over an existing tab is not new-tab mode, so Ctrl+W still closes that tab. A shell reload clears the
-state. Known gap: a close key that reaches the core before the shell's "open" message (one IPC hop after Ctrl+T)
-still closes the tab. E2e: `scripts/e2e/close_tab_new_tab_bar.mjs`.
+**Close-tab key over the new-tab bar (#862, 2026-12-10):** Ctrl+W / Cmd+W, Ctrl+F4 on Linux and File > Close Tab on
+macOS while the bar floats for a tab not made yet (Ctrl+T, File > New Tab, "+ New Tab") close the bar as Esc does and
+close no tab. (`>close tab` typed in the bar runs through `koanRunCommand` -> `chrome::ExecuteCommand`, not
+`RunShellAccelerator`, so it sinks the bar and closes the active tab.) The key is a reserved browser accelerator:
+`PreHandleKeyboardEvent` runs it before the shell's renderer sees it, so the shell can't cancel it. When load-time
+`koanNewTabBarCore` is set, the shell tells the core at ready that it reports the bar ("koanShellReady" [true]; an
+older core ignores the argument) and sends "koanNewTabBar" [open] on every open, close and `koan-new-tab` answer
+(`setNewTabMode_()` / `reportNewTabMode_()` in `shell/src/app.ts`). Only when that ready flag is set does
+`OpenNewTabBar()` (`koan_shell_events.cc`) optimistically mark the bar open on `koan-new-tab` so a fast Ctrl+T then
+Ctrl+W before the shell answers closes the bar instead of the tab; a 3 s `OneShotTimer` (`kNewTabBarConfirmTime`)
+drops an unconfirmed guess if the event is dropped or the shell hangs, and `HandleReady` / `OnJavascriptDisallowed`
+clear both flags. `RunShellAccelerator` gives `IDC_CLOSE_TAB` to `CloseNewTabBar()`, which fires
+"koan-close-new-tab-bar" while open and otherwise lets the tab close. Ctrl+L's bar over an existing tab is not new-tab
+mode, so Ctrl+W still closes that tab. Accepted limit: a close-tab key arriving in the one-hop window after the shell
+closes the bar (Esc, click) and before its "koanNewTabBar" [false] reaches the core is swallowed and does nothing.
+E2e: `scripts/e2e/close_tab_new_tab_bar.mjs`; Mac menu check:
+`scripts/mac/close_tab_new_tab_bar/close_tab_new_tab_bar.mjs`.
 
 **New shell, 2026-12-06 (Command ranking):** the bar learns which commands get used (research/omnibox.md c2 and
 "Learning", after Zen's `ZenUBResultsLearner` and the old build's learner, [command-palette](command-palette.md)).

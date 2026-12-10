@@ -548,7 +548,16 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // Ctrl+T (from the core) and "+ New Tab" (the sidebar): the bar opens empty,
   // floating; the pick opens a new tab, Esc opens nothing.
   private listenForNewTab_() {
-    addWebUiListener('koan-new-tab', () => this.openUrlBarForNewTab_());
+    // The core takes the bar as open from here (it was told at ready that
+    // this shell reports it), so the shell answers with what it ended with,
+    // also when the bar didn't open.
+    addWebUiListener('koan-new-tab', () => {
+      try {
+        this.openUrlBarForNewTab_();
+      } finally {
+        this.reportNewTabMode_();
+      }
+    });
     // Ctrl+W / Cmd+W with the bar open for a new tab: close the bar, as Esc
     // does, not the tab behind it.
     addWebUiListener('koan-close-new-tab-bar', () => {
@@ -601,13 +610,20 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // eslint-disable-next-line no-restricted-properties
       chrome.send('koanRunCommand', [id]);
     });
+    // A core that takes "koanNewTabBar" is told this shell reports the bar
+    // (an older core ignores the argument).
     // eslint-disable-next-line no-restricted-properties
-    chrome.send('koanShellReady');
+    chrome.send(
+        'koanShellReady',
+        loadTimeData.valueExists('koanNewTabBarCore') ? [true] : []);
   }
 
   private openUrlBarForNewTab_() {
-    this.setNewTabMode_(true);
     this.floatAddressBar_();
+    if (!this.addressBox_.matches(':popover-open')) {
+      return;
+    }
+    this.setNewTabMode_(true);
     this.$.address.setInputText('');
     this.$.address.focusInput();
   }
@@ -620,9 +636,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
       return;
     }
     this.$.address.newTabMode = on;
+    this.reportNewTabMode_();
+  }
+
+  private reportNewTabMode_() {
     if (loadTimeData.valueExists('koanNewTabBarCore')) {
       // eslint-disable-next-line no-restricted-properties
-      chrome.send('koanNewTabBar', [on]);
+      chrome.send('koanNewTabBar', [this.$.address.newTabMode]);
     }
   }
 
