@@ -209,11 +209,17 @@ export class TabTree {
   // one.
   pinnedPath(): string[]|null {
     const pinned = [...this.nodes_.values()].find(n => n.kind === 'pinned');
-    if (!pinned) {
+    return pinned ? this.pathTo(pinned.id) : null;
+  }
+
+  // The same path to the collection `id` (a tab group's); null when the
+  // tree has no such node.
+  pathTo(id: string): string[]|null {
+    if (!this.nodes_.has(id)) {
       return null;
     }
-    const path = [pinned.id];
-    for (let parent = this.parents_.get(pinned.id); parent;
+    const path = [id];
+    for (let parent = this.parents_.get(id); parent;
          parent = this.parents_.get(parent.id)) {
       path.unshift(parent.id);
     }

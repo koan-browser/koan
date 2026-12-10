@@ -1236,10 +1236,13 @@ export class TabStripElement extends CrLitElement implements
   }
 
   // The drop. Above the divider, the tab is pinned, at its place among the
-  // pinned tabs (the pinned collection's path). Below, it goes right after
-  // the unpinned tab row above it, as an index among the unpinned tabs (an
-  // empty path), counting those hidden in collapsed groups. Chrome pins or
-  // unpins a tab moved across (TabStripModelAdapterImpl::MoveTab).
+  // pinned tabs (the pinned collection's path). A grouped tab stays in its
+  // group (rows don't cross a group's header): it goes right after the
+  // group's tab row above it, as an index among the group's tabs (the
+  // group's path). Below, it goes right after the unpinned tab row above it,
+  // as an index among the unpinned tabs (an empty path), counting those
+  // hidden in collapsed groups. Chrome pins or unpins a tab moved across
+  // (TabStripModelAdapterImpl::MoveTab).
   commitDrag(nodeId: NodeId, _finalIndex: number) {
     if (!this.tree_) {
       return;
@@ -1262,12 +1265,37 @@ export class TabStripElement extends CrLitElement implements
           'koanPlacePinnedTab', [handle, dragged.tile, kind.indexOf(dragged)]);
       return;
     }
+    // Dropped where it was (a click is a drag that didn't move): nothing to
+    // do. A move to the same index would still take a grouped tab out of its
+    // group, since the API's empty path is the ungrouped tabs (#830).
+    const before = this.tree_.rows().filter(
+        (r): r is TabRow => r.type === 'tab' && !this.isLeaving_(r.id));
+    if (before.length === rows.length &&
+        before.every(
+            (r, i) => r.id === rows[i]!.id && r.pinned === rows[i]!.pinned)) {
+      return;
+    }
     if (dragged.pinned) {
       const path = this.tree_.pinnedPath();
       if (!path) {
         return;
       }
       const index = rows.filter(r => r.pinned).indexOf(dragged);
+      this.tabStripService_.moveNode(nodeId, {path: {components: path}, index});
+      return;
+    }
+    if (dragged.groupId) {
+      const path = this.tree_.pathTo(dragged.groupId);
+      if (!path) {
+        return;
+      }
+      const inGroup =
+          rows.filter(r => !r.pinned && r.groupId === dragged.groupId);
+      const at = inGroup.indexOf(dragged);
+      const anchor = at > 0 ? inGroup[at - 1]!.id : null;
+      const order = this.tree_.tabIdsIn(dragged.groupId)
+                        .filter(id => id !== nodeId);
+      const index = anchor ? order.indexOf(anchor) + 1 : 0;
       this.tabStripService_.moveNode(nodeId, {path: {components: path}, index});
       return;
     }
