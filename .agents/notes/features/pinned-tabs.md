@@ -63,7 +63,10 @@ reordering or a tile change in one window reaches the others in the next task; a
 pin closes quietly unless it is selected or away from its pinned page (then it becomes a normal tab, so nothing is
 lost); a duplicated pinned tab becomes a normal tab; restart and crash come back from Chrome's session and are then
 brought in line with the list (a pin made seconds before a crash comes back as a pinned unloaded tab, its page as a
-normal tab). Incognito has its own list in memory, shared by that session's incognito windows.
+normal tab). A pinned tab whose entry id the list doesn't know and didn't remove in this run (the list pref lost or
+reset, a profile copied without `Preferences`, a pin removed just before a crash) becomes a normal tab, never closed
+(#843; before, every such copy but the selected one was closed). Incognito has its own list in memory, shared by
+that session's incognito windows.
 
 ## Why this model (and what was ruled out)
 
@@ -76,8 +79,9 @@ normal tab). Incognito has its own list in memory, shared by that session's inco
 - **The entry id rides on the navigation entries** (a `sessions::ExtendedInfoHandler`), not on session tab extra
   data: Chrome rewrites navigations whenever it rebuilds the session file, so the id survives rebuilds, restart,
   crash restore and reopen-closed-tab with one registration hook.
-- **The list is a profile pref, committed at once** (`CommitPendingWrite`), so after a crash it is never behind the
-  session file. Incognito keeps it in memory so incognito pins never reach disk.
+- **The list is a profile pref, committed at once when an entry comes or goes** (`CommitPendingWrite`), so after a
+  crash it is never behind the session file; a reorder or tile change waits for the profile's next scheduled write
+  (#843: a crash loses only that change). Incognito keeps it in memory so incognito pins never reach disk.
 - **Reset, then unload, as Zen does** (owner confirmed the background load, 2026-12-06).
 - **Rows and tiles, one kind of pin**: a tile is a pinned entry with a flag, same pinned URL, close and restore.
   Tiles carry no title, so rows stay the default; tiles are for a few favourites.
@@ -92,7 +96,7 @@ normal tab). Incognito has its own list in memory, shared by that session's inco
 - `koan_pinned_tabs.h` (hooks, header only, `//koan/browser:pinned_tabs_hooks`) / `.cc` (`:pinned_tabs`, linked
   through `webui_browser:impl`).
   - `PinnedList` (Profile user data): entries, loaded from pref `koan.pinned_tabs` (list of dicts), saved and
-    committed on each change; memory only off the record. Keeps tiles first, at most `kMaxPinnedTiles` (12). Remembers
+    committed at once on an add or a remove (`Write::kNow`); memory only off the record. Keeps tiles first, at most `kMaxPinnedTiles` (12). Remembers
     removed entries' URLs for the run (to judge other windows' copies).
   - `PinnedIdInfoHandler`: extended info key `koan_pinned_id`; `PinnedIdData` is `NavigationEntry` user data. Unpinning
     clears it, so only pinned tabs carry an id. Registered by `StartPinnedTabs()` from `ChromeBrowserMainParts`.

@@ -247,7 +247,7 @@ class PinnedList : public base::SupportsUserData::Data {
     }
     const int index = IndexAfter(after, entry.tile);
     entries_.insert(entries_.begin() + index, std::move(entry));
-    Changed();
+    Changed(Write::kNow);
   }
 
   void Remove(std::string_view id) {
@@ -257,12 +257,12 @@ class PinnedList : public base::SupportsUserData::Data {
     }
     // Other windows' copies of it are judged by it a moment later
     // (PinnedTabsController::Reconcile).
-    removed_urls_[entries_[index].id] = entries_[index].url;
-    if (removed_urls_.size() > 64) {
+    if (removed_urls_.size() >= 64) {
       removed_urls_.clear();
     }
+    removed_urls_[entries_[index].id] = entries_[index].url;
     entries_.erase(entries_.begin() + index);
-    Changed();
+    Changed(Write::kNow);
   }
 
   // The pinned URL of `id`, in the list or removed from it in this run.
@@ -284,7 +284,7 @@ class PinnedList : public base::SupportsUserData::Data {
     entries_.erase(entries_.begin() + from);
     const int index = IndexAfter(after, entry.tile);
     entries_.insert(entries_.begin() + index, std::move(entry));
-    Changed();
+    Changed(Write::kSoon);
   }
 
   // Makes `id` a tile or a row, at `index` among its new kind. False when
@@ -304,7 +304,7 @@ class PinnedList : public base::SupportsUserData::Data {
                 : tiles + std::clamp(index, 0,
                                      static_cast<int>(entries_.size()) - tiles);
     entries_.insert(entries_.begin() + index, std::move(entry));
-    Changed();
+    Changed(Write::kSoon);
     return true;
   }
 
@@ -326,7 +326,18 @@ class PinnedList : public base::SupportsUserData::Data {
     }
   }
 
-  void Changed() {
+  // When the list reaches the disk.
+  enum class Write {
+    // Now: an entry came or went, and a crash right after must not lose it.
+    // The session file, written a few seconds later, is then behind the
+    // list, never ahead of it.
+    kNow,
+    // With the profile's next scheduled write (order and tiles: a crash
+    // loses only the change, Reconcile() lays the tabs out by the list).
+    kSoon,
+  };
+
+  void Changed(Write write) {
     Normalize();
     if (!profile_->IsOffTheRecord()) {
       base::ListValue list;
@@ -339,9 +350,9 @@ class PinnedList : public base::SupportsUserData::Data {
       }
       PrefService* prefs = profile_->GetPrefs();
       prefs->SetList(kPinnedTabsPref, std::move(list));
-      // A crash right after must not lose it: the session file, written a
-      // few seconds later, is then behind the list, never ahead of it.
-      prefs->CommitPendingWrite();
+      if (write == Write::kNow) {
+        prefs->CommitPendingWrite();
+      }
     }
     ScheduleReconcile();
   }
@@ -708,10 +719,11 @@ class PinnedTabsController : public BrowserCollectionObserver,
 
   // Makes `browser`'s pinned tabs one per entry of its profile's list, in
   // order: pinned tabs with no entry are taken in, stale copies and
-  // duplicates go, missing entries get an unloaded tab. A copy that goes is
-  // closed quietly when it only shows its pinned page (nothing is lost), and
-  // unpinned into a normal tab when someone may be using it: it is the
-  // selected tab, or it is away from its pinned page.
+  // duplicates go, missing entries get an unloaded tab. A copy of an entry
+  // removed in this run is closed quietly when it only shows its pinned page
+  // (nothing is lost), and unpinned into a normal tab when someone may be
+  // using it: it is the selected tab, or it is away from its pinned page. A
+  // copy whose entry this run never knew is always unpinned.
   void Reconcile(BrowserWindowInterface* browser) {
     TabStripModel* model = browser->GetTabStripModel();
     Profile* profile = browser->GetProfile();
@@ -777,10 +789,14 @@ class PinnedTabsController : public BrowserCollectionObserver,
       }
     };
     for (tabs::TabInterface* tab : stale) {
+      // An id the list never had in this run (the list pref lost or reset,
+      // a profile copied without its Preferences, or an entry removed long
+      // ago): nothing says the user dropped it, so the tab stays, unpinned.
       const GURL pinned_url = list->UrlOf(IdOf(tab));
       const GURL& url = tab->GetContents()->GetLastCommittedURL();
-      release(tab, !IsTabUnloaded(tab) && pinned_url.is_valid() &&
-                       url.is_valid() && !IsSamePage(url, pinned_url));
+      release(tab, !pinned_url.is_valid() ||
+                       (!IsTabUnloaded(tab) && url.is_valid() &&
+                        !IsSamePage(url, pinned_url)));
     }
     for (tabs::TabInterface* tab : duplicates) {
       release(tab, !IsTabUnloaded(tab));
