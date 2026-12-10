@@ -152,8 +152,8 @@ void AdjustAppMenu(ui::SimpleMenuModel& menu) {
   // URL bar's command uses. English, like Koan's other menu strings.
   ui::MenuModel* bookmarks = &menu;
   size_t manager_index = 0;
-  if (ui::MenuModel::GetModelAndIndexForCommandId(
-          IDC_SHOW_BOOKMARK_MANAGER, &bookmarks, &manager_index) &&
+  if (ui::MenuModel::GetModelAndIndexForCommandId(IDC_SHOW_BOOKMARK_MANAGER,
+                                                  &bookmarks, &manager_index) &&
       bookmarks != &menu) {
     auto& submenu = static_cast<ui::SimpleMenuModel&>(*bookmarks);
     RemoveCommand(submenu, IDC_SHOW_BOOKMARK_BAR);
