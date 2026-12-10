@@ -343,7 +343,17 @@ export class SshPromptDialogElement extends CrLitElement {
   // A click or move on the scrim, outside the card: the window decides
   // whether a caption button is there (it is inert while this is modal).
   // Any other click on the scrim puts focus back where it belongs.
-  protected onDialogPointer_(e: PointerEvent|MouseEvent) {
+  // Chromium's WebUI lint wants one listener per event, named after it
+  // (on<Context>Click_, on<Context>Pointermove_), so both share this body.
+  protected onDialogClick_(e: MouseEvent) {
+    this.dialogPointer_(e);
+  }
+
+  protected onDialogPointermove_(e: PointerEvent) {
+    this.dialogPointer_(e);
+  }
+
+  private dialogPointer_(e: PointerEvent|MouseEvent) {
     const dialog = this.dialog_;
     if (e.target !== dialog) {
       return;
