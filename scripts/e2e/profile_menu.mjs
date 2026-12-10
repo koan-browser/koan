@@ -8,11 +8,21 @@
 // without a BrowserView). Now it opens the app menu's "Your Koan" submenu as
 // a native menu anchored on the button (koan_profile_menu.cc).
 //
+// Where it opens: above the button and reaching towards the page
+// (MenuAnchorPosition::kBubbleTopRight), below it only when the screen has no
+// room above. That is MenuController's choice with screen coordinates (X11,
+// the Mac, and the headless platform run.sh uses). On Wayland the compositor
+// places it (xdg_positioner): below the button, flipped above only at the
+// screen's bottom edge, so with KOAN_RD (the private Wayland desktop) the
+// "above" checks only report where it opened.
+//
 // Steps, each checked:
-//   1. One profile: the button opens a native menu (customize, close, the
-//      "Other profiles" title, add, guest, manage), wholly on screen and
-//      above the button; a click outside closes it, and so does a click on
-//      the button itself (the menu takes it, nothing opens again).
+//   1. One profile: the button opens a native menu (a title row with this
+//      profile's name, customize, close, the "Other profiles" title, add,
+//      guest, manage), wholly on screen and above the button; a click outside
+//      closes it, so does Escape, and so does a click on the button itself
+//      (the menu takes it, nothing opens again). Then the same in a window
+//      that does not reach the bottom of the screen.
 //   2. Its "Add new profile" opens a second profile in a window of its own.
 //   3. In that window the button opens the menu with the first profile
 //      listed, and the browser is still there (this is where it crashed).
@@ -37,15 +47,49 @@
 // run.sh sets it, lets the test open the second profile from the command
 // line if "Add new profile" opened nothing.)
 //
+// Real input: with KOAN_RD=<path to rd.py> (prtest.sh's private Mutter
+// desktop, whose D-Bus is in the environment) the click on the button and
+// Escape are real pointer and key events, and the window is maximized first
+// so page coordinates are screen pixels (a Wayland client does not know its
+// window's position). Without it they are UI DevTools events to the menu,
+// which show the menu handles them, not that the platform delivers them.
+//
 // Menu items are found by position (UI DevTools can't read their labels).
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 
-import { check, connect, finish, half, openMenus, sleep, viewTree, waitFor }
-  from './lib/koan.mjs';
+import { browserCall, check, connect, finish, half, keyToWidget, openMenus, sleep,
+         viewTree, visiblePage, waitFor } from './lib/koan.mjs';
 import { rootMouse } from './lib/mac.mjs';
 
 const CDP = `http://127.0.0.1:${process.env.CDP_PORT}`;
 const UI = `ws://127.0.0.1:${process.env.UI_PORT}/0`;
+const RD = process.env.KOAN_RD;
+const how = RD ? 'real input' : 'UI DevTools events';
+
+// Real input on the private desktop (rd.py steps). Each call is a new
+// virtual pointer and keyboard: the first press is lost without motion and a
+// pause before it, and the first key is lost (so are the pointer buttons
+// after it) without a throwaway key first.
+function rd(...steps) {
+  execFileSync('python3', ['-I', RD, ...steps], { stdio: 'ignore', timeout: 30000 });
+}
+const rdClick = (x, y) => rd(`move:${x - 40},${y}`, 'wait:0.5', `move:${x},${y}`, 'wait:0.5',
+                             `click:${x},${y}`, 'wait:0.5');
+const rdKey = name => rd('key:Shift_L', 'wait:0.5', `key:${name}`, 'wait:0.5');
+
+// The first window's bounds (CDP), for a window that does not reach the
+// bottom of the screen.
+async function setFirstWindowBounds(bounds) {
+  const page = await visiblePage();
+  const { windowId } = (await browserCall('Browser.getWindowForTarget',
+                                          { targetId: page.id })).result;
+  if (!bounds.windowState) {
+    await browserCall('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+    await sleep(500);
+  }
+  await browserCall('Browser.setWindowBounds', { windowId, bounds });
+  await sleep(1500);
+}
 
 async function targets() {
   return (await fetch(`${CDP}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
@@ -128,7 +172,7 @@ async function openMenu() {
 }
 
 // Opens the menu from `shell` and checks it: open, on screen, above the
-// button. Returns {menu, button, box} or null.
+// button and reaching towards the page. Returns {menu, button, box} or null.
 async function openAndCheck(shell, what, items) {
   const button = await clickProfileButton(shell);
   const menu = await waitFor(openMenu, 4000);
@@ -148,8 +192,18 @@ async function openAndCheck(shell, what, items) {
   check(`${what}: the menu is wholly on screen`,
         box && box.x >= 0 && box.y >= 0 && box.x + box.w <= button.screenW &&
         box.y + box.h <= button.screenH, detail);
-  check(`${what}: the menu opens above the button`,
-        box && box.y + box.h <= button.top + 2, detail);
+  // (The bubble border's shadow is part of the widget: a few pixels of
+  // slack.)
+  const above = !!box && box.y + box.h <= button.top + 16;
+  const towardsPage = !!box && box.x >= button.left - 16 && box.x + box.w > button.right;
+  if (RD) {
+    console.log(`note: ${what}: on Wayland the compositor placed the menu ` +
+                `${above ? 'above' : 'below'} the button (${detail})`);
+  } else {
+    check(`${what}: the menu opens above the button`, above, detail);
+    check(`${what}: the menu starts at the button and reaches towards the page`,
+          towardsPage, detail);
+  }
   return { menu, button, box };
 }
 
@@ -172,30 +226,59 @@ async function pick(menu, item) {
 const [first] = await shells();
 check('a window with a shell is open', !!first);
 if (!first) finish();
+if (RD) await setFirstWindowBounds({ windowState: 'maximized' });
 let opened = await openAndCheck(first, 'one profile');
-// Customize, Close, the "Other profiles" title, Add, (Guest), Manage.
+// This profile's title row, Customize, Close, the "Other profiles" title,
+// Add, (Guest), Manage.
 const oneProfileItems = opened?.menu.items.length ?? 0;
-check('one profile: customize, close, the title, add and manage are there',
-      oneProfileItems >= 5, `${oneProfileItems} items`);
+check('one profile: the name row, customize, close, the title, add and manage are there',
+      oneProfileItems >= 6, `${oneProfileItems} items`);
 if (opened) {
   const { menu, box } = opened;
   await pressAt(menu, box, box.x + box.w + 200, Math.max(0, box.y - 50));
   check('one profile: a click outside closes the menu', !(await openMenu()));
 }
-opened = await openAndCheck(first, 'one profile, again');
-if (opened) {
-  const { menu, box, button } = opened;
-  await pressAt(menu, box, Math.floor((button.left + button.right) / 2),
-                Math.floor((button.top + button.bottom) / 2));
-  await sleep(500);
-  check('one profile: a click on the button closes the menu (and opens nothing)',
-        !(await openMenu()));
+
+// Escape and a click on the button, real where KOAN_RD is set.
+async function closeChecks(what) {
+  let opened = await openAndCheck(first, `${what}, Escape`);
+  if (opened) {
+    if (RD) rdKey('Escape');
+    else await keyToWidget('SubmenuView', 27);
+    await sleep(800);
+    check(`${what}: Escape closes the menu (${how})`, !(await openMenu()));
+  }
+  opened = await openAndCheck(first, `${what}, click on the button`);
+  if (opened) {
+    const { menu, box, button } = opened;
+    const x = Math.floor((button.left + button.right) / 2);
+    const y = Math.floor((button.top + button.bottom) / 2);
+    if (RD) rdClick(x, y);
+    else await pressAt(menu, box, x, y);
+    await sleep(1000);
+    check(`${what}: a click on the button closes the menu and opens nothing (${how})`,
+          !(await openMenu()));
+  }
+}
+await closeChecks('one profile');
+
+// The same in a window that does not reach the bottom of the screen (it
+// opened below the button there with Chromium's below-first anchor).
+if (!RD) {
+  await setFirstWindowBounds({ left: 80, top: 60, width: 1000, height: 560 });
+  opened = await openAndCheck(first, 'window off the screen\'s bottom');
+  if (opened) {
+    const { menu, box } = opened;
+    await pressAt(menu, box, box.x + box.w + 100, Math.max(0, box.y - 30));
+  }
+  await closeChecks('window off the screen\'s bottom');
+  await setFirstWindowBounds({ windowState: 'maximized' });
 }
 
 // 2. Add a profile from the menu: items.at(-3) with Guest, else at(-2).
 opened = await openAndCheck(first, 'add');
 if (opened) {
-  const guest = oneProfileItems >= 6;
+  const guest = oneProfileItems >= 7;
   await pick(opened.menu, opened.menu.items.at(guest ? -3 : -2));
 }
 let two = await waitFor(async () => (await shells()).length >= 2 && await shells(), 15000);
@@ -216,10 +299,11 @@ if (two) {
   // The new profile's customization dialog may be up; the menu opens anyway.
   await sleep(1500);
   opened = await openAndCheck(second, 'second profile', oneProfileItems + 1);
-  // 4. Switch to the first profile (the entry after the title).
+  // 4. Switch to the first profile (the entry after the "Other profiles"
+  // title: this profile's name row, customize, close, that title, it).
   if (opened) {
     const before = (await shells()).length;
-    await pick(opened.menu, opened.menu.items[3]);
+    await pick(opened.menu, opened.menu.items[4]);
     check('switching to the first profile keeps the browser running', await alive());
     check('switching to the first profile opens no new window',
           (await shells()).length === before, `${(await shells()).length} shells`);
