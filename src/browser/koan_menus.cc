@@ -161,6 +161,7 @@ void AdjustAppMenu(ui::SimpleMenuModel& menu) {
     RemoveCommand(submenu, IDC_SHOW_BOOKMARK_SIDE_PANEL);
     if (std::optional<size_t> import =
             submenu.GetIndexOfCommandId(IDC_IMPORT_SETTINGS)) {
+      // TODO(koan): localize with the rest of Koan's strings.
       submenu.SetLabel(*import, u"Import browser data\u2026");
     }
   }
