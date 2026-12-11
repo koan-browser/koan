@@ -1,6 +1,6 @@
 # Window chrome
 
-> Status: partly on the new base: frameless shell window, fullscreen, Incognito chip, tab-modal placement yes (Linux); traffic lights, glass, swipes, haptics no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
+> Status: partly on the new base: frameless shell window, fullscreen, Incognito chip, tab-modal placement yes (Linux); traffic lights, glass, swipes, haptics no, old build only · Platforms: macOS, Linux · Updated: 2026-12-10
 > Code: `src/browser/ui/views/koan_traffic_lights*`, `koan_lights_geometry.*`, `koan_window_{controls,corners,corners_geometry,edges,drag,glass,glass_mac}.*`, `koan_zen_window_drag.h`, `koan_native_window_move_mac.mm`, `koan_glass_{state,tint}.*`, `koan_haptics*`, `koan_swipe_{input,tracker,edge_actions}.*`, `koan_scroll_{capture,direction}*`, `src/browser/ui/cocoa/koan_swipe.h`; patches listed under Tech
 > Related: [compact-mode](compact-mode.md), [sidebar-tabs](sidebar-tabs.md), [themes-look](themes-look.md), [spaces](spaces.md), [library](library.md), [quick-window](quick-window.md), [settings](settings.md), [glass design](../design/zen-glass.md), [glass audit](../upstream/themes-glass-ntp.md) §2, [macOS fullscreen audit](../upstream/tab-groups-omnibox-fullscreen.md) §3, [Linux fullscreen audit](../upstream/linux-fullscreen.md), [Zen overrides](../upstream/zen-firefox-overrides.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
@@ -22,6 +22,31 @@
   the card: `koan::TabModalDialogPosition()` (`koan_modal_dialogs.cc`) from
   `WebUIBrowserModalDialogHost::GetDialogPosition()` (patch; REBASE "Tab-modal dialogs over the page card").
   Upstream lifted them 10 px above the contents, which put print preview's top at the window's edge.
+
+**macOS traffic lights in the new shell (#840, 2026-12-10)**: AppKit draws them at the window's top left (Webium's
+titled window), and the sidebar's header pads by upstream's `GetTabStripInsetWidth()` (76 px on macOS 26, 82 before)
+for them. Compact mode hides them with the sidebar and the peeking sidebar brings them back in its header, as Zen
+and Arc do: the shell sends `koanSetWindowButtonsHidden` [hidden] (`app.ts` `updated()`: inset, compact, no peek),
+the core sets `standardWindowButton:` hidden (`koan_window_buttons_mac.mm`, Koan code, no patch) and never while
+the window is fullscreen, where they are AppKit's title strip's. The peeking sidebar loses its top padding on the
+Mac (`:host([compact][traffic-lights])`), so its header sits in the lights' row as it does in place. The pointer on
+the lights does not leave the shell: they are in the window's frame view, outside its content view, and Chromium
+hit-tests only the content view for the page's mouse events (159 `render_widget_host_view_cocoa.mm`
+`-shouldIgnoreMouseEvent:`; drag regions go through `-mouseDownCanMoveWindow`, not hit-testing), so the peek has no
+special case for that corner and leaving the window from it hides the sidebar as anywhere else. In fullscreen the
+header keeps no room: the core sends the window's own fullscreen in `koan-window-state` {maximized, fullscreen}, the
+green button's too, which upstream never tells the page. The core declares both with the load-time boolean
+`koanWindowButtons`; the shell sends the message only when it is set, so a new shell loaded into an older core
+(`--koan-shell-source`) never sends it (an unknown message is fatal in every Koan build). The core applies the
+request to the window it observes (from `koanShellReady`, retried every 100 ms for 5 s while the shell's contents
+has no window yet, so a window that opens compact hides them as soon as it exists), again on every bounds, show
+state and activation change, and never asks a contents being torn down for its window. The lights appear and
+vanish at once while the sidebar slides (a fade is a possible follow-up). Mac check:
+`scripts/mac/window_buttons/window_buttons.mjs` reads them from the accessibility tree.
+Agent decision, owner to review: hide with the sidebar rather than keep the page clear of the buttons, which would
+cost the page a 40 px strip, or a notch in its corner, in a mode that exists to give the page the window. Checked:
+Linux CDP run of `scripts/e2e/window_buttons.mjs` (nothing sent, no padding) and the same run with the inset forced
+to 76 (what the Mac shell sends and how it lays out); not checked on a Mac.
 
 Verified (Linux, CDP, AT-SPI): F11 full bleed, no window buttons, edge peek; leaving fullscreen restores everything;
 Incognito chip in dark and light; print preview's position logged at the card's top (card at 252,8, dialog 764 wide

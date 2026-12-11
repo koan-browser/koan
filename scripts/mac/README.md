@@ -60,6 +60,15 @@ pointer) runs on our own Koan (`video/launch.sh`) while `video/record.sh` record
 cuts the video around the flow's marked actions into timestamped 4x4 contact sheets. It also writes a changed-pixels
 list, so an agent looks only at the sheets where something moved.
 
+## `window_buttons/window_buttons.mjs`: the traffic lights in compact mode (#840)
+
+Reads the test Koan's three window buttons from AppKit's accessibility tree (`osascript`, System Events: a hidden
+button is not in it) while CDP puts the window in each state: normal, compact, peeking, the sidebar gone again, after
+a key window change, a second window, fullscreen and back, compact off. It checks each against the shell's state and
+prints `PASS`/`FAIL` lines and a `TOTAL`. It opens and closes its own windows and posts no real input; it needs the
+Accessibility grant for `osascript`. Usage in the script's header. The real-pointer steps (the lights under the
+pointer, leaving the window from them) stay on #840's pull request.
+
 ## Where the Mac is (not in the repo)
 
 `vtabs.sh` and `drv/vtabs.mjs` read `KOAN_MAC_HOST`, `KOAN_MAC_USER` and
