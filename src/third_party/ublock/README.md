@@ -33,6 +33,11 @@ ordinary extension, with an ID of Koan's own (`//koan/browser/ublock`,
    it (and removes the old zip); then refresh `LICENSE.txt` from the zip's
    `uBlock0.chromium/LICENSE.txt` if it changed.
 4. `python3 -I -m unittest discover -s scripts/tests -p 'test_ublock*.py'`.
+   With the zip there it also checks that the release still adds its
+   `webRequest.onResponseStarted` listener only once it can filter, which
+   Koan's start-up hold waits for (`scripts/build.sh` runs that check too).
+   If it fails, re-check `src/browser/ublock/koan_ublock_startup_hold.cc`
+   and the "uBlock Origin filters restored tabs" row of `docs/REBASE.md`.
 5. Commit the pin, README, notices and licence. Never the zip (it is in
    `.gitignore`).
 

@@ -28,6 +28,14 @@ KOAN_HEADLESS_UI_FLAGS=(--ozone-platform=headless --in-process-gpu --disable-gpu
   --password-store=basic --window-size=1280,800
   --ozone-override-screen-size=1280,800)
 
+# Koan features every test runs without unless its .flags turn them on with
+# --enable-features (run.sh drops those from this list):
+# KoanUBlockStartupHold makes every start-up's first pages wait for uBlock
+# Origin, near its 10 s limit in a young test profile (no selfie yet), so
+# only the uBlock Origin tests run with it. scripts/mac/suite.sh keeps the same
+# list. Chromium ignores names it doesn't know, so older builds take it too.
+KOAN_TEST_DISABLED_FEATURES=KoanUBlockStartupHold
+
 koan_new_profile() { mktemp -d "$KOAN_TEST_DIR/prof-XXXX"; }
 
 # Removes test dirs; retries once because Chromium's child processes can

@@ -294,7 +294,10 @@ run_koan_script() {  # <name> <script> <secs> [extra flags...]
     rm -rf "$prof" "$agent_home"
     return
   fi
-  local enable="ui-debug-tools-enable-synthetic-events" disable="MacAppCodeSignClone" extra=() flag
+  # KoanUBlockStartupHold: off for every test but the uBlock Origin ones,
+  # whose .flags enable it (KOAN_TEST_DISABLED_FEATURES in
+  # scripts/koan_test_env.sh, which this script doesn't source).
+  local enable="ui-debug-tools-enable-synthetic-events" disable="MacAppCodeSignClone,KoanUBlockStartupHold" extra=() flag
   local flags_file
   flags_file="$(flags_file_of "$name")"
   local file_flags=() updates=(--disable-component-update)
@@ -321,6 +324,13 @@ run_koan_script() {  # <name> <script> <secs> [extra flags...]
       *) extra+=("$flag") ;;
     esac
   done
+  # A feature the test enables is not disabled.
+  local kept="" name names=()
+  IFS=, read -r -a names <<<"$disable"
+  for name in "${names[@]}"; do
+    [[ -n "$name" && ",$enable," != *",$name,"* ]] && kept+="${kept:+,}$name"
+  done
+  disable="$kept"
   local port
   for port in "$UI_PORT" "$CDP_PORT"; do
     if [[ -n "$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null)" ]]; then

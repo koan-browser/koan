@@ -11,7 +11,9 @@
 # scripts/e2e/local_state/<test>.json, if it exists, is the profile's Local
 # State (as scripts/mac/suite.sh does). KOAN_FLAGS adds
 # browser flags (e.g. --disable-features=...); features in an
-# --enable-features there are added to the ones run.sh needs.
+# --enable-features or --disable-features there are added to the ones run.sh
+# passes. Every test runs with KOAN_TEST_DISABLED_FEATURES off
+# (koan_test_env.sh: the uBlock Origin start-up hold) unless it enables them.
 #
 # The test gets KOAN_CHROME_ARGS, Koan's command line without the URLs (one
 # argument per line), to restart Koan with the same profile.
@@ -97,8 +99,11 @@ if [[ -f $local_state ]]; then cp "$local_state" "$prof/Local State"; fi
 
 script="$KOAN_ROOT/scripts/e2e/$test_name.mjs"
 [[ $test_name == *.mjs ]] && script=$test_name
-# A second --enable-features would replace the first, so merge them.
+# A second --enable-features would replace the first, so merge them; the
+# same for --disable-features, which starts with the features no test gets
+# unless it enables them (KOAN_TEST_DISABLED_FEATURES, koan_test_env.sh).
 features=ui-debug-tools-enable-synthetic-events
+disabled=$KOAN_TEST_DISABLED_FEATURES
 extra=()
 file_flags=()
 if [[ -f $KOAN_ROOT/scripts/e2e/$test_name.flags ]]; then
@@ -114,12 +119,23 @@ fi
 for flag in ${KOAN_FLAGS:-} "${file_flags[@]}"; do
   case $flag in
     --enable-features=*) features+=",${flag#--enable-features=}" ;;
+    --disable-features=*) disabled+=",${flag#--disable-features=}" ;;
     *) extra+=("$flag") ;;
   esac
 done
+# A feature the test enables is not disabled (e.g. KoanUBlockStartupHold in
+# ublock_startup_hold.flags).
+kept=()
+IFS=, read -r -a names <<<"$disabled"
+for name in "${names[@]}"; do
+  [[ -n $name && ",$features," != *",$name,"* ]] && kept+=("$name")
+done
+disabled=$(IFS=,; echo "${kept[*]}")
+disable=()
+if [[ -n $disabled ]]; then disable=(--disable-features="$disabled"); fi
 args=("$chrome" "${KOAN_HEADLESS_UI_FLAGS[@]}" --user-data-dir="$prof"
   --enable-ui-devtools="$UI_PORT" --remote-debugging-port="$CDP_PORT"
-  --enable-features="$features" "${extra[@]}" "${dump[@]}")
+  --enable-features="$features" "${disable[@]}" "${extra[@]}" "${dump[@]}")
 KOAN_CHROME_ARGS=$(printf '%s\n' "${args[@]}")
 export KOAN_CHROME_ARGS
 export KOAN_LOG="$prof.log" KOAN_PROFILE="$prof"
