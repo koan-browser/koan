@@ -108,6 +108,25 @@ pill as from the floating bar (agent decision, owner to review: Chrome's omnibox
 `onAddressKeydown_` in `app.ts`. The site-info button hides the searchbox's own icon under it (`::part(searchbox-icon)`).
 [Feel pass](../findings/shell-feel-pass-2026-12-06.md).
 
+**New shell, 2026-12-10 (a new window opens the bar, [#863](https://github.com/koan-browser/koan/issues/863)):**
+a window whose active tab is the new tab page (Ctrl+N, Ctrl+Shift+N, a fresh profile's first window, the Mac's Cmd+T
+or File > New Tab with no window open, which `AppController` answers with `chrome::NewEmptyWindow()`) opens the
+floating bar with focus in it; what is picked opens in that tab (not the new-tab mode). A window that opens or is
+restored with real pages keeps focus on the page. Cause: Webium never asks Chromium's
+`ShouldFocusLocationBarByDefault()` (its `Show()` calls `SetInitialFocus()` on the shell's own contents), so the only
+initial focus was `TabWebviewElement.updated()` focusing the page when its guest id arrived, about 50 ms after the
+tab was added; a bar floated earlier lost focus to it and `onAddressFocusout_` closed it (the attempt in #856). Now
+that focus is a cancelable "koan-page-attach" event from the webview: `onKoanPageAttach_` in `app.ts` cancels it for
+an active `chrome://newtab` tab (Chrome's rule; Incognito's page is `chrome://newtab` too) and calls
+`setFocusToLocationBar(false)` only if the bar is not already open (`:popover-open`, `newTabMode`, or
+`shadowRoot.activeElement === address`, not `:focus-within`, so a window blur between Ctrl+T and attach never wipes
+typed text), so the page never takes focus and the bar stays until Esc or a click on the page.
+The same applies to a new tab page opened later in a window (an extension's `chrome.tabs.create()`, New Tab to the
+right), as Chrome focuses its omnibox there. Agent decisions, owner to review: Chrome's new-tab-page rule rather than
+"only at window start"; the bar is the plain floating bar on the blank tab, not the Ctrl+T new-tab mode. Not changed:
+any floating bar closes when its window loses focus (focusout with no related target), which the page taking native
+focus on a click also relies on. e2e: `scripts/e2e/new_window_url_bar.mjs`.
+
 **New shell, 2026-12-06 (zoom, reload):**
 
 - **Zoom chip.** While the active page's zoom isn't the default, the pill shows its percentage left of the star's

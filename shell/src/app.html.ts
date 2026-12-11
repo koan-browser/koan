@@ -130,7 +130,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
   <div id="main">
     <content-region id="contentRegion"
         ?showing-side-panel="${this.showingSidePanel_}"
-        @koan-pane-focus="${this.onKoanPaneFocus_}">
+        @koan-pane-focus="${this.onKoanPaneFocus_}"
+        @koan-page-attach="${this.onKoanPageAttach_}">
     </content-region>
     <side-panel id="sidePanel" @side-panel-closed="${this.onSidePanelClosed_}">
     </side-panel>

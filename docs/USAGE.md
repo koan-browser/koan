@@ -39,7 +39,9 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
   you use rise above the results over time. The star bookmarks the page; the button on the left shows site
   information and permissions; a zoom chip shows when the page isn't at 100%.
 - **Ctrl+L and Ctrl+T** float the URL bar over the page. Ctrl+T makes a new tab only once you pick a result; Esc
-  makes nothing, and so does Ctrl+W, which closes that bar and leaves the tab behind it open.
+  makes nothing, and so does Ctrl+W, which closes that bar and leaves the tab behind it open. A new window on a
+  blank tab (Ctrl+N, Ctrl+Shift+N, the first start) opens with the URL bar floating, ready to type in; what you
+  pick opens in that tab.
 - **Compact mode** (Ctrl+S, or the sidebar's top-left button) hides the sidebar; move the pointer to the left edge
   to peek at it. Each window keeps its own state, also across restarts. On macOS the window buttons go with the
   sidebar and come back when it peeks.
