@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Koan e2e tabs probe",
+  "version": "1.0",
+  "description": "Lets an e2e test read and set tabs, groups and pins (scripts/e2e/split_picker.mjs).",
+  "permissions": ["tabs", "tabGroups"],
+  "background": {"service_worker": "worker.js"}
+}

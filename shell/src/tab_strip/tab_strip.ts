@@ -86,6 +86,11 @@ export interface SpacerRow {
 
 export type DrawnRow = Row|SpacerRow;
 
+// Chrome's "Choose a tab" page, the second half of a split until a tab is
+// picked (chrome::kChromeUISplitViewNewTabPageURL).
+const SPLIT_PICKER_URL =
+    'chrome://tab-search.top-chrome/split_new_tab_page.html';
+
 // A tab strip API node id is "<handle>:<type>"; Koan's core names tabs by
 // their handle.
 function tabHandle(id: string): string {
@@ -1113,6 +1118,19 @@ export class TabStripElement extends CrLitElement implements
     const tree: Row[] = this.tree_.rows().map(
         r => r.type === 'tab' && r.pinned ? {...r, tile: this.isTile_(r.id)} :
                                             r);
+    // A split's tab picker has no pinned entry, so the core never calls it a
+    // tile: it takes its partner's side of the tiles' divider, drawn beside
+    // it (#830).
+    tree.forEach((r, i) => {
+      if (r.type !== 'tab' || !r.pinned || !r.split ||
+          !urlString(r.tabData.url).startsWith(SPLIT_PICKER_URL)) {
+        return;
+      }
+      const partner = tree[r.split === 'start' ? i + 1 : i - 1];
+      if (partner?.type === 'tab' && partner.split) {
+        tree[i] = {...r, tile: partner.tile};
+      }
+    });
     const pinnedEnd = tree.findIndex(r => !(r.type === 'tab' && r.pinned));
     const pinned = tree.slice(0, pinnedEnd === -1 ? tree.length : pinnedEnd);
     const rows: Row[] = [
@@ -1257,10 +1275,13 @@ export class TabStripElement extends CrLitElement implements
   }
 
   // The drop. Above the divider, the tab is pinned, at its place among the
-  // pinned tabs (the pinned collection's path). Below, it goes right after
-  // the unpinned tab row above it, as an index among the unpinned tabs (an
-  // empty path), counting those hidden in collapsed groups. Chrome pins or
-  // unpins a tab moved across (TabStripModelAdapterImpl::MoveTab).
+  // pinned tabs (the pinned collection's path). A grouped tab stays in its
+  // group (rows don't cross a group's header): it goes right after the
+  // group's tab row above it, as an index among the group's tabs (the
+  // group's path). Below, it goes right after the unpinned tab row above it,
+  // as an index among the unpinned tabs (an empty path), counting those
+  // hidden in collapsed groups. Chrome pins or unpins a tab moved across
+  // (TabStripModelAdapterImpl::MoveTab).
   commitDrag(nodeId: NodeId, _finalIndex: number) {
     if (!this.tree_) {
       return;
@@ -1272,15 +1293,29 @@ export class TabStripElement extends CrLitElement implements
       return;
     }
     // Onto the tiles, or from them to a pinned row: the core places it
-    // (koan::PlacePinnedTab), at its index among its kind.
+    // (koan::PlacePinnedTab), at its index among its kind in the core's
+    // list, which has no entry for a split's tab picker (#830): only rows
+    // with an entry (a pinned URL) count, and the dragged one.
     const handle = tabHandle(nodeId);
     if (dragged.pinned &&
         (dragged.tile || !!this.pinnedInfo_.get(handle)?.tile)) {
-      const kind = rows.filter(r => r.pinned && r.tile === dragged.tile);
+      const kind = rows.filter(
+          r => r.pinned && r.tile === dragged.tile &&
+              (r === dragged || !!this.pinnedInfo_.get(tabHandle(r.id))?.pinnedUrl));
       this.tileOverride_.set(handle, dragged.tile);
       // eslint-disable-next-line no-restricted-properties
       chrome.send(
           'koanPlacePinnedTab', [handle, dragged.tile, kind.indexOf(dragged)]);
+      return;
+    }
+    // Dropped where it was (a click is a drag that didn't move): nothing to
+    // do. A move to the same index would still take a grouped tab out of its
+    // group, since the API's empty path is the ungrouped tabs (#830).
+    const before = this.tree_.rows().filter(
+        (r): r is TabRow => r.type === 'tab' && !this.isLeaving_(r.id));
+    if (before.length === rows.length &&
+        before.every(
+            (r, i) => r.id === rows[i]!.id && r.pinned === rows[i]!.pinned)) {
       return;
     }
     if (dragged.pinned) {
@@ -1289,6 +1324,21 @@ export class TabStripElement extends CrLitElement implements
         return;
       }
       const index = rows.filter(r => r.pinned).indexOf(dragged);
+      this.tabStripService_.moveNode(nodeId, {path: {components: path}, index});
+      return;
+    }
+    if (dragged.groupId) {
+      const path = this.tree_.pathTo(dragged.groupId);
+      if (!path) {
+        return;
+      }
+      const inGroup =
+          rows.filter(r => !r.pinned && r.groupId === dragged.groupId);
+      const at = inGroup.indexOf(dragged);
+      const anchor = at > 0 ? inGroup[at - 1]!.id : null;
+      const order = this.tree_.tabIdsIn(dragged.groupId)
+                        .filter(id => id !== nodeId);
+      const index = anchor ? order.indexOf(anchor) + 1 : 0;
       this.tabStripService_.moveNode(nodeId, {path: {components: path}, index});
       return;
     }

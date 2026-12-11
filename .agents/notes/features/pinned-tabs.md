@@ -136,6 +136,11 @@ in memory, shared by that session's incognito windows.
   "koan-tab-pages", for every tab since 2026-12-06: [session-restore](session-restore.md)).
 - `AddUnloadedTab` saves its entry without page state: one built from a never-loaded entry carries document sequence
   number -1, and after a restart the renderer committing it was killed (a dead pinned copy). Fixed 2026-12-06.
+- Split view's tab picker (`chrome::kChromeUISplitViewNewTabPageURL`) is never an entry (#830): split from a pinned
+  tab, Chrome pins it with its partner, but `Adopt` skips it, `Reconcile` leaves it where it is (no id, not stale, and
+  entries are placed around it: `PinnedSlot`), the list drops a saved picker on load, and its close button closes it.
+  Saved as a pin, every restart added an unloaded picker copy that crashed the browser when it loaded
+  ([split-view](split-view.md)). The tab picked in it is pinned by Chrome and adopted like any new pin.
 - REBASE rows: "Pinned tabs and tiles: ...", "Discarding a Webium tab".
 
 Verified on Linux (2026-12-06, dev build, CDP, three windows): pin in one window shows unloaded and greyed (history

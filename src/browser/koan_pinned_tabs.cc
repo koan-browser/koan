@@ -45,6 +45,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
+#include "chrome/common/webui_url_constants.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
 #include "components/sessions/content/content_serialized_navigation_builder.h"
@@ -172,6 +173,68 @@ void SetPinnedId(content::WebContents* contents, const std::string& id) {
               current + sessions::gMaxPersistNavigationCount);
 }
 
+// Chrome's "Choose a tab" page (chrome::NewSplitTab), the placeholder half
+// of a split until a tab is picked. Split from a pinned tab, it is pinned too
+// (a split is pinned or not as a whole), but it is never a pin of its own: it
+// gets no entry, so it isn't saved in the list, brought back after a restart
+// or copied to other windows. Out of a split it closes itself (the
+// tab_search/split_view/app.ts patch). The tab picked in it takes its place
+// and is adopted like any newly pinned tab.
+bool IsSplitPickerUrl(const GURL& url) {
+  // The spec, as search::IsSplitViewNewTabPage compares it.
+  return url.is_valid() &&
+         url.spec() == chrome::kChromeUISplitViewNewTabPageURL;
+}
+
+bool IsSplitPicker(content::WebContents* contents) {
+  // Its first load may not have committed yet.
+  return IsSplitPickerUrl(contents->GetLastCommittedURL()) ||
+         (!contents->GetLastCommittedURL().is_valid() &&
+          IsSplitPickerUrl(contents->GetVisibleURL()));
+}
+
+// Where the list's entry `k` goes in `model`: the index of its `k`th pinned
+// tab that isn't a split picker (a picker keeps its place beside the tab it
+// was split from), or the end of the pinned tabs. `placing` is the tab put
+// there, if it is in `model` already. A place inside a split is moved past
+// the picker that is that split's other half: put between the halves, a tab
+// ends the split (TabStripModel removes a split that an insert or a move
+// would break), and the picker closes.
+int PinnedSlot(TabStripModel* model,
+               int k,
+               const tabs::TabInterface* placing = nullptr) {
+  const int end = model->IndexOfFirstNonPinnedTab();
+  const int from =
+      placing ? model->GetIndexOfTab(placing) : TabStripModel::kNoTab;
+  for (int i = 0; i < end; ++i) {
+    tabs::TabInterface* tab = model->GetTabAtIndex(i);
+    if (IsSplitPicker(tab->GetContents()) || k-- != 0) {
+      continue;
+    }
+    if (tab == placing || !tab->IsSplit()) {
+      return i;
+    }
+    auto its_picker = [&](int j) {
+      tabs::TabInterface* other = model->GetTabAtIndex(j);
+      return other->GetSplit() == tab->GetSplit() &&
+             IsSplitPicker(other->GetContents());
+    };
+    if (from != TabStripModel::kNoTab && from < i) {
+      // Moved down, the tab lands after `tab`: after its picker too.
+      while (i + 1 < end && its_picker(i + 1)) {
+        ++i;
+      }
+    } else {
+      // Inserted or moved up, it lands before `tab`: before its picker too.
+      while (i > 0 && its_picker(i - 1)) {
+        --i;
+      }
+    }
+    return i;
+  }
+  return end;
+}
+
 // The profile's list ------------------------------------------------------
 
 struct Entry {
@@ -207,7 +270,10 @@ class PinnedList : public base::SupportsUserData::Data {
       const base::DictValue* dict = value.GetIfDict();
       const std::string* id = dict ? dict->FindString("id") : nullptr;
       const std::string* url = dict ? dict->FindString("url") : nullptr;
-      if (!id || id->empty() || !url || !GURL(*url).is_valid() || Find(*id)) {
+      // A split picker saved before it was kept out of the list (#830):
+      // brought back, it opened a lone picker that crashed the browser.
+      if (!id || id->empty() || !url || !GURL(*url).is_valid() ||
+          IsSplitPickerUrl(GURL(*url)) || Find(*id)) {
         continue;
       }
       const std::string* title = dict->FindString("title");
@@ -672,6 +738,9 @@ class PinnedTabsController : public BrowserCollectionObserver,
   void Adopt(TabStripModel* model, tabs::TabInterface* tab) {
     PinnedList* list = ListFor(model);
     content::WebContents* contents = tab->GetContents();
+    if (IsSplitPicker(contents)) {
+      return;
+    }
     std::string id = IdOf(tab);
     if (list->Find(id)) {
       return;  // Another window's copy, moved here.
@@ -735,7 +804,7 @@ class PinnedTabsController : public BrowserCollectionObserver,
     PinnedList* list = PinnedList::For(profile);
 
     // Pinned tabs with no id at all: pinned before this code, or by a path
-    // that didn't say. They join the list.
+    // that didn't say. They join the list (Adopt leaves out split pickers).
     for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
       tabs::TabInterface* tab = model->GetTabAtIndex(i);
       if (IdOf(tab).empty()) {
@@ -754,6 +823,14 @@ class PinnedTabsController : public BrowserCollectionObserver,
     for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
       tabs::TabInterface* tab = model->GetTabAtIndex(i);
       const std::string id = IdOf(tab);
+      // A split picker stays with the tab it was split from. One restored
+      // from a list that still held it (#830) loses that entry's id.
+      if (IsSplitPicker(tab->GetContents())) {
+        if (!id.empty()) {
+          SetPinnedId(tab->GetContents(), std::string());
+        }
+        continue;
+      }
       if (!list->Find(id)) {
         stale.push_back(tab);
         continue;
@@ -808,21 +885,23 @@ class PinnedTabsController : public BrowserCollectionObserver,
       release(tab, !IsTabUnloaded(tab));
     }
 
-    // In the list's order; a missing entry gets an unloaded tab.
+    // In the list's order, around split pickers; a missing entry gets an
+    // unloaded tab.
     const std::vector<Entry>& entries = list->entries();
     for (size_t k = 0; k < entries.size(); ++k) {
       const Entry& entry = entries[k];
       auto it = keep.find(entry.id);
+      const int slot = PinnedSlot(model, static_cast<int>(k),
+                                  it != keep.end() ? it->second : nullptr);
       if (it != keep.end()) {
         PinnedTabHelper::CreateForWebContents(it->second->GetContents());
         const int index = model->GetIndexOfTab(it->second);
-        if (index != static_cast<int>(k)) {
-          model->MoveWebContentsAt(index, static_cast<int>(k),
-                                   /*select_after_move=*/false);
+        if (index != slot) {
+          model->MoveWebContentsAt(index, slot, /*select_after_move=*/false);
         }
         continue;
       }
-      AddUnloadedTab(browser, entry, static_cast<int>(k));
+      AddUnloadedTab(browser, entry, slot);
     }
   }
 
@@ -977,11 +1056,17 @@ bool PlacePinnedTab(BrowserWindowInterface* browser,
   }
   // This window at once, so the place the user dropped it on is right in the
   // next frame; the others follow in the scheduled pass.
+  // The list has no entry for a split picker, so its index is the tab's
+  // place among the tabs that aren't one (PinnedSlot, as Reconcile places
+  // it).
   const int at = list->IndexOf(id);
-  const int from = model->GetIndexOfTab(tab);
-  if (at >= 0 && from != at) {
-    auto applying = PinnedTabsController::Get().Applying();
-    model->MoveWebContentsAt(from, at, /*select_after_move=*/false);
+  if (at >= 0) {
+    const int from = model->GetIndexOfTab(tab);
+    const int to = PinnedSlot(model, at, tab);
+    if (from != to) {
+      auto applying = PinnedTabsController::Get().Applying();
+      model->MoveWebContentsAt(from, to, /*select_after_move=*/false);
+    }
   }
   return true;
 }
@@ -1001,8 +1086,16 @@ void ClosePinnedTab(BrowserWindowInterface* browser, tabs::TabInterface* tab) {
     return;
   }
   content::WebContents* contents = tab->GetContents();
-  PinnedTabHelper::CreateForWebContents(contents);
   TabStripModel* model = browser->GetTabStripModel();
+  if (IsSplitPicker(contents)) {
+    // Not a pin of its own: its close button closes it.
+    const int index = model->GetIndexOfTab(tab);
+    if (index != TabStripModel::kNoTab) {
+      model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_USER_GESTURE);
+    }
+    return;
+  }
+  PinnedTabHelper::CreateForWebContents(contents);
   if (tab == model->GetActiveTab()) {
     tabs::TabInterface* next = MostRecentlyUsedOther(model, tab);
     if (!next) {
