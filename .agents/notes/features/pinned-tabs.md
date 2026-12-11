@@ -173,4 +173,5 @@ the remaining pin; the removed pin's tab was unloaded and closed quietly.
 
 - Surface Embed after discard: fix in C++ (reconnect to the new main frame), then the shell could keep webviews
   across discards ([session-restore](session-restore.md)).
-- Localize the menu and URL bar strings with the rest of Koan's strings.
+- Localize the menu and URL bar strings with the rest of Koan's strings (`TODO(koan)` in `koan_menus.cc`, among them
+  the app menu's "Import browser data…" label, #842, and `omnibox_commands.ts`).
