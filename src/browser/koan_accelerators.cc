@@ -68,6 +68,13 @@ constexpr AcceleratorMapping kKoanKeys[] = {
     {ui::VKEY_H, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN, kSplitStackedCommand},
     {ui::VKEY_U, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN, kUnsplitCommand},
 #endif
+#if !BUILDFLAG(IS_MAC)
+    // Quit: Firefox's Ctrl+Q (#838). Chromium binds no quit key on Linux (its
+    // Ctrl+Q is Android's), so only the app menu's Exit quit.
+    // IDC_EXIT is reserved: a page can't keep the key, and Webium drops its
+    // key repeats. macOS keeps Cmd+Q in the menu bar (AppController).
+    {ui::VKEY_Q, ui::EF_CONTROL_DOWN, IDC_EXIT},
+#endif
 };
 
 // Commands whose upstream keys Koan drops, so each has only Zen's key.
