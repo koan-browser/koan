@@ -48,8 +48,32 @@ if [[ ${#urls[@]} -eq 0 ]]; then
   fi
 fi
 
-chrome="$KOAN_ROOT/chromium/src/${KOAN_OUT:-out/Koan}/chrome"
-export UI_PORT=${UI_PORT:-9600} CDP_PORT=${CDP_PORT:-9601}
+if [[ ${KOAN_OUT:-} == /* ]]; then
+  chrome="$KOAN_OUT/chrome"
+else
+  chrome="$KOAN_ROOT/chromium/src/${KOAN_OUT:-out/Koan}/chrome"
+fi
+# Pick two free ports when UI_PORT / CDP_PORT are unset; refuse to start if a
+# caller-supplied port is already in use.
+_ports=$(python3 -c '
+import socket, sys
+socks, ports = [], []
+for name, raw in (("UI_PORT", sys.argv[1]), ("CDP_PORT", sys.argv[2])):
+    port = int(raw) if raw else 0
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", port))
+    except OSError as e:
+        sys.stderr.write(f"run.sh: {name} ({port}) is already in use: {e}\n")
+        sys.exit(1)
+    socks.append(s)
+    ports.append(s.getsockname()[1])
+for s in socks:
+    s.close()
+print(ports[0], ports[1])
+' "${UI_PORT:-}" "${CDP_PORT:-}") || exit 1
+read -r UI_PORT CDP_PORT <<<"$_ports"
+export UI_PORT CDP_PORT
 prof=$(koan_new_profile)
 # scripts/e2e/setup/<test>.mjs, if it exists, prepares what Koan must find
 # when it starts, in the profile (KOAN_PROFILE).
@@ -141,8 +165,10 @@ export KOAN_CHROME_ARGS
 export KOAN_LOG="$prof.log" KOAN_PROFILE="$prof"
 "${args[@]}" "${urls[@]}" >"$prof.log" 2>&1 &
 pid=$!
+export KOAN_PID="$pid"
 for _ in $(seq 1 60); do
   curl -sf "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null && break
+  kill -0 "$pid" 2>/dev/null || break
   sleep 0.5
 done
 sleep 3
