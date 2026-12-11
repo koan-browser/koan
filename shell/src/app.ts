@@ -599,6 +599,15 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.trafficLights_ = this.tabStripInset_ > 0 && !this.windowFullscreen_;
   }
 
+  protected override firstUpdated() {
+    browserProxyFactory.getInstance()
+        .callbackRouter.setFocusToLocationBar.addListener(
+            this.setFocusToLocationBar.bind(this));
+    browserProxyFactory.getInstance()
+        .callbackRouter.setReloadStopState.addListener(
+            this.setReloadStopState.bind(this));
+  }
+
   override updated(changed: PropertyValues<this>) {
     super.updated(changed);
     // macOS: the traffic lights belong to the window, not the sidebar, so
@@ -613,15 +622,6 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // eslint-disable-next-line no-restricted-properties
       chrome.send('koanSetWindowButtonsHidden', [hidden]);
     }
-  }
-
-  protected override firstUpdated() {
-    browserProxyFactory.getInstance()
-        .callbackRouter.setFocusToLocationBar.addListener(
-            this.setFocusToLocationBar.bind(this));
-    browserProxyFactory.getInstance()
-        .callbackRouter.setReloadStopState.addListener(
-            this.setReloadStopState.bind(this));
   }
 
   // The floating URL bar --------------------------------------------------
