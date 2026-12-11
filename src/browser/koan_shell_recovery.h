@@ -21,9 +21,11 @@ namespace koan {
 
 // Reloads the shell in `shell_contents` when its renderer dies, so a crashed
 // shell comes back instead of leaving a blank window. The shell is a view of
-// the core's state (shell/AGENTS.md), so a reload restores the window. Gives
-// up after a few crashes in a row, so a shell that crashes on load doesn't
-// spin. Safe to call more than once for the same WebContents.
+// the core's state (shell/AGENTS.md), so a reload restores the window. After
+// a few crashes in a row each reload waits longer (up to a minute), so a
+// shell that crashes on load doesn't spin, but it is never given up on. Also
+// ends a tab drag in progress, whose drop target died with the shell. Safe to
+// call more than once for the same WebContents.
 void ReloadShellAfterCrash(content::WebContents* shell_contents);
 
 // The shell's own document loading a chrome://webui-browser URL into itself

@@ -100,8 +100,9 @@ Checked statically for the Mac (no Mac here; the first CI build is the real chec
   full-size-content `NSWindow` with transparent title bar, so the traffic lights stay), and
   `WebUIBrowserPageHandler::GetTabStripInsetWidth()` (76 / 82 px) which the shell's `#sidebarHeader` pads by.
   The shell's own window buttons are `<if expr="not is_macosx">`.
-- Koan's C++: the frameless frame view and `remove_standard_frame` are `IS_LINUX` only; the Aura capture release in
-  `koan_shell_recovery.cc` is `USE_AURA` only (its dep is under `use_aura`); `koan_accelerators.cc` uses
+- Koan's C++: the frameless frame view and `remove_standard_frame` are `IS_LINUX` only; the capture release in
+  `koan_shell_recovery.cc` is `USE_AURA` (`ui/aura`) or, on the Mac, `koan_shell_recovery_mac.mm`
+  (`//components/remote_cocoa/app_shim`, under `is_mac`); `koan_accelerators.cc` uses
   `EF_PLATFORM_ACCELERATOR` and a Mac inspector key; `HandleKeyPageLeft` is unused on the Mac (upstream's `.mm`
   redispatches to the menu). No Linux-only includes or deps elsewhere; every Koan dep in upstream BUILD files sits
   outside platform blocks. `chrome_paths_mac.mm` names the profile folder `Koan`.
@@ -115,8 +116,6 @@ Likely broken on the Mac, by reading (check on the first build; each fix is a pa
   `NSMenu`, so `WebUIBrowserWindow::AcceleratorPressed` (where `koan::RunShellAccelerator` hooks) is skipped:
   Cmd+T likely opens a tab without the shell's URL bar, Cmd+S runs the menu's Save Page rather than compact mode,
   Cmd+Shift+B the menu's bookmarks bar rather than the panel.
-- **Tab drag after a shell crash:** the capture release is Aura-only; on the Mac a drag the shell started may not
-  be cancelled when the shell renderer dies.
 - **Widevine VMP:** none (above). `mac_package.sh` still runs `widevine_vmp_sign.sh --if-configured`, which adds a
   `.sig` nothing reads without host verification; harmless.
 
