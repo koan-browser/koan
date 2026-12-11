@@ -120,7 +120,7 @@ LOGOS = {
 # chromium/src path -> source under branding/, copied as it is (no render),
 # on every platform. WebUI's toolbars (cr-toolbar, cr-drawer, the extensions
 # page) show the product logo in light mode (chrome://theme/current-channel-
-# logo, branded above) but chrome_logo_dark.svg in dark mode, Koan's default.
+# logo, branded above) but this Chromium SVG in dark mode, Koan's default.
 # product_logo.svg is IDR_PRODUCT_LOGO_SVG in a Chromium-branded build: the
 # logo on the profile picker (chrome://profile-picker) and the other sign-in,
 # intro and search engine choice pages; product_logo_animation.svg is the
