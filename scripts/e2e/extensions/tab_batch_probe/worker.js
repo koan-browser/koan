@@ -74,10 +74,16 @@ globalThis.focus = id => chrome.windows.update(id, {focused: true});
 
 // Moves every tab of window `from` to the end of window `to`, in one call
 // (one browser task, so the shell of `to` gets them as one batch). `from`
-// closes once empty.
+// closes once empty. Background (discarded) tabs move before the active tab
+// so detaching the active tab first doesn't activate and reload every
+// discarded tab in `from` on platforms without window occlusion (headless).
 globalThis.moveAll = async (from, to) => {
   const tabs = await chrome.tabs.query({windowId: from});
-  await chrome.tabs.move(tabs.map(tab => tab.id), {windowId: to, index: -1});
+  const ordered = [
+    ...tabs.filter(tab => !tab.active),
+    ...tabs.filter(tab => tab.active),
+  ];
+  await chrome.tabs.move(ordered.map(tab => tab.id), {windowId: to, index: -1});
   return tabs.length;
 };
 

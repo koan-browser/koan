@@ -54,7 +54,10 @@ middle click closes a tab ([pinned-tabs](pinned-tabs.md)).
   858 -> 126 MB, flat from 1000 to 5000).
 - **Batched per frame** ([#835](https://github.com/koan-browser/koan/issues/835)): events update the tree at once;
   the rebuild (and the row patches) wait for the next animation frame (`scheduleRebuild_`, `queueFlush_`), so a
-  batch of N tabs costs one rebuild, not N. Whatever reads the rows first (a render's `willUpdate`, a key, a drag,
+  batch of N tabs costs one rebuild, not N. During a sustained multi-frame structural burst (more than two
+  back-to-back rebuilds within 250 ms, e.g. moving 1000 tabs across windows or reopening a large group on a
+  non-stalled 60–120 Hz compositor), further rebuilds coalesce onto a 200 ms timer without enter/leave motion.
+  Whatever reads the rows first (a render's `willUpdate`, a key, a drag,
   a close, `commitDrag`) calls `flushRows_()`. Split changes still fire synchronously (`fireSplits_()`, O(splits)
   via `TabTree.splitNodes_`, O(1) when empty) before `tab-added`/`tab-closed` so `contentRegion.splits_` never goes
   stale. While `document.hidden`, a one-shot 100 ms fallback keeps `items_`/`tabCount_` fresh without polling while
