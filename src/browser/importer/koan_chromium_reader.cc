@@ -12,11 +12,16 @@
 #include <utility>
 
 #include "base/files/file.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
 #include "base/json/json_reader.h"
+#include "base/logging.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/synchronization/lock.h"
 #include "base/values.h"
 #include "build/build_config.h"
 #include "components/user_data_importer/common/importer_type.h"
@@ -42,8 +47,16 @@ constexpr char kLocalStateFile[] = "Local State";
 constexpr char kDefaultProfileDir[] = "Default";
 constexpr size_t kMaxLocalStateSize = 16 * 1024 * 1024;
 constexpr size_t kMaxBookmarksSize = 64 * 1024 * 1024;
+// Years of use make a History file of hundreds of MB; past this it is broken
+// or not a browser's. Its journal or WAL has the same cap.
+constexpr uint64_t kMaxHistorySize = uint64_t{2} * 1024 * 1024 * 1024;
 // Folders deeper than this are cut (a broken or hostile file).
 constexpr int kMaxDepth = 32;
+// The History copy's folder in `temp_parent` (ReadHistory()). A folder with
+// this prefix there is a copy an import left when Koan was killed or crashed
+// during it; ReadChromiumProfile() deletes those.
+constexpr base::FilePath::CharType kCopyDirPrefix[] =
+    FILE_PATH_LITERAL(".koan-import-");
 
 #if BUILDFLAG(IS_MAC)
 constexpr KnownChromiumBrowser kBrowsers[] = {
@@ -70,21 +83,71 @@ constexpr KnownChromiumBrowser kBrowsers[] = {
 };
 #endif
 
-// Another browser's folder may hold anything; a FIFO would block the read.
+// Logs that `file` is not read, once per file name and reason in a run: the
+// base name only, never the path (it holds the user's home folder).
+void LogRefusal(const base::FilePath& file, const char* reason) {
+  static base::NoDestructor<base::Lock> lock;
+  static base::NoDestructor<std::set<std::string>> logged;
+  const std::string name = file.BaseName().AsUTF8Unsafe();
+  {
+    base::AutoLock hold(*lock);
+    if (!logged->insert(name + '\n' + reason).second) {
+      return;
+    }
+  }
+  LOG(WARNING) << "Koan importer: not reading \"" << name << "\": " << reason;
+}
+
+// Another browser's folder may hold anything: a FIFO would block the read,
+// and a symbolic link could point at any file of the user's. Only a regular
+// file of at most `max_size` bytes, not a link (lstat), is read. A file that
+// is there but refused is logged (LogRefusal()); a missing one is not.
+bool IsRegularFile(const base::FilePath& path, uint64_t max_size) {
+  base::stat_wrapper_t info;
+  if (base::File::Lstat(path, &info) != 0) {
+    return false;
+  }
+  if (S_ISLNK(info.st_mode)) {
+    LogRefusal(path, "a symbolic link");
+    return false;
+  }
+  if (!S_ISREG(info.st_mode)) {
+    LogRefusal(path, "not a regular file");
+    return false;
+  }
+  if (static_cast<uint64_t>(info.st_size) > max_size) {
+    LogRefusal(path, "over the size limit");
+    return false;
+  }
+  return true;
+}
+
+// Deletes the copies earlier imports left in `temp_parent` (Koan killed or
+// crashed during one): folders whose name starts with kCopyDirPrefix, and
+// nothing else (not a link with that name either). A copy an import running
+// at the same time still reads stays readable: its open files outlive the
+// deletion.
+void DeleteLeftoverCopies(const base::FilePath& temp_parent) {
+  base::FileEnumerator dirs(temp_parent, /*recursive=*/false,
+                            base::FileEnumerator::DIRECTORIES);
+  std::vector<base::FilePath> leftovers;
+  for (base::FilePath dir = dirs.Next(); !dir.empty(); dir = dirs.Next()) {
+    base::stat_wrapper_t info;
+    if (base::StartsWith(dir.BaseName().value(), kCopyDirPrefix) &&
+        base::File::Lstat(dir, &info) == 0 && S_ISDIR(info.st_mode)) {
+      leftovers.push_back(dir);
+    }
+  }
+  for (const base::FilePath& dir : leftovers) {
+    base::DeletePathRecursively(dir);
+  }
+}
+
 bool ReadRegularFile(const base::FilePath& path,
                      size_t max_size,
                      std::string& contents) {
-  base::stat_wrapper_t info;
-  if (base::File::Stat(path, &info) != 0 || !S_ISREG(info.st_mode) ||
-      static_cast<uint64_t>(info.st_size) > max_size) {
-    return false;
-  }
-  return base::ReadFileToStringWithMaxSize(path, &contents, max_size);
-}
-
-bool IsRegularFile(const base::FilePath& path) {
-  base::stat_wrapper_t info;
-  return base::File::Stat(path, &info) == 0 && S_ISREG(info.st_mode);
+  return IsRegularFile(path, max_size) &&
+         base::ReadFileToStringWithMaxSize(path, &contents, max_size);
 }
 
 bool IsImportableUrl(const GURL& url) {
@@ -144,12 +207,16 @@ void AddBookmarkNode(const base::DictValue& node,
   path.pop_back();
 }
 
-// Opens a copy of `file` (and its journal or WAL) in `temp_dir`: the browser
-// may be running and hold the file locked, and its files are never written.
+// Opens a copy of `file` (and its journal or WAL) in a temporary folder in
+// `temp_parent`: the browser may be running and hold the file locked, and its
+// files are never written. Not the system's temporary folder: on Linux that
+// is often a tmpfs, so a large History would be copied into memory.
 bool OpenCopy(const base::FilePath& file,
+              const base::FilePath& temp_parent,
               base::ScopedTempDir& temp_dir,
               sql::Database& db) {
-  if (!IsRegularFile(file) || !temp_dir.CreateUniqueTempDir()) {
+  if (!IsRegularFile(file, kMaxHistorySize) ||
+      !temp_dir.CreateUniqueTempDirUnderPath(temp_parent, kCopyDirPrefix)) {
     return false;
   }
   const base::FilePath copy = temp_dir.GetPath().Append(file.BaseName());
@@ -158,7 +225,7 @@ bool OpenCopy(const base::FilePath& file,
   }
   for (const char* suffix : {"-journal", "-wal"}) {
     const base::FilePath side(file.value() + suffix);
-    if (IsRegularFile(side)) {
+    if (IsRegularFile(side, kMaxHistorySize)) {
       base::CopyFile(side, base::FilePath(copy.value() + suffix));
     }
   }
@@ -224,10 +291,10 @@ std::vector<SourceProfile> DetectChromiumSources(const base::FilePath& home) {
     for (const ChromiumProfileDir& dir : ParseLocalState(local_state)) {
       const base::FilePath path = user_data.Append(dir.dir);
       uint16_t items = 0;
-      if (IsRegularFile(path.Append(kBookmarksFile))) {
+      if (IsRegularFile(path.Append(kBookmarksFile), kMaxBookmarksSize)) {
         items |= user_data_importer::FAVORITES;
       }
-      if (IsRegularFile(path.Append(kHistoryFile))) {
+      if (IsRegularFile(path.Append(kHistoryFile), kMaxHistorySize)) {
         items |= user_data_importer::HISTORY;
       }
       if (!items) {
@@ -299,14 +366,16 @@ std::vector<ImportedBookmarkEntry> ParseBookmarksJson(std::string_view json) {
   return entries;
 }
 
-std::vector<ImporterURLRow> ReadHistory(const base::FilePath& history_file) {
+std::vector<ImporterURLRow> ReadHistory(const base::FilePath& history_file,
+                                        const base::FilePath& temp_parent) {
   std::vector<ImporterURLRow> rows;
   base::ScopedTempDir temp_dir;
   sql::Database db(kDatabaseTag);
   static constexpr char kQuery[] =
       "SELECT url, title, visit_count, typed_count, last_visit_time, hidden "
       "FROM urls WHERE last_visit_time > 0";
-  if (!OpenCopy(history_file, temp_dir, db) || !db.IsSQLValid(kQuery)) {
+  if (!OpenCopy(history_file, temp_parent, temp_dir, db) ||
+      !db.IsSQLValid(kQuery)) {
     return rows;
   }
   sql::Statement s(db.GetUniqueStatement(kQuery));
@@ -333,10 +402,12 @@ ChromiumProfileData& ChromiumProfileData::operator=(ChromiumProfileData&&) =
 ChromiumProfileData::~ChromiumProfileData() = default;
 
 ChromiumProfileData ReadChromiumProfile(const base::FilePath& profile_dir,
-                                        uint16_t items) {
+                                        uint16_t items,
+                                        const base::FilePath& temp_parent) {
   ChromiumProfileData data;
+  DeleteLeftoverCopies(temp_parent);
   if (items & user_data_importer::HISTORY) {
-    data.history = ReadHistory(profile_dir.Append(kHistoryFile));
+    data.history = ReadHistory(profile_dir.Append(kHistoryFile), temp_parent);
   }
   std::string json;
   if ((items & user_data_importer::FAVORITES) &&

@@ -95,6 +95,13 @@ the [finding](../findings/omnibox-latency-2026-12-05.md).
   controller is built from upstream's default config, which lacks Koan's unscoped open-tab matches (the
   `omnibox_controller.cc` patch only reaches the edit model's controller), so `koan_searchbox_handler.cc` rebuilds it
   with `unscoped_open_tab_suggestions` in its constructor, before any query. No new patch.
+- **Only the autocomplete calls reach the handler** (#843). The handler is upstream's `RealboxHandler` (Webium's
+  `realbox_handler_` member has that type), which also carries the New Tab Page's Lens, AI Mode, Drive, screen
+  capture and tab-context entry points, some `NOTREACHED()` (fatal in a release build), the tab ones taking a
+  process-wide tab id. The shell uses only query, stop, open, delete, actions, keyword, focus and navigation hints;
+  Koan's subclass answers the others with nothing (`AddFileContext`/`AddTabContext` with an error,
+  `GetRecentTabs` empty, previews and screenshots none, `SubmitQuery` ignored) and drops selections in the
+  WebUI-only button states. A shell that starts using one must remove its override first.
 - **Rows are Koan's.** `shell/src/searchbox_match.ts` forks `cr-searchbox-match`: the same DOM, ids, attributes,
   events and handler calls, and upstream's CSS (its own tag name in selectors swapped for `koan-searchbox-match`),
   but the text's fragments are Lit bindings instead of HTML run through `sanitizeInnerHtml` on every update.
