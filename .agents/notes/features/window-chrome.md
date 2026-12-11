@@ -35,6 +35,9 @@
   anchor, flip Y" for the `kBubbleTop*` anchors only (no Linux menu but Koan's uses them), so Wayland matches
   X11 and the Mac (REBASE "Menus anchored above open above on Wayland"). Commands
   run from a posted task and the models are freed after the menu closes (a command can close the window).
+  `WebUIBrowserWindow::IsOnCurrentWorkspace()` returns `true` (matching `BrowserView` on Linux and macOS) so
+  `ProfileBrowserCollection::FindTabbedBrowser()` finds and focuses an existing profile window instead of
+  opening a duplicate (REBASE "Switching profiles reuses an existing Webium window").
 - **Tab-modal dialogs** (print preview, auth and permission prompts) hang from the page card's top edge, centred on
   the card: `koan::TabModalDialogPosition()` (`koan_modal_dialogs.cc`) from
   `WebUIBrowserModalDialogHost::GetDialogPosition()` (patch; REBASE "Tab-modal dialogs over the page card").
