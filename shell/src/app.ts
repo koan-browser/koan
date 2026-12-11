@@ -178,6 +178,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // The window lost focus while the bar had it, and the bar stayed
   // (sinkKeptAddressBar_).
   private addressKeptOnBlur_ = false;
+  // The back and forward buttons are asked for once per task, however many
+  // tab events it brought (#835).
+  private toolbarUpdateQueued_ = false;
 
   constructor() {
     super();
@@ -225,7 +228,14 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   // TabStripControllerDelegate:
   refreshLayout() {
-    this.updateToolbarButtons_();
+    if (this.toolbarUpdateQueued_) {
+      return;
+    }
+    this.toolbarUpdateQueued_ = true;
+    queueMicrotask(() => {
+      this.toolbarUpdateQueued_ = false;
+      this.updateToolbarButtons_();
+    });
   }
 
   // Map from SecurityIcon values to the names of icons defined in
@@ -480,14 +490,22 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
   }
 
+  // The back and forward buttons are the active tab's: a background tab
+  // opening or closing doesn't change them (two Mojo round trips per tab
+  // otherwise, #835).
   protected onTabAdded_(event: CustomEvent<TabAdded>) {
     this.$.contentRegion.addTab(event.detail.id, event.detail.isActive);
-    this.refreshLayout();
+    if (event.detail.isActive) {
+      this.refreshLayout();
+    }
   }
 
   protected onTabClosed_(event: CustomEvent<TabClosed>) {
+    const wasActive = this.$.contentRegion.activeWebview?.tabId === event.detail;
     this.$.contentRegion.removeTab(event.detail);
-    this.refreshLayout();
+    if (wasActive) {
+      this.refreshLayout();
+    }
   }
 
   protected onSplitsChanged_(event: CustomEvent<Split[]>) {
