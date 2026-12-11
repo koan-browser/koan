@@ -182,27 +182,57 @@ async function clickProfileButton(shell) {
 }
 
 // The open menu widgets' boxes on screen (UI DevTools Widget nodes carry
-// their screen bounds), newest last.
+// their screen bounds), newest last. `content` is the inner SubmenuView's
+// visible box in screen coordinates (excluding Views' BubbleBorder shadow
+// inset, which is 24 px left/right and up to 48 px bottom on Linux).
 async function menuWidgets() {
   const ui = await connect(UI);
   await ui.send('DOM.enable');
   await ui.send('CSS.enable');
   const doc = (await ui.send('DOM.getDocument', { depth: -1 })).result.root;
+  const props = async nodeId => {
+    const r = await ui.send('CSS.getMatchedStylesForNode', { nodeId });
+    const p = {};
+    for (const rule of r.result?.matchedCSSRules ?? []) {
+      for (const prop of rule.rule.style.cssProperties) p[prop.name] = prop.value;
+    }
+    return p;
+  };
+  const nameOf = n => {
+    const a = n.attributes ?? [];
+    const i = a.indexOf('name');
+    return i >= 0 ? a[i + 1] : '';
+  };
+  const findSubmenu = async (n, ox, oy) => {
+    const p = await props(n.nodeId);
+    const x = ox + (+p.X || 0);
+    const y = oy + (+p.Y || 0);
+    if (n.nodeName === 'View' && nameOf(n) === 'SubmenuView') {
+      return { x, y, w: +p.Width, h: +p.Height };
+    }
+    for (const c of n.children ?? []) {
+      const hit = await findSubmenu(c, x, y);
+      if (hit) return hit;
+    }
+    return null;
+  };
   const found = [];
   const walk = n => {
-    const a = n.attributes ?? [];
-    if (n.nodeName === 'Widget' && a[a.indexOf('name') + 1] === 'MenuHost') found.push(n);
+    if (n.nodeName === 'Widget' && nameOf(n) === 'MenuHost') found.push(n);
     for (const c of n.children ?? []) walk(c);
   };
   walk(doc);
   const out = [];
   for (const n of found) {
-    const r = await ui.send('CSS.getMatchedStylesForNode', { nodeId: n.nodeId });
-    const p = {};
-    for (const rule of r.result?.matchedCSSRules ?? []) {
-      for (const prop of rule.rule.style.cssProperties) p[prop.name] = prop.value;
+    const p = await props(n.nodeId);
+    if (p.Visible === 'false') continue;
+    const host = { x: +p.X, y: +p.Y, w: +p.Width, h: +p.Height };
+    let content = null;
+    for (const c of n.children ?? []) {
+      content = await findSubmenu(c, host.x, host.y);
+      if (content) break;
     }
-    if (p.Visible !== 'false') out.push({ x: +p.X, y: +p.Y, w: +p.Width, h: +p.Height });
+    out.push({ ...host, content: content ?? host });
   }
   ui.close();
   return out;
@@ -234,14 +264,15 @@ async function openAndCheck(shell, what, items) {
           `${menu.items.length}`);
   }
   const box = (await menuWidgets()).at(-1);
-  const detail = `menu ${JSON.stringify(box)}, button ${JSON.stringify(button)}`;
+  const content = box?.content ?? box;
+  const detail = `content ${JSON.stringify(content)}, host ${JSON.stringify(box ? { x: box.x, y: box.y, w: box.w, h: box.h } : null)}, button ${JSON.stringify(button)}`;
   check(`${what}: the menu is wholly on screen`,
-        box && box.x >= 0 && box.y >= 0 && box.x + box.w <= button.screenW &&
-        box.y + box.h <= button.screenH, detail);
-  // (The bubble border's shadow is part of the widget: a few pixels of
-  // slack.)
-  const above = !!box && box.y + box.h <= button.top + 16;
-  const towardsPage = !!box && box.x >= button.left - 16 && box.x + box.w > button.right;
+        content && content.x >= 0 && content.y >= 0 && content.x + content.w <= button.screenW &&
+        content.y + content.h <= button.screenH, detail);
+  // Measure the visible SubmenuView box (no BubbleBorder shadow inset):
+  // strictly above the button and flush with its left edge towards the page.
+  const above = !!content && content.y + content.h <= button.top + 8;
+  const towardsPage = !!content && content.x >= button.left - 8 && content.x + content.w > button.right;
   check(`${what}: the menu opens above the button`, above, detail);
   check(`${what}: the menu starts at the button and reaches towards the page`,
         towardsPage, detail);

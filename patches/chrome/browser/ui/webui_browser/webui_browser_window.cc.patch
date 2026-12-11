@@ -44,7 +44,19 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..0cb9fc44c201de9acbba1d0763391945
    // Set the ColorProviderSource after attaching to the WebView otherwise
    // attaching overwrites it.
    // TODO(webium): |widget_| should use |this| as its ColorProviderSource as
-@@ -691,7 +703,8 @@ void WebUIBrowserWindow::LoadAccelerators() {
+@@ -429,8 +441,9 @@ gfx::NativeWindow WebUIBrowserWindow::GetNativeWindow() const {
+ }
+ 
+ bool WebUIBrowserWindow::IsOnCurrentWorkspace() const {
+-  NOTIMPLEMENTED_LOG_ONCE();
+-  return false;
++  // Koan: match BrowserView on Linux and macOS so FindTabbedBrowser()
++  // reuses an existing window on profile switch instead of opening a new one.
++  return true;
+ }
+ 
+ bool WebUIBrowserWindow::IsVisibleOnScreen() const {
+@@ -691,7 +704,8 @@ void WebUIBrowserWindow::LoadAccelerators() {
        browser_->GetProfile()->IsOffTheRecord() &&
        browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
  #endif
@@ -54,7 +66,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..0cb9fc44c201de9acbba1d0763391945
      // In app mode, only allow accelerators of allowlisted commands to pass
      // through.
      if (is_app_mode &&
-@@ -734,6 +747,15 @@ bool WebUIBrowserWindow::AcceleratorPressed(
+@@ -734,6 +748,15 @@ bool WebUIBrowserWindow::AcceleratorPressed(
      return false;
    }
  
@@ -70,7 +82,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..0cb9fc44c201de9acbba1d0763391945
    return chrome::ExecuteCommand(browser_.get(), command_id,
                                  accelerator.time_stamp());
  }
-@@ -961,6 +983,11 @@ void WebUIBrowserWindow::ShowIntentPickerBubble(
+@@ -961,6 +984,11 @@ void WebUIBrowserWindow::ShowIntentPickerBubble(
  
  void WebUIBrowserWindow::ShowBookmarkBubble(const GURL& url,
                                              bool already_bookmarked) {
@@ -82,7 +94,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..0cb9fc44c201de9acbba1d0763391945
    NOTIMPLEMENTED_LOG_ONCE();
  }
  
-@@ -991,7 +1018,10 @@ void WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
+@@ -991,7 +1019,10 @@ void WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
      int download_count,
      UnloadController::DownloadCloseType dialog_type,
      base::OnceCallback<void(bool)> callback) {
@@ -94,7 +106,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..0cb9fc44c201de9acbba1d0763391945
  }
  
  void WebUIBrowserWindow::UserChangedTheme(
-@@ -1068,6 +1098,12 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+@@ -1068,6 +1099,12 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -107,7 +119,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..0cb9fc44c201de9acbba1d0763391945
    // TODO(webium): Handle shortcuts that are registered in the FocusManager.
    // We handle only browser window shortcuts here. Secondary UIs can
    // registered their own shortcuts (e.g. Ctrl+Enter closes the Find Bar) via
-@@ -1090,7 +1126,8 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+@@ -1090,7 +1127,8 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
  #if !BUILDFLAG(IS_MAC)
  bool WebUIBrowserWindow::HandleKeyboardEvent(
      const input::NativeWebKeyboardEvent& event) {
@@ -117,7 +129,7 @@ index f62a8f30e551dc4fb94c5cfa252053c1c7467137..0cb9fc44c201de9acbba1d0763391945
  }
  
  views::NativeWidget* WebUIBrowserWindow::CreateNativeWidget() {
-@@ -1312,6 +1349,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
+@@ -1312,6 +1350,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
                                      TransferOwnershipOfContentsView());
  }
  
