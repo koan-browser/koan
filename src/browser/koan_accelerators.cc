@@ -124,6 +124,8 @@ bool RunShellAccelerator(content::WebContents* shell_contents, int command_id) {
   switch (command_id) {
     case IDC_NEW_TAB:
       return OpenUrlBarForNewTab(shell_contents);
+    case IDC_CLOSE_TAB:
+      return CloseNewTabBar(shell_contents);
     case IDC_SHOW_BOOKMARK_SIDE_PANEL:
       return ToggleBookmarksPanel(shell_contents);
     case IDC_COPY_URL:
