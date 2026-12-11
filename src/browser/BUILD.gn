@@ -190,6 +190,7 @@ source_set("agent_tabs") {
   ]
   public_deps = [ "//base" ]
   deps = [
+    ":agent_grant",
     "//chrome/browser/devtools",
     "//content/public/browser",
   ]
@@ -205,10 +206,36 @@ source_set("agent_scope_hooks") {
   public_deps = [ "//base" ]
 }
 
+# Which extensions may attach to one tab, and whether it is an agent's for
+# restore (koan_agent_grant.h): plain state, unit-tested.
+source_set("agent_grant") {
+  sources = [
+    "koan_agent_grant.cc",
+    "koan_agent_grant.h",
+  ]
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+}
+
+# autoninja -C out/Koan koan/browser:koan_agent_grant_unittests
+test("koan_agent_grant_unittests") {
+  sources = [ "koan_agent_grant_unittest.cc" ]
+  deps = [
+    ":agent_grant",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+    "//url",
+  ]
+}
+
 source_set("agent_scope") {
   sources = [ "koan_agent_scope.cc" ]
   public_deps = [ ":agent_scope_hooks" ]
   deps = [
+    ":agent_grant",
     ":agent_tabs",
     "//base",
     "//chrome/browser/devtools",
@@ -217,11 +244,13 @@ source_set("agent_scope") {
     "//chrome/browser/sessions",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/tabs:tab_strip",
+    "//components/prefs",
     "//components/sessions",
     "//components/tabs:public",
     "//content/public/browser",
     "//extensions/browser",
     "//extensions/common",
+    "//url",
   ]
 }
 
@@ -396,7 +425,6 @@ source_set("menus") {
   ]
   deps = [
     ":agent_scope",
-    ":agent_tabs",
     ":pinned_tabs_hooks",
     "//base",
     "//chrome/app:command_ids",

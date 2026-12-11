@@ -134,10 +134,10 @@ export function getHtml(this: WebuiBrowserAppElement) {
     </content-region>
     <side-panel id="sidePanel" @side-panel-closed="${this.onSidePanelClosed_}">
     </side-panel>
-    <div id="copiedToast" role="status" ?shown="${this.copiedShown_}">
+    <div id="toast" role="status" ?shown="${this.toastShown_}">
       <cr-icon icon="koan:check"></cr-icon>
-      <span aria-hidden="true">Copied</span>
-      <span class="announce">${this.copiedShown_ ? html`Copied` : html``}</span>
+      <span aria-hidden="true">${this.toastText_}</span>
+      <span class="announce">${this.toastShown_ ? this.toastText_ : ''}</span>
     </div>
   </div>
 </div>
