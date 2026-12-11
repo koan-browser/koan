@@ -76,6 +76,16 @@ const ROW_GAP = 2;
 // Scrolling draws rows in steps of this many.
 const SCROLL_STEP_ROWS = 3;
 
+// Sustained multi-frame bursts (moving 1000 tabs across windows, reopening a
+// large group, opening a bookmark folder) stream structural events across
+// dozens of frames. The first two frames flush on rAF (instant 1-frame feedback
+// for normal actions and single-frame batches); if rebuilds keep arriving
+// back-to-back within BURST_WINDOW_MS, further rebuilds coalesce onto a
+// BURST_INTERVAL_MS timer so the sidebar doesn't rebuild and animate 60-120
+// times a second while tabs stream in.
+const BURST_WINDOW_MS = 250;
+const BURST_INTERVAL_MS = 200;
+
 // Rows of the list that aren't drawn stand in as one block of their height,
 // so the list scrolls and its scrollbar sizes as if they were there.
 export interface SpacerRow {
@@ -234,6 +244,9 @@ export class TabStripElement extends CrLitElement implements
   // Set when flushing on visibilitychange so changes accumulated while hidden
   // do not replay stale fade-out / slide-in animations.
   private skipMotion_ = false;
+  // Back-to-back structural rebuild tracking for sustained multi-frame bursts.
+  private lastRebuildAt_ = 0;
+  private burstCount_ = 0;
 
   // The list is virtual (shell/AGENTS.md, "Work follows what changed"): the
   // pinned section is always drawn; of the rest, only the rows within half
@@ -1159,19 +1172,25 @@ export class TabStripElement extends CrLitElement implements
   }
 
   private queueFlush_() {
-    if (document.hidden) {
-      // rAF pauses while minimised or occluded: a one-shot timer keeps
-      // items_/tabCount_ fresh for background changes without polling while
-      // idle; visibilitychange cancels it and flushes at once on restore.
+    const inBurst = this.rebuildPending_ && this.burstCount_ >= 2 &&
+        performance.now() - this.lastRebuildAt_ < BURST_WINDOW_MS;
+    if (document.hidden || inBurst) {
+      // rAF pauses while minimised or occluded, and sustained multi-frame
+      // bursts would otherwise rebuild on every 60-120 Hz frame while the
+      // browser streams hundreds of tabs in: coalesce onto a one-shot timer.
+      if (this.flushFrame_) {
+        cancelAnimationFrame(this.flushFrame_);
+        this.flushFrame_ = 0;
+      }
       if (!this.flushTimer_) {
         this.flushTimer_ = setTimeout(() => {
           this.flushTimer_ = 0;
           this.flushRows_();
-        }, 100);
+        }, document.hidden ? 100 : BURST_INTERVAL_MS);
       }
       return;
     }
-    if (!this.flushFrame_) {
+    if (!this.flushFrame_ && !this.flushTimer_) {
       this.flushFrame_ = requestAnimationFrame(() => {
         this.flushFrame_ = 0;
         this.flushRows_();
@@ -1216,6 +1235,11 @@ export class TabStripElement extends CrLitElement implements
     if (!this.tree_) {
       return;
     }
+    const now = performance.now();
+    this.burstCount_ =
+        now - this.lastRebuildAt_ < BURST_WINDOW_MS ? this.burstCount_ + 1 : 1;
+    this.lastRebuildAt_ = now;
+    const inBurst = this.burstCount_ >= 3;
     this.fireSplits_();
     // Pinned tabs come first; of them the tiles, then the tiles' divider,
     // the pinned rows, the pinned divider, the rest.
@@ -1233,7 +1257,8 @@ export class TabStripElement extends CrLitElement implements
     ];
     const ids = new Set(rows.map(r => r.id));
     const duration = this.motionDuration_();
-    const animate = duration > 0 && !document.hidden && !this.skipMotion_;
+    const animate =
+        duration > 0 && !document.hidden && !this.skipMotion_ && !inBurst;
     this.skipMotion_ = false;
     if (animate && !this.dragInProgress_) {
       this.items_.forEach((row, index) => {
