@@ -1,0 +1,50 @@
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.h b/chrome/browser/ui/tabs/tab_strip_model.h
+--- a/chrome/browser/ui/tabs/tab_strip_model.h
++++ b/chrome/browser/ui/tabs/tab_strip_model.h
+@@ -13,6 +13,7 @@
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <unordered_map>
+ #include <variant>
+ #include <vector>
+ 
+@@ -1104,7 +1105,8 @@
+       int index_at_time_of_removal,
+       bool create_historical_tab,
+       TabRemovedReason web_contents_remove_reason,
+-      tabs::TabInterface::DetachReason tab_detach_reason);
++      tabs::TabInterface::DetachReason tab_detach_reason,
++      bool fix_openers = true);
+ 
+   // Removes a tab collection from `contents_data_` using
+   // `execute_detach_collection_operation`. Also sends collection specific
+@@ -1451,6 +1453,17 @@
+   // opener or null if there's a cycle.
+   void FixOpeners(int index);
+ 
++  // Batch equivalent of FixOpeners() for CloseWebContentses(): updates openers
++  // of all surviving tabs in a single pass over the strip.
++  void FixOpenersForDetachedTabs(
++      const std::unordered_map<const tabs::TabInterface*, tabs::TabInterface*>&
++          detached_openers);
++
++  // Destroys deferred bulk-closed tabs in short UI-thread slices so tearing
++  // down thousands of WebContents does not stall frames.
++  void DrainDeferredDeletedTabs();
++  void FlushDeferredDeletedTabs();
++
+   // Returns a group when the index of a tab is updated from `index` to
+   // `to_position` that would not break group contiguity. The group returned
+   // keeps the original group if it is valid at the `to_position` and otherwise
+@@ -1595,6 +1608,10 @@
+   // `TakeEphemeralGroupRemovalLock()`).
+   std::optional<tab_groups::TabGroupId> locked_ephemeral_group_;
+ 
++  // Detached tabs awaiting chunked destruction after a bulk close.
++  std::vector<std::unique_ptr<tabs::TabModel>> deferred_deleted_tabs_;
++  bool deferred_delete_scheduled_ = false;
++
+   base::WeakPtrFactory<TabStripModel> weak_factory_{this};
+ };
+ 

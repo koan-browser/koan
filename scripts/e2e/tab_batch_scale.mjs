@@ -29,6 +29,12 @@ const counts = (process.env.TAB_COUNTS || '1000').split(',').map(Number);
 const tabUrl = process.env.TAB_URL ||
     'data:text/html,<title>Many</title><body>tab</body>';
 const maxTask = Number(process.env.MAX_TASK_MS || 250);
+// Browser UI-thread frame stall budget for bulk closes (#872). Default scales
+// linearly with tab count (max(1000, 0.8 * n) ms: 1000 ms at 1000 tabs, 4000 ms
+// at 5000 tabs), which fails before #872 (~1.8 s at 1000 / ~12.8 s at 5000) and
+// passes after.
+const maxCloseFrameOverride =
+    process.env.MAX_CLOSE_FRAME_MS ? Number(process.env.MAX_CLOSE_FRAME_MS) : 0;
 const restoreCount = Number(process.env.RESTORE_COUNT || 50);
 const base = `http://127.0.0.1:${port}`;
 
@@ -176,7 +182,7 @@ async function taskDuration() {
   return r.result.metrics.find(m => m.name === 'TaskDuration').value * 1000;
 }
 
-function report(result, expected, shown, maxRefreshes = 2) {
+function report(result, expected, shown, maxRefreshes = 2, maxFrameMs = 0) {
   console.log(JSON.stringify(result));
   const at = `${result.scenario} at ${result.tabs}`;
   check(`${at}: the sidebar shows ${expected} tabs`, shown === expected,
@@ -188,6 +194,13 @@ function report(result, expected, shown, maxRefreshes = 2) {
   if (result.longestTaskMs !== undefined) {
     check(`${at}: no shell task over ${maxTask} ms`,
           result.longestTaskMs <= maxTask, `${result.longestTaskMs} ms`);
+  }
+  if (maxFrameMs > 0) {
+    const stallMs = Math.max(result.longestFrameMs ?? 0,
+                             result.longestGapMs ?? 0);
+    check(`${at}: browser UI stall at most ${maxFrameMs} ms`,
+          stallMs <= maxFrameMs,
+          `frame=${result.longestFrameMs} ms gap=${result.longestGapMs} ms`);
   }
 }
 
@@ -210,7 +223,8 @@ async function waitFor(expected, t0, c = shell) {
 
 // Runs `action` (a JS expression for the shell, or a function), waits until
 // the sidebar shows `expected` tabs, and measures.
-async function scenario(name, n, action, expected, maxRefreshes = 2) {
+async function scenario(
+    name, n, action, expected, maxRefreshes = 2, maxFrameMs = 0) {
   await sleep(1500);
   const busy0 = await taskDuration();
   await shell.evaluate('window.__batchProbe.start()');
@@ -241,7 +255,7 @@ async function scenario(name, n, action, expected, maxRefreshes = 2) {
     framesOver50: p.loaf.filter(d => d > 50).length,
     longestGapMs: Math.round(p.gap),
     mainThreadMs: busy,
-  }, expected, tabs, maxRefreshes);
+  }, expected, tabs, maxRefreshes, maxFrameMs);
 }
 
 const url = JSON.stringify(tabUrl);
@@ -265,8 +279,11 @@ for (const n of counts) {
     last100Ms: per100[per100.length - 1],
   }));
 
+  const closeFrameBudget =
+      maxCloseFrameOverride || Math.max(1000, Math.round(n * 0.8));
   await scenario('close other tabs', n,
-                 `chrome.send('koanRunCommand', ['close-other-tabs'])`, 1);
+                 `chrome.send('koanRunCommand', ['close-other-tabs'])`, 1, 2,
+                 closeFrameBudget);
 
   await worker.evaluate(`make(${n - 1}, ${url}, ${main})`);
   await scenario('group all but one', n,
@@ -276,7 +293,7 @@ for (const n of counts) {
   await scenario('close group', n,
                  `${STRIP}.tabStripService_.closeNodes([${
                      JSON.stringify(group)}])`,
-                 1);
+                 1, 2, closeFrameBudget);
 
   // N tabs arriving in one batch with the shell up (as a bookmark folder's
   // "Open all" would, #829): moved in from another window in one call.
