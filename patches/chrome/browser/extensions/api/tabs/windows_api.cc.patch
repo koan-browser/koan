@@ -26,7 +26,7 @@ index 06739fb17452e7061844ca3d74d40a6456016e7e..6737cd2f4d2b4b135bd4c5931914245a
      chrome::NewTab(new_window, NewTabTypes::kNoUserAction);
 +    // Koan: the extension may drive the tab it opened (koan_agent_scope.h).
 +    if (tab_list->GetTabCount() == 1) {
-+      koan::OnExtensionOpenedTab(extension_id(),
++      koan::OnExtensionOpenedTab(extension(),
 +                                 tab_list->GetTab(0)->GetContents());
 +    }
    }
