@@ -615,6 +615,14 @@ koan-bookmarks-panel,
   padding-inline-start: var(--koan-gutter);
 }
 
+/* macOS: AppKit draws the traffic lights at the window's top left, in the
+ * row of the sidebar's header when the sidebar is in place. The peeking
+ * sidebar starts a gutter lower, so its header moves up by as much to meet
+ * them. */
+:host([compact][traffic-lights]) #sidebar {
+  padding-top: 0;
+}
+
 /* Page card ---------------------------------------------------------------- */
 
 #main {
@@ -663,9 +671,10 @@ side-panel {
   box-shadow: none;
 }
 
-/* "Copied": a small chip over the top of the page (#main); fades and
- * settles in, fades out. Compositor-only (opacity, transform). */
-#copiedToast {
+/* A short message ("Copied", "Agents stopped"): a small chip over the top of
+ * the page (#main); fades and settles in, fades out. Compositor-only
+ * (opacity, transform). */
+#toast {
   position: absolute;
   z-index: 40;
   top: calc(var(--koan-gutter) + 12px);
@@ -690,12 +699,12 @@ side-panel {
       transform var(--koan-dur-base) var(--koan-ease-out);
 }
 
-#copiedToast[shown] {
+#toast[shown] {
   opacity: 1;
   transform: translate(-50%, 0);
 }
 
-#copiedToast .announce {
+#toast .announce {
   position: absolute;
   width: 1px;
   height: 1px;

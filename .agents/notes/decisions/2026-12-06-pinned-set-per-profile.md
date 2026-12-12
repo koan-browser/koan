@@ -54,9 +54,12 @@ leaves windows apart for good.
   its entry; the target drops its unloaded copy, A gets a new unloaded one.
 - **Restart**: session restore brings back each window's pinned tabs (pages, histories) with their ids; after
   restore every window is reconciled to the list.
-- **Crash**: the same. The list is written to disk at once on every change (`CommitPendingWrite`); the session file
-  can lag a few seconds, so a pin made just before the crash comes back as an unloaded tab, and a pin removed just
-  before is removed again (as for Close above). A pin made just before the crash may also leave its page as a
+- **Crash**: the same. The list is written to disk at once when an entry is added or removed (`CommitPendingWrite`);
+  a reorder or a tile change waits for the profile's next scheduled write, so a crash can lose that change only
+  (#843). The session file can lag a few seconds, so a pin made just before the crash comes back as an unloaded tab,
+  and a pin removed just before is removed again (closed unless it is the selected tab, which becomes a normal tab;
+  if it was the last pin, so that the list is empty, its tabs stay as normal tabs, since an empty list is also what a
+  lost list looks like). A pin made just before the crash may also leave its page as a
   normal tab next to the pinned one, when the session hadn't saved the pin yet.
 - **Duplicating a pinned tab**: the copy carries the same id, so it is a duplicate; a loaded duplicate is unpinned
   into a normal tab (Zen does the same), an unloaded one closes.

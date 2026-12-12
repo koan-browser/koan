@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Koan e2e agent scope",
+  "version": "1.0",
+  "description": "scripts/e2e/bookmarks_open_tab.mjs: an agent-like extension (tabs, debugger) whose service worker the test drives over CDP, to check that the tabs it opens are its own and a tab chrome://bookmarks opened is the user's.",
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "permissions": [
+    "tabs",
+    "debugger"
+  ]
+}

@@ -4,6 +4,7 @@
 
 #include "koan/browser/koan_agent_tabs.h"
 
+#include <map>
 #include <set>
 #include <utility>
 
@@ -17,6 +18,7 @@
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/devtools_agent_host_observer.h"
 #include "content/public/browser/web_contents.h"
+#include "koan/browser/koan_agent_grant.h"
 
 namespace koan {
 
@@ -37,7 +39,30 @@ class AgentTabsWatcher : public content::DevToolsAgentHostObserver {
     return callbacks_.Add(std::move(callback));
   }
 
-  bool AnyAttached() const { return !attached_.empty(); }
+  bool AnyAttached() const {
+    return !attached_.empty() || !extension_clients_.empty();
+  }
+
+  void AddExtensionClient(content::DevToolsAgentHost* host) {
+    ++extension_clients_[host];
+    Schedule();
+  }
+
+  void RemoveExtensionClient(content::DevToolsAgentHost* host) {
+    auto it = extension_clients_.find(host);
+    if (it == extension_clients_.end()) {
+      return;
+    }
+    if (--it->second == 0) {
+      extension_clients_.erase(it);
+    }
+    Schedule();
+  }
+
+  bool HasExtensionClient(
+      const scoped_refptr<content::DevToolsAgentHost>& host) const {
+    return host && extension_clients_.contains(host.get());
+  }
 
   // content::DevToolsAgentHostObserver:
   void DevToolsAgentHostAttached(content::DevToolsAgentHost* host) override {
@@ -76,9 +101,25 @@ class AgentTabsWatcher : public content::DevToolsAgentHostObserver {
   // Hosts with a client, of any kind (pages, tabs, workers). Only compared,
   // never dereferenced.
   std::set<raw_ptr<content::DevToolsAgentHost>> attached_;
+  // Dot-showing hosts with an extension debugger client attached, by count.
+  // Kept so IsAgentTab() still shows the dot when the user's DevTools is also
+  // open on the same tab (DevToolsAgentHostObserver only notifies on 0<->1).
+  std::map<raw_ptr<content::DevToolsAgentHost>, int> extension_clients_;
   bool scheduled_ = false;
   base::WeakPtrFactory<AgentTabsWatcher> weak_factory_{this};
 };
+
+scoped_refptr<content::DevToolsAgentHost> PageHost(
+    content::WebContents* contents) {
+  return content::DevToolsAgentHost::HasFor(contents)
+             ? content::DevToolsAgentHost::GetOrCreateFor(contents)
+             : nullptr;
+}
+
+scoped_refptr<content::DevToolsAgentHost> TabHost(
+    content::WebContents* contents) {
+  return content::DevToolsAgentHost::GetForTab(contents);
+}
 
 bool Attached(const scoped_refptr<content::DevToolsAgentHost>& host) {
   return host && host->IsAttached();
@@ -90,16 +131,41 @@ bool AnyAgentTabs() {
   return AgentTabsWatcher::Get().AnyAttached();
 }
 
+bool IsAgentDotHost(content::WebContents* contents,
+                    content::DevToolsAgentHost& host) {
+  if (!contents) {
+    return false;
+  }
+  return PageHost(contents).get() == &host || TabHost(contents).get() == &host;
+}
+
+base::ScopedClosureRunner TrackExtensionAgentClient(
+    content::DevToolsAgentHost& host) {
+  AgentTabsWatcher::Get().AddExtensionClient(&host);
+  return base::ScopedClosureRunner(base::BindOnce(
+      [](content::DevToolsAgentHost* host) {
+        AgentTabsWatcher::Get().RemoveExtensionClient(host);
+      },
+      // Safe: the caller's client holds a scoped_refptr to `host` until after
+      // this runner runs (OnExtensionDebuggerAttached).
+      base::Unretained(&host)));
+}
+
 bool IsAgentTab(content::WebContents* contents) {
-  if (!contents ||
-      DevToolsWindow::GetInstanceForInspectedWebContents(contents)) {
+  if (!contents) {
     return false;
   }
   // The page target (chrome.debugger, Target.attachToTarget on a page) or
   // the tab target (clients that attach to tabs first).
-  return (content::DevToolsAgentHost::HasFor(contents) &&
-          Attached(content::DevToolsAgentHost::GetOrCreateFor(contents))) ||
-         Attached(content::DevToolsAgentHost::GetForTab(contents));
+  scoped_refptr<content::DevToolsAgentHost> page = PageHost(contents);
+  scoped_refptr<content::DevToolsAgentHost> tab = TabHost(contents);
+  auto& watcher = AgentTabsWatcher::Get();
+  const bool has_extension =
+      watcher.HasExtensionClient(page) || watcher.HasExtensionClient(tab);
+  const bool has_any = Attached(page) || Attached(tab);
+  const bool has_user_devtools =
+      DevToolsWindow::GetInstanceForInspectedWebContents(contents) != nullptr;
+  return TabShowsAgentDot(has_extension, has_any, has_user_devtools);
 }
 
 base::CallbackListSubscription AddAgentTabsChangedCallback(

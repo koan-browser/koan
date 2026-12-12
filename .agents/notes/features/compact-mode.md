@@ -22,6 +22,8 @@ per-window controller owns all three; every state is a profile pref shared by al
   once and slides from its old left edge to its new one (`setCompact_()` in `shell/src/app.ts`, Web Animations on
   `#main`, `--koan-dur-slow`), so nothing jumps and the page isn't resized per frame. While it slides back the
   sidebar sits above it (`:host([sliding])`). [Feel pass](../findings/shell-feel-pass-2026-12-06.md).
+- **macOS window buttons** (#840, 2026-12-10): the traffic lights hide with the sidebar and come back with the
+  peek, in its header; details in [window-chrome](window-chrome.md).
 
 The Lit shell's compact mode (sidebar hidden, peeks at the left edge) is **upstream's vertical tab strip collapse
 state**, not a Koan pref: `tabs::VerticalTabStripStateController` already keeps it per window, writes it into the

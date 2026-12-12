@@ -54,9 +54,11 @@ RESUME="$OUT/koan-ci-resume"
 toolchain() {
   echo "image: ${ImageOS:-?} ${ImageVersion:-?}"
   xcodebuild -version | paste -sd' ' -
-  local sdk l
-  sdk="$(xcrun --show-sdk-path)"
+  local sdk xcrun_sdk l
+  sdk="$(koan_mac_sdk_path)"
   echo "SDK: $sdk (real path $(cd "$sdk" && pwd -P))"
+  xcrun_sdk="$(xcrun --sdk macosx --show-sdk-version 2>&1 || true)"
+  echo "xcrun --sdk macosx version: $xcrun_sdk"
   stat -f '%N mtime %Fm (%Sm)' "$sdk/SDKSettings.json" \
     "$sdk/usr/include/mach/exc.defs"
   for l in "$OUT"/sdk/xcode_links/*; do
@@ -80,9 +82,9 @@ echo "==> Runner and SDK"
 # another one, the mtimes stay as they are, so siso rebuilds what the new
 # SDK changes, and the resume check is off.
 resume_check=1
-toolchain_now="$(xcodebuild -version | paste -sd' ' -), SDK $(xcrun --show-sdk-version)"
+toolchain_now="$(xcodebuild -version | paste -sd' ' -), SDK $(koan_mac_sdk_version)"
 if [[ $toolchain_now == "$(cat .cache/ci-toolchain 2>/dev/null)" ]]; then
-  sdks="$(dirname "$(cd "$(xcrun --show-sdk-path)" && pwd -P)")"
+  sdks="$(dirname "$(cd "$(koan_mac_sdk_path)" && pwd -P)")"
   sudo find "$sdks" -exec touch -h -d 2001-01-01T00:00:00Z {} +
   echo "SDK mtimes set to 2001-01-01 (all of $sdks)" | tee -a "$LOGS/toolchain.txt"
 else

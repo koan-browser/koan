@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "base/files/file.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
@@ -126,7 +128,14 @@ TEST(KoanChromiumReaderTest, NoLocalStateMeansDefault) {
 
 class KoanChromiumReaderFilesTest : public testing::Test {
  protected:
-  void SetUp() override { ASSERT_TRUE(home_.CreateUniqueTempDir()); }
+  void SetUp() override {
+    ASSERT_TRUE(home_.CreateUniqueTempDir());
+    ASSERT_TRUE(temp_.CreateUniqueTempDir());
+  }
+
+  // Where ReadHistory() makes its copy (Koan's profile folder in the
+  // browser).
+  const base::FilePath& Temp() const { return temp_.GetPath(); }
 
   base::FilePath Write(const std::string& relative,
                        const std::string& contents) {
@@ -156,6 +165,7 @@ class KoanChromiumReaderFilesTest : public testing::Test {
   }
 
   base::ScopedTempDir home_;
+  base::ScopedTempDir temp_;
 };
 
 TEST_F(KoanChromiumReaderFilesTest, HistoryFromACopy) {
@@ -163,7 +173,7 @@ TEST_F(KoanChromiumReaderFilesTest, HistoryFromACopy) {
   std::string before;
   ASSERT_TRUE(base::ReadFileToString(history, &before));
 
-  const auto rows = ReadHistory(history);
+  const auto rows = ReadHistory(history, Temp());
   ASSERT_EQ(2u, rows.size());
   EXPECT_EQ(GURL("https://a.example/"), rows[0].url);
   EXPECT_EQ(u"A", rows[0].title);
@@ -183,8 +193,98 @@ TEST_F(KoanChromiumReaderFilesTest, HistoryFromACopy) {
 }
 
 TEST_F(KoanChromiumReaderFilesTest, MissingOrBrokenHistoryGivesNothing) {
-  EXPECT_TRUE(ReadHistory(home_.GetPath().AppendASCII("none")).empty());
-  EXPECT_TRUE(ReadHistory(Write("History", "not sqlite")).empty());
+  EXPECT_TRUE(ReadHistory(home_.GetPath().AppendASCII("none"), Temp()).empty());
+  EXPECT_TRUE(ReadHistory(Write("History", "not sqlite"), Temp()).empty());
+}
+
+TEST_F(KoanChromiumReaderFilesTest, HistoryCopyIsMadeInTheGivenFolder) {
+  const base::FilePath history = MakeHistory("History");
+  EXPECT_EQ(2u, ReadHistory(history, Temp()).size());
+  // The copy was made there and is gone again.
+  EXPECT_TRUE(base::IsDirectoryEmpty(Temp()));
+  // No folder to copy into: nothing.
+  EXPECT_TRUE(
+      ReadHistory(history, home_.GetPath().AppendASCII("missing")).empty());
+}
+
+TEST_F(KoanChromiumReaderFilesTest, SymbolicLinksAreNotRead) {
+  const base::FilePath history = MakeHistory("real/History");
+  const base::FilePath bookmarks = Write("real/Bookmarks", kBookmarks);
+  const base::FilePath dir = home_.GetPath().AppendASCII("p");
+  ASSERT_TRUE(base::CreateDirectory(dir));
+  ASSERT_TRUE(base::CreateSymbolicLink(history, dir.AppendASCII("History")));
+  ASSERT_TRUE(
+      base::CreateSymbolicLink(bookmarks, dir.AppendASCII("Bookmarks")));
+
+  EXPECT_TRUE(ReadHistory(dir.AppendASCII("History"), Temp()).empty());
+  ChromiumProfileData data = ReadChromiumProfile(
+      dir, user_data_importer::FAVORITES | user_data_importer::HISTORY, Temp());
+  EXPECT_TRUE(data.bookmarks.empty());
+  EXPECT_TRUE(data.history.empty());
+}
+
+TEST_F(KoanChromiumReaderFilesTest, HistoryOverTwoGibIsNotRead) {
+  // A sparse file: the size is set, nothing is written.
+  const base::FilePath history = Write("big/History", "");
+  {
+    base::File file(history, base::File::FLAG_OPEN | base::File::FLAG_WRITE);
+    ASSERT_TRUE(file.IsValid());
+    ASSERT_TRUE(file.SetLength(int64_t{2} * 1024 * 1024 * 1024 + 1));
+  }
+  EXPECT_TRUE(ReadHistory(history, Temp()).empty());
+  EXPECT_TRUE(base::IsDirectoryEmpty(Temp()));
+  EXPECT_TRUE(ReadChromiumProfile(history.DirName(),
+                                  user_data_importer::HISTORY, Temp())
+                  .history.empty());
+}
+
+TEST_F(KoanChromiumReaderFilesTest, LeftoverCopiesAreDeleted) {
+  // A copy an import killed halfway left, with its journal.
+  const base::FilePath leftover = Temp().AppendASCII(".koan-import-a1b2c3");
+  ASSERT_TRUE(base::CreateDirectory(leftover));
+  ASSERT_TRUE(base::WriteFile(leftover.AppendASCII("History"), "partial"));
+  ASSERT_TRUE(
+      base::WriteFile(leftover.AppendASCII("History-journal"), "partial"));
+  // Nothing else in the folder is touched: other names, a file with the
+  // prefix, and a link with the prefix to a folder elsewhere.
+  const base::FilePath chromium =
+      Temp().AppendASCII(".org.chromium.Chromium.x");
+  const base::FilePath unhidden = Temp().AppendASCII("koan-import-x");
+  const base::FilePath near = Temp().AppendASCII(".koan-importx");
+  const base::FilePath file = Temp().AppendASCII(".koan-import-file");
+  const base::FilePath link = Temp().AppendASCII(".koan-import-link");
+  const base::FilePath target = home_.GetPath().AppendASCII("elsewhere");
+  for (const base::FilePath& dir : {chromium, unhidden, near, target}) {
+    ASSERT_TRUE(base::CreateDirectory(dir));
+    ASSERT_TRUE(base::WriteFile(dir.AppendASCII("keep"), "keep"));
+  }
+  ASSERT_TRUE(base::WriteFile(file, "keep"));
+  ASSERT_TRUE(base::CreateSymbolicLink(target, link));
+
+  Write("p/Bookmarks", kBookmarks);
+  const base::FilePath history = MakeHistory("p/History");
+  ChromiumProfileData data = ReadChromiumProfile(
+      history.DirName(),
+      user_data_importer::FAVORITES | user_data_importer::HISTORY, Temp());
+  EXPECT_EQ(6u, data.bookmarks.size());
+  EXPECT_EQ(2u, data.history.size());
+
+  EXPECT_FALSE(base::PathExists(leftover));
+  for (const base::FilePath& dir : {chromium, unhidden, near, target}) {
+    EXPECT_TRUE(base::PathExists(dir.AppendASCII("keep"))) << dir;
+  }
+  EXPECT_TRUE(base::PathExists(file));
+  EXPECT_TRUE(base::IsLink(link));
+  // This import's own copy is gone again too.
+  int left = 0;
+  base::FileEnumerator all(Temp(), /*recursive=*/false,
+                           base::FileEnumerator::FILES |
+                               base::FileEnumerator::DIRECTORIES |
+                               base::FileEnumerator::SHOW_SYM_LINKS);
+  for (base::FilePath p = all.Next(); !p.empty(); p = all.Next()) {
+    ++left;
+  }
+  EXPECT_EQ(5, left);
 }
 
 #if !BUILDFLAG(IS_MAC)
@@ -262,12 +362,12 @@ TEST_F(KoanChromiumReaderFilesTest, ReadsOnlyTheItemsAsked) {
   const base::FilePath dir = home_.GetPath().AppendASCII("p");
 
   ChromiumProfileData all = ReadChromiumProfile(
-      dir, user_data_importer::FAVORITES | user_data_importer::HISTORY);
+      dir, user_data_importer::FAVORITES | user_data_importer::HISTORY, Temp());
   EXPECT_EQ(6u, all.bookmarks.size());
   EXPECT_EQ(2u, all.history.size());
 
   ChromiumProfileData bookmarks =
-      ReadChromiumProfile(dir, user_data_importer::FAVORITES);
+      ReadChromiumProfile(dir, user_data_importer::FAVORITES, Temp());
   EXPECT_EQ(6u, bookmarks.bookmarks.size());
   EXPECT_TRUE(bookmarks.history.empty());
 }

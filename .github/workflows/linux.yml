@@ -1,7 +1,9 @@
 # Nightly Linux (x86_64) build: Koan as a Flatpak bundle,
 # Koan-<version>-<sha>-x86_64.flatpak, kept as an artifact of the run and,
 # for develop, as the rolling "nightly-linux" pre-release. The Linux twin
-# of macos.yml.
+# of macos.yml. A manual run on ci/rethink-v1 (the new base's integration
+# branch, until #741 is merged) is trusted like develop's, so later builds
+# of the new base build on it, but publishes nothing.
 #
 # A first Chromium build takes far longer than GitHub's 6 h job limit on the
 # free Linux runners (4 cores, 16 GB RAM), so the build is chained like the
@@ -56,6 +58,7 @@ jobs:
     outputs:
       build: ${{ steps.plan.outputs.build }}
       trusted: ${{ steps.plan.outputs.trusted }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - name: Decide
         id: plan
@@ -66,14 +69,26 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           LABEL: ${{ github.event.label.name }}
           SHA: ${{ github.sha }}
-          # Built from develop itself, not from a pull request's or another
-          # ref's code: only such a run is published as nightly-linux and
-          # kept as a base for later incremental builds.
+          REF: ${{ github.ref_name }}
+          # Built from a trusted line itself (develop, or ci/rethink-v1, the
+          # new base's integration branch until #741 is merged; the list is
+          # KOAN_TRUSTED_LINES in scripts/ci/trusted_base.sh), not from a
+          # pull request's or another ref's code: only such a run is kept
+          # as a base for later incremental builds.
           TRUSTED: >-
-            ${{ github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' &&
-            (inputs.ref == '' || inputs.ref == 'develop' || inputs.ref == null) }}
+            ${{ (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/ci/rethink-v1') &&
+            github.event_name != 'pull_request' &&
+            (inputs.ref == '' || inputs.ref == null || inputs.ref == github.ref_name) }}
+          # Only develop's are published as nightly-linux. A ci/rethink-v1
+          # build keeps its Flatpak as an artifact of the run: old-build
+          # users must not get the new base before #741 is merged.
+          PUBLISH: ${{ github.ref == 'refs/heads/develop' }}
         run: |
+          [[ $TRUSTED == true ]] || PUBLISH=false
           echo "trusted=$TRUSTED" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Trusted (kept as a base): $TRUSTED. Published as nightly-linux: $PUBLISH. Ref: $REF." |
+            tee -a "$GITHUB_STEP_SUMMARY"
           build=true
           if [[ $EVENT == pull_request && $LABEL != linux-build ]]; then
             build=false
@@ -116,8 +131,9 @@ jobs:
   release:
     name: Update the nightly-linux pre-release
     needs: [plan, build]
-    # develop only: nightly runs, and manual runs on develop.
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.trusted == 'true' }}
+    # develop only: nightly runs, and manual runs on develop. Never
+    # ci/rethink-v1's, which are trusted but not published.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:

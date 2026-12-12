@@ -29,6 +29,7 @@ import {loadTimeData} from '//resources/js/load_time_data.js';
 import type {Tab as TabData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
 import {TrackedElementManager} from 'chrome://resources/js/tracked_element/tracked_element_manager.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getCss} from './app.css.js';
 import {getHtml} from './app.html.js';
@@ -93,6 +94,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
       showLocationIconButton_: {type: Boolean, reflect: true},
       locationIcon_: {state: true, type: String},
       tabStripInset_: {state: true, type: Number},
+      // The window is fullscreen (macOS's green button too), from the core
+      // ("koan-window-state"). AppKit then hides the traffic lights.
+      windowFullscreen_: {state: true, type: Boolean},
+      // macOS: the traffic lights are at the window's top left, so the
+      // sidebar's header keeps room for them (tabStripInset_).
+      trafficLights_:
+          {type: Boolean, reflect: true, attribute: 'traffic-lights'},
       // Compact mode: the sidebar hides and peeks over the page when the
       // pointer reaches the window's left edge. The core owns it ("koan-sidebar",
       // upstream's vertical tab strip collapse state: per window, restored
@@ -114,8 +122,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // pill while it isn't the default; a click resets it.
       zoomPercent_: {state: true, type: Number},
       zoomChipHidden_: {state: true, type: Boolean},
-      // "Copied" after Ctrl+Shift+C or the URL bar's Copy URL.
-      copiedShown_: {state: true, type: Boolean},
+      // A short message over the page: "Copied" after Ctrl+Shift+C or the
+      // URL bar's Copy URL, what "Stop all agents" paused.
+      toastShown_: {state: true, type: Boolean},
+      toastText_: {state: true, type: String},
       // An Incognito window: the profile button says so.
       incognito_: {type: Boolean, reflect: true, attribute: 'incognito'},
       // The window's downloads, from the core ("koan-downloads"): the
@@ -148,6 +158,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
       loadTimeData.valueExists('tabStripInset') ?
       loadTimeData.getInteger('tabStripInset') :
       0;
+  protected accessor windowFullscreen_: boolean = false;
+  protected accessor trafficLights_: boolean = false;
   protected accessor inactive_: boolean = false;
   protected accessor compact_: boolean =
       loadTimeData.valueExists('koanSidebarCollapsed') &&
@@ -158,7 +170,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor starred_: boolean = false;
   protected accessor zoomPercent_: number = 100;
   protected accessor zoomChipHidden_: boolean = true;
-  protected accessor copiedShown_: boolean = false;
+  protected accessor toastShown_: boolean = false;
+  protected accessor toastText_: string = '';
   protected accessor downloads_: Downloads = NO_DOWNLOADS;
   protected accessor incognito_: boolean =
       loadTimeData.valueExists('koanIncognito') &&
@@ -168,16 +181,29 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor remoteColor_: string|undefined = undefined;
   protected accessor connectCreated_: boolean = false;
   protected accessor promptsCreated_: boolean = false;
-  private copiedTimer_: number = 0;
   // The profile menu was open when the press on its button began.
   private profileMenuWasOpen_: boolean = false;
+  private toastTimer_: number = 0;
   // A star click is waiting for the core; the star shows filled meanwhile.
   private starTimer_: number = 0;
   // Where focus goes when the bookmark editor closes.
   private editorFromStar_ = false;
   private peekTimer_: number = 0;
+  // What the core was last asked for ("koanSetWindowButtonsHidden").
+  private windowButtonsHidden_ = false;
+  // The core takes "koanSetWindowButtonsHidden" and reports fullscreen. An
+  // older core has neither, and an unknown message is fatal there.
+  private readonly windowButtonsCore_ =
+      loadTimeData.valueExists('koanWindowButtons') &&
+      loadTimeData.getBoolean('koanWindowButtons');
   // The active tab as last reported, so the pill can show its address again.
   private activeTab_: TabData|null = null;
+  // The window lost focus while the bar had it, and the bar stayed
+  // (sinkKeptAddressBar_).
+  private addressKeptOnBlur_ = false;
+  // The back and forward buttons are asked for once per task, however many
+  // tab events it brought (#835).
+  private toolbarUpdateQueued_ = false;
 
   constructor() {
     super();
@@ -225,7 +251,14 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   // TabStripControllerDelegate:
   refreshLayout() {
-    this.updateToolbarButtons_();
+    if (this.toolbarUpdateQueued_) {
+      return;
+    }
+    this.toolbarUpdateQueued_ = true;
+    queueMicrotask(() => {
+      this.toolbarUpdateQueued_ = false;
+      this.updateToolbarButtons_();
+    });
   }
 
   // Map from SecurityIcon values to the names of icons defined in
@@ -371,16 +404,25 @@ export class WebuiBrowserAppElement extends CrLitElement {
     chrome.send('koanRunCommand', ['zoom-reset']);
   }
 
-  // Copied ----------------------------------------------------------------
+  // Toast ------------------------------------------------------------------
 
-  // The core copied the page's URL: "Copied" fades in over the top of the
-  // page and goes after a moment. Shell state, like an open menu.
-  private showCopied_() {
-    this.copiedShown_ = true;
-    clearTimeout(this.copiedTimer_);
-    this.copiedTimer_ = setTimeout(() => {
-      this.copiedShown_ = false;
-    }, 1600);
+  // A short message fades in over the top of the page and goes after
+  // `duration` ms. Shell state, like an open menu.
+  private showToast_(text: string, duration: number) {
+    this.toastText_ = text;
+    this.toastShown_ = true;
+    clearTimeout(this.toastTimer_);
+    this.toastTimer_ = setTimeout(() => {
+      this.toastShown_ = false;
+    }, duration);
+  }
+
+  // "Stop all agents" ran in this window ("koan-agents-stopped"): what it
+  // paused. "Resume agents" (URL bar, tab menu) turns them back on.
+  private showAgentsStopped_(paused: number) {
+    const text = paused === 0 ? 'Agents stopped.' :
+        `Agents stopped. ${paused} extension${paused === 1 ? '' : 's'} paused.`;
+    this.showToast_(text, 5000);
   }
 
   // The profile button: Incognito's chip opens Chromium's Incognito menu;
@@ -636,14 +678,22 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
   }
 
+  // The back and forward buttons are the active tab's: a background tab
+  // opening or closing doesn't change them (two Mojo round trips per tab
+  // otherwise, #835).
   protected onTabAdded_(event: CustomEvent<TabAdded>) {
     this.$.contentRegion.addTab(event.detail.id, event.detail.isActive);
-    this.refreshLayout();
+    if (event.detail.isActive) {
+      this.refreshLayout();
+    }
   }
 
   protected onTabClosed_(event: CustomEvent<TabClosed>) {
+    const wasActive = this.$.contentRegion.activeWebview?.tabId === event.detail;
     this.$.contentRegion.removeTab(event.detail);
-    this.refreshLayout();
+    if (wasActive) {
+      this.refreshLayout();
+    }
   }
 
   protected onSplitsChanged_(event: CustomEvent<Split[]>) {
@@ -661,10 +711,18 @@ export class WebuiBrowserAppElement extends CrLitElement {
       return;
     }
 
+    const switched = this.activeTab_?.id !== tabData.id;
+    const hadAddressBar = switched && !document.hasFocus() &&
+        (this.addressKeptOnBlur_ ||
+         this.addressBox_.matches(':popover-open') ||
+         this.addressBox_.contains(this.shadowRoot.activeElement));
     // TODO(crbug.com/537801193): store and restore focus on tab switch.
     this.$.contentRegion.activateTab(tabData.id);
     this.updateUrlForActiveTab_(tabData);
     this.refreshLayout();
+    if (hadAddressBar) {
+      this.sinkKeptAddressBar_();
+    }
   }
 
   // `revert` replaces what is being typed; otherwise an edit in progress
@@ -703,7 +761,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
     this.showLocationIconButton_ = !isNTP;
     this.updateStar_();
-    if (revert || switched || !this.$.address.matches(':focus-within')) {
+    // By the focused element, not :focus-within, which an unfocused window
+    // never matches: a title change there would replace what was typed.
+    if (revert || switched || this.shadowRoot.activeElement !== this.$.address) {
       this.$.address.setInputText(displayUrl);
     }
     this.$.contentRegion.classList.toggle('modalScrim', active.isBlocked);
@@ -722,6 +782,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
   }
 
+  override willUpdate(changed: PropertyValues<this>) {
+    super.willUpdate(changed);
+    this.trafficLights_ = this.tabStripInset_ > 0 && !this.windowFullscreen_;
+  }
+
   protected override firstUpdated() {
     browserProxyFactory.getInstance()
         .callbackRouter.setFocusToLocationBar.addListener(
@@ -731,15 +796,50 @@ export class WebuiBrowserAppElement extends CrLitElement {
             this.setReloadStopState.bind(this));
   }
 
+  override updated(changed: PropertyValues<this>) {
+    super.updated(changed);
+    // macOS: the traffic lights belong to the window, not the sidebar, so
+    // they would stay over the page's top left while compact mode keeps the
+    // sidebar away. They go with it and come back with the peeking sidebar,
+    // in its header (Zen, Arc). The core keeps them in fullscreen.
+    // The buttons appear and vanish at once while the sidebar slides; a
+    // fade could follow.
+    const hidden = this.tabStripInset_ > 0 && this.compact_ && !this.peek_;
+    if (this.windowButtonsCore_ && hidden !== this.windowButtonsHidden_) {
+      this.windowButtonsHidden_ = hidden;
+      // eslint-disable-next-line no-restricted-properties
+      chrome.send('koanSetWindowButtonsHidden', [hidden]);
+    }
+  }
+
   // The floating URL bar --------------------------------------------------
 
   // Ctrl+T (from the core) and "+ New Tab" (the sidebar): the bar opens empty,
   // floating; the pick opens a new tab, Esc opens nothing.
   private listenForNewTab_() {
-    addWebUiListener('koan-new-tab', () => this.openUrlBarForNewTab_());
+    // The core takes the bar as open from here (it was told at ready that
+    // this shell reports it), so the shell answers with what it ended with,
+    // also when the bar didn't open.
+    addWebUiListener('koan-new-tab', () => {
+      try {
+        this.openUrlBarForNewTab_();
+      } finally {
+        this.reportNewTabMode_();
+      }
+    });
+    // Ctrl+W / Cmd+W with the bar open for a new tab: close the bar, as Esc
+    // does, not the tab behind it.
+    addWebUiListener('koan-close-new-tab-bar', () => {
+      this.sinkAddressBar_();
+      this.$.contentRegion.activeWebview?.setActive(true);
+    });
     addWebUiListener(
         'koan-window-state',
-        (state: {maximized: boolean}) => this.maximized_ = state.maximized);
+        (state: {maximized: boolean, fullscreen?: boolean}) => {
+          this.maximized_ = state.maximized;
+          // Absent from an older core: the header keeps its room.
+          this.windowFullscreen_ = state.fullscreen === true;
+        });
     addWebUiListener(
         'koan-sidebar',
         (state: {collapsed: boolean}) => this.setCompact_(state.collapsed));
@@ -749,7 +849,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
         'koan-zoom',
         (zoom: {percent: number, isDefault: boolean, changed: boolean}) =>
             this.onZoom_(zoom.percent, zoom.isDefault, zoom.changed));
-    addWebUiListener('koan-url-copied', () => this.showCopied_());
+    addWebUiListener('koan-url-copied', () => this.showToast_('Copied', 1600));
+    addWebUiListener(
+        'koan-agents-stopped',
+        (paused: number) => this.showAgentsStopped_(paused));
     addWebUiListener(
         'koan-downloads', (downloads: Downloads) => this.downloads_ = downloads);
     addWebUiListener(
@@ -761,6 +864,19 @@ export class WebuiBrowserAppElement extends CrLitElement {
     setTimeout(() => bookmarksStore.load());
     this.addEventListener(
         'koan-new-tab-request', () => this.openUrlBarForNewTab_());
+    window.addEventListener('blur', () => {
+      this.addressKeptOnBlur_ = this.addressBox_.matches(':popover-open') ||
+          this.addressBox_.contains(this.shadowRoot.activeElement);
+    });
+    window.addEventListener('focus', () => {
+      const kept = this.addressKeptOnBlur_ ||
+          this.addressBox_.matches(':popover-open') ||
+          this.$.address.hasAttribute('dropdown-is-visible');
+      this.addressKeptOnBlur_ = false;
+      if (kept && !this.addressBox_.contains(this.shadowRoot.activeElement)) {
+        this.sinkKeptAddressBar_();
+      }
+    });
     // The URL bar asks to switch to an open tab.
     this.addEventListener('koan-switch-to-tab', (e: Event) => {
       const detail = (e as CustomEvent<{url: string, handled: boolean}>).detail;
@@ -790,15 +906,40 @@ export class WebuiBrowserAppElement extends CrLitElement {
     });
     // Before "koanShellReady", which makes the core send the state.
     this.listenForRemote_();
+    // A core that takes "koanNewTabBar" is told this shell reports the bar
+    // (an older core ignores the argument).
     // eslint-disable-next-line no-restricted-properties
-    chrome.send('koanShellReady');
+    chrome.send(
+        'koanShellReady',
+        loadTimeData.valueExists('koanNewTabBarCore') ? [true] : []);
   }
 
   private openUrlBarForNewTab_() {
-    this.$.address.newTabMode = true;
     this.floatAddressBar_();
+    if (!this.addressBox_.matches(':popover-open')) {
+      return;
+    }
+    this.setNewTabMode_(true);
     this.$.address.setInputText('');
     this.$.address.focusInput();
+  }
+
+  // The core closes the bar, not the tab behind it, on the close-tab key
+  // while it is open for a new tab, so it is told (a core that knows the
+  // message says so in loadTimeData).
+  private setNewTabMode_(on: boolean) {
+    if (this.$.address.newTabMode === on) {
+      return;
+    }
+    this.$.address.newTabMode = on;
+    this.reportNewTabMode_();
+  }
+
+  private reportNewTabMode_() {
+    if (loadTimeData.valueExists('koanNewTabBarCore')) {
+      // eslint-disable-next-line no-restricted-properties
+      chrome.send('koanNewTabBar', [this.$.address.newTabMode]);
+    }
   }
 
   private get addressBox_(): HTMLElement {
@@ -817,7 +958,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // What was typed and not opened is dropped: the pill shows the page's
   // address again (a navigation it started updates it once more).
   private sinkAddressBar_() {
-    this.$.address.newTabMode = false;
+    this.addressKeptOnBlur_ = false;
+    this.setNewTabMode_(false);
     const box = this.addressBox_;
     if (box.matches(':popover-open')) {
       box.hidePopover();
@@ -852,12 +994,28 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   // Focus left the bar (Esc, a click elsewhere, a result opened): it goes
-  // back into the sidebar.
+  // back into the sidebar. The window losing focus (another app, another
+  // window) is not leaving the bar: what was typed stays, and focus comes
+  // back to it with the window.
   protected onAddressFocusout_(e: FocusEvent) {
     const next = e.relatedTarget as Node | null;
     if (next && this.addressBox_.contains(next)) {
       return;
     }
+    if (this.$.address.keepsFocusOnWindowBlur(e)) {
+      return;
+    }
+    this.sinkAddressBar_();
+  }
+
+  // A bar kept while the window was unfocused closes when the active tab
+  // changes meanwhile (an agent, a tab closed from elsewhere; what was typed
+  // was for the other tab), or when the window gets focus back and focus is
+  // no longer in the bar. An unfocused window fires no focusout for either,
+  // so this does what a focusout would have done.
+  private sinkKeptAddressBar_() {
+    this.addressKeptOnBlur_ = false;
+    this.$.address.focusLeft();
     this.sinkAddressBar_();
   }
 
@@ -912,6 +1070,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   // A short delay, so the sidebar doesn't snap away when the pointer brushes
   // past its edge.
+  // (macOS: the pointer on the traffic lights does not leave the shell. They
+  // are in the window's frame view, outside its content view, which Chromium
+  // hit-tests for the page's mouse events; render_widget_host_view_cocoa.mm
+  // -shouldIgnoreMouseEvent:. So only really leaving the sidebar or the window
+  // arms the timer, wherever the pointer goes.)
   protected onSidebarMouseleave_() {
     // Stay out while the URL bar or the bookmarks panel is being used.
     if (!this.sidebarAway_() || this.$.address.matches(':focus-within') ||
@@ -948,6 +1111,30 @@ export class WebuiBrowserAppElement extends CrLitElement {
     // inspiration.
     if (isUserInitiated || this.shadowRoot.activeElement !== this.$.address) {
       this.$.address.selectAll();
+    }
+  }
+
+  // The active tab's page attached and is about to take focus (webview.ts).
+  // On a new tab page (a new window, Ctrl+N, Incognito, the Mac's Cmd+T with
+  // no window open) there is nothing to type into, so the URL bar opens and
+  // takes focus instead, as Chrome's omnibox does for its new tab page
+  // (ShouldFocusLocationBarByDefault, which Webium never asks). The page
+  // doesn't take focus at all: focus moving to it is what closes the bar.
+  // Picks open in this tab (not newTabMode); Esc or a click on the page
+  // closes the bar as usual. A window restored with real tabs isn't touched.
+  protected onKoanPageAttach_(e: CustomEvent<string>) {
+    const tab = this.activeTab_;
+    if (tab?.id !== e.detail || !tab.url.startsWith('chrome://newtab')) {
+      return;
+    }
+    e.preventDefault();
+    // Already open (Ctrl+L, Ctrl+T, or pill edit before the page was ready):
+    // keep what is being typed. Check the bar's own state rather than
+    // :focus-within, which never matches in an unfocused window.
+    if (!this.addressBox_.matches(':popover-open') &&
+        !this.$.address.newTabMode &&
+        this.shadowRoot.activeElement !== this.$.address) {
+      this.setFocusToLocationBar(/*isUserInitiated=*/ false);
     }
   }
 

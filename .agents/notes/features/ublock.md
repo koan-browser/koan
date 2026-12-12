@@ -65,10 +65,13 @@ with the acknowledgement removed and `--disable-default-apps` shows "Review 1 ex
 
 Open on the new base:
 
-- **The extension updater asks Google about Koan's ID** at every start and every ~5 h: a `update.googleapis.com/
-  service/update2/json` request with appid `koancjiblbkecmacjenahiifpijdapjl`, OS, CPU flags, RAM and versions; Google
-  answers `error-unknownApplication`. The old build did the same. Stopping it needs a patch (skip Koan's ID in
-  `ExtensionUpdater`) or policy (`ExtensionSettings` update URL override, which shows "managed"); owner decision.
+- **The extension updater no longer asks Google about Koan's ID** (#843, owner's suggestion): it sent a
+  `update.googleapis.com/service/update2/json` request with appid `koancjiblbkecmacjenahiifpijdapjl`, OS, CPU flags,
+  RAM and versions at every start but a profile's first and every ~5 h, and Google answered `error-unknownApplication`
+  ([finding](../findings/base-network-traffic-2026-12-06.md)). `extension_updater.cc.patch` drops the ID in
+  `EraseUnupdatableIds()`; an `update_url` in the manifest can't do it (it must be a valid URL, which is then
+  fetched) and policy would show "managed". uBlock still updates with each Koan release. Check:
+  `scripts/e2e/ublock_no_update_check.py <chrome>` (unbuilt when added).
 - chrome://extensions shows upstream's orange "not from the Chrome Web Store" badge on its icon (upstream's source
   indicator for any non-store extension).
 - Remove in chrome://extensions works (checked 2026-12-06): Chrome's Views dialog ('Remove "uBlock Origin"?',
@@ -79,11 +82,21 @@ Open on the new base:
   unpacked's folder chooser (xdg portal).
 - Mac: unbuilt; check that `Koan Framework.framework/Resources/koan_ublock/` exists in the bundle and the install runs.
 
+## Old build (before the 2026-12-05 rethink): not in this tree
+
+Kept as evidence of what the old build did. **None of the code, features, patches or tests named below exists on
+the new base** (checked 2026-12-10, #843): no `kKoanManifestV2Extensions` or `kKoanBuiltInUBlockOrigin` kill switch
+(uBlock Origin is always installed; `--disable-default-apps` is the only way to skip it), no
+`ExtensionService::Init()` hook or `koan::ublock::OnInstalledExtensionsLoaded()` (the new base's entry is
+`koan::ublock::Start()`, a `ProfileWatcher` in `koan_ublock.cc` started from `ChromeBrowserMainParts`), no
+`koan_extension_import.cc` (the new base's importer brings no extensions), no `manifest_v2_util.cc` or
+`extension_safety_check_utils.cc` patch, no browser tests. What exists is the "New base" section above.
+
 Every Koan profile gets uBlock Origin (gorhill's full MV2 release, unmodified), on from the first start, and
 Manifest V2 extensions keep installing and running. Upstream Chromium has removed MV2; Koan keeps it, as Helium
 does, so the ad blocker people switch for works without setup. Not a Zen feature (Zen leaves add-ons to the user).
 
-## Product
+### Product
 
 - On in every profile from the first start, and in existing profiles after the update that brought it. Space
   profiles and profiles an import creates get it too. Not in Incognito unless the user allows it.
@@ -99,7 +112,7 @@ does, so the ad blocker people switch for works without setup. Not a Zen feature
   other extension keeps upstream's warnings.
 - An import from Chrome or Helium maps their uBlock Origin onto Koan's, with its settings (see [importer](importer.md)).
 
-## Flow
+### Flow
 
 - No setup surface. Extensions menu (the site's panel, Extensions) lists uBlock Origin; pin, dashboard, off, remove
   from there or chrome://extensions.
@@ -109,7 +122,7 @@ does, so the ad blocker people switch for works without setup. Not a Zen feature
   first page is Welcome or the new tab page.
 - No agent or CLI surface.
 
-## Tech
+### Tech
 
 Design and the upstream walk-through live in the [upstream audit](../upstream/manifest-v2-ublock.md); re-check it
 on every Chromium bump (upstream keeps deleting MV2 code).

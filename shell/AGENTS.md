@@ -158,7 +158,11 @@ The shell starts as a copy of Chromium 159's Webium frontend (`chrome/browser/re
   runs it too. Without Chromium's generated declarations it turns off the type-aware rules, which the full build
   still checks: with a local Chromium build, `KOAN_WEBUI_LINT_GEN=<out dir>/gen tools/webui_lint.sh` runs them all.
 - Koan started with `--koan-shell-source=<absolute path to out/>` serves those files instead of its own
-  (`src/browser/koan_shell_source.cc`). Reload the shell (Ctrl+R in its DevTools, or CDP
+  (`src/browser/koan_shell_source.cc`), and every window shows an amber "Shell loaded from" badge. The folder must be
+  yours (or root's) and not writable by its group or others (`pnpm build` writes 0755/0644 whatever the umask), and
+  Koan must not run as root; otherwise a red "Shell folder refused" badge says why and how to fix it, and the built-in
+  shell is served until the next reload
+  ([decision](../.agents/notes/decisions/2026-12-05-shell-dev-switch-every-build.md)). Reload the shell (Ctrl+R in its DevTools, or CDP
   `Page.reload` on the `browser_ui` target) to see a change; tabs and the page come back. A crashed shell renderer
   reloads itself (`src/browser/koan_shell_recovery.cc`).
 - Day to day, Koan builds and runs on a native Linux machine
