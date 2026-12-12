@@ -736,6 +736,8 @@ side-panel {
 /* The footer's small menus (the profile button's), in the downloads list's
  * card look, above the footer. */
 .footerMenu {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
   position: fixed;
   inset: auto;
   min-width: 200px;

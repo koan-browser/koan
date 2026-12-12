@@ -126,9 +126,29 @@ const promptYes = async () => {
   await sleep(700);
   return promptClick('yes');
 };
+let checkedProfileMenuRegion = false;
+let checkedDotMenuRegion = false;
+
 const dotMenu = async item => {
   await shell(`(${DOT}.querySelector('#dot').click(), true)`);
   await sleep(300);
+  if (!checkedDotMenuRegion) {
+    checkedDotMenuRegion = true;
+    const region = JSON.parse(await shell(`JSON.stringify((() => {
+      const m = ${DOT}.querySelector('#menu');
+      const b = ${DOT}.querySelector('#${item}');
+      const ms = m ? getComputedStyle(m) : null;
+      const bs = b ? getComputedStyle(b) : null;
+      return {
+        menu: ms ? [ms.appRegion, ms.webkitAppRegion] : null,
+        item: bs ? [bs.appRegion, bs.webkitAppRegion] : null,
+      };
+    })())`) ?? 'null');
+    check('The remote dot menu is not app-region: drag',
+          !!region?.menu && !!region?.item &&
+              !region.menu.includes('drag') && !region.item.includes('drag'),
+          JSON.stringify(region));
+  }
   return shell(`(() => { const b = ${DOT}.querySelector('#${item}');
       if (!b || b.disabled) return false; b.click(); return true; })()`);
 };
@@ -138,6 +158,26 @@ const dotMenu = async item => {
 async function connectFromDialog(host, typed = host) {
   await shell(`(${SR}.querySelector('#avatarButton').click(), true)`);
   await sleep(300);
+  if (!checkedProfileMenuRegion) {
+    checkedProfileMenuRegion = true;
+    const region = JSON.parse(await shell(`JSON.stringify((() => {
+      const m = ${SR}.querySelector('#profileMenu');
+      const items = [...${SR}.querySelectorAll('#profileMenu .menuItem')];
+      const ms = m ? getComputedStyle(m) : null;
+      return {
+        menu: ms ? [ms.appRegion, ms.webkitAppRegion] : null,
+        items: items.map(i => {
+          const s = getComputedStyle(i);
+          return [s.appRegion, s.webkitAppRegion];
+        }),
+      };
+    })())`) ?? 'null');
+    check('The profile menu is not app-region: drag',
+          !!region?.menu && region.items.length > 0 &&
+              !region.menu.includes('drag') &&
+              region.items.every(r => !r.includes('drag')),
+          JSON.stringify(region));
+  }
   await shell(`(${SR}.querySelectorAll('#profileMenu .menuItem')[1].click(), true)`);
   const open = await waitFor(() => shell(`!!${CONNECT}?.querySelector('dialog')?.open`), 5000);
   if (!open) return null;

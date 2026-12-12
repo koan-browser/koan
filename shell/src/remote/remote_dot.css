@@ -81,6 +81,8 @@
 
 /* The menu: a card above the dot, as the downloads list is. */
 #menu {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
   position: fixed;
   inset: auto;
   width: 280px;
