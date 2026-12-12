@@ -339,34 +339,49 @@ try {
           st.fsMode === 'browser' && st.winFs && st.sbDisplay === 'flex');
   check('5b. browser fs -> exit cross-origin iframe tab fs', bfsIframeExit.ok,
         JSON.stringify(bfsIframeExit.state));
+  // Let OOPIF visual/hit-test bounds settle after exiting fullscreen.
+  await evalOn(page, 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  await sleep(400);
 
-  // 5c. Escape exits tab fullscreen inside browser fullscreen back to browser fullscreen.
+  // 5c. Escape (from page and shell) exits tab fullscreen back to browser fullscreen.
+  const escEvent = type => ({
+    type,
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27,
+    nativeVirtualKeyCode: 27,
+  });
+
+  await clickSelfToggle();
+  const bfsSelfEscEnter = await waitBoth(
+      (st, ps) => ps.selfFs && st.fsMode === 'tab');
+  check('5c. re-enter same-origin tab fs before page Escape', bfsSelfEscEnter.ok,
+        JSON.stringify(bfsSelfEscEnter.state));
+  await page.send('Page.bringToFront');
+  await page.send('Input.dispatchKeyEvent', escEvent('rawKeyDown'));
+  await page.send('Input.dispatchKeyEvent', escEvent('keyUp'));
+  const afterPageEsc = await waitBoth(
+      (st, ps) => st.fsMode === 'browser' && st.winFs &&
+          !ps.iframeFs && !ps.selfFs);
+  check('5d. page Escape exits tab fs back to browser fs', afterPageEsc.ok,
+        JSON.stringify(afterPageEsc.state));
+
   await clickIframeToggle();
   const bfsReenter = await waitBoth(
       (st, ps) => ps.iframeFs && st.fsMode === 'tab');
-  check('5c. re-enter cross-origin tab fs', bfsReenter.ok,
+  check('5e. re-enter cross-origin tab fs before shell Escape', bfsReenter.ok,
         JSON.stringify(bfsReenter.state));
 
   // Test Escape even when focus is on the shell WebContents.
   await shell.send('Page.bringToFront');
   await evalOn(shell, `window.focus()`);
-  await shell.send('Input.dispatchKeyEvent', {
-    type: 'rawKeyDown',
-    key: 'Escape',
-    code: 'Escape',
-    windowsVirtualKeyCode: 27,
-  });
-  await shell.send('Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    key: 'Escape',
-    code: 'Escape',
-    windowsVirtualKeyCode: 27,
-  });
+  await shell.send('Input.dispatchKeyEvent', escEvent('rawKeyDown'));
+  await shell.send('Input.dispatchKeyEvent', escEvent('keyUp'));
   const afterEsc = await waitBoth(
       (st, ps) => st.fsMode === 'browser' && st.winFs &&
           !ps.iframeFs && !ps.selfFs);
-  check('5d. Escape exits tab fs back to browser fs', afterEsc.ok,
-        JSON.stringify(afterEsc.state));
+  check('5f. shell Escape exits cross-origin tab fs back to browser fs',
+        afterEsc.ok, JSON.stringify(afterEsc.state));
 
   // Leave browser fullscreen cleanly.
   await evalOn(shell, `chrome.send('koanRunCommand', ['fullscreen'])`);
