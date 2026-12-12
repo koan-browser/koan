@@ -1,7 +1,7 @@
 diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
-@@ -8,12 +8,14 @@
+@@ -8,6 +8,7 @@
  #include <cstddef>
  #include <cstdint>
  #include <iterator>
@@ -9,14 +9,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
  #include <map>
  #include <memory>
  #include <optional>
- #include <ranges>
- #include <set>
- #include <string>
-+#include <unordered_map>
- #include <utility>
- #include <vector>
- 
-@@ -35,6 +37,7 @@
+@@ -35,6 +36,7 @@
  #include "base/notimplemented.h"
  #include "base/notreached.h"
  #include "base/observer_list.h"
@@ -24,7 +17,23 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
  #include "base/trace_event/common/trace_event_common.h"
  #include "base/trace_event/trace_event.h"
  #include "base/types/pass_key.h"
-@@ -375,6 +378,7 @@
+@@ -109,6 +111,7 @@
+ #include "components/tabs/public/unpinned_tab_collection.h"
+ #include "components/web_modal/web_contents_modal_dialog_manager.h"
+ #include "content/public/browser/browser_thread.h"
++#include "content/public/browser/devtools_agent_host.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/reload_type.h"
+ #include "content/public/browser/render_process_host.h"
+@@ -117,6 +120,7 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/url_constants.h"
+ #include "media/base/media_switches.h"
++#include "third_party/abseil-cpp/absl/container/flat_hash_map.h"
+ #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
+ #include "third_party/perfetto/include/perfetto/tracing/traced_value.h"
+ #include "ui/base/l10n/l10n_util.h"
+@@ -375,6 +379,7 @@ TabStripModel::TabStripModel(TabStripModelDelegate* delegate,
  }
  
  TabStripModel::~TabStripModel() {
@@ -32,7 +41,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
    for (auto& observer : observers_) {
      observer.ModelDestroyed(TabStripModelObserver::ModelPasskey(), this);
    }
-@@ -1017,7 +1021,8 @@
+@@ -1017,7 +1022,8 @@ std::unique_ptr<DetachedTab> TabStripModel::DetachTabImpl(
      int index_at_time_of_removal,
      bool create_historical_tab,
      TabRemovedReason web_contents_remove_reason,
@@ -42,7 +51,7 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
    if (empty()) {
      return nullptr;
    }
-@@ -1031,7 +1036,9 @@
+@@ -1031,7 +1037,9 @@ std::unique_ptr<DetachedTab> TabStripModel::DetachTabImpl(
      observer.OnTabWillBeRemoved(tab, index_at_time_of_removal);
    }
  
@@ -53,22 +62,55 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
  
    // Ask the delegate to save an entry for this tab in the historical tab
    // database.
-@@ -1096,13 +1103,32 @@
+@@ -1041,14 +1049,21 @@ std::unique_ptr<DetachedTab> TabStripModel::DetachTabImpl(
+     id = delegate_->CreateHistoricalTab(tab->GetContents());
+   }
+ 
++  // Record active alerts before RemoveTabFromIndexImpl destroys tab features.
++  const auto* alert_controller = tabs::TabAlertController::From(tab);
++  const bool disallow_deferred_delete =
++      alert_controller && alert_controller->GetAlertToShow().has_value();
++
+   std::unique_ptr<tabs::TabModel> detached_tab = RemoveTabFromIndexImpl(
+       index_at_time_of_removal, tab_detach_reason, index_before_any_removals);
+ 
+   detached_tab->OnRemovedFromModel();
+-  return std::make_unique<DetachedTab>(
++  auto dt = std::make_unique<DetachedTab>(
+       index_before_any_removals, index_at_time_of_removal,
+       was_pinned_at_time_of_removal, std::move(detached_tab),
+       web_contents_remove_reason, tab_detach_reason, id);
++  dt->disallow_deferred_delete = disallow_deferred_delete;
++  return dt;
+ }
+ 
+ void TabStripModel::SendDetachWebContentsNotifications(
+@@ -1096,18 +1111,53 @@ void TabStripModel::SendDetachWebContentsNotifications(
      notifications->initially_active_tab = nullptr;
    }
  
 +  constexpr size_t kSyncDeleteTabThreshold = 32;
 +  const bool allow_defer =
-+      !closing_all_ && !browser_shutdown::HasShutdownStarted() &&
++      !empty() && !closing_all_ && !browser_shutdown::HasShutdownStarted() &&
 +      base::SequencedTaskRunner::HasCurrentDefault();
++  base::WeakPtr<TabStripModel> ref = weak_factory_.GetWeakPtr();
 +  size_t deleted_count = 0;
    for (auto& dt : notifications->detached_tab) {
      if (TabRemoveReasonUtils::WillDeleteWebContents(dt->remove_reason)) {
 -      // This destroys the WebContents, which will also send
 -      // WebContentsDestroyed notifications.
 -      dt->tab.reset();
-+      if (allow_defer && deleted_count >= kSyncDeleteTabThreshold) {
-+        if (content::WebContents* contents = dt->tab->GetContents()) {
++      content::WebContents* contents = dt->tab->GetContents();
++      const bool can_defer_tab =
++          allow_defer && deleted_count >= kSyncDeleteTabThreshold &&
++          !dt->disallow_deferred_delete &&
++          (!contents ||
++           (!contents->IsBeingCaptured() && !contents->IsCurrentlyAudible() &&
++            !contents->HasPictureInPictureVideo() &&
++            !contents->HasPictureInPictureDocument() &&
++            !content::DevToolsAgentHost::HasFor(contents)));
++      if (can_defer_tab) {
++        if (contents) {
 +          contents->SetAudioMuted(true);
 +        }
 +        deferred_deleted_tabs_.push_back(std::move(dt->tab));
@@ -76,32 +118,61 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
 +        // This destroys the WebContents, which will also send
 +        // WebContentsDestroyed notifications.
 +        dt->tab.reset();
++        if (!ref) {
++          return;
++        }
 +      }
 +      ++deleted_count;
      }
    }
-+  if (!deferred_deleted_tabs_.empty() && !deferred_delete_scheduled_) {
+ 
+   if (empty()) {
++    FlushDeferredDeletedTabs();
++    if (!ref) {
++      return;
++    }
+     for (auto& observer : observers_) {
+       observer.TabStripEmpty();
+     }
++  } else if (!deferred_deleted_tabs_.empty() && !deferred_delete_scheduled_) {
 +    deferred_delete_scheduled_ = true;
 +    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
 +        FROM_HERE, base::BindOnce(&TabStripModel::DrainDeferredDeletedTabs,
 +                                  weak_factory_.GetWeakPtr()));
-+  }
+   }
+ }
  
-   if (empty()) {
-     for (auto& observer : observers_) {
-@@ -1367,6 +1393,7 @@
+@@ -1367,6 +1417,13 @@ void TabStripModel::CloseAllTabs() {
    // specific condition when CloseWebContentsAt causes a flurry of
    // Close/Detach/Select notifications to be sent.
    closing_all_ = true;
-+  FlushDeferredDeletedTabs();
++  {
++    base::WeakPtr<TabStripModel> ref = weak_factory_.GetWeakPtr();
++    FlushDeferredDeletedTabs();
++    if (!ref) {
++      return;
++    }
++  }
    std::vector<content::WebContents*> closing_tabs;
    closing_tabs.reserve(count());
    for (std::vector<tabs::TabInterface*> tabs =
-@@ -4370,9 +4397,25 @@
+@@ -1419,6 +1476,11 @@ void TabStripModel::CloseAllTabsInGroupImpl(
+   gfx::Range tabs_in_group = tab_group->ListTabs();
+   if (static_cast<int>(tabs_in_group.length()) == count()) {
+     closing_all_ = true;
++    base::WeakPtr<TabStripModel> ref = weak_factory_.GetWeakPtr();
++    FlushDeferredDeletedTabs();
++    if (!ref) {
++      return;
++    }
+   }
+ 
+   std::vector<int> reversed_group_indices =
+@@ -4370,9 +4432,25 @@ tabs::TabInterface* TabStripModel::GetTabForWebContents(
  
  void TabStripModel::CloseTabs(base::span<content::WebContents* const> items,
                                uint32_t close_types) {
-+  std::unordered_map<const content::WebContents*, tabs::TabInterface*>
++  absl::flat_hash_map<const content::WebContents*, tabs::TabInterface*>
 +      contents_to_tab;
 +  if (items.size() > 1) {
 +    contents_to_tab.reserve(count());
@@ -124,12 +195,13 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
      if (IsTabClosable(tab)) {
        filtered_items.push_back(contents);
      } else {
-@@ -4483,9 +4526,31 @@
+@@ -4483,9 +4561,44 @@ bool TabStripModel::CloseWebContentses(
      return true;
    }
  
 +  const bool batch = items.size() > 1;
-+  std::unordered_map<const content::WebContents*, std::pair<tabs::TabModel*, int>>
++  absl::flat_hash_map<const content::WebContents*,
++                      std::pair<tabs::TabModel*, int>>
 +      contents_to_tab_and_index;
 +  if (batch) {
 +    contents_to_tab_and_index.reserve(count());
@@ -141,43 +213,56 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
 +    }
 +  }
 +
++  auto lookup_tab_and_index =
++      [&](content::WebContents* target_contents)
++      -> std::pair<tabs::TabModel*, int> {
++    if (batch) {
++      if (auto it = contents_to_tab_and_index.find(target_contents);
++          it != contents_to_tab_and_index.end()) {
++        auto [cached_tab, cached_index] = it->second;
++        if (ContainsIndex(cached_index)) {
++          tabs::TabModel* current_tab = GetTabModelAtIndex(cached_index);
++          if (current_tab == cached_tab &&
++              current_tab->GetContents() == target_contents) {
++            return {current_tab, cached_index};
++          }
++        }
++      }
++    }
++    const int found_index = GetIndexOfWebContents(target_contents);
++    return {found_index != kNoTab ? GetTabModelAtIndex(found_index) : nullptr,
++            found_index};
++  };
++
    for (WebContents* contents : items) {
 -    const int index = GetIndexOfWebContents(contents);
 -    tabs::TabModel* tab_model = GetTabModelAtIndex(index);
-+    int index = kNoTab;
-+    tabs::TabModel* tab_model = nullptr;
-+    if (batch) {
-+      auto it = contents_to_tab_and_index.find(contents);
-+      CHECK(it != contents_to_tab_and_index.end());
-+      tab_model = it->second.first;
-+      index = it->second.second;
-+    } else {
-+      index = GetIndexOfWebContents(contents);
-+      tab_model = GetTabModelAtIndex(index);
-+    }
++    auto [tab_model, index] = lookup_tab_and_index(contents);
++    CHECK(tab_model);
      if (index == active_index() && !closing_all_) {
        tab_model->WillDeactivate(base::PassKey<TabStripModel>());
      }
-@@ -4544,15 +4609,45 @@
+@@ -4544,15 +4657,46 @@ bool TabStripModel::CloseWebContentses(
    std::vector<int> original_indices;
    original_indices.resize(items.size());
    for (size_t i = 0; i < items.size(); ++i) {
 -    original_indices[i] = GetIndexOfWebContents(items[i]);
-+    if (batch) {
-+      auto it = contents_to_tab_and_index.find(items[i]);
-+      original_indices[i] =
-+          it != contents_to_tab_and_index.end() ? it->second.second : kNoTab;
-+    } else {
-+      original_indices[i] = GetIndexOfWebContents(items[i]);
-+    }
++    original_indices[i] = lookup_tab_and_index(items[i]).second;
    }
  
    std::vector<std::unique_ptr<DetachedTab>> detached_tab;
 +  detached_tab.reserve(items.size());
-+  std::unordered_map<const tabs::TabInterface*, tabs::TabInterface*>
-+      detached_openers;
++  absl::flat_hash_map<const tabs::TabInterface*, std::vector<tabs::TabModel*>>
++      opener_to_dependents;
++  absl::flat_hash_set<const tabs::TabInterface*> detached_tabs;
 +  if (batch) {
-+    detached_openers.reserve(items.size());
++    detached_tabs.reserve(items.size());
++    for (tabs::TabInterface* tab : *this) {
++      auto* tm = static_cast<tabs::TabModel*>(tab);
++      if (tabs::TabInterface* opener = tm->opener()) {
++        opener_to_dependents[opener].push_back(tm);
++      }
++    }
 +  }
 +  int removed_count = 0;
 +  int max_removed_original = -1;
@@ -206,18 +291,39 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
      CHECK_NE(current_index, kNoTab);
  
      // Update the explicitly closed state. If the unload handlers cancel the
-@@ -4576,6 +4671,10 @@
+@@ -4576,6 +4720,31 @@ bool TabStripModel::CloseWebContentses(
                              tabs::TabInterface::DetachReason::kDelete);
      }
  
 +    if (batch) {
-+      detached_openers.emplace(tab_model, tab_model->opener());
++      detached_tabs.insert(tab_model);
++      if (auto it = opener_to_dependents.find(tab_model);
++          it != opener_to_dependents.end()) {
++        std::vector<tabs::TabModel*> dependents = std::move(it->second);
++        opener_to_dependents.erase(it);
++        tabs::TabInterface* new_opener = tab_model->opener();
++        if (new_opener &&
++            (new_opener == tab_model || detached_tabs.contains(new_opener))) {
++          new_opener = nullptr;
++        }
++        for (tabs::TabModel* dep : dependents) {
++          if (detached_tabs.contains(dep) || dep->opener() != tab_model) {
++            continue;
++          }
++          tabs::TabInterface* resolved =
++              (new_opener == dep) ? nullptr : new_opener;
++          dep->set_opener(resolved);
++          if (resolved) {
++            opener_to_dependents[resolved].push_back(dep);
++          }
++        }
++      }
 +    }
 +
      bool create_historical_tab =
          close_types & TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB;
  
-@@ -4584,8 +4683,15 @@
+@@ -4584,8 +4753,12 @@ bool TabStripModel::CloseWebContentses(
                        close_types & TabCloseTypes::CLOSE_EXPAND_SIDE_PANEL
                            ? TabRemovedReason::kDeletedAndExpandSidePanel
                            : TabRemovedReason::kDeleted,
@@ -228,13 +334,10 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
 +    ++removed_count;
 +    max_removed_original = std::max(max_removed_original, original_indices[i]);
 +    min_removed_original = std::min(min_removed_original, original_indices[i]);
-+  }
-+  if (!detached_openers.empty()) {
-+    FixOpenersForDetachedTabs(detached_openers);
    }
  
    for (auto& dt : detached_tab) {
-@@ -5357,21 +5463,21 @@
+@@ -5357,21 +5530,21 @@ std::unique_ptr<tabs::TabModel> TabStripModel::RemoveTabFromIndexImpl(
    tabs::TabModel* const tab_to_remove = GetTabModelAtIndex(index);
    const std::optional<tab_groups::TabGroupId> old_group =
        tab_to_remove->GetGroup();
@@ -260,44 +363,16 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
    // Remove the tab.
    std::unique_ptr<tabs::TabModel> old_data =
        base::WrapUnique(static_cast<tabs::TabModel*>(
-@@ -6037,6 +6143,75 @@
+@@ -6037,6 +6210,48 @@ void TabStripModel::FixOpeners(int index) {
        base::NotFatalUntil::M162);
  }
  
-+void TabStripModel::FixOpenersForDetachedTabs(
-+    const std::unordered_map<const tabs::TabInterface*, tabs::TabInterface*>&
-+        detached_openers) {
-+  if (detached_openers.empty()) {
-+    return;
-+  }
-+  for (tabs::TabInterface* tab : *this) {
-+    auto* tab_model = static_cast<tabs::TabModel*>(tab);
-+    tabs::TabInterface* opener = tab_model->opener();
-+    if (!opener || !detached_openers.contains(opener)) {
-+      continue;
-+    }
-+    size_t steps = 0;
-+    while (opener) {
-+      auto it = detached_openers.find(opener);
-+      if (it == detached_openers.end()) {
-+        break;
-+      }
-+      opener = it->second;
-+      if (++steps > detached_openers.size()) {
-+        opener = nullptr;
-+        break;
-+      }
-+    }
-+    tab_model->set_opener(opener == tab_model ? nullptr : opener);
-+  }
-+}
-+
 +void TabStripModel::DrainDeferredDeletedTabs() {
 +  deferred_delete_scheduled_ = false;
 +  if (deferred_deleted_tabs_.empty()) {
 +    return;
 +  }
-+  if (closing_all_ || browser_shutdown::HasShutdownStarted()) {
++  if (empty() || closing_all_ || browser_shutdown::HasShutdownStarted()) {
 +    FlushDeferredDeletedTabs();
 +    return;
 +  }
@@ -325,7 +400,8 @@ diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/
 +}
 +
 +void TabStripModel::FlushDeferredDeletedTabs() {
-+  while (!deferred_deleted_tabs_.empty()) {
++  base::WeakPtr<TabStripModel> ref = weak_factory_.GetWeakPtr();
++  while (ref && !deferred_deleted_tabs_.empty()) {
 +    std::vector<std::unique_ptr<tabs::TabModel>> to_delete =
 +        std::move(deferred_deleted_tabs_);
 +    deferred_deleted_tabs_.clear();

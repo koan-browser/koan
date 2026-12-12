@@ -29,12 +29,15 @@ const counts = (process.env.TAB_COUNTS || '1000').split(',').map(Number);
 const tabUrl = process.env.TAB_URL ||
     'data:text/html,<title>Many</title><body>tab</body>';
 const maxTask = Number(process.env.MAX_TASK_MS || 250);
-// Browser UI-thread frame stall budget for bulk closes (#872). Default scales
-// linearly with tab count (max(1000, 0.8 * n) ms: 1000 ms at 1000 tabs, 4000 ms
-// at 5000 tabs), which fails before #872 (~1.8 s at 1000 / ~12.8 s at 5000) and
-// passes after.
-const maxCloseFrameOverride =
-    process.env.MAX_CLOSE_FRAME_MS ? Number(process.env.MAX_CLOSE_FRAME_MS) : 0;
+// Browser UI-thread (CrBrowserMain) single-task stall budget for bulk closes
+// (#872), measured via CDP Tracing on the browser target (shell-renderer rAF
+// keeps ticking in headless Ozone even while CrBrowserMain is blocked). Default
+// max(1000, 0.8 * n) ms (1000 ms at 1000 tabs, 4000 ms at 5000 tabs) fails
+// unpatched Chromium at default TAB_COUNTS=1000 (1787 ms close-other-tabs,
+// 4361 ms close-group on Wave-1b) while patched bulk close stays well under.
+const maxBrowserCloseTaskOverride = process.env.MAX_BROWSER_CLOSE_TASK_MS
+    ? Number(process.env.MAX_BROWSER_CLOSE_TASK_MS)
+    : 0;
 const restoreCount = Number(process.env.RESTORE_COUNT || 50);
 const base = `http://127.0.0.1:${port}`;
 
@@ -54,12 +57,24 @@ async function connect(url) {
   });
   let id = 0;
   const pending = new Map();
+  const listeners = new Map();
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.id && pending.has(m.id)) {
       pending.get(m.id)(m);
       pending.delete(m.id);
+    } else if (m.method && listeners.has(m.method)) {
+      for (const fn of [...listeners.get(m.method)]) {
+        fn(m.params);
+      }
     }
+  };
+  const on = (method, fn) => {
+    if (!listeners.has(method)) {
+      listeners.set(method, new Set());
+    }
+    listeners.get(method).add(fn);
+    return () => listeners.get(method)?.delete(fn);
   };
   const send = (method, params = {}) => new Promise(resolve => {
     const i = ++id;
@@ -76,7 +91,7 @@ async function connect(url) {
     }
     return r.result?.result?.value;
   };
-  return {send, evaluate, close: () => ws.close()};
+  return {send, on, evaluate, close: () => ws.close()};
 }
 
 async function target(match) {
@@ -165,11 +180,64 @@ async function attachShell(known = []) {
 }
 
 let shell = await attachShell();
+const version = await (await fetch(`${base}/json/version`)).json();
+const browser = await connect(version.webSocketDebuggerUrl);
 const workerTarget = await target(
     t => t.type === 'service_worker' &&
         t.url.startsWith('chrome-extension://') &&
         t.url.endsWith('/worker.js'));
 const worker = await connect(workerTarget.webSocketDebuggerUrl);
+
+// Measures the longest single CrBrowserMain task during `fn()` via CDP Tracing
+// on the browser target, isolating browser UI-thread stalls from shell-renderer
+// rAF cadence.
+async function traceBrowserMain(fn) {
+  const events = [];
+  const offData = browser.on('Tracing.dataCollected', params => {
+    if (Array.isArray(params?.value)) {
+      for (const ev of params.value) {
+        events.push(ev);
+      }
+    }
+  });
+  let resolveDone;
+  const done = new Promise(r => { resolveDone = r; });
+  const offDone = browser.on('Tracing.tracingComplete', () => resolveDone());
+  await browser.send('Tracing.start', {
+    transferMode: 'ReportEvents',
+    traceConfig: {
+      recordMode: 'recordUntilFull',
+      includedCategories: ['toplevel', 'browser', 'ui'],
+    },
+  });
+  try {
+    await fn();
+  } finally {
+    await browser.send('Tracing.end');
+    await Promise.race([done, sleep(15000)]);
+    offData();
+    offDone();
+  }
+  const mainMeta = events.find(
+      ev => ev.ph === 'M' && ev.name === 'thread_name' &&
+          ev.args?.name === 'CrBrowserMain');
+  if (!mainMeta) {
+    return {browserMaxTaskMs: -1, browserMaxTaskName: 'missing CrBrowserMain'};
+  }
+  let maxUs = 0;
+  let maxName = '';
+  for (const ev of events) {
+    if (ev.pid === mainMeta.pid && ev.tid === mainMeta.tid && ev.ph === 'X' &&
+        typeof ev.dur === 'number' && ev.dur > maxUs) {
+      maxUs = ev.dur;
+      maxName = ev.name;
+    }
+  }
+  return {
+    browserMaxTaskMs: Math.round(maxUs / 1000),
+    browserMaxTaskName: maxName,
+  };
+}
 
 // The sidebar's tab count, and whether rows are still fading out.
 const stripState = (c = shell) => c.evaluate(`(() => {
@@ -182,7 +250,8 @@ async function taskDuration() {
   return r.result.metrics.find(m => m.name === 'TaskDuration').value * 1000;
 }
 
-function report(result, expected, shown, maxRefreshes = 2, maxFrameMs = 0) {
+function report(
+    result, expected, shown, maxRefreshes = 2, maxBrowserTaskMs = 0) {
   console.log(JSON.stringify(result));
   const at = `${result.scenario} at ${result.tabs}`;
   check(`${at}: the sidebar shows ${expected} tabs`, shown === expected,
@@ -195,12 +264,11 @@ function report(result, expected, shown, maxRefreshes = 2, maxFrameMs = 0) {
     check(`${at}: no shell task over ${maxTask} ms`,
           result.longestTaskMs <= maxTask, `${result.longestTaskMs} ms`);
   }
-  if (maxFrameMs > 0) {
-    const stallMs = Math.max(result.longestFrameMs ?? 0,
-                             result.longestGapMs ?? 0);
-    check(`${at}: browser UI stall at most ${maxFrameMs} ms`,
-          stallMs <= maxFrameMs,
-          `frame=${result.longestFrameMs} ms gap=${result.longestGapMs} ms`);
+  if (maxBrowserTaskMs > 0) {
+    check(`${at}: CrBrowserMain max task at most ${maxBrowserTaskMs} ms`,
+          result.browserMaxTaskMs >= 0 &&
+              result.browserMaxTaskMs <= maxBrowserTaskMs,
+          `${result.browserMaxTaskMs} ms (${result.browserMaxTaskName})`);
   }
 }
 
@@ -224,17 +292,27 @@ async function waitFor(expected, t0, c = shell) {
 // Runs `action` (a JS expression for the shell, or a function), waits until
 // the sidebar shows `expected` tabs, and measures.
 async function scenario(
-    name, n, action, expected, maxRefreshes = 2, maxFrameMs = 0) {
+    name, n, action, expected, maxRefreshes = 2, maxBrowserTaskMs = 0) {
   await sleep(1500);
   const busy0 = await taskDuration();
   await shell.evaluate('window.__batchProbe.start()');
-  const t0 = Date.now();
-  if (typeof action === 'function') {
-    await action();
+  let shown = 0;
+  let tabs = -1;
+  const runAction = async () => {
+    const t0 = Date.now();
+    if (typeof action === 'function') {
+      await action();
+    } else {
+      await shell.evaluate(action);
+    }
+    ({shown, tabs} = await waitFor(expected, t0));
+  };
+  let trace = null;
+  if (maxBrowserTaskMs > 0) {
+    trace = await traceBrowserMain(runAction);
   } else {
-    await shell.evaluate(action);
+    await runAction();
   }
-  const {shown, tabs} = await waitFor(expected, t0);
   await sleep(750);
   await shell.evaluate('window.__batchProbe.stop()');
   const busy = Math.round(await taskDuration() - busy0);
@@ -255,7 +333,8 @@ async function scenario(
     framesOver50: p.loaf.filter(d => d > 50).length,
     longestGapMs: Math.round(p.gap),
     mainThreadMs: busy,
-  }, expected, tabs, maxRefreshes, maxFrameMs);
+    ...(trace ?? {}),
+  }, expected, tabs, maxRefreshes, maxBrowserTaskMs);
 }
 
 const url = JSON.stringify(tabUrl);
@@ -279,11 +358,11 @@ for (const n of counts) {
     last100Ms: per100[per100.length - 1],
   }));
 
-  const closeFrameBudget =
-      maxCloseFrameOverride || Math.max(1000, Math.round(n * 0.8));
+  const closeBrowserBudget =
+      maxBrowserCloseTaskOverride || Math.max(1000, Math.round(n * 0.8));
   await scenario('close other tabs', n,
                  `chrome.send('koanRunCommand', ['close-other-tabs'])`, 1, 2,
-                 closeFrameBudget);
+                 closeBrowserBudget);
 
   await worker.evaluate(`make(${n - 1}, ${url}, ${main})`);
   await scenario('group all but one', n,
@@ -293,7 +372,7 @@ for (const n of counts) {
   await scenario('close group', n,
                  `${STRIP}.tabStripService_.closeNodes([${
                      JSON.stringify(group)}])`,
-                 1, 2, closeFrameBudget);
+                 1, 2, closeBrowserBudget);
 
   // N tabs arriving in one batch with the shell up (as a bookmark folder's
   // "Open all" would, #829): moved in from another window in one call.
@@ -381,6 +460,7 @@ for (const n of counts) {
 }
 
 shell.close();
+browser.close();
 worker.close();
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 process.exit(failed ? 1 : 0);
