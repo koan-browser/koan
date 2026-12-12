@@ -96,10 +96,12 @@ export class BookmarksPanelElement extends CrLitElement {
       draggingId_: {state: true, type: String},
       dragY_: {state: true, type: Number},
       loaded_: {state: true, type: Boolean},
+      leavingRows_: {state: true, type: Array},
     };
   }
 
   protected accessor rows_: BookmarkRow[] = [];
+  protected accessor leavingRows_: Array<{row: BookmarkRow, y: number}> = [];
   protected accessor first_: number = 0;
   protected accessor last_: number = 0;
   protected accessor focusedId_: string = '';
@@ -128,6 +130,7 @@ export class BookmarksPanelElement extends CrLitElement {
   private rowIndices_ = new Map<string, number>();
   // Rows that just appeared because a folder opened.
   private entering_ = new Set<string>();
+  private leavingTimer_ = 0;
 
   override connectedCallback() {
     super.connectedCallback();
@@ -142,6 +145,8 @@ export class BookmarksPanelElement extends CrLitElement {
     this.unsubscribe_ = null;
     this.resizeObserver_?.disconnect();
     this.resizeObserver_ = null;
+    clearTimeout(this.leavingTimer_);
+    this.leavingTimer_ = 0;
   }
 
   override firstUpdated() {
@@ -521,14 +526,45 @@ export class BookmarksPanelElement extends CrLitElement {
     bookmarksStore.open(row.item.id, disposition);
   }
 
+  private fadeOut_(rows: Array<{row: BookmarkRow, y: number}>) {
+    if (!rows.length) {
+      return;
+    }
+    const duration =
+        parseFloat(getComputedStyle(this).getPropertyValue('--koan-dur-fast')) ||
+        0;
+    if (!duration) {
+      return;
+    }
+    this.leavingRows_ = rows.slice(0, 12);
+    clearTimeout(this.leavingTimer_);
+    this.leavingTimer_ = setTimeout(() => {
+      this.leavingTimer_ = 0;
+      this.leavingRows_ = [];
+    }, duration);
+  }
+
   private toggle_(row: BookmarkRow) {
-    const before = new Set(this.rows_.map(r => r.item.id));
-    if (this.expanded_.has(row.item.id)) {
+    const prevRows = this.rows_;
+    const before = new Set(prevRows.map(r => r.item.id));
+    const collapsing = this.expanded_.has(row.item.id);
+    if (collapsing) {
       this.expanded_.delete(row.item.id);
     } else {
       this.expanded_.add(row.item.id);
     }
     this.refresh_();
+    if (collapsing) {
+      const after = new Set(this.rows_.map(r => r.item.id));
+      const removed: Array<{row: BookmarkRow, y: number}> = [];
+      for (let i = this.first_; i < Math.min(this.last_, prevRows.length); ++i) {
+        const r = prevRows[i]!;
+        if (!after.has(r.item.id)) {
+          removed.push({row: r, y: i * ROW_HEIGHT});
+        }
+      }
+      this.fadeOut_(removed);
+    }
     // The rows an opened folder shows drop in under it.
     this.entering_ =
         new Set(this.rows_.map(r => r.item.id).filter(id => !before.has(id)));
@@ -616,6 +652,7 @@ export class BookmarksPanelElement extends CrLitElement {
           this.shadowRoot.activeElement?.closest('#menu') !== null) {
         this.focusRow_(this.rowIndex_(row.item.id));
       }
+      this.fire('koan-popover-closed');
     }
   }
 
@@ -712,10 +749,20 @@ export class BookmarksPanelElement extends CrLitElement {
       return;
     }
     const index = this.rowIndex_(row.item.id);
+    const prevRows = this.rows_;
     const restore = bookmarksStore.delete(row.item.id);
     if (!restore) {
       return;
     }
+    const after = new Set(this.rows_.map(r => r.item.id));
+    const removed: Array<{row: BookmarkRow, y: number}> = [];
+    for (let i = this.first_; i < Math.min(this.last_, prevRows.length); ++i) {
+      const r = prevRows[i]!;
+      if (!after.has(r.item.id)) {
+        removed.push({row: r, y: i * ROW_HEIGHT});
+      }
+    }
+    this.fadeOut_(removed);
     this.undo_ = {title: this.rowTitle_(row), restore};
     clearTimeout(this.undoTimer_);
     this.undoTimer_ = setTimeout(() => this.undo_ = null, UNDO_MS);

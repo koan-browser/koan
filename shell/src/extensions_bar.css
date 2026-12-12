@@ -16,9 +16,22 @@
 }
 
 cr-icon-button {
-  --cr-icon-button-icon-size: 20px;
+  --cr-icon-button-icon-size: 16px;
   --cr-icon-button-margin-end: 0;
   --cr-icon-button-margin-start: 0;
-  --cr-icon-button-size: 32px;
+  --cr-icon-button-size: 30px;
   --cr-icon-button-fill-color: var(--color-toolbar-button-icon);
+  --cr-icon-button-focus-outline-color: transparent;
+  border-radius: var(--koan-radius-row);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+cr-icon-button:active {
+  transform: scale(0.92);
+}
+
+cr-icon-button:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline-offset: -2px;
 }

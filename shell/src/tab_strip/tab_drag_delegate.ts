@@ -77,6 +77,7 @@ export class TabDragDelegate {
     if (!element) {
       return;
     }
+    element.setAttribute('dragging', '');
     const transform = element.style.transform;
     element.style.transform = '';
     const rect = element.getBoundingClientRect();
@@ -270,11 +271,26 @@ export class TabDragDelegate {
     const tilesFull =
         items.filter(item => item.type === 'tab' && item.tile).length >=
         MAX_TILES;
-    const canSwap = (row: Row|undefined) => !!row &&
-        ((row.type === 'tab' && row.pinned === dragged.pinned &&
-          row.tile === dragged.tile && row.groupId === dragged.groupId) ||
-         (row.type === 'divider' && !dragged.groupId &&
-          (row.id !== TILE_DIVIDER_ID || (dragged.pinned && !tilesFull))));
+    const isGroupCollapsed = (groupId: string) =>
+        items.some(
+            item => item.type === 'group' && item.id === groupId &&
+                item.groupData.isCollapsed);
+    const canSwap = (row: Row|undefined) => {
+      if (!row) {
+        return false;
+      }
+      if (row.type === 'divider') {
+        return !dragged.groupId &&
+            (row.id !== TILE_DIVIDER_ID || (dragged.pinned && !tilesFull));
+      }
+      if (row.type === 'group') {
+        return !dragged.pinned;
+      }
+      if (row.type === 'tab') {
+        return row.pinned === dragged.pinned && row.tile === dragged.tile;
+      }
+      return false;
+    };
     for (const step of steps) {
       const neighbour = items[index + step];
       if (!canSwap(neighbour)) {
@@ -293,10 +309,58 @@ export class TabDragDelegate {
           (step > 0 && middle >= neighbourMiddle - 1)) {
         const next = [...items];
         next[index] = neighbour!;
-        next[index + step] = neighbour!.id === TILE_DIVIDER_ID ?
-            {...dragged, pinned: true, tile: step < 0} :
-            neighbour!.type === 'divider' ? {...dragged, pinned: step < 0} :
-                                            dragged;
+        let updated: TabRow = dragged;
+        if (neighbour!.id === TILE_DIVIDER_ID) {
+          updated = {
+            ...dragged,
+            pinned: true,
+            tile: step < 0,
+            groupId: undefined,
+            groupColor: undefined,
+          };
+        } else if (neighbour!.type === 'divider') {
+          updated = {
+            ...dragged,
+            pinned: step < 0,
+            groupId: undefined,
+            groupColor: undefined,
+          };
+        } else if (neighbour!.type === 'group') {
+          if (step > 0 && !neighbour!.groupData.isCollapsed) {
+            // Dragging down across an expanded group header enters the group.
+            updated = {
+              ...dragged,
+              groupId: neighbour!.id,
+              groupColor: neighbour!.groupData.color,
+            };
+          } else {
+            // Crossing upward past a group header, or jumping across a
+            // collapsed group, leaves the tab ungrouped.
+            updated = {
+              ...dragged,
+              groupId: undefined,
+              groupColor: undefined,
+            };
+          }
+        } else if (neighbour!.type === 'tab' && !dragged.pinned) {
+          if (!dragged.groupId && neighbour!.groupId &&
+              !isGroupCollapsed(neighbour!.groupId)) {
+            // Dragging upward into the bottom of an expanded group enters it.
+            updated = {
+              ...dragged,
+              groupId: neighbour!.groupId,
+              groupColor: neighbour!.groupColor,
+            };
+          } else if (dragged.groupId && !neighbour!.groupId) {
+            // Dragging downward past the last tab of a group leaves it.
+            updated = {
+              ...dragged,
+              groupId: undefined,
+              groupColor: undefined,
+            };
+          }
+        }
+        next[index + step] = updated;
         return {items: next, step};
       }
     }
@@ -321,7 +385,7 @@ export class TabDragDelegate {
     if (index !== -1) {
       this.host_.commitDrag(nodeId, index);
     }
-    this.clear_();
+    this.clear_(/*settle=*/ true);
     this.host_.requestUpdate();
   }
 
@@ -343,7 +407,7 @@ export class TabDragDelegate {
   // or changed their titles meanwhile.
   private cancel_() {
     const dragging = this.session_ !== null;
-    this.clear_();
+    this.clear_(/*settle=*/ dragging && !this.session_?.outside);
     if (dragging) {
       this.host_.restoreItemsForDrag();
     }
@@ -392,11 +456,15 @@ export class TabDragDelegate {
     return dy;
   }
 
-  private clear_() {
+  private clear_(settle = false) {
+    let element: TabElement|null = null;
+    let fromRect: DOMRect|null = null;
     if (this.session_) {
-      const element =
-          this.host_.getTabElementForDrag(this.session_.draggedTabId);
+      element = this.host_.getTabElementForDrag(this.session_.draggedTabId);
       if (element) {
+        if (settle && element.hasAttribute('dragging')) {
+          fromRect = element.getBoundingClientRect();
+        }
         element.style.transform = '';
         element.removeAttribute('dragging');
       }
@@ -404,5 +472,22 @@ export class TabDragDelegate {
     this.session_ = null;
     this.host_.setTabStripNoDrag(false);
     this.host_.setDragInProgressForDrag(false);
+    if (element && fromRect) {
+      const style = getComputedStyle(element);
+      const fast = parseFloat(style.getPropertyValue('--koan-dur-fast')) || 0;
+      if (fast > 0) {
+        const toRect = element.getBoundingClientRect();
+        const dx = fromRect.left - toRect.left;
+        const dy = fromRect.top - toRect.top;
+        const easing = style.getPropertyValue('--koan-ease-out').trim() ||
+            'cubic-bezier(0.22, 1, 0.36, 1)';
+        element.animate(
+            [
+              {transform: `translate(${dx}px, ${dy}px) scale(1.02)`},
+              {transform: 'none'},
+            ],
+            {duration: Math.max(fast, 150), easing});
+      }
+    }
   }
 }

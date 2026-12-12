@@ -59,14 +59,17 @@ cr-tab-webview.leaving {
   overflow: hidden;
   background-color: var(--color-toolbar);
   box-shadow: var(--koan-card-shadow);
-  transition: box-shadow var(--koan-dur-fast) ease-out;
+  opacity: 0.93;
+  transition: box-shadow var(--koan-dur-fast) var(--koan-ease-out),
+      opacity var(--koan-dur-fast) var(--koan-ease-out);
 }
 
-/* The pane whose tab is active: a ring in the theme's accent. */
+/* The pane whose tab is active: full brightness and a subtle soft focus cue. */
 cr-tab-webview.pane.focused {
-  box-shadow: 0 0 0 1.5px
-      color-mix(in srgb, var(--color-sys-primary) 70%, transparent),
-      0 0 8px rgb(0 0 0 / 8%);
+  opacity: 1;
+  box-shadow: 0 0 0 1px
+      color-mix(in srgb, var(--color-sys-primary) 26%, transparent),
+      0 4px 16px rgb(0 0 0 / 12%);
 }
 
 :host(:not([stacked])) .pane-start {
@@ -146,7 +149,7 @@ cr-tab-webview.leaving {
   background-color: var(--koan-hairline-strong);
   opacity: 0;
   transform: scale(0.8);
-  transition: opacity var(--koan-dur-fast) ease-out,
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 

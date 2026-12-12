@@ -7,46 +7,74 @@
  * #scheme=relative
  * #css_wrapper_metadata_end */
 
-/* The strip scrolls itself, so it knows which rows are on screen. */
+/* Essentials + Pinned stay fixed at the top above an independently scrolling
+ * unpinned tab list (Arc layout). */
 :host {
   display: block;
   width: 100%;
   height: 100%;
+  overflow: hidden;
+}
+
+#tabstrip {
+  app-region: drag;
+  -webkit-app-region: drag;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Essentials tiles + Pinned rows: fixed at top, bounded to 45% height so
+ * Today tabs always have room to scroll underneath. */
+#pinnedSection {
+  position: relative;
+  flex: none;
+  max-height: 45%;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: none;
-}
-
-/* A vertical list of tab rows (Zen/Arc) under a grid of tiles: one grid,
- * where tiles take a cell each and everything else spans the width, so a row
- * can turn into a tile in place. The column count comes from the strip's
- * width and the tile count (tab_strip.ts). The empty space below the rows
- * stays a window-drag area; rows and buttons opt out. */
-#tabstrip {
-  -webkit-app-region: drag;
-  position: relative;
   display: grid;
   grid-template-columns: repeat(var(--tile-columns, 1), minmax(0, 1fr));
   align-items: stretch;
   column-gap: 4px;
   row-gap: 2px;
-  padding-bottom: 24px;
 }
 
-#tabstrip > * {
+#pinnedSection > * {
   grid-column: 1 / -1;
 }
 
-#tabstrip > webui-browser-tab[tile] {
+#pinnedSection > webui-browser-tab[tile] {
   grid-column: auto;
   margin-bottom: 2px;
 }
 
-:host([drag-in-progress]) #tabstrip {
+#tabScroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+#unpinnedList {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  padding-bottom: 24px;
+}
+
+:host([drag-in-progress]) #pinnedSection {
   overflow: visible;
 }
 
 #tabstrip.nodrag {
+  app-region: no-drag;
   -webkit-app-region: no-drag;
 }
 
@@ -55,6 +83,7 @@
 .divider,
 webui-browser-tab,
 webui-browser-tab-group {
+  app-region: no-drag;
   -webkit-app-region: no-drag;
 }
 

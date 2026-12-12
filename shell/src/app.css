@@ -46,8 +46,11 @@
   padding: 6px 4px var(--koan-gutter) var(--koan-gutter);
   box-sizing: border-box;
   min-height: 0;
-  transition: transform var(--koan-dur-slow) var(--koan-ease-out),
-      box-shadow var(--koan-dur-slow) var(--koan-ease-out);
+  transition: transform var(--koan-dur-slow) var(--koan-ease-sheet);
+}
+
+#sidebarHeader {
+  padding-left: var(--koan-tl-inset, 0);
 }
 
 /* While the page slides after compact mode turns off, it passes under the
@@ -72,6 +75,8 @@
 #sidebarHeader cr-icon-button,
 #sidebarFooter cr-icon-button,
 #sidebarFooter webui-browser-extensions-bar,
+#sidebarFooter koan-downloads-button,
+#sidebarFooter koan-remote-dot,
 .captionButtonsDiv cr-button {
   app-region: no-drag;
   -webkit-app-region: no-drag;
@@ -83,6 +88,7 @@ cr-icon-button {
   --cr-icon-button-margin-start: 0;
   --cr-icon-button-size: 30px;
   --cr-icon-button-fill-color: var(--color-toolbar-button-icon);
+  --cr-icon-button-focus-outline-color: transparent;
   border-radius: var(--koan-radius-row);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
@@ -90,6 +96,11 @@ cr-icon-button {
 
 cr-icon-button:active {
   transform: scale(0.92);
+}
+
+cr-icon-button:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline-offset: -2px;
 }
 
 .captionButtonsDiv {
@@ -112,6 +123,19 @@ cr-icon-button:active {
   min-width: 30px;
   padding: 0;
   shape-rendering: crispEdges;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.caption-button:active {
+  transform: scale(0.92);
+}
+
+:host-context([webui-rounded-icons]) .caption-button {
+  --iron-icon-fill-color: var(--color-toolbar-button-icon);
+  --iron-icon-stroke-color: none;
+  stroke-width: 0;
+  shape-rendering: geometricPrecision;
 }
 
 /* Under the scrim of ssh's modal prompt, which takes the pointer. */
@@ -123,14 +147,28 @@ cr-icon-button:active {
   --iron-icon-stroke-color: var(--color-tab-foreground-active-frame-inactive);
 }
 
+:host-context([webui-rounded-icons]):host([inactive]) .caption-button {
+  --iron-icon-fill-color: var(--color-tab-foreground-active-frame-inactive);
+}
+
 /* URL pill */
 
-/* Keeps the pill's place in the sidebar while the bar floats, so the tabs
- * don't move. */
+/* Keeps the pill's place in the sidebar while the bar floats, with a subtle
+ * ghost pill so the sidebar never shows an empty gap. */
 #addressSlot {
+  position: relative;
   flex: none;
   height: var(--koan-row-height);
   margin-bottom: 4px;
+}
+
+#addressSlot:has(#addressBox[popover])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--koan-radius-row);
+  background-color: color-mix(in srgb, currentColor 5%, transparent);
+  pointer-events: none;
 }
 
 #addressBox {
@@ -180,8 +218,7 @@ cr-icon-button:active {
   --color-searchbox-results-url: var(--color-omnibox-results-url);
   --color-searchbox-results-url-selected:
       var(--color-omnibox-results-url-selected);
-  --color-searchbox-results-action-chip:
-      var(--color-omnibox-results-button-border);
+  --color-searchbox-results-action-chip: transparent;
   --color-searchbox-results-action-chip-icon:
       var(--color-omnibox-results-button-icon);
   --color-searchbox-results-action-chip-icon-selected:
@@ -209,66 +246,112 @@ webui-browser-searchbox {
   --cr-searchbox-icon-size-in-searchbox: 16px;
   --cr-searchbox-icon-top-position: 0;
   --cr-searchbox-match-padding: 4px 0;
-  --cr-searchbox-border-radius: var(--koan-radius-card);
-  /* A well in the sidebar, like the tiles, not a white box. */
-  --color-searchbox-background: color-mix(in srgb, currentColor 6%, transparent);
+  --cr-searchbox-border-radius: var(--koan-radius-row);
+  /* Flat translucent Arc pill fill with zero recessed inset shadow. */
+  --color-searchbox-background: color-mix(in srgb, currentColor 7%, transparent);
   --color-searchbox-background-hovered:
       color-mix(in srgb, currentColor 12%, transparent);
   display: block;
   flex: 1;
   min-width: 0;
-  border-radius: var(--koan-radius-card);
-  box-shadow: var(--koan-recessed);
-  transition: box-shadow var(--koan-dur-base) var(--koan-ease-out),
-      transform var(--koan-dur-base) var(--koan-ease-spring);
+  border-radius: var(--koan-radius-row);
 }
 
-webui-browser-searchbox:focus-within {
-  box-shadow: 0 0 0 2px var(--color-sys-state-focus-ring, #1a73e8);
+/* Inline editing: elevate #addressBox and style #inputWrapper as one unified
+ * opaque card wrapping both input and dropdown with zero bisecting ring. */
+#addressBox:not([popover]):focus-within {
+  z-index: 35;
 }
 
-/* Open, the box and its suggestions are a solid card above everything. */
-webui-browser-searchbox[dropdown-is-visible] {
-  --cr-searchbox-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+#addressBox:not([popover]):focus-within webui-browser-searchbox {
   --color-searchbox-background: var(--color-toolbar);
   --color-searchbox-background-hovered: var(--color-toolbar);
+  --cr-searchbox-border-radius: var(--koan-radius-popover);
+  --cr-searchbox-shadow: 0 0 0 1.5px
+      color-mix(in srgb, var(--color-sys-state-focus-ring, #1a73e8) 65%,
+          transparent),
+      0 12px 32px rgb(0 0 0 / 24%);
 }
 
-/* Floating: from the keyboard, the bar is a card in the middle of the window,
- * over the page (Zen's geometry: a fixed top anchor so it never jumps as
- * results change, no scrim, a deep soft shadow). It appears at once; typing
- * never waits for a transition. */
-#addressBox:popover-open {
+/* Floating: from the keyboard, a centred Arc command card over the page area
+ * with fast compositor enter/exit transitions and a calm backdrop scrim. */
+#addressBox[popover] {
   position: fixed;
   inset: auto;
-  top: max(48px, 28vh);
-  left: 50%;
+  top: max(48px, 24vh);
+  left: calc(50% + var(--koan-sidebar-width) / 2);
   translate: -50% 0;
-  width: min(66vw, 720px);
-  min-width: min(90vw, 480px);
+  width: min(62vw, 680px);
+  min-width: min(88vw, 440px);
   margin: 0;
   padding: 10px;
   border: none;
-  border-radius: calc(var(--koan-radius-card) + 4px);
+  border-radius: 14px;
   /* A column capped at the window: the results inside shrink to fit. */
   flex-direction: column;
   align-items: stretch;
   box-sizing: border-box;
-  max-height: calc(100vh - max(48px, 28vh) - 16px);
+  max-height: calc(100vh - max(48px, 24vh) - 16px);
   color: var(--color-toolbar-text);
   /* Opaque, no backdrop blur: under a translucent card the page changes how
    * light the rows are, a blur costs GPU every frame the page moves, and
    * Chromium clips the shadow of an element with a backdrop-filter. */
   background-color: var(--color-toolbar);
-  box-shadow: 0 30px 120px -15px rgb(0 0 0 / 50%),
-      0 0 0 0.5px rgb(255 255 255 / 10%);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 32%), 0 4px 16px rgb(0 0 0 / 12%);
   overflow: visible;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.985);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out),
+      overlay var(--koan-dur-fast) allow-discrete,
+      display var(--koan-dur-fast) allow-discrete;
+}
+
+:host([compact]) #addressBox[popover],
+:host([fullscreen-mode='browser']) #addressBox[popover] {
+  left: 50%;
+}
+
+@media (max-width: 900px) {
+  #addressBox[popover] {
+    left: 50%;
+  }
+}
+
+#addressBox[popover]:popover-open {
+  display: flex;
+  opacity: 1;
+  transform: none;
+}
+
+@starting-style {
+  #addressBox[popover]:popover-open {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+#addressBox[popover]::backdrop {
+  background-color: rgb(0 0 0 / 0%);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      overlay var(--koan-dur-fast) allow-discrete,
+      display var(--koan-dur-fast) allow-discrete;
+}
+
+#addressBox[popover]:popover-open::backdrop {
+  background-color: rgb(0 0 0 / 12%);
+}
+
+@starting-style {
+  #addressBox[popover]:popover-open::backdrop {
+    background-color: rgb(0 0 0 / 0%);
+  }
 }
 
 /* The input and its results fill the card, which grows with them. */
-#addressBox:popover-open webui-browser-searchbox {
-  --cr-searchbox-height: 52px;
-  --cr-searchbox-input-height: 52px;
+#addressBox[popover] webui-browser-searchbox {
+  --cr-searchbox-height: 50px;
+  --cr-searchbox-input-height: 50px;
   --cr-searchbox-min-width: 100%;
   --cr-searchbox-font-size: 16px;
   --cr-searchbox-icon-size-in-searchbox: 20px;
@@ -287,15 +370,15 @@ webui-browser-searchbox[dropdown-is-visible] {
 }
 
 /* About eight results show; more scroll (Chrome shows 8, Arc 5). */
-#addressBox:popover-open webui-browser-searchbox::part(searchbox-dropdown) {
-  max-height: min(56vh, 460px);
+#addressBox[popover] webui-browser-searchbox::part(searchbox-dropdown) {
+  max-height: min(56vh, 456px);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, currentColor 25%, transparent)
       transparent;
 }
 
-#addressBox:popover-open #locationIconButton {
+#addressBox[popover] #locationIconButton {
   display: none;
 }
 
@@ -317,8 +400,10 @@ webui-browser-searchbox[dropdown-is-visible] {
 }
 
 /* The site-info button sits where the searchbox draws its own icon; hide
- * that one while the button shows, or both paint on top of each other. */
-#addressBox:has(#locationIconButton:not([hidden])) #address::part(searchbox-icon) {
+ * that one only while inline (not floating), or both paint on top of each
+ * other. */
+#addressBox:not([popover]):has(#locationIconButton:not([hidden]))
+    #address::part(searchbox-icon) {
   visibility: hidden;
 }
 
@@ -400,7 +485,7 @@ webui-browser-searchbox[dropdown-is-visible] {
 #zoomChip {
   position: absolute;
   z-index: 101;
-  top: 7px;
+  top: calc((var(--koan-row-height) - 22px) / 2);
   right: 34px;
   height: 22px;
   padding: 0 7px;
@@ -448,9 +533,9 @@ webui-browser-searchbox[dropdown-is-visible] {
 }
 
 /* Out of the way while the address is being edited. */
-#addressBox:popover-open #starButton,
+#addressBox[popover] #starButton,
 webui-browser-searchbox:focus-within ~ #starButton,
-#addressBox:popover-open #zoomChip,
+#addressBox[popover] #zoomChip,
 webui-browser-searchbox:focus-within ~ #zoomChip {
   display: none;
 }
@@ -597,30 +682,29 @@ koan-bookmarks-panel,
 :host([compact]) #sidebar,
 :host([fullscreen-mode='browser']) #sidebar {
   position: absolute;
-  inset: var(--koan-gutter) auto var(--koan-gutter) 0;
+  inset: var(--koan-gutter) auto var(--koan-gutter) var(--koan-gutter);
   z-index: 30;
-  padding-inline-end: var(--koan-gutter);
+  padding: 0 var(--koan-gutter) var(--koan-gutter) var(--koan-gutter);
   background-color: var(--color-frame-active);
-  border-radius: 0 var(--koan-radius-card) var(--koan-radius-card) 0;
-  transform: translateX(calc(-100% - 24px));
+  border-radius: var(--koan-radius-popover);
+  transform: translateX(calc(-100% - var(--koan-gutter) - 24px));
 }
 
 :host([compact][peek]) #sidebar,
 :host([fullscreen-mode='browser'][peek]) #sidebar {
   transform: none;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 35%), 0 0 0 1px rgb(255 255 255 / 6%);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 34%), 0 4px 12px rgb(0 0 0 / 14%);
 }
 
 :host([compact]) #main {
   padding-inline-start: var(--koan-gutter);
 }
 
-/* macOS: AppKit draws the traffic lights at the window's top left, in the
- * row of the sidebar's header when the sidebar is in place. The peeking
- * sidebar starts a gutter lower, so its header moves up by as much to meet
- * them. */
-:host([compact][traffic-lights]) #sidebar {
-  padding-top: 0;
+/* macOS: the floating peek card is inset by --koan-gutter from the left edge,
+ * so header padding compensates by the same gutter to stay aligned with native
+ * traffic lights. */
+:host([compact][traffic-lights]) #sidebarHeader {
+  padding-left: max(0px, calc(var(--koan-tl-inset, 0px) - var(--koan-gutter)));
 }
 
 /* Page card ---------------------------------------------------------------- */
@@ -628,6 +712,7 @@ koan-bookmarks-panel,
 #main {
   position: relative;
   display: flex;
+  gap: var(--koan-gutter);
   flex: 1;
   min-width: 0;
   padding: var(--koan-gutter) var(--koan-gutter) var(--koan-gutter) 4px;
@@ -646,12 +731,9 @@ content-region[split] {
   box-shadow: none;
 }
 
-content-region[showing-side-panel] {
-  border-radius: var(--koan-radius-card) 0 0 var(--koan-radius-card);
-}
-
 side-panel {
-  border-radius: 0 var(--koan-radius-card) var(--koan-radius-card) 0;
+  border-radius: var(--koan-radius-card);
+  box-shadow: var(--koan-card-shadow);
   overflow: hidden;
 }
 
@@ -688,7 +770,7 @@ side-panel {
   font-size: 12px;
   color: var(--color-toolbar-text);
   background-color: var(--color-toolbar);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 22%), 0 0 0 0.5px rgb(127 127 127 / 30%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
   --iron-icon-width: 16px;
   --iron-icon-height: 16px;
   --iron-icon-fill-color: var(--color-sys-primary);
@@ -746,24 +828,36 @@ side-panel {
   padding: 6px;
   box-sizing: border-box;
   border: none;
-  border-radius: calc(var(--koan-radius-card) + 2px);
+  border-radius: var(--koan-radius-popover);
   background-color: var(--color-toolbar);
   color: var(--color-toolbar-text);
-  box-shadow: 0 18px 50px rgb(0 0 0 / 28%), 0 0 0 1px rgb(0 0 0 / 8%);
+  box-shadow: var(--koan-popover-shadow);
   font-size: 13px;
+  transform-origin: bottom right;
+  opacity: 0;
+  transform: scale(0.95) translateY(4px);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out),
+      overlay var(--koan-dur-fast) allow-discrete,
+      display var(--koan-dur-fast) allow-discrete;
 }
 
 .footerMenu:popover-open {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  animation: koan-menu-in var(--koan-dur-base) var(--koan-ease-spring);
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-spring),
+      overlay var(--koan-dur-base) allow-discrete,
+      display var(--koan-dur-base) allow-discrete;
 }
 
-@keyframes koan-menu-in {
-  from {
+@starting-style {
+  .footerMenu:popover-open {
     opacity: 0;
-    transform: scale(0.94) translateY(4px);
+    transform: scale(0.95) translateY(4px);
   }
 }
 
@@ -771,7 +865,7 @@ side-panel {
   height: 30px;
   padding-inline: 8px;
   border: none;
-  border-radius: 9px;
+  border-radius: var(--koan-radius-row);
   outline: none;
   background: transparent;
   color: inherit;

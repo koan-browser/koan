@@ -194,8 +194,12 @@ export class ContentRegionElement extends CrLitElement {
     }
   }
 
-  private motion_(): number {
-    return matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240;
+  private motion_(): {duration: number, easing: string} {
+    const style = getComputedStyle(this);
+    const duration = parseFloat(style.getPropertyValue('--koan-dur-base')) || 0;
+    const easing = style.getPropertyValue('--koan-ease-out').trim() ||
+        'cubic-bezier(0.22, 1, 0.36, 1)';
+    return {duration, easing};
   }
 
   // Compositor-only: transform and opacity.
@@ -206,7 +210,7 @@ export class ContentRegionElement extends CrLitElement {
   }
 
   private slideIn_(pane: TabWebviewElement, split: Split) {
-    const duration = this.motion_();
+    const {duration, easing} = this.motion_();
     if (!duration) {
       return;
     }
@@ -215,22 +219,22 @@ export class ContentRegionElement extends CrLitElement {
           {transform: this.offEdge_(pane, split), opacity: 0},
           {transform: 'none', opacity: 1},
         ],
-        // A beat for the page to paint at its new size first: until it does,
-        // Surface Embed stretches its last frame.
+        // One frame for the page to paint at its new size so Surface Embed
+        // does not stretch its old frame, without a noticeable stall.
         {
           duration,
-          delay: 100,
+          delay: 16,
           fill: 'backwards',
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          easing,
         });
     this.divider_?.animate(
-        [{opacity: 0}, {opacity: 1}], {duration, easing: 'ease-out'});
+        [{opacity: 0}, {opacity: 1}], {duration, easing});
   }
 
   // A pane leaving a split stays where it was, above the page now filling
   // the card, while it slides out; then it hides as any background tab.
   private slideOut_(pane: TabWebviewElement, split: Split) {
-    const duration = this.motion_();
+    const {duration, easing} = this.motion_();
     if (!duration) {
       return;
     }
@@ -243,7 +247,7 @@ export class ContentRegionElement extends CrLitElement {
           {transform: 'none', opacity: 1},
           {transform: this.offEdge_(pane, split), opacity: 0},
         ],
-        {duration: duration * 0.75, easing: 'cubic-bezier(0.4, 0, 1, 1)'});
+        {duration: Math.round(duration * 0.75), easing});
     animation.onfinish = animation.oncancel = () =>
         pane.classList.remove(
         'leaving', 'leaving-start', 'leaving-end', 'leaving-stacked');

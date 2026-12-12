@@ -10,11 +10,12 @@ import type {SidePanelElement} from './side_panel.js';
 
 export function getHtml(this: SidePanelElement) {
   return html`<!--_html_template_start_-->
-${this.showing_ ? html`
+${this.mounted_ ? html`
   <div id="frame">
     <div id="header">
       <h2>${this.title_}</h2>
       <cr-icon-button id="closeButton" iron-icon="cr:close"
+          aria-label="Close side panel"
           @click="${this.onCloseClick_}">
       </cr-icon-button>
     </div>

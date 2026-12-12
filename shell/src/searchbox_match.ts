@@ -76,15 +76,67 @@ export function retagSearchboxCss(styles: CSSResultGroup): CSSStyleSheet[] {
 // (#addressBox), where they map to the theme.
 const koanRowSheet = new CSSStyleSheet();
 koanRowSheet.replaceSync(`
+  :host {
+    container-type: inline-size;
+  }
   :host(:not([is-lens-searchbox_])) .container:not(.actions) {
     margin-inline-end: 0;
     border-radius: var(--koan-radius-row);
+    transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
   }
   /* The query keeps its room in a narrow row; the description ("- Microsoft
-     Bing Search") is cut first. Title-and-URL rows keep upstream's split. */
+     Bing Search") is cut first. Title-and-URL rows with an action chip share
+     space cleanly so titles are not crushed at narrow widths. */
   #primaryText {
     flex-shrink: 0;
     max-width: 100%;
+  }
+  :host([has-action]) #primaryText {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  /* Entity rows without a thumbnail still keep clean vertical rhythm and a
+     subtle fallback search icon so text doesn't float over an empty column. */
+  :host([is-entity-suggestion]) .container:not(.actions) {
+    padding-block: 4px;
+  }
+  #iconWrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  #entityFallbackIcon {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 16px;
+    height: 16px;
+    transform: translate(-50%, -50%);
+    background-color: var(--color-searchbox-results-icon);
+    -webkit-mask: url(//resources/images/icon_search.svg) no-repeat center / contain;
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  /* Borderless soft Arc-style "Switch to this tab" action pill. */
+  cr-searchbox-action {
+    --cr-searchbox-action-height: 24px;
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+    border-radius: 6px;
+    transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+  }
+  cr-searchbox-action:hover {
+    background-color: color-mix(in srgb, currentColor 14%, transparent);
+  }
+  @container (max-width: 560px) {
+    #actions-container {
+      max-width: 120px;
+      overflow: hidden;
+    }
+    cr-searchbox-action {
+      font-size: 11px;
+      max-width: 116px;
+    }
   }
   /* Upstream shows it with a more specific selector. */
   #focusIndicator {
