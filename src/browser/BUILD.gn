@@ -272,12 +272,20 @@ source_set("shell_events") {
     "//components/tabs:public",
     "//components/zoom",
     "//ui/base",
+    "//ui/gfx:native_ui_types",
     "//ui/gfx/geometry",
     "//ui/views",
     "//url",
   ]
   if (use_aura) {
     deps += [ "//ui/aura" ]
+  }
+  if (is_mac) {
+    sources += [
+      "koan_shell_recovery_mac.h",
+      "koan_shell_recovery_mac.mm",
+    ]
+    deps += [ "//components/remote_cocoa/app_shim" ]
   }
 }
 

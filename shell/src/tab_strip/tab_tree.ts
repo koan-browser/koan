@@ -115,8 +115,11 @@ export class TabTree {
     this.insert_({id: tab.id, kind: 'tab', tab, children: []}, position);
   }
 
-  insertCollection(container: Container, position: Position) {
-    this.insert_(nodeFromContainer(container), position);
+  // Returns the collection's id.
+  insertCollection(container: Container, position: Position): string {
+    const node = nodeFromContainer(container);
+    this.insert_(node, position);
+    return node.id;
   }
 
   remove(id: string) {
