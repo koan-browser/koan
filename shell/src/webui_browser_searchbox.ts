@@ -478,16 +478,28 @@ export class WebuiBrowserSearchboxElement extends
   }
 
   private updateCommands_(input: string) {
+    const wasCommandsMode = this.commandsMode_;
     this.commandsMode_ = isCommandsMode(input);
     this.commandsInput_ = input;
     const matches =
         matchCommands(input, this.commandStates_, this.commandRanking_);
     this.commands_ = matches.rows;
     this.commandsAbove_ = matches.above;
-    // In commands mode the first command is what Enter runs, and a learned
+    // In commands mode the first command is what Enter runs (none for a
+    // loose query led by one that isn't harmless), and a learned harmless
     // command whose whole label is typed; others wait for the arrows.
     this.commandIndex_ = matches.enterIndex;
     this.commandsActive_ = this.commandIndex_ >= 0;
+    // Commands mode draws no results, so no result opens the dropdown: the
+    // commands are the dropdown. Without this, a ">" typed into an empty
+    // sidebar pill drew its list with the pill's see-through fill, over the
+    // tab list, and outside the unbounded window (#842). Leaving commands
+    // mode for an empty bar (Esc) closes it again; typed text gets results.
+    if (this.commandsMode_) {
+      this.dropdownIsVisible = this.commands_.length > 0;
+    } else if (wasCommandsMode && !input.trim()) {
+      this.dropdownIsVisible = false;
+    }
   }
 
   // One engagement with the bar ended: a command run (`used`, its row) or a
@@ -559,7 +571,9 @@ export class WebuiBrowserSearchboxElement extends
   // result reaches the commands under it, up from the first command goes
   // back.
   private handleCommandKey_(e: KeyboardEvent): boolean {
-    if (e.altKey || e.ctrlKey || e.metaKey) {
+    // Keys inside an IME composition are the IME's: Enter confirms the
+    // composition and must not run a command.
+    if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) {
       return false;
     }
     const input = this.$.input.inputElement;
@@ -589,7 +603,11 @@ export class WebuiBrowserSearchboxElement extends
                                                         this.commandIndex_ - 1);
           break;
         case 'Enter':
-          this.runCommand_(this.commands_[Math.max(0, this.commandIndex_)]!);
+          // Nothing selected (a command that isn't harmless leads a loose
+          // query, matchCommands): Enter does nothing.
+          if (this.commandIndex_ >= 0) {
+            this.runCommand_(this.commands_[this.commandIndex_]!);
+          }
           break;
         default:
           return false;
@@ -644,7 +662,7 @@ export class WebuiBrowserSearchboxElement extends
   // meaning (open in a new tab, a window).
   private switchToTabOnEnter_(e: KeyboardEvent): boolean {
     if (e.key !== 'Enter' || e.altKey || e.ctrlKey || e.metaKey ||
-        e.shiftKey || this.selection.state !== SelectionLineState.kNormal ||
+        e.shiftKey || e.isComposing || this.selection.state !== SelectionLineState.kNormal ||
         !this.selectedMatch) {
       return false;
     }
@@ -701,7 +719,29 @@ export class WebuiBrowserSearchboxElement extends
   protected onInputWrapperFocusout_(e: FocusEvent) {
     this.pendingInteractiveDismissal_ = false;
     this.escapeKeydownReceived_ = false;
+    // The window lost focus, and focus stays in the bar to come back with it:
+    // that is not leaving the bar. Upstream's handler doesn't tell the two
+    // apart; it would empty a bar queried empty and hide the dropdown, and
+    // leave a ">" list behind with nothing typed and Enter still running it
+    // (#842).
+    if (this.keepsFocusOnWindowBlur(e)) {
+      return;
+    }
     this.onInputWrapperFocusout(e);
+  }
+
+  // A focusout from the window losing focus while focus stays in the bar
+  // (Blink keeps the focused element then). A move elsewhere has cleared it
+  // by the time focusout fires.
+  keepsFocusOnWindowBlur(e: FocusEvent): boolean {
+    return !e.relatedTarget && !document.hasFocus() &&
+        this.$.inputWrapper.contains(this.shadowRoot.activeElement);
+  }
+
+  // Focus left the bar while the window was unfocused, where Blink fires no
+  // focusout (a tab switch moved it to the page): what a focusout does.
+  focusLeft() {
+    this.onInputWrapperFocusout(new FocusEvent('focusout'));
   }
 
   focusInput() {
@@ -783,6 +823,24 @@ export class WebuiBrowserSearchboxElement extends
   protected onInputFocusin_() {
     this.pageHandler_.onFocusChanged(true);
     this.refreshCommandStates_();
+    // Focus back in the bar (the window came back): the commands follow the
+    // text, whatever changed it meanwhile; a selection made with the arrows
+    // stays when nothing did.
+    const value = this.$.input.inputElement.value;
+    if (value !== this.commandsInput_ ||
+        isCommandsMode(value) !== this.commandsMode_) {
+      this.updateCommands_(value);
+    } else if (this.commandsMode_) {
+      this.dropdownIsVisible = this.commands_.length > 0;
+    }
+  }
+
+  // Focus coming back to the bar queries autocomplete for its text, unless
+  // the dropdown shows; a ">" command is not a query.
+  override onInputFocusChanged(e: CustomEvent<{value: string}>) {
+    if (!isCommandsMode(e.detail.value)) {
+      super.onInputFocusChanged(e);
+    }
   }
 
   protected computePlaceholderText_(): string {

@@ -23,6 +23,8 @@
 #include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
@@ -59,6 +61,7 @@
 #include "koan/browser/koan_downloads.h"
 #include "koan/browser/koan_pinned_tabs.h"
 #include "koan/browser/koan_split_view.h"
+#include "koan/browser/koan_window_buttons.h"
 #include "koan/browser/remote/koan_remote_profile_shell.h"
 #include "koan/browser/remote/koan_remote_shell.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
@@ -70,6 +73,11 @@
 namespace koan {
 
 namespace {
+
+// How long the core takes the new-tab bar as open after "koan-new-tab" without
+// the shell's answer: a shell that dropped the event (reloading, hung) must
+// not swallow the close-tab key for longer than this.
+constexpr base::TimeDelta kNewTabBarConfirmTime = base::Seconds(3);
 
 // The browser commands the URL bar can run, by the names the shell uses
 // (shell/src/omnibox_commands.ts). The shell is privileged, but a short list
@@ -120,10 +128,11 @@ constexpr char kResetPinnedTab[] = "reset-pinned-tab";
 constexpr char kToggleTile[] = "toggle-essential";
 
 // Agents (koan_agent_scope.h): stop the one in the active tab, stop all,
-// lend the active tab to the agent extension (the first, when several; the
-// tab menu names each).
+// turn back on the ones stop all paused, lend the active tab to the agent
+// extension (the first, when several; the tab menu names each).
 constexpr char kStopAgent[] = "stop-agent";
 constexpr char kStopAllAgents[] = "stop-all-agents";
+constexpr char kResumeAgents[] = "resume-agents";
 constexpr char kLendTab[] = "lend-tab";
 
 // Split view (koan_split_view.h): the active tab with the next one, side by
@@ -209,6 +218,10 @@ class ShellEventsHandler
         base::BindRepeating(&ShellEventsHandler::HandleSetSidebarCollapsed,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "koanSetWindowButtonsHidden",
+        base::BindRepeating(&ShellEventsHandler::HandleSetWindowButtonsHidden,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "koanOpenBookmark",
         base::BindRepeating(&ShellEventsHandler::HandleOpenBookmark,
                             base::Unretained(this)));
@@ -258,6 +271,10 @@ class ShellEventsHandler
     web_ui()->RegisterMessageCallback(
         "koanSshHosts", base::BindRepeating(&ShellEventsHandler::HandleSshHosts,
                                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanNewTabBar",
+        base::BindRepeating(&ShellEventsHandler::HandleNewTabBar,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptAllowed() override {
@@ -272,6 +289,16 @@ class ShellEventsHandler
     remote_.reset();
     ssh_hosts_weak_factory_.InvalidateWeakPtrs();
     ssh_hosts_callbacks_.clear();
+    // A shell that reloads asks again; until then the buttons show. Only the
+    // window already observed: the contents may be on its way out, so its
+    // native view is not asked for its window here.
+    buttons_hidden_ = false;
+    widget_retries_ = 0;
+    if (views::Widget* widget = widget_observation_.GetSource()) {
+      SetWindowButtonsHidden(widget, false);
+    }
+    shell_reports_new_tab_bar_ = false;
+    SetNewTabBarOpen(false);
     widget_observation_.Reset();
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
@@ -322,14 +349,20 @@ class ShellEventsHandler
     engine_observation_.Reset();
   }
 
-  // views::WidgetObserver: the window's state, for the caption buttons
-  // ("koan-window-state", {maximized}). Sent when it changes.
+  // views::WidgetObserver: the window's state, for the caption buttons and
+  // the room the header keeps for the traffic lights ("koan-window-state",
+  // {maximized, fullscreen}). Sent when it changes. On macOS a fullscreen
+  // transition ends with OnWidgetShowStateChanged(), the green button's too.
   void OnWidgetShowStateChanged(views::Widget* widget) override {
     SendWindowState(widget, /*force=*/false);
   }
   void OnWidgetBoundsChanged(views::Widget* widget,
                              const gfx::Rect& new_bounds) override {
     SendWindowState(widget, /*force=*/false);
+  }
+  // AppKit may show the buttons again when the window becomes key or main.
+  void OnWidgetActivationChanged(views::Widget* widget, bool active) override {
+    ApplyWindowButtons();
   }
   void OnWidgetDestroying(views::Widget* widget) override {
     widget_observation_.Reset();
@@ -368,6 +401,45 @@ class ShellEventsHandler
     return true;
   }
 
+  // "Stop all agents" ran in `window` and paused `paused` agent extensions:
+  // the shell of that window says so, where it confirms a copied URL.
+  void OnAgentsStopped(BrowserWindowInterface* window, int paused) {
+    if (window == browser_ && IsJavascriptAllowed()) {
+      FireWebUIListener("koan-agents-stopped", base::Value(paused));
+    }
+  }
+
+  // The close-tab key while the URL bar is open for a tab not made yet: the
+  // shell closes the bar, as Esc does, and no tab closes. False otherwise.
+  bool CloseNewTabBar() {
+    if (!new_tab_bar_open_ || !IsJavascriptAllowed()) {
+      return false;
+    }
+    SetNewTabBarOpen(false);
+    Fire("koan-close-new-tab-bar");
+    return true;
+  }
+
+  // Ctrl+T, File > New Tab: the shell opens the URL bar for a new tab. A
+  // shell that reports the bar (see HandleReady) is taken to have it open
+  // from here, so a close key that comes before its "koanNewTabBar" [true]
+  // closes the bar too; the shell answers the event with its state, and an
+  // answer that doesn't come within kNewTabBarConfirmTime drops the guess.
+  bool OpenNewTabBar() {
+    if (!IsJavascriptAllowed()) {
+      return false;
+    }
+    if (shell_reports_new_tab_bar_) {
+      SetNewTabBarOpen(true);
+      new_tab_bar_expiry_.Start(
+          FROM_HERE, kNewTabBarConfirmTime,
+          base::BindOnce(&ShellEventsHandler::SetNewTabBarOpen,
+                         base::Unretained(this), false));
+    }
+    Fire("koan-new-tab");
+    return true;
+  }
+
   void ShowBookmarkEditor(const GURL& url, bool already_bookmarked) {
     FireWebUIListener(
         "koan-bookmark-editor",
@@ -377,7 +449,15 @@ class ShellEventsHandler
   }
 
  private:
-  void HandleReady(const base::ListValue&) {
+  // "koanShellReady" [reportsNewTabBar]: the shell's document is ready. A
+  // shell that sends "koanNewTabBar" for every open and close says so (it
+  // does when load-time koanNewTabBarCore is set); an older one sends no
+  // argument.
+  void HandleReady(const base::ListValue& args) {
+    // A reloaded shell has no bar open.
+    SetNewTabBarOpen(false);
+    shell_reports_new_tab_bar_ =
+        !args.empty() && args[0].is_bool() && args[0].GetBool();
     AllowJavascript();
     DriveSidebar();
     WatchTabs();
@@ -386,9 +466,27 @@ class ShellEventsHandler
     WatchCommandRanking();
     WatchDownloads();
     WatchRemote();
-    views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
-        web_ui()->GetWebContents()->GetNativeView());
+    widget_retries_ = 0;
+    WatchWidget();
+  }
+
+  // Observes the shell's window and sends its state. The shell's contents
+  // may not be in a window yet when the shell is ready (a window that opens
+  // compact): then it tries again shortly, so a hide request made before the
+  // window exists is applied once it does (ApplyWindowButtons()).
+  void WatchWidget() {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    views::Widget* widget = ShellWidget();
     if (!widget) {
+      if (widget_retries_++ < kWidgetRetries) {
+        base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+            FROM_HERE,
+            base::BindOnce(&ShellEventsHandler::WatchWidget,
+                           weak_factory_.GetWeakPtr()),
+            kWidgetRetryDelay);
+      }
       return;
     }
     if (!widget_observation_.IsObservingSource(widget)) {
@@ -396,6 +494,22 @@ class ShellEventsHandler
       widget_observation_.Observe(widget);
     }
     SendWindowState(widget, /*force=*/true);
+  }
+
+  // "koanNewTabBar" [open]: the URL bar opened for a new tab (Ctrl+T, "+ New
+  // Tab") or closed; also the shell's answer to "koan-new-tab".
+  void HandleNewTabBar(const base::ListValue& args) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    SetNewTabBarOpen(!args.empty() && args[0].is_bool() && args[0].GetBool());
+  }
+
+  // The core's idea of the shell's new-tab bar; any change ends the wait for
+  // the shell to confirm a guessed "open".
+  void SetNewTabBarOpen(bool open) {
+    new_tab_bar_expiry_.Stop();
+    new_tab_bar_open_ = open;
   }
 
   // Pinned tabs ---------------------------------------------------------------
@@ -412,6 +526,9 @@ class ShellEventsHandler
       agent_subscription_ =
           koan::AddAgentTabsChangedCallback(base::BindRepeating(
               &ShellEventsHandler::ScheduleAgentTabs, base::Unretained(this)));
+      agents_stopped_subscription_ =
+          koan::AddAgentsStoppedCallback(base::BindRepeating(
+              &ShellEventsHandler::OnAgentsStopped, base::Unretained(this)));
     }
     pinned_tabs_ = base::Value();  // The shell is new: send in full.
     SendPinnedTabs();
@@ -430,6 +547,7 @@ class ShellEventsHandler
     watching_tabs_ = false;
     pinned_subscription_ = {};
     agent_subscription_ = {};
+    agents_stopped_subscription_ = {};
     agent_capture_.RunAndReset();
     loaded_.clear();
     load_changes_.clear();
@@ -1107,17 +1225,51 @@ class ShellEventsHandler
     sidebar_->RequestCollapse(args[0].GetBool());
   }
 
+  // [hidden]: the shell hides the window's buttons (macOS's traffic lights)
+  // while compact mode keeps the sidebar out of view, and shows them with the
+  // peeking sidebar, whose header has room for them (Zen, Arc). They stay in
+  // fullscreen, where AppKit shows them in its title strip, above the window.
+  void HandleSetWindowButtonsHidden(const base::ListValue& args) {
+    if (args.empty() || !args[0].is_bool()) {
+      return;
+    }
+    buttons_hidden_ = args[0].GetBool();
+    ApplyWindowButtons();
+  }
+
+  // On the observed window only (WatchWidget()), which also re-applies the
+  // request once the window exists.
+  void ApplyWindowButtons() {
+    if (views::Widget* widget = widget_observation_.GetSource()) {
+      SetWindowButtonsHidden(widget,
+                             buttons_hidden_ && !widget->IsFullscreen());
+    }
+  }
+
+  views::Widget* ShellWidget() {
+    content::WebContents* contents =
+        web_ui() ? web_ui()->GetWebContents() : nullptr;
+    return contents ? views::Widget::GetTopLevelWidgetForNativeView(
+                          contents->GetNativeView())
+                    : nullptr;
+  }
+
   void SendWindowState(views::Widget* widget, bool force) {
+    ApplyWindowButtons();  // Fullscreen shows them (cheap when unchanged).
     if (!IsJavascriptAllowed()) {
       return;
     }
     const bool maximized = widget->IsMaximized();
-    if (!force && maximized == maximized_) {
+    const bool fullscreen = widget->IsFullscreen();
+    if (!force && maximized == maximized_ && fullscreen == fullscreen_) {
       return;
     }
     maximized_ = maximized;
-    FireWebUIListener("koan-window-state", base::Value(base::DictValue().Set(
-                                               "maximized", maximized)));
+    fullscreen_ = fullscreen;
+    FireWebUIListener("koan-window-state",
+                      base::Value(base::DictValue()
+                                      .Set("maximized", maximized)
+                                      .Set("fullscreen", fullscreen)));
   }
 
   // [callbackId] -> {name: enabled} for every command in kCommands.
@@ -1139,9 +1291,12 @@ class ShellEventsHandler
     states.Set(kUnsplit, split);
     content::WebContents* active = ActiveContents();
     states.Set(kStopAgent, koan::IsHeldByAgent(active));
-    states.Set(kStopAllAgents, koan::AnyAgentTabs());
+    states.Set(kStopAllAgents, koan::AnyAgentsToStop());
+    states.Set(kResumeAgents, koan::HasPausedAgents());
+    // The command doesn't name the extension: with more than one, the tab
+    // menu's "Let <extension> use this tab" is how to choose.
     states.Set(kLendTab, active && !koan::IsHeldByAgent(active) &&
-                             !koan::GetAgentExtensions(active).empty());
+                             koan::GetAgentExtensions(active).size() == 1);
     PrefService* ranking_prefs = WritableRankingPrefs();
     states.Set(
         kResetCommandRanking,
@@ -1196,14 +1351,18 @@ class ShellEventsHandler
       return;
     }
     if (args[0].GetString() == kStopAllAgents) {
-      koan::StopAllAgents();
+      koan::StopAllAgents(browser_);
+      return;
+    }
+    if (args[0].GetString() == kResumeAgents) {
+      koan::ResumeAgents();
       return;
     }
     if (args[0].GetString() == kLendTab) {
       content::WebContents* active = ActiveContents();
       std::vector<koan::AgentExtension> agents =
           koan::GetAgentExtensions(active);
-      if (active && !koan::IsHeldByAgent(active) && !agents.empty()) {
+      if (active && !koan::IsHeldByAgent(active) && agents.size() == 1) {
         koan::LendTab(agents.front().id, active);
       }
       return;
@@ -1292,6 +1451,21 @@ class ShellEventsHandler
   base::CallbackListSubscription mode_subscription_;
   base::CallbackListSubscription zoom_subscription_;
   bool maximized_ = false;
+  // The window's own fullscreen (macOS's green button too), as last sent.
+  bool fullscreen_ = false;
+  // What the shell asked for ("koanSetWindowButtonsHidden").
+  bool buttons_hidden_ = false;
+  // WatchWidget()'s tries while the shell's contents has no window yet.
+  static constexpr int kWidgetRetries = 50;
+  static constexpr base::TimeDelta kWidgetRetryDelay = base::Milliseconds(100);
+  int widget_retries_ = 0;
+  // Whether the shell's URL bar is open for a new tab: as the shell said, or
+  // (until it answers) as the core guessed when it sent "koan-new-tab".
+  bool new_tab_bar_open_ = false;
+  // Whether the shell reports the bar's state ("koanShellReady" [true]); only
+  // then does the core guess.
+  bool shell_reports_new_tab_bar_ = false;
+  base::OneShotTimer new_tab_bar_expiry_;
   base::ScopedObservation<views::Widget, views::WidgetObserver>
       widget_observation_{this};
   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
@@ -1307,6 +1481,7 @@ class ShellEventsHandler
   // What the shell was last sent of pinned tabs.
   base::Value pinned_tabs_;
   base::CallbackListSubscription agent_subscription_;
+  base::CallbackListSubscription agents_stopped_subscription_;
   bool agent_tabs_scheduled_ = false;
   // What the shell was last sent of agent tabs.
   base::Value agent_tabs_;
@@ -1340,6 +1515,10 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
     BrowserCommands commands) {
   auto* sidebar = tabs::VerticalTabStripStateController::From(browser);
   source->AddBoolean("koanSidebarCollapsed", sidebar && sidebar->IsCollapsed());
+  // This core takes "koanSetWindowButtonsHidden" and sends "fullscreen" in
+  // "koan-window-state"; a shell loaded into an older core must not send it
+  // (an unknown message is fatal).
+  source->AddBoolean("koanWindowButtons", true);
   // The URL bar's empty text, "Search $1 or type a URL", as the Views omnibox
   // says it (upstream's searchbox says "Google" whatever the engine is); the
   // shell fills in the default engine's name ("koan-search-engine").
@@ -1353,12 +1532,18 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
   // loaded into a binary without it may use its development stand-in
   // (shell/src/remote/remote_mock.ts).
   source->AddBoolean("koanRemoteCore", true);
+  // This core takes "koanNewTabBar"; a shell loaded into an older binary
+  // doesn't send it.
+  source->AddBoolean("koanNewTabBarCore", true);
   // The URL bar's learned command ranking, as JSON {id: score}, so the first
   // keystroke already uses it; "koan-command-ranking" sends changes.
   source->AddString("koanCommandRanking",
                     base::WriteJson(browser->GetProfile()->GetPrefs()->GetDict(
                                         kCommandRankingPref))
                         .value_or("{}"));
+  // "Resume agents" must not turn on an extension the user turned on and
+  // off again in chrome://extensions meanwhile.
+  WatchPausedAgents(browser->GetProfile());
   return std::make_unique<ShellEventsHandler>(browser, std::move(commands));
 }
 
@@ -1367,8 +1552,12 @@ bool OpenUrlBarForNewTab(content::WebContents* shell_contents) {
   if (it == Handlers().end()) {
     return false;
   }
-  it->second->Fire("koan-new-tab");
-  return true;
+  return it->second->OpenNewTabBar();
+}
+
+bool CloseNewTabBar(content::WebContents* shell_contents) {
+  auto it = Handlers().find(shell_contents);
+  return it != Handlers().end() && it->second->CloseNewTabBar();
 }
 
 bool RunSplitCommand(content::WebContents* shell_contents, int command_id) {

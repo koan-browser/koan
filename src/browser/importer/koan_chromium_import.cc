@@ -95,7 +95,9 @@ bool MaybeStartChromiumImport(const user_data_importer::SourceProfile& source,
       FROM_HERE,
       {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
        base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
-      base::BindOnce(&ReadChromiumProfile, source.source_path, items),
+      // The History copy goes into Koan's profile folder (disk), not /tmp.
+      base::BindOnce(&ReadChromiumProfile, source.source_path, items,
+                     profile->GetPath()),
       base::BindOnce(&WriteImport, host, profile, base::WrapRefCounted(writer),
                      source.importer_name, items));
   return true;

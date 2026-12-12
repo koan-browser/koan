@@ -107,8 +107,17 @@ export class TabWebviewElement extends WebviewElement {
 
   override updated(changedProperties: PropertyValues<this>) {
     super.updated(changedProperties);
-    // Focus the content element when guestId is set and the tab is active.
+    // Focus the content element when guestId is set and the tab is active,
+    // unless the shell cancels "koan-page-attach" because it puts focus
+    // elsewhere for this tab (a new tab page opens the URL bar, app.ts).
     if (this.classList.contains('active') && changedProperties.has('guestId')) {
+      const focusPage = this.dispatchEvent(new CustomEvent(
+          'koan-page-attach',
+          {bubbles: true, composed: true, cancelable: true,
+           detail: this.tabId}));
+      if (!focusPage) {
+        return;
+      }
       const content = this.shadowRoot.querySelector<HTMLElement>('.content');
       if (content) {
         content.focus();

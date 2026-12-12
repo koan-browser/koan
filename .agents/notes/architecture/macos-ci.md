@@ -73,7 +73,19 @@ owner to review). The fetch, slices, archives and packaging keep their shape. Wh
 - `develop` pins 158, `rethink/v1` 159: `find_base.sh` still finds develop's base, `incremental.sh` downloads its
   source, sees `CHROMIUM_VERSION` changed and falls back to a full fetch, so the first run is a full ~16 h chain.
 - **Starting it:** `gh workflow run macos.yml --ref rethink/v1`. Untrusted (not develop): no base kept, no nightly
-  release; the `.dmg` is an artifact of the run for 7 days.
+  release; the `.dmg` is an artifact of the run for 7 days. Superseded on 2026-12-10 by the next item.
+- **Incremental builds of the new base (2026-12-10,
+  [decision](../decisions/2026-12-10-new-base-trusted-line.md)).** `ci/rethink-v1` in `koan-browser/koan` is the new
+  base's integration branch and a second trusted line: `gh workflow run macos.yml --ref ci/rethink-v1` keeps a base
+  like a develop nightly (source and out-final 14 days; its cleanup prunes only its own line's older bases) and
+  publishes nothing (the plan job's `publish` output is develop-only; the `.dmg` stays an artifact of the run).
+  `find_base.sh` takes the newest trusted run, on any line, of the built commit's `CHROMIUM_VERSION`, so `macos-build`
+  label runs of the new base's pull requests (including the SSH ones stacked on `ci/rethink-v1`) are incremental, and
+  **"Mac compile (changed files)" really compiles** their changed files on that base: before, it found only develop's
+  158 tree, `incremental.sh` refused it, and the job passed with a "Not compiled for the Mac" warning. A trusted run
+  takes another line's base only from its own history (`LINE`, `SHA`), so a develop nightly never builds on a
+  `ci/rethink-v1` base before #741 is merged. Removal after the merge: see linux-ci.md, "New base alpha", and the
+  decision.
 - **First run: not started (2026-12-06).** `rethink/v1` lives only on the fork (`tnfssc/koan`, PR #741's head), and
   `gh workflow run macos.yml --repo tnfssc/koan --ref rethink/v1` answers "HTTP 422: Actions has been disabled for
   this repository" (the fork's last runs were 2026-12-02), though its workflows and Actions permissions read as
@@ -88,8 +100,9 @@ Checked statically for the Mac (no Mac here; the first CI build is the real chec
   full-size-content `NSWindow` with transparent title bar, so the traffic lights stay), and
   `WebUIBrowserPageHandler::GetTabStripInsetWidth()` (76 / 82 px) which the shell's `#sidebarHeader` pads by.
   The shell's own window buttons are `<if expr="not is_macosx">`.
-- Koan's C++: the frameless frame view and `remove_standard_frame` are `IS_LINUX` only; the Aura capture release in
-  `koan_shell_recovery.cc` is `USE_AURA` only (its dep is under `use_aura`); `koan_accelerators.cc` uses
+- Koan's C++: the frameless frame view and `remove_standard_frame` are `IS_LINUX` only; the capture release in
+  `koan_shell_recovery.cc` is `USE_AURA` (`ui/aura`) or, on the Mac, `koan_shell_recovery_mac.mm`
+  (`//components/remote_cocoa/app_shim`, under `is_mac`); `koan_accelerators.cc` uses
   `EF_PLATFORM_ACCELERATOR` and a Mac inspector key; `HandleKeyPageLeft` is unused on the Mac (upstream's `.mm`
   redispatches to the menu). No Linux-only includes or deps elsewhere; every Koan dep in upstream BUILD files sits
   outside platform blocks. `chrome_paths_mac.mm` names the profile folder `Koan`.
@@ -103,16 +116,15 @@ Likely broken on the Mac, by reading (check on the first build; each fix is a pa
   `NSMenu`, so `WebUIBrowserWindow::AcceleratorPressed` (where `koan::RunShellAccelerator` hooks) is skipped:
   Cmd+T likely opens a tab without the shell's URL bar, Cmd+S runs the menu's Save Page rather than compact mode,
   Cmd+Shift+B the menu's bookmarks bar rather than the panel.
-- **Tab drag after a shell crash:** the capture release is Aura-only; on the Mac a drag the shell started may not
-  be cancelled when the shell renderer dies.
 - **Widevine VMP:** none (above). `mac_package.sh` still runs `widevine_vmp_sign.sh --if-configured`, which adds a
   `.sig` nothing reads without host verification; harmless.
 
 ## Incremental builds
 
-> On the new base there is no release workflow: only develop's nightlies are bases (`find_base.sh` and
-> `prune_bases.sh` take no release runs unless `RELEASE_WORKFLOW` is set). The release-run parts below are the old
-> build's.
+> On the new base there is no release workflow: only the trusted lines' builds are bases (develop's nightlies and,
+> until #741 is merged, `ci/rethink-v1`'s dispatched builds; "New base" above). `find_base.sh` and `prune_bases.sh`
+> take no release runs unless `RELEASE_WORKFLOW` is set, and `find_base.sh` takes only a base of the built commit's
+> `CHROMIUM_VERSION`. The release-run parts below are the old build's.
 
 A full build is ~16 h, but most nightlies change a few files. Runs of
 `macos.yml` and `release.yml` pass `incremental: true` to `macos-chain.yml`.

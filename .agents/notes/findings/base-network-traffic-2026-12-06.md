@@ -94,6 +94,23 @@ Same method, same build otherwise. Hosts:
   `pagead2.googlesyndication.com/...` and fails a page's `fetch` of `www.google-analytics.com/collect`. An unpacked
   extension also needs developer mode on (`unsupportedDeveloperExtension`), an upstream rule unrelated to MV2.
 
+## The extension update check for the built-in uBlock Origin (2026-12-10, #843)
+
+The host table above can't show it: the extension updater posts to the same `update.googleapis.com/service/update2/json`
+as the component updater. Measured on the base's Linux build (65dbe56e7), headless, a throwaway profile,
+`--net-log-capture-mode=Everything --disable-quic` so the TLS bytes are in the log: the first start sends no extension
+check (the updater's start-up check runs before uBlock is installed); every later start sends one, about 3 s after
+start, with only `{"appid":"koancjiblbkecmacjenahiifpijdapjl","installedby":"internal","version":"1.77.4",...}` plus OS,
+CPU flags, RAM and versions, and Google answers `error-unknownApplication`; then every ~5 h. Since #843 the updater
+skips that ID (`extension_updater.cc.patch`); `scripts/e2e/ublock_no_update_check.py` checks a build. What a fresh
+profile still sends to Google by itself after that: the component updater (by design), the spellcheck dictionary
+download (`redirector.gvt1.com`, kept by the owner) and Widevine's download on builds with `enable_widevine`.
+
+The args files pin `use_official_google_api_keys = false` and empty keys (#843). An unbranded build still reads keys
+from the environment (`GOOGLE_API_KEY`, `GOOGLE_DEFAULT_CLIENT_ID`/`_SECRET`), `--gaia-config`, the
+`--oauth2-client-id`/`-secret` switches, the `OverrideAPIKey` feature and, on macOS, the app's Info.plist
+(`google_apis/api_key_cache.cc`); a user who sets one opts in. Re-measure if any of them is ever set by Koan.
+
 ## Left for the owner
 
 All answered on 2026-12-06 ([owner](../decisions/2026-12-06-owner-answers-shell-base.md)); results in the section

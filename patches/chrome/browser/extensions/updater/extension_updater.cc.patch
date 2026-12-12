@@ -1,0 +1,24 @@
+diff --git a/chrome/browser/extensions/updater/extension_updater.cc b/chrome/browser/extensions/updater/extension_updater.cc
+index fd6684c9250831d33fbae85a3473255a83b9bbb8..d69f37a57259727999bec7252e6179d4d5eb80a8 100644
+--- a/chrome/browser/extensions/updater/extension_updater.cc
++++ b/chrome/browser/extensions/updater/extension_updater.cc
+@@ -62,6 +62,7 @@
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/manifest_url_handlers.h"
++#include "koan/browser/ublock/koan_ublock_ids.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "base/time/time.h"
+@@ -405,6 +406,11 @@ void ExtensionUpdater::EraseUnupdatableIds(std::set<ExtensionId>& ids) const {
+     if (registry_->blocked_extensions().Contains(id)) {
+       return true;
+     }
++    // Koan: the built-in uBlock Origin updates only with a Koan release, and
++    // the Web Store doesn't know its ID: don't ask Google about it.
++    if (id == koan::kUBlockOriginId) {
++      return true;
++    }
+     const Extension* extension = registry_->GetInstalledExtension(id);
+     if (extension) {
+       // Remove extensions converted from user scripts with empty update

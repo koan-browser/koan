@@ -31,16 +31,20 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
 
 - **Sidebar** on the left: compact-mode, back, forward and reload buttons and the window buttons at the top; the URL
   bar under them; the tab list; a footer with extensions, downloads, bookmarks, your profile and the app menu.
-  Tabs are always vertical. Middle click closes a tab; right click opens Chrome's tab menu.
+  The profile button lists your other profiles (a click switches to one) and can add a profile, open the Guest
+  profile, customize or close this one and manage them all. Tabs are always vertical. Middle click closes a tab; right click opens Chrome's tab menu.
 - **The page** sits in a rounded card next to the sidebar.
 - **URL bar**: type an address or a search (Brave Search). Open tabs match as "Switch to tab". It also runs
   commands: type a few letters of one ("reload", "settings", "split") or start with `>` to list them all. Commands
   you use rise above the results over time. The star bookmarks the page; the button on the left shows site
   information and permissions; a zoom chip shows when the page isn't at 100%.
 - **Ctrl+L and Ctrl+T** float the URL bar over the page. Ctrl+T makes a new tab only once you pick a result; Esc
-  makes nothing.
+  makes nothing, and so does Ctrl+W, which closes that bar and leaves the tab behind it open. A new window on a
+  blank tab (Ctrl+N, Ctrl+Shift+N, the first start) opens with the URL bar floating, ready to type in; what you
+  pick opens in that tab.
 - **Compact mode** (Ctrl+S, or the sidebar's top-left button) hides the sidebar; move the pointer to the left edge
-  to peek at it. Each window keeps its own state, also across restarts.
+  to peek at it. Each window keeps its own state, also across restarts. On macOS the window buttons go with the
+  sidebar and come back when it peeks.
 - **Pinned tabs** sit above a line at the top of the tab list. Drag a tab across the line, press Ctrl+Shift+D, or
   use the tab menu to pin or unpin. A pinned tab remembers its page: closing it (Ctrl+W, its close button, middle
   click) sends it back to that page and unloads it instead of closing it; the tab menu's Close removes the pin. A
@@ -58,7 +62,8 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
   while anything downloads. Click it for the list (pause, resume, open, show in folder). Ctrl+J opens all downloads.
 - **History**: Ctrl+H (Chrome's history page).
 - **Incognito**: Ctrl+Shift+N. The window is dark and shows an "Incognito" chip in the footer.
-- **Tabs come back** after every restart and after a crash.
+- **Tabs come back** after every restart and after a crash. With several profiles, every profile's windows come
+  back. The profile picker opens from "Manage Koan profiles"; tick its "Show on startup" to see it at every start.
 - **Site prompts** (camera, location, notifications) show as Chrome's bubble under the site-information button. A
   tab's row shows when it plays sound (click to mute) or uses the camera, microphone or screen.
 
@@ -118,11 +123,17 @@ it in `chrome://extensions` (Developer mode, Load unpacked), then pair it with `
   lend it. Anything else is refused.
 - A dot on a tab's icon (and on its group) shows an agent is driving it. Agent tabs open in a collapsed "Agents"
   group; your active tab and window focus don't change.
-- **Lend a tab**: "Let agent use this tab" in the URL bar's commands, or "Let <extension> use this tab" in the tab
-  menu.
-- **Stop**: "Stop agent in this tab" or "Stop all agents" (URL bar commands, tab menu). A stopped tab refuses that
-  agent until you lend it again.
-- Tabs an agent opened are not restored after a restart.
+- **Lend a tab**: "Let agent use this tab" in the URL bar's commands (when one agent extension is installed), or
+  "Let <extension> use this tab" in the tab menu. A lend is one visible session: the extension has 60 seconds to attach
+  while the tab stays on the same origin, or the lend expires. Once attached (the dot shows), the session continues
+  across sites until the agent lets go, you stop it, or the tab is discarded; after that, the tab is yours again.
+- **Stop and resume**: "Stop agent in this tab" or "Stop all agents" (URL bar commands, tab menu). A stopped tab
+  refuses that agent until you lend it again, and it is restored after a restart like your other tabs. "Stop all
+  agents" also pauses (disables) the agent extensions that held a tab or were attached, so they can't open new tabs,
+  and leaves non-agent extensions alone; Koan shows how many were paused and offers **Resume agents** in the URL bar
+  and tab menu (or turn them back on in `chrome://extensions`).
+- Tabs an agent opened and used are not restored after a restart (including discarded ones), unless you stopped the
+  agent in them.
 
 ## Connect a profile over SSH
 
@@ -238,6 +249,28 @@ apply.
 
 DRM video (Widevine) works: Chromium downloads Google's CDM by itself on first start (`chrome://components`); a
 restart may be needed before the first DRM video plays.
+
+## Saved passwords, cookies and the keyring
+
+Koan encrypts saved passwords, cookies and saved card numbers with a key it keeps in your keyring. The key is Koan's
+own, never Chromium's, so it isn't shared with a Chromium on the same computer:
+
+- **macOS:** the login keychain item "Koan Safe Storage" (account "Koan").
+- **GNOME Keyring, KeePassXC and other Secret Service keyrings:** the item "Koan Safe Storage" (in Seahorse: Passwords
+  and Keys > Login), with the attribute `application` = `koan`.
+- **KWallet (KDE):** the entry "Koan Safe Storage" in the folder "Koan Keys" of your network wallet.
+- With no keyring, or with `--password-store=basic`, Koan falls back to a fixed key, as Chromium does, which protects
+  nothing on disk.
+
+These are the names the old build used, so a profile from the old build keeps its passwords and sign-ins.
+
+**Profiles made by new-base builds before this fix** (the alphas since 2026-12-08) used Chromium's item, "Chromium Safe
+Storage" (`application` = `chromium`, KWallet folder "Chromium Keys"). Koan doesn't read it: it may belong to a
+Chromium on the same computer, and the key is per app, not per profile, so Koan can't tell which profile needs which
+key. After the update such a profile is signed out of sites once, and its saved passwords can't be read (on macOS
+Chromium's password store deletes them). Tabs, bookmarks and history stay. To keep your passwords, export them before
+you update (`chrome://password-manager/settings`, Export passwords), import the file after the update on the same page,
+and delete the file. Koan leaves Chromium's item alone; delete it only if no Chromium on this computer uses it.
 
 ## Settings
 

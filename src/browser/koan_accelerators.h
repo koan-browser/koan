@@ -36,9 +36,10 @@ std::vector<AcceleratorMapping> Accelerators(
 
 // A key the shell answers (Ctrl+T opens the URL bar for a new tab,
 // Ctrl+Shift+B the bookmarks panel, Ctrl+Shift+C copies the URL and the shell
-// confirms it): tells the shell in `shell_contents` and
-// returns true; false when `command_id` isn't one of those or no shell
-// listens (Chromium then runs the command as usual).
+// confirms it, Ctrl+W closes the URL bar opened for a new tab instead of the
+// tab behind it): tells the shell in `shell_contents` and returns true; false
+// when `command_id` isn't one of those, no shell listens or (Ctrl+W) no such
+// bar is open (Chromium then runs the command as usual).
 bool RunShellAccelerator(content::WebContents* shell_contents, int command_id);
 
 // Whether the page gets a browser key (`command_id`, from `event`) before the

@@ -117,3 +117,5 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-06 | [uBlock's zip goes into the Mac framework only, through one line in chrome/BUILD.gn](2026-12-06-ublock-mac-framework-only.md) | accepted |
 | 2026-12-06 | [Mac keys that clash with macOS or Chrome take Aside's, Arc's or Chrome's own](2026-12-06-mac-keys-after-aside.md) | accepted |
 | 2026-12-08 | [SSH remote profiles: a profile's own proxy pref carries the tunnel](2026-12-08-ssh-remote-profiles.md) | accepted (owner); slice 1, 2 and 3 (Flatpak) choices: agent decision, owner to review; slice 3 amended after #828's review (owner, 2026-12-10) |
+| 2026-12-10 | [The new base's integration branch is a second trusted base line, and nothing is published from it](2026-12-10-new-base-trusted-line.md) | accepted (owner's instruction; base rule agent decision, owner to review) |
+| 2026-12-10 | [With several profiles, a start reopens their windows; the profile picker is not shown first](2026-12-10-no-profile-picker-on-start.md) | agent decision, owner to review |

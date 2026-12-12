@@ -11,6 +11,9 @@ window_teardown timeout=420
 window_sync timeout=420
 # Spaces across quits and starts on one profile (no Space made per start).
 spaces_relaunch timeout=300
+# The pinned tab stays selected across a real Cmd+Q and a start (#842; the
+# Mac test saw chrome://bookmarks come back selected). Needs real input.
+restore_active_pinned timeout=180
 # Containers per Space (#318): a Space keeps its own logins, across a start.
 space_containers timeout=300
 space_drag timeout=420

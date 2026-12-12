@@ -12,7 +12,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
   <div id="hotZone" @mouseenter="${this.onHotZoneMouseenter_}"></div>
   <div id="sidebar" @mouseenter="${this.onSidebarMouseenter_}"
       @mouseleave="${this.onSidebarMouseleave_}">
-    <div id="sidebarHeader" style="padding-left:${this.tabStripInset_}px">
+    <div id="sidebarHeader"
+        style="padding-left:${this.trafficLights_ ? this.tabStripInset_ : 0}px">
       <cr-icon-button id="compactButton" iron-icon="webui-browser:sidebar"
           title="Toggle sidebar" @click="${this.onToggleCompactClick_}">
       </cr-icon-button>
@@ -147,14 +148,15 @@ export function getHtml(this: WebuiBrowserAppElement) {
   <div id="main">
     <content-region id="contentRegion"
         ?showing-side-panel="${this.showingSidePanel_}"
-        @koan-pane-focus="${this.onKoanPaneFocus_}">
+        @koan-pane-focus="${this.onKoanPaneFocus_}"
+        @koan-page-attach="${this.onKoanPageAttach_}">
     </content-region>
     <side-panel id="sidePanel" @side-panel-closed="${this.onSidePanelClosed_}">
     </side-panel>
-    <div id="copiedToast" role="status" ?shown="${this.copiedShown_}">
+    <div id="toast" role="status" ?shown="${this.toastShown_}">
       <cr-icon icon="koan:check"></cr-icon>
-      <span aria-hidden="true">Copied</span>
-      <span class="announce">${this.copiedShown_ ? html`Copied` : html``}</span>
+      <span aria-hidden="true">${this.toastText_}</span>
+      <span class="announce">${this.toastShown_ ? this.toastText_ : ''}</span>
     </div>
   </div>
 </div>

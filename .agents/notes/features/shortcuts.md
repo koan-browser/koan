@@ -31,6 +31,16 @@ options. Koan has it so a Zen user's hands work unchanged in a Chromium browser.
 | Ctrl+Shift+B; Cmd+Shift+B | Bookmarks panel, open or close ([bookmarks](bookmarks.md)) | none (owner's pick; Zen keeps Firefox's bookmarks toolbar key here) | Show bookmarks bar | |
 | Ctrl+Alt+V / H / U; Cmd+Shift+\\ / Cmd+Shift+- / Ctrl+Shift+- | Split side by side / stacked / unsplit ([split-view](split-view.md)) | `zen-split-view-vertical` / `-horizontal` / `-unsplit` (Ctrl+Alt; Cmd+Opt on Zen's Mac) | - | macOS: Aside's and Arc's keys, not Zen's: ⌥⌘H is Hide Others, ⌥⌘U View Source ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)) |
 | Ctrl+T | Opens the floating URL bar (`webui_browser_window.cc` hook) | Firefox's, `replace-newtab` | new tab | |
+| Ctrl+Q (Linux only) | Quit (`IDC_EXIT`), as the app menu's Exit: the session comes back on the next start, and a running download asks first (Chrome's dialog, `koan_downloads.cc`) | Firefox's `key_quitApplication` | nothing (Chromium binds no quit key on Linux; its Ctrl+Q is Android's) | reserved, so a page can't keep it; Ctrl+Shift+Q stays unbound (#838) |
+
+**Quit on macOS** (read, not run; #838): ⌘Q isn't in Webium's key table. `ChromeCommandDispatcherDelegate`'s
+`prePerformKeyEquivalent` finds `IDC_EXIT` in the menu bar and, as a reserved command, runs it on the window before the
+page sees the key (`WebUIBrowserNativeWidgetMac::ExecuteCommand`; Koan's shell hook there passes `IDC_EXIT` on):
+`chrome::Exit()` → `AttemptUserExit()` → `BrowserProcessPlatformPart::AttemptExit()` (Chromium's hold-to-quit panel
+when "Warn before quitting" is on) → `[NSApp terminate:]` → `AppController tryToTerminateApplication`. With a download
+running, AppController asks with its own alert (`shouldQuitWithInProgressDownloads`, every profile, Incognito
+included); `BrowserCloseManager` skips its download check on the Mac, and closing a regular profile's window doesn't
+ask, so Koan's `ConfirmCloseWithDownloads` isn't on this path. Answering "wait" opens Downloads and cancels the quit.
 
 Every other key is Chromium's, unchanged: Ctrl+N/W/Shift+W/Shift+T/Shift+N, Ctrl+L/K, Ctrl+Tab, Ctrl+1-9,
 Ctrl+H/J, Ctrl+D, Ctrl+F/G, Ctrl+P, Ctrl+R, zoom, F11, F12, Ctrl+Shift+I/J, Ctrl+U, Esc (closes Find, else stops
@@ -84,8 +94,13 @@ Audit 2026-12-06 (every table key, page and URL-bar focus): [findings/shortcuts-
 shell sees them, and a key a page leaves goes back to the menu bar through the Mac `HandleKeyboardEvent()`. Upstream,
 that made Cmd+T open a tab and, with a page focused, Cmd+S run Save Page As (Chrome's menu keys won). Koan's patch on
 `webui_browser_window_mac.mm` runs the shell's commands first in `ExecuteCommand()` (key and menu bar) and Koan's table
-first in `HandleKeyboardEvent()` (REBASE "Koan's keys on macOS"). The menu bar still shows Chrome's keys for moved
-commands: open, in [findings/mac-static-review-2026-12-06](../findings/mac-static-review-2026-12-06.md). Zen's
+first in `HandleKeyboardEvent()` (REBASE "Koan's keys on macOS"). Since #841 the menu bar shows and runs Koan's keys:
+`AcceleratorsCocoa` goes through `koan::ApplyKoanMenuKeys()` (`koan_menu_keys.h`, the same rule as `Accelerators()`),
+so View > Collapse Vertical Tabs (compact mode) is ⌘S, Save Page As ⌥⇧⌘S, Pin Tab ⇧⌘D, Bookmark All Tabs has no key,
+and ⇧⌘L does nothing; the View items for what Koan doesn't have (bookmarks bar, toolbar in full screen, full URLs,
+Lens, AI Mode, search shortcuts, vertical tabs) are gone, and so are Tab > Search Tabs (Webium has no tab search
+bubble) and the Tab menu's Option "target tab" items (always disabled: they need the Views tab strip) (REBASE "macOS
+menu bar"). Not run on a Mac yet. Zen's
 Cmd+Opt+H/L/U took macOS's Hide Others, Chrome's Downloads and View Source; since 2026-12-06 the Mac uses Aside's
 split keys (⇧⌘\\, ⇧⌘-), Arc's close split (⌃⇧-) and Chrome's own Inspect (⌥⌘C), so all three go back to macOS and
 Chrome ([decision](../decisions/2026-12-06-mac-keys-after-aside.md)).

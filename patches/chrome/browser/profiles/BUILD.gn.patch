@@ -14,10 +14,11 @@ index b4ba2767a973db62482bdae5c46f6767d24df25b..789900d567c54c13e0358094f64e3e4e
    }
    if (is_chromeos) {
      deps += [
-@@ -704,6 +707,11 @@ source_set("profile_util_impl") {
+@@ -704,6 +707,12 @@ source_set("profile_util_impl") {
      "//components/variations/service",
      "//components/vector_icons",
      "//content/public/browser",
++    "//koan/browser:agent_scope_hooks",
 +    "//koan/browser:command_ranking_hooks",
 +    "//koan/browser:pinned_tabs_hooks",
 +    "//koan/browser:privacy_defaults",

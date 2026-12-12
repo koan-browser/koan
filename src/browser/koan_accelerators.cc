@@ -5,6 +5,7 @@
 #include "koan/browser/koan_accelerators.h"
 
 #include <algorithm>
+#include <map>
 #include <utility>
 
 #include "build/build_config.h"
@@ -14,6 +15,7 @@
 #include "components/input/native_web_keyboard_event.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
+#include "koan/browser/koan_menu_keys.h"
 #include "koan/browser/koan_shell_events.h"
 #include "koan/browser/koan_split_view.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
@@ -68,6 +70,13 @@ constexpr AcceleratorMapping kKoanKeys[] = {
     {ui::VKEY_H, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN, kSplitStackedCommand},
     {ui::VKEY_U, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN, kUnsplitCommand},
 #endif
+#if !BUILDFLAG(IS_MAC)
+    // Quit: Firefox's Ctrl+Q (#838). Chromium binds no quit key on Linux (its
+    // Ctrl+Q is Android's), so only the app menu's Exit quit.
+    // IDC_EXIT is reserved: a page can't keep the key, and Webium drops its
+    // key repeats. macOS keeps Cmd+Q in the menu bar (AppController).
+    {ui::VKEY_Q, ui::EF_CONTROL_DOWN, IDC_EXIT},
+#endif
 };
 
 // Commands whose upstream keys Koan drops, so each has only Zen's key.
@@ -98,10 +107,25 @@ std::vector<AcceleratorMapping> Accelerators(
   return upstream;
 }
 
+void ApplyKoanMenuKeys(std::map<int, ui::Accelerator>& menu_keys) {
+  std::vector<AcceleratorMapping> table;
+  for (const auto& [command_id, key] : menu_keys) {
+    table.push_back({key.key_code(), key.modifiers(), command_id});
+  }
+  menu_keys.clear();
+  // Koan's keys come last, so they win for a command that has two.
+  for (const AcceleratorMapping& entry : Accelerators(std::move(table))) {
+    menu_keys.insert_or_assign(entry.command_id,
+                               ui::Accelerator(entry.keycode, entry.modifiers));
+  }
+}
+
 bool RunShellAccelerator(content::WebContents* shell_contents, int command_id) {
   switch (command_id) {
     case IDC_NEW_TAB:
       return OpenUrlBarForNewTab(shell_contents);
+    case IDC_CLOSE_TAB:
+      return CloseNewTabBar(shell_contents);
     case IDC_SHOW_BOOKMARK_SIDE_PANEL:
       return ToggleBookmarksPanel(shell_contents);
     case IDC_COPY_URL:

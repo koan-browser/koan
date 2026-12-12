@@ -76,6 +76,16 @@ const ROW_GAP = 2;
 // Scrolling draws rows in steps of this many.
 const SCROLL_STEP_ROWS = 3;
 
+// Sustained multi-frame bursts (moving 1000 tabs across windows, reopening a
+// large group, opening a bookmark folder) stream structural events across
+// dozens of frames. The first two frames flush on rAF (instant 1-frame feedback
+// for normal actions and single-frame batches); if rebuilds keep arriving
+// back-to-back within BURST_WINDOW_MS, further rebuilds coalesce onto a
+// BURST_INTERVAL_MS timer so the sidebar doesn't rebuild and animate 60-120
+// times a second while tabs stream in.
+const BURST_WINDOW_MS = 250;
+const BURST_INTERVAL_MS = 200;
+
 // Rows of the list that aren't drawn stand in as one block of their height,
 // so the list scrolls and its scrollbar sizes as if they were there.
 export interface SpacerRow {
@@ -85,6 +95,11 @@ export interface SpacerRow {
 }
 
 export type DrawnRow = Row|SpacerRow;
+
+// Chrome's "Choose a tab" page, the second half of a split until a tab is
+// picked (chrome::kChromeUISplitViewNewTabPageURL).
+const SPLIT_PICKER_URL =
+    'chrome://tab-search.top-chrome/split_new_tab_page.html';
 
 // A tab strip API node id is "<handle>:<type>"; Koan's core names tabs by
 // their handle.
@@ -216,6 +231,27 @@ export class TabStripElement extends CrLitElement implements
   // may start) or a move reshuffles the list, and the row then slid in as if
   // new under the pointer.
   private added_ = new Set<string>();
+  // The core's events change the tree at once; the rows are rebuilt from it
+  // at most once a frame, however many events came (shell/AGENTS.md, "Work
+  // follows what changed": deltas batched per frame). "Close other tabs" on
+  // 1000 tabs rebuilt the list 1000 times, and tabs the browser adds one
+  // by one arrive one task each (#835). Anything that reads the rows before
+  // the frame (a render, a key, a drag, a close) brings them up to date
+  // first (flushRows_()).
+  private rebuildPending_ = false;
+  // Tabs whose own data changed (title, icon, loading) since, when nothing
+  // needs a rebuild: their rows are patched, in one copy of the list.
+  private patched_ = new Map<string, Tab>();
+  private flushFrame_ = 0;
+  // One-shot fallback while document.hidden pauses rAF: keeps items_/tabCount_
+  // fresh without polling while idle.
+  private flushTimer_ = 0;
+  // Set when flushing on visibilitychange so changes accumulated while hidden
+  // do not replay stale fade-out / slide-in animations.
+  private skipMotion_ = false;
+  // Back-to-back structural rebuild tracking for sustained multi-frame bursts.
+  private lastRebuildAt_ = 0;
+  private burstCount_ = 0;
 
   // The list is virtual (shell/AGENTS.md, "Work follows what changed"): the
   // pinned section is always drawn; of the rest, only the rows within half
@@ -270,7 +306,26 @@ export class TabStripElement extends CrLitElement implements
         'koan-agent-tabs',
         (ids: AgentTabIds) => this.agentTabs_ = new Set(ids));
     this.addEventListener('scroll', this.onScroll_, {passive: true});
+    document.addEventListener('visibilitychange', this.onVisibilityChange_);
   }
+
+  private onVisibilityChange_ = () => {
+    if (document.hidden) {
+      return;
+    }
+    // Returning from hidden: drop any leaving rows from before or during the
+    // hidden period and flush pending changes without replaying animations.
+    if (this.leaving_.size) {
+      clearTimeout(this.leavingTimer_);
+      this.leavingTimer_ = 0;
+      this.leaving_.clear();
+      this.rebuildPending_ = true;
+    }
+    if (this.rebuildPending_ || this.patched_.size) {
+      this.skipMotion_ = true;
+      this.flushRows_();
+    }
+  };
 
   // Scrolling redraws when the rows to draw move by a few: each redraw then
   // builds a few rows, not a screenful in one frame.
@@ -316,6 +371,15 @@ export class TabStripElement extends CrLitElement implements
 
   override disconnectedCallback() {
     super.disconnectedCallback();
+    if (this.flushFrame_) {
+      cancelAnimationFrame(this.flushFrame_);
+      this.flushFrame_ = 0;
+    }
+    if (this.flushTimer_) {
+      clearTimeout(this.flushTimer_);
+      this.flushTimer_ = 0;
+    }
+    document.removeEventListener('visibilitychange', this.onVisibilityChange_);
     this.tabStripObservation_ = undefined;
     if (this.pinnedListener_) {
       removeWebUiListener(this.pinnedListener_);
@@ -369,6 +433,8 @@ export class TabStripElement extends CrLitElement implements
 
   override willUpdate(changedProperties: PropertyValues<this>) {
     super.willUpdate(changedProperties);
+    // A render for any reason draws the tree as it is now.
+    this.flushRows_();
 
     if (changedProperties.has('activeTab_' as keyof TabStripElement)) {
       const previous =
@@ -740,6 +806,7 @@ export class TabStripElement extends CrLitElement implements
     if (e.altKey || e.ctrlKey || e.metaKey) {
       return;
     }
+    this.flushRows_();
     const id = this.rowIdIn_(e);
     const i = this.index_.get(id);
     if (i === undefined) {
@@ -851,7 +918,8 @@ export class TabStripElement extends CrLitElement implements
       case OnDataChangedEventFieldTags.SPLIT_TAB: {
         const split = onDataChangedEvent.splitTab!.data;
         this.tree_?.updateSplit(split.id, split.data);
-        this.refresh_();
+        this.fireSplits_();
+        this.scheduleRebuild_();
         break;
       }
       default:
@@ -860,14 +928,26 @@ export class TabStripElement extends CrLitElement implements
     }
   }
 
+  // A group or split moved in from another window comes as one collection
+  // with its tabs in it, and no onTabsCreated: the page card hears of those
+  // tabs here, after the splits (content_region.ts draws a split once both of
+  // its tabs are known).
   onCollectionCreated(event: OnCollectionCreatedEvent) {
-    this.tree_?.insertCollection(event.collection, event.position);
-    this.refresh_();
+    if (!this.tree_) {
+      return;
+    }
+    const id = this.tree_.insertCollection(event.collection, event.position);
+    this.fireSplits_();
+    this.scheduleRebuild_();
+    for (const tabId of this.tree_.tabIdsIn(id)) {
+      this.tabArrived_(this.tree_.tab(tabId)!);
+    }
   }
 
   onNodeMoved(event: OnNodeMovedEvent) {
     this.tree_?.move(event.id, event.to);
-    this.refresh_();
+    this.fireSplits_();
+    this.scheduleRebuild_();
   }
 
   // End TabStripObserver impl:
@@ -875,8 +955,12 @@ export class TabStripElement extends CrLitElement implements
   private addTab(tab: Tab, position: Position) {
     this.added_.add(tab.id);
     this.tree_?.insertTab(tab, position);
-    this.refresh_();
+    this.fireSplits_();
+    this.scheduleRebuild_();
+    this.tabArrived_(tab);
+  }
 
+  private tabArrived_(tab: Tab) {
     if (tab.isActive) {
       this.setActiveTab_(tab.id);
     }
@@ -894,6 +978,7 @@ export class TabStripElement extends CrLitElement implements
   }
 
   private closeTab_(id: string) {
+    this.flushRows_();
     if (!this.isPinned_(id)) {
       this.tabStripService_.closeNodes([id]);
       return;
@@ -922,7 +1007,7 @@ export class TabStripElement extends CrLitElement implements
     this.closing_.clear();
     this.tileOverride_.clear();
     if (!this.dragInProgress_) {
-      this.refresh_();  // Tiles may have changed.
+      this.scheduleRebuild_();  // Tiles may have changed.
     }
   }
 
@@ -1014,7 +1099,7 @@ export class TabStripElement extends CrLitElement implements
 
   private updateTabGroup(group: TabGroup) {
     this.tree_?.updateGroup(group.id, group.data);
-    this.refresh_();
+    this.scheduleRebuild_();
   }
 
   // A group header's click: collapse or expand it in Chrome; the change comes
@@ -1044,17 +1129,18 @@ export class TabStripElement extends CrLitElement implements
     this.tree_?.updateTab(tab);
     // A tab's own change (title, icon, loading) redraws its row alone. Only
     // a change of which tab is active can show or hide a row: a collapsed
-    // group shows its active tab.
-    const i = this.index_.get(tab.id);
-    const row = i === undefined ? undefined : this.items_[i];
-    const activeChanged = !!old && old.isActive !== tab.isActive;
-    if (row?.type === 'tab' && !(activeChanged && row.groupId)) {
-      const items = [...this.items_];
-      const isActive = tab.id === this.activeTab_;
-      items[i!] = {...row, tabData: {...tab, isActive}};
-      this.items_ = items;
-    } else if (row || activeChanged) {
-      this.refresh_();
+    // group shows its active tab. A rebuild already pending reads the tree,
+    // and the index isn't up to date until it has run.
+    if (!this.rebuildPending_) {
+      const i = this.index_.get(tab.id);
+      const row = i === undefined ? undefined : this.items_[i];
+      const activeChanged = !!old && old.isActive !== tab.isActive;
+      if (row?.type === 'tab' && !(activeChanged && row.groupId)) {
+        this.patched_.set(tab.id, tab);
+        this.queueFlush_();
+      } else if (row || activeChanged) {
+        this.scheduleRebuild_();
+      }
     }
 
     if (updated) {
@@ -1065,12 +1151,17 @@ export class TabStripElement extends CrLitElement implements
     }
   }
 
+  // A group or split moved out to another window goes as one node, so every
+  // tab under it is closed here for the page card.
   private removeItem(id: NodeId) {
-    const wasTab = !!this.tree_?.tab(id);
+    const tabIds = this.tree_?.tabIdsIn(id) ?? [];
     this.tree_?.remove(id);
-    this.refresh_();
-    if (wasTab) {
-      this.fire<TabClosed>('tab-closed', id);
+    // Keep contentRegion.splits_ in sync before 'tab-closed' fires so closing
+    // a split pane never leaves a stale split pointing at a dead tab id.
+    this.fireSplits_();
+    this.scheduleRebuild_();
+    for (const tabId of tabIds) {
+      this.fire<TabClosed>('tab-closed', tabId);
     }
   }
 
@@ -1078,9 +1169,16 @@ export class TabStripElement extends CrLitElement implements
   // tabs of a group that collapsed): those stay drawn for one animation,
   // fading out, while the rows around them slide into place.
   // The page card shows both tabs of a split (content_region.ts); it hears
-  // of the window's splits only when they change.
+  // of the window's splits synchronously at structural tree changes (O(splits),
+  // O(1) when empty) so contentRegion never sees a stale split on tab events.
   private fireSplits_() {
-    const splits = this.tree_!.splits();
+    if (!this.tree_) {
+      return;
+    }
+    if (!this.tree_.hasSplits() && this.splits_ === '[]') {
+      return;
+    }
+    const splits = this.tree_.splits();
     const json = JSON.stringify(splits);
     if (json !== this.splits_) {
       this.splits_ = json;
@@ -1088,16 +1186,99 @@ export class TabStripElement extends CrLitElement implements
     }
   }
 
+  private scheduleRebuild_() {
+    this.rebuildPending_ = true;
+    this.queueFlush_();
+  }
+
+  private queueFlush_() {
+    const inBurst = this.rebuildPending_ && this.burstCount_ >= 2 &&
+        performance.now() - this.lastRebuildAt_ < BURST_WINDOW_MS;
+    if (document.hidden || inBurst) {
+      // rAF pauses while minimised or occluded, and sustained multi-frame
+      // bursts would otherwise rebuild on every 60-120 Hz frame while the
+      // browser streams hundreds of tabs in: coalesce onto a one-shot timer.
+      if (this.flushFrame_) {
+        cancelAnimationFrame(this.flushFrame_);
+        this.flushFrame_ = 0;
+      }
+      if (!this.flushTimer_) {
+        this.flushTimer_ = setTimeout(() => {
+          this.flushTimer_ = 0;
+          this.flushRows_();
+        }, document.hidden ? 100 : BURST_INTERVAL_MS);
+      }
+      return;
+    }
+    if (!this.flushFrame_ && !this.flushTimer_) {
+      this.flushFrame_ = requestAnimationFrame(() => {
+        this.flushFrame_ = 0;
+        this.flushRows_();
+      });
+    }
+  }
+
+  // Applies the events since the last frame to the rows now.
+  private flushRows_() {
+    if (this.flushFrame_) {
+      cancelAnimationFrame(this.flushFrame_);
+      this.flushFrame_ = 0;
+    }
+    if (this.flushTimer_) {
+      clearTimeout(this.flushTimer_);
+      this.flushTimer_ = 0;
+    }
+    if (this.rebuildPending_) {
+      this.refresh_();
+    } else if (this.patched_.size) {
+      this.patchRows_();
+    }
+  }
+
+  // The rows of the tabs in patched_, with their new data.
+  private patchRows_() {
+    const items = [...this.items_];
+    for (const [id, tab] of this.patched_) {
+      const i = this.index_.get(id);
+      const row = i === undefined ? undefined : items[i];
+      if (row?.type === 'tab') {
+        items[i!] = {...row, tabData: {...tab, isActive: id === this.activeTab_}};
+      }
+    }
+    this.patched_.clear();
+    this.items_ = items;
+  }
+
   private refresh_() {
+    this.rebuildPending_ = false;
+    this.patched_.clear();
     if (!this.tree_) {
       return;
     }
+    const now = performance.now();
+    this.burstCount_ =
+        now - this.lastRebuildAt_ < BURST_WINDOW_MS ? this.burstCount_ + 1 : 1;
+    this.lastRebuildAt_ = now;
+    const inBurst = this.burstCount_ >= 3;
     this.fireSplits_();
     // Pinned tabs come first; of them the tiles, then the tiles' divider,
     // the pinned rows, the pinned divider, the rest.
     const tree: Row[] = this.tree_.rows().map(
         r => r.type === 'tab' && r.pinned ? {...r, tile: this.isTile_(r.id)} :
                                             r);
+    // A split's tab picker has no pinned entry, so the core never calls it a
+    // tile: it takes its partner's side of the tiles' divider, drawn beside
+    // it (#830).
+    tree.forEach((r, i) => {
+      if (r.type !== 'tab' || !r.pinned || !r.split ||
+          !urlString(r.tabData.url).startsWith(SPLIT_PICKER_URL)) {
+        return;
+      }
+      const partner = tree[r.split === 'start' ? i + 1 : i - 1];
+      if (partner?.type === 'tab' && partner.split) {
+        tree[i] = {...r, tile: partner.tile};
+      }
+    });
     const pinnedEnd = tree.findIndex(r => !(r.type === 'tab' && r.pinned));
     const pinned = tree.slice(0, pinnedEnd === -1 ? tree.length : pinnedEnd);
     const rows: Row[] = [
@@ -1109,7 +1290,10 @@ export class TabStripElement extends CrLitElement implements
     ];
     const ids = new Set(rows.map(r => r.id));
     const duration = this.motionDuration_();
-    if (duration > 0 && !this.dragInProgress_) {
+    const animate =
+        duration > 0 && !document.hidden && !this.skipMotion_ && !inBurst;
+    this.skipMotion_ = false;
+    if (animate && !this.dragInProgress_) {
       this.items_.forEach((row, index) => {
         if (!ids.has(row.id) && !this.leaving_.has(row.id) &&
             !this.left_.has(row.id)) {
@@ -1126,6 +1310,10 @@ export class TabStripElement extends CrLitElement implements
           this.left_.clear();
         }, duration);
       }
+    } else if (!animate && this.leaving_.size) {
+      clearTimeout(this.leavingTimer_);
+      this.leavingTimer_ = 0;
+      this.leaving_.clear();
     }
     for (const [id, {row, index}] of this.leaving_) {
       if (ids.has(id)) {
@@ -1135,7 +1323,7 @@ export class TabStripElement extends CrLitElement implements
       }
     }
     // Rows new to the list slide in (not those of the first snapshot).
-    if (duration > 0 && this.items_.length) {
+    if (animate && this.items_.length) {
       let entered = false;
       for (const row of rows) {
         if (this.added_.has(row.id) && !this.index_.has(row.id)) {
@@ -1214,6 +1402,12 @@ export class TabStripElement extends CrLitElement implements
   protected setItems_(items: Row[]) {
     this.indexItems_(items);
     this.items_ = items;
+    // A row that closed while it held the Tab stop (focus moved to it by a
+    // key before it was drawn, so no focusout cleared it) gives the stop
+    // back to the active tab: otherwise no row has tabindex 0.
+    if (this.focusRow_ && !this.index_.has(this.focusRow_)) {
+      this.focusRow_ = '';
+    }
   }
 
 
@@ -1232,18 +1426,23 @@ export class TabStripElement extends CrLitElement implements
   }
 
   get itemsForDrag() {
+    this.flushRows_();
     return this.items_ as TabStripItem[];
   }
 
   // The drop. Above the divider, the tab is pinned, at its place among the
-  // pinned tabs (the pinned collection's path). Below, it goes right after
-  // the unpinned tab row above it, as an index among the unpinned tabs (an
-  // empty path), counting those hidden in collapsed groups. Chrome pins or
-  // unpins a tab moved across (TabStripModelAdapterImpl::MoveTab).
+  // pinned tabs (the pinned collection's path). A grouped tab stays in its
+  // group (rows don't cross a group's header): it goes right after the
+  // group's tab row above it, as an index among the group's tabs (the
+  // group's path). Below, it goes right after the unpinned tab row above it,
+  // as an index among the unpinned tabs (an empty path), counting those
+  // hidden in collapsed groups. Chrome pins or unpins a tab moved across
+  // (TabStripModelAdapterImpl::MoveTab).
   commitDrag(nodeId: NodeId, _finalIndex: number) {
     if (!this.tree_) {
       return;
     }
+    this.flushRows_();
     const rows = this.items_.filter(
         (r): r is TabRow => r.type === 'tab' && !this.isLeaving_(r.id));
     const dragged = rows.find(r => r.id === nodeId);
@@ -1251,15 +1450,29 @@ export class TabStripElement extends CrLitElement implements
       return;
     }
     // Onto the tiles, or from them to a pinned row: the core places it
-    // (koan::PlacePinnedTab), at its index among its kind.
+    // (koan::PlacePinnedTab), at its index among its kind in the core's
+    // list, which has no entry for a split's tab picker (#830): only rows
+    // with an entry (a pinned URL) count, and the dragged one.
     const handle = tabHandle(nodeId);
     if (dragged.pinned &&
         (dragged.tile || !!this.pinnedInfo_.get(handle)?.tile)) {
-      const kind = rows.filter(r => r.pinned && r.tile === dragged.tile);
+      const kind = rows.filter(
+          r => r.pinned && r.tile === dragged.tile &&
+              (r === dragged || !!this.pinnedInfo_.get(tabHandle(r.id))?.pinnedUrl));
       this.tileOverride_.set(handle, dragged.tile);
       // eslint-disable-next-line no-restricted-properties
       chrome.send(
           'koanPlacePinnedTab', [handle, dragged.tile, kind.indexOf(dragged)]);
+      return;
+    }
+    // Dropped where it was (a click is a drag that didn't move): nothing to
+    // do. A move to the same index would still take a grouped tab out of its
+    // group, since the API's empty path is the ungrouped tabs (#830).
+    const before = this.tree_.rows().filter(
+        (r): r is TabRow => r.type === 'tab' && !this.isLeaving_(r.id));
+    if (before.length === rows.length &&
+        before.every(
+            (r, i) => r.id === rows[i]!.id && r.pinned === rows[i]!.pinned)) {
       return;
     }
     if (dragged.pinned) {
@@ -1268,6 +1481,21 @@ export class TabStripElement extends CrLitElement implements
         return;
       }
       const index = rows.filter(r => r.pinned).indexOf(dragged);
+      this.tabStripService_.moveNode(nodeId, {path: {components: path}, index});
+      return;
+    }
+    if (dragged.groupId) {
+      const path = this.tree_.pathTo(dragged.groupId);
+      if (!path) {
+        return;
+      }
+      const inGroup =
+          rows.filter(r => !r.pinned && r.groupId === dragged.groupId);
+      const at = inGroup.indexOf(dragged);
+      const anchor = at > 0 ? inGroup[at - 1]!.id : null;
+      const order = this.tree_.tabIdsIn(dragged.groupId)
+                        .filter(id => id !== nodeId);
+      const index = anchor ? order.indexOf(anchor) + 1 : 0;
       this.tabStripService_.moveNode(nodeId, {path: {components: path}, index});
       return;
     }

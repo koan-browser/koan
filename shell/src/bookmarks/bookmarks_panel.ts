@@ -777,6 +777,10 @@ export class BookmarksPanelElement extends CrLitElement {
   // Drag to reorder ----------------------------------------------------------
 
   protected onRowPointerdown_(e: PointerEvent) {
+    // A press starts a new click: the one a drop was to eat never reached a
+    // row when the list held the pointer (the click went to the list), and
+    // must not eat this one.
+    this.suppressClick_ = false;
     const row = this.rowFromEvent_(e);
     if (e.button !== 0 || !row || this.query_ || this.isPermanent_(row) ||
         this.renamingId_) {

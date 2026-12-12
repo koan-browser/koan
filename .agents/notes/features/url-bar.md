@@ -1,6 +1,6 @@
 # URL bar and new tab page
 
-> Status: partly on the new base: shell URL bar, Brave default, blank new tab, commands with ranking yes (Linux); old Views bar, pill looks, Koan NTP no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
+> Status: partly on the new base: shell URL bar, Brave default, blank new tab, commands with ranking yes (Linux); old Views bar, pill looks, Koan NTP no, old build only · Platforms: macOS, Linux · Updated: 2026-12-10
 > Code: `src/browser/ui/views/koan_url_bar*`, `koan_url_pill_buttons.h`, `koan_omnibox_*`, `koan_zero_suggest.*`, `koan_history_matches.*`, `koan_blank_page.*`, `src/browser/omnibox/koan_omnibox_hooks.h`, `src/browser/koan_new_tab_page.*`, `src/browser/ui/webui/koan_new_tab_ui.*`
 > Related: [command-palette](command-palette.md), [shortcuts](shortcuts.md), [sidebar-tabs](sidebar-tabs.md), [compact-mode](compact-mode.md), [glance](glance.md), [split-view](split-view.md), [quick-window](quick-window.md), [space-profiles](../upstream/space-containers.md), [themes-look](themes-look.md), [settings](settings.md), [upstream audit §2](../upstream/tab-groups-omnibox-fullscreen.md), [omnibox lockdown](../upstream/omnibox-lockdown.md), [trailing space](../upstream/omnibox-trailing-space.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
@@ -16,6 +16,24 @@ the Views omnibox's string (`IDS_OMNIBOX_PLACEHOLDER_TEXT`, load-time `koanSearc
 short name, which the core sends at load (`koanSearchEngine`) and on every change ("koan-search-engine",
 `TemplateURLServiceObserver` in `koan_shell_events.cc`); no engine, no text, as upstream. Upstream's searchbox string
 named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-tabs](sidebar-tabs.md)).
+
+**Close-tab key over the new-tab bar (#862, 2026-12-10):** Ctrl+W / Cmd+W, Ctrl+F4 on Linux and File > Close Tab on
+macOS while the bar floats for a tab not made yet (Ctrl+T, File > New Tab, "+ New Tab") close the bar as Esc does and
+close no tab. (`>close tab` typed in the bar runs through `koanRunCommand` -> `chrome::ExecuteCommand`, not
+`RunShellAccelerator`, so it sinks the bar and closes the active tab.) The key is a reserved browser accelerator:
+`PreHandleKeyboardEvent` runs it before the shell's renderer sees it, so the shell can't cancel it. When load-time
+`koanNewTabBarCore` is set, the shell tells the core at ready that it reports the bar ("koanShellReady" [true]; an
+older core ignores the argument) and sends "koanNewTabBar" [open] on every open, close and `koan-new-tab` answer
+(`setNewTabMode_()` / `reportNewTabMode_()` in `shell/src/app.ts`). Only when that ready flag is set does
+`OpenNewTabBar()` (`koan_shell_events.cc`) optimistically mark the bar open on `koan-new-tab` so a fast Ctrl+T then
+Ctrl+W before the shell answers closes the bar instead of the tab; a 3 s `OneShotTimer` (`kNewTabBarConfirmTime`)
+drops an unconfirmed guess if the event is dropped or the shell hangs, and `HandleReady` / `OnJavascriptDisallowed`
+clear both flags. `RunShellAccelerator` gives `IDC_CLOSE_TAB` to `CloseNewTabBar()`, which fires
+"koan-close-new-tab-bar" while open and otherwise lets the tab close. Ctrl+L's bar over an existing tab is not new-tab
+mode, so Ctrl+W still closes that tab. Accepted limit: a close-tab key arriving in the one-hop window after the shell
+closes the bar (Esc, click) and before its "koanNewTabBar" [false] reaches the core is swallowed and does nothing.
+E2e: `scripts/e2e/close_tab_new_tab_bar.mjs`; Mac menu check:
+`scripts/mac/close_tab_new_tab_bar/close_tab_new_tab_bar.mjs`.
 
 **New shell, 2026-12-06 (Command ranking):** the bar learns which commands get used (research/omnibox.md c2 and
 "Learning", after Zen's `ZenUBResultsLearner` and the old build's learner, [command-palette](command-palette.md)).
@@ -34,9 +52,17 @@ named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-ta
   `passedOverCommands` in `shell/src/omnibox_commands.ts`.
 - **Placement.** Typed in (3+ chars), learned commands (score > 0) show in a group **above** Chrome's results, the
   rest under them as before; within each, the whole label typed first, then score, then match quality, 3 rows at
-  most. A command takes Enter (pre-selected) only when the text is its whole label and its score is > 0 (Zen gives it
-  to any match). In `>` mode the list is sorted the same way, so used commands lead and passed-over ones trail.
-  Arrows walk the rows in screen order (Up from the first result reaches the group above).
+  most. A command takes Enter (pre-selected) only when the text is its whole label of two words or more, its score
+  is > 0 and it opts in as `harmless` (Zen gives it to any match). The flag is opt-in, so a new command can't take
+  Enter by default; commands that close, quit, stop, clear, reset or grant something (Close tab, Quit Koan, Back to
+  pinned page, Let agent use this tab, Reset command ranking, Reset zoom, Unsplit) never set it and run only from `>`
+  mode (#842; `shell/tools/test_omnibox_commands.mjs` checks the ids). One-word commands (History, Settings,
+  Downloads, Bookmarks, Extensions, Print) never take Enter from typed text however often they are used, since the
+  word is as likely a search: they stay one `>` or one arrow press away, and their learning only orders the rows
+  (owner's call, a departure from Zen). In `>` mode the list is sorted the same way, so used commands lead and
+  passed-over ones trail; the first row is pre-selected, except one that isn't `harmless` while fewer than two
+  characters follow `>` (`>`, `>c`, Tab on an empty bar): then nothing is, Enter does nothing, and the arrows reach
+  it. Arrows walk the rows in screen order (Up from the first result reaches the group above).
 - **Decay and reset.** No time decay: the −5..+5 bound is the decay (a command used 5 times sinks to 0 after 5
   pass-overs). "Reset command ranking" (shown only once something was learned, never in Incognito) clears the pref and
   is never learned itself. Clear browsing data doesn't touch it.
@@ -46,6 +72,20 @@ named Google whatever the engine. A blank tab's row reads "New Tab" ([sidebar-ta
   profile seeded with a ranking, 59 keys incl. "settings", "reload", "history", "copy url", 3 runs each: key to first
   dropdown update 22.8 → 23.4 ms mean, key to paint 39.6 → 40.3, shell script time 205 → 212 ms per run, no long
   tasks: within run-to-run noise ([method](../findings/omnibox-latency-2026-12-05.md)).
+
+**Window blur (new shell, #842).** The window losing focus is not leaving the bar: the text, the `>` list and its
+selection stay, and focus comes back to the bar with the window. Both focusout handlers (the app's and the
+searchbox's, which would run upstream's and empty a bar queried empty) return when `document.hasFocus()` is false and
+Blink kept the focused element in the bar; the commands are rebuilt from the text when focus comes back, and a `>`
+text is never sent to autocomplete. A title or load update of the active tab doesn't replace typed text (decided by
+the focused element; `:focus-within` never matches in an unfocused window). An unfocused window fires no focusout, so
+window `blur`/`focus` and `document.hasFocus()` track an open bar (including one opened while the window is already
+unfocused, such as a new window opened behind another app): an unfocused tab switch closes it immediately, window
+`focus` resets the blur flag and closes the bar if focus is no longer inside `#addressBox`. Clicking directly on the
+guest web page in an unfocused window was checked on Linux Wayland (unpacked build): the click activates the shell
+window (`window` `focus`) and transfers focus to `#contentRegion` (`focusout` with `document.hasFocus()` true), which
+closes the kept bar and focuses the page (macOS uses the same single-WebContents SurfaceEmbed host; not yet checked
+on Mac hardware).
 
 Verified (Linux, CDP, dark): "rel" showed Reload page under the results; run 3 times from the bar it moved above them;
 "reload page" pre-selected it and Enter ran it (score 4); typing past it ("relaxx") and searching left it at 4; 5
@@ -67,6 +107,25 @@ pill as from the floating bar (agent decision, owner to review: Chrome's omnibox
 `onInputMousedown_/Mouseup_` and `url-reverted` in `shell/src/webui_browser_searchbox.ts`, `onUrlReverted_` and
 `onAddressKeydown_` in `app.ts`. The site-info button hides the searchbox's own icon under it (`::part(searchbox-icon)`).
 [Feel pass](../findings/shell-feel-pass-2026-12-06.md).
+
+**New shell, 2026-12-10 (a new window opens the bar, [#863](https://github.com/koan-browser/koan/issues/863)):**
+a window whose active tab is the new tab page (Ctrl+N, Ctrl+Shift+N, a fresh profile's first window, the Mac's Cmd+T
+or File > New Tab with no window open, which `AppController` answers with `chrome::NewEmptyWindow()`) opens the
+floating bar with focus in it; what is picked opens in that tab (not the new-tab mode). A window that opens or is
+restored with real pages keeps focus on the page. Cause: Webium never asks Chromium's
+`ShouldFocusLocationBarByDefault()` (its `Show()` calls `SetInitialFocus()` on the shell's own contents), so the only
+initial focus was `TabWebviewElement.updated()` focusing the page when its guest id arrived, about 50 ms after the
+tab was added; a bar floated earlier lost focus to it and `onAddressFocusout_` closed it (the attempt in #856). Now
+that focus is a cancelable "koan-page-attach" event from the webview: `onKoanPageAttach_` in `app.ts` cancels it for
+an active `chrome://newtab` tab (Chrome's rule; Incognito's page is `chrome://newtab` too) and calls
+`setFocusToLocationBar(false)` only if the bar is not already open (`:popover-open`, `newTabMode`, or
+`shadowRoot.activeElement === address`, not `:focus-within`, so a window blur between Ctrl+T and attach never wipes
+typed text), so the page never takes focus and the bar stays until Esc or a click on the page.
+The same applies to a new tab page opened later in a window (an extension's `chrome.tabs.create()`, New Tab to the
+right), as Chrome focuses its omnibox there. Agent decisions, owner to review: Chrome's new-tab-page rule rather than
+"only at window start"; the bar is the plain floating bar on the blank tab, not the Ctrl+T new-tab mode. Not changed:
+any floating bar closes when its window loses focus (focusout with no related target), which the page taking native
+focus on a click also relies on. e2e: `scripts/e2e/new_window_url_bar.mjs`.
 
 **New shell, 2026-12-06 (zoom, reload):**
 
@@ -95,6 +154,13 @@ the [finding](../findings/omnibox-latency-2026-12-05.md).
   controller is built from upstream's default config, which lacks Koan's unscoped open-tab matches (the
   `omnibox_controller.cc` patch only reaches the edit model's controller), so `koan_searchbox_handler.cc` rebuilds it
   with `unscoped_open_tab_suggestions` in its constructor, before any query. No new patch.
+- **Only the autocomplete calls reach the handler** (#843). The handler is upstream's `RealboxHandler` (Webium's
+  `realbox_handler_` member has that type), which also carries the New Tab Page's Lens, AI Mode, Drive, screen
+  capture and tab-context entry points, some `NOTREACHED()` (fatal in a release build), the tab ones taking a
+  process-wide tab id. The shell uses only query, stop, open, delete, actions, keyword, focus and navigation hints;
+  Koan's subclass answers the others with nothing (`AddFileContext`/`AddTabContext` with an error,
+  `GetRecentTabs` empty, previews and screenshots none, `SubmitQuery` ignored) and drops selections in the
+  WebUI-only button states. A shell that starts using one must remove its override first.
 - **Rows are Koan's.** `shell/src/searchbox_match.ts` forks `cr-searchbox-match`: the same DOM, ids, attributes,
   events and handler calls, and upstream's CSS (its own tag name in selectors swapped for `koan-searchbox-match`),
   but the text's fragments are Lit bindings instead of HTML run through `sanitizeInnerHtml` on every update.
