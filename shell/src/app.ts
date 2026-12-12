@@ -40,7 +40,7 @@ import {browserProxyFactory, FullscreenContext, SecurityIcon} from './browser.mo
 import type {ContentRegionElement} from './content_region.js';
 import {NO_DOWNLOADS} from './downloads/downloads_button.js';
 import type {Downloads} from './downloads/downloads_button.js';
-import {placePopover} from './popover_place.js';
+import {placePopover, readDurationMs} from './popover_place.js';
 import type {ConnectDialogElement} from './remote/connect_dialog.js';
 import {dotColor} from './remote/remote_dot.js';
 import {DIRECT, remoteCore, setRemoteCoreForDevelopment} from './remote/remote_core.js';
@@ -87,7 +87,6 @@ export class WebuiBrowserAppElement extends CrLitElement {
       forwardButtonDisabled_: {state: true, type: Boolean},
       fullscreenMode_:
           {type: String, reflect: true, attribute: 'fullscreen-mode'},
-      showingSidePanel_: {state: true, type: Boolean},
       // From the core ("koan-window-state"): the maximize button restores.
       maximized_: {state: true, type: Boolean},
       reloadOrStopIcon_: {state: true, type: String},
@@ -150,7 +149,6 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor forwardButtonDisabled_: boolean = true;
   protected accessor fullscreenMode_: string = '';
   protected accessor reloadOrStopIcon_: string = 'icon-refresh';
-  protected accessor showingSidePanel_: boolean = false;
   protected accessor maximized_: boolean = false;
   protected accessor showLocationIconButton_: boolean = false;
   protected accessor locationIcon_: string = 'no-encryption';
@@ -202,6 +200,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
   private addressEditing_ = false;
   // Pending cleanup timer removing [popover] after the exit transition ends.
   private addressPopoverTimer_ = 0;
+  // Generation counter for compact sidebar slide animations.
+  private slideGen_ = 0;
   // The window lost focus while the bar had it, and the bar stayed
   // (sinkKeptAddressBar_).
   private addressKeptOnBlur_ = false;
@@ -233,7 +233,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
       const allow = e.composedPath().some(
           el => el instanceof HTMLInputElement ||
               el instanceof HTMLTextAreaElement ||
-              (el instanceof HTMLElement && el.isContentEditable));
+              (el instanceof HTMLElement &&
+               (el.isContentEditable || el.classList.contains('quote'))));
       if (!allow) {
         e.preventDefault();
       }
@@ -266,6 +267,20 @@ export class WebuiBrowserAppElement extends CrLitElement {
     const {width} =
         await browserProxyFactory.getInstance().handler.getTabStripInset();
     this.tabStripInset_ = width;
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    clearTimeout(this.addressPopoverTimer_);
+    this.addressPopoverTimer_ = 0;
+    clearTimeout(this.peekTimer_);
+    this.peekTimer_ = 0;
+    clearTimeout(this.starTimer_);
+    this.starTimer_ = 0;
+    clearTimeout(this.toastTimer_);
+    this.toastTimer_ = 0;
+    window.clearTimeout(this.longPressTimer_);
+    this.longPressTimer_ = 0;
   }
 
   // TabStripControllerDelegate:
@@ -309,6 +324,16 @@ export class WebuiBrowserAppElement extends CrLitElement {
                  el instanceof HTMLTextAreaElement ||
                  el instanceof HTMLSelectElement))) {
       return;
+    }
+    if (this.shadowRoot.activeElement === this.$.address) {
+      let focused: Element|null = this.$.address;
+      while (focused?.shadowRoot?.activeElement) {
+        focused = focused.shadowRoot.activeElement;
+      }
+      if (focused instanceof HTMLElement) {
+        focused.blur();
+      }
+      this.$.address.blur();
     }
     // Keep pointer clicks on header/footer chrome buttons from trapping focus
     // rings; keyboard Tab navigation and :focus-visible stay intact.
@@ -444,11 +469,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
     if (!chip) {
       return;
     }
-    const style = getComputedStyle(this);
-    const duration = parseFloat(style.getPropertyValue('--koan-dur-slow')) || 0;
+    const duration = readDurationMs(this, '--koan-dur-slow');
     if (!duration) {
       return;
     }
+    const style = getComputedStyle(this);
     const easing = style.getPropertyValue('--koan-ease-spring').trim() ||
         'cubic-bezier(0.34, 1.35, 0.64, 1)';
     chip.animate(
@@ -1023,6 +1048,25 @@ export class WebuiBrowserAppElement extends CrLitElement {
     box.showPopover();
   }
 
+  private finishSink_() {
+    clearTimeout(this.addressPopoverTimer_);
+    this.addressPopoverTimer_ = 0;
+    const box = this.addressBox_;
+    if (!box.matches(':popover-open')) {
+      box.removeAttribute('popover');
+    }
+  }
+
+  protected onAddressSlotPointerdown_(e: PointerEvent) {
+    if (e.button !== 0 || !this.addressPopoverTimer_) {
+      return;
+    }
+    e.preventDefault();
+    this.finishSink_();
+    this.$.address.focusInput();
+    this.$.address.selectAll();
+  }
+
   // What was typed and not opened is dropped: the pill shows the page's
   // clean host again (a navigation it started updates it once more).
   private sinkAddressBar_() {
@@ -1036,19 +1080,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
     if (wasFloating) {
       box.hidePopover();
     }
-    const finishSink = () => {
-      this.addressPopoverTimer_ = 0;
-      if (!box.matches(':popover-open')) {
-        box.removeAttribute('popover');
-      }
-    };
-    const fast =
-        parseFloat(getComputedStyle(this).getPropertyValue('--koan-dur-fast')) ||
-        0;
+    const fast = readDurationMs(this, '--koan-dur-fast');
     if (wasFloating && fast > 0) {
-      this.addressPopoverTimer_ = setTimeout(finishSink, fast);
+      this.addressPopoverTimer_ = setTimeout(() => this.finishSink_(), fast);
     } else {
-      finishSink();
+      this.finishSink_();
     }
     if (this.activeTab_) {
       this.updateUrlForActiveTab_(this.activeTab_, /*revert=*/ true);
@@ -1057,7 +1093,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   // Swaps from the clean unfocused host string to the full raw URL when the
   // user begins editing.
-  protected onAddressFocusin_() {
+  protected onAddressFocusin_(e: FocusEvent) {
+    if (!e.composedPath().includes(this.$.address)) {
+      return;
+    }
     if (this.addressEditing_) {
       return;
     }
@@ -1099,13 +1138,15 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // back to it with the window.
   protected onAddressFocusout_(e: FocusEvent) {
     const next = e.relatedTarget as Node | null;
-    if (next && this.addressBox_.contains(next)) {
+    if (next && composedContains(this.$.address, next)) {
       return;
     }
     if (this.$.address.keepsFocusOnWindowBlur(e)) {
       return;
     }
-    this.sinkAddressBar_();
+    if (this.addressEditing_ || this.addressBox_.matches(':popover-open')) {
+      this.sinkAddressBar_();
+    }
     this.maybeDismissPeek_(/*immediate=*/ true);
   }
 
@@ -1133,15 +1174,25 @@ export class WebuiBrowserAppElement extends CrLitElement {
     if (compact === this.compact_) {
       return;
     }
+    const wasPeeking = this.peek_;
     const sidebar = this.$.sidebar;
     this.compact_ = compact;
     this.peek_ = false;
+    const gen = ++this.slideGen_;
     await this.updateComplete;
-    const style = getComputedStyle(this);
-    const duration = parseFloat(style.getPropertyValue('--koan-dur-slow')) || 0;
-    if (!duration) {
+    if (gen !== this.slideGen_) {
       return;
     }
+    if (!compact && wasPeeking) {
+      this.toggleAttribute('sliding', false);
+      return;
+    }
+    const duration = readDurationMs(this, '--koan-dur-slow');
+    if (!duration) {
+      this.toggleAttribute('sliding', false);
+      return;
+    }
+    const style = getComputedStyle(this);
     const easing = style.getPropertyValue('--koan-ease-sheet').trim() ||
         style.getPropertyValue('--koan-ease-out').trim() ||
         'cubic-bezier(0.2, 0.9, 0.25, 1)';
@@ -1150,8 +1201,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
     const to = compact ? 'translateX(calc(-100% - 30px))' : 'none';
     const slide = sidebar.animate(
         [{transform: from}, {transform: to}], {duration, easing});
-    slide.finished.catch(() => {}).finally(
-        () => this.toggleAttribute('sliding', false));
+    slide.finished.catch(() => {}).finally(() => {
+      if (gen === this.slideGen_) {
+        this.toggleAttribute('sliding', false);
+      }
+    });
   }
 
   // The sidebar is off screen and peeks from the left edge: compact mode, or
@@ -1299,19 +1353,11 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
 
   protected showSidePanel_(guestContentsId: string, title: string) {
-    this.showingSidePanel_ = true;
     this.$.sidePanel.show(guestContentsId, title);
   }
 
   protected closeSidePanel_() {
     this.$.sidePanel.close();
-    this.showingSidePanel_ = false;
-  }
-
-  // This function is called when the side panel closes itself. For example,
-  // when user clicks the close "x" button.
-  protected onSidePanelClosed_() {
-    this.showingSidePanel_ = false;
   }
 
   protected onFullscreenModeChanged_(

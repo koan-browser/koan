@@ -93,7 +93,7 @@ button {
   height: 32px;
   padding-inline: 10px 6px;
   border-radius: var(--koan-radius-row);
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       box-shadow var(--koan-dur-fast) var(--koan-ease-out);
   --iron-icon-width: 16px;
@@ -102,12 +102,13 @@ button {
 }
 
 #searchBox:hover {
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 /* Inset: the sidebar clips anything outside the panel. */
 #searchBox:focus-within {
-  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  box-shadow: inset 0 0 0 1.5px
+      color-mix(in srgb, var(--focus-ring) 55%, transparent);
 }
 
 #search {

@@ -53,7 +53,7 @@ export function getHtml(this: WebuiBrowserAppElement) {
       </div>
 </if>
     </div>
-    <div id="addressSlot">
+    <div id="addressSlot" @pointerdown="${this.onAddressSlotPointerdown_}">
     <div id="addressBox" @focusin="${this.onAddressFocusin_}"
         @focusout="${this.onAddressFocusout_}"
         @keydown="${this.onAddressKeydown_}">
@@ -152,12 +152,10 @@ export function getHtml(this: WebuiBrowserAppElement) {
   </div>
   <div id="main">
     <content-region id="contentRegion"
-        ?showing-side-panel="${this.showingSidePanel_}"
         @koan-pane-focus="${this.onKoanPaneFocus_}"
         @koan-page-attach="${this.onKoanPageAttach_}">
     </content-region>
-    <side-panel id="sidePanel" @side-panel-closed="${this.onSidePanelClosed_}">
-    </side-panel>
+    <side-panel id="sidePanel"></side-panel>
     <div id="toast" role="status" ?shown="${this.toastShown_}">
       <cr-icon icon="koan:check"></cr-icon>
       <span aria-hidden="true">${this.toastText_}</span>

@@ -26,6 +26,7 @@ import type {NodeId, Position} from '/tab_strip_api/tab_strip_api_types.mojom-we
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
+import {readDurationMs} from '../popover_place.js';
 import {DropTargetReceiver, DropTargetRegistrationRemote, TabDragService} from '../tab_drag_api.mojom-webui.js';
 import type {DropTargetInterface, DropTargetRegistrationRemote as DropTargetRegistrationRemoteType, TabDragServiceRemote} from '../tab_drag_api.mojom-webui.js';
 
@@ -108,6 +109,7 @@ export interface LeavingRow {
   width: number;
   height: number;
   pinned: boolean;
+  expiresAt: number;
 }
 
 // Chrome's "Choose a tab" page, the second half of a split until a tab is
@@ -168,6 +170,16 @@ export class TabStripElement extends CrLitElement implements
         reflect: true,
         attribute: 'drag-in-progress',
       },
+      pinnedUnclipped_: {
+        type: Boolean,
+        reflect: true,
+        attribute: 'pinned-unclipped',
+      },
+      scrollUnclipped_: {
+        type: Boolean,
+        reflect: true,
+        attribute: 'scroll-unclipped',
+      },
       inactiveFrame: {
         type: Boolean,
         reflect: true,
@@ -203,6 +215,8 @@ export class TabStripElement extends CrLitElement implements
   // The splits the page card was last told of ("splits-changed"), as JSON.
   private splits_ = '[]';
   protected accessor dragInProgress_ = false;
+  protected accessor pinnedUnclipped_ = false;
+  protected accessor scrollUnclipped_ = false;
   protected accessor inactiveFrame = false;
   // From the core: each pinned tab's pinned URL and whether it is unloaded,
   // by tab handle.
@@ -354,6 +368,10 @@ export class TabStripElement extends CrLitElement implements
   // builds a few rows, not a screenful in one frame.
   private onScroll_ = () => {
     this.scrollTop_ = this.$.tabScroll.scrollTop;
+    this.updateScrolled_();
+    if (this.dragInProgress_) {
+      this.updateDragClip_();
+    }
     const want = this.rangeAt_(this.scrollTop_);
     const {start, end} = this.range_;
     if (Math.abs(want.start - start) >= SCROLL_STEP_ROWS ||
@@ -364,6 +382,29 @@ export class TabStripElement extends CrLitElement implements
       this.requestUpdate();
     }
   };
+
+  private onPinnedScroll_ = () => {
+    if (this.dragInProgress_) {
+      this.updateDragClip_();
+    }
+  };
+
+  private updateScrolled_() {
+    this.$.tabScroll?.toggleAttribute('scrolled', this.$.tabScroll.scrollTop > 0);
+  }
+
+  private updateDragClip_() {
+    if (!this.dragInProgress_) {
+      this.pinnedUnclipped_ = false;
+      this.scrollUnclipped_ = false;
+      return;
+    }
+    const pinned = this.$.pinnedSection;
+    const scroll = this.$.tabScroll;
+    this.pinnedUnclipped_ = !!pinned && pinned.scrollTop === 0 &&
+        pinned.scrollHeight <= pinned.clientHeight;
+    this.scrollUnclipped_ = !!scroll && scroll.scrollTop === 0;
+  }
 
   private async loadTabStripModel_(observation: TabStripObservation) {
     const tabSnapshot = await this.tabStripService_.getTabs();
@@ -413,6 +454,7 @@ export class TabStripElement extends CrLitElement implements
       this.agentListener_ = null;
     }
     this.$.tabScroll?.removeEventListener('scroll', this.onScroll_);
+    this.$.pinnedSection?.removeEventListener('scroll', this.onPinnedScroll_);
     clearTimeout(this.leavingTimer_);
     clearTimeout(this.enteringTimer_);
     clearTimeout(this.groupEnteringTimer_);
@@ -493,6 +535,8 @@ export class TabStripElement extends CrLitElement implements
   protected override firstUpdated(changedProperties: PropertyValues<this>) {
     super.firstUpdated(changedProperties);
     this.$.tabScroll.addEventListener('scroll', this.onScroll_, {passive: true});
+    this.$.pinnedSection.addEventListener(
+        'scroll', this.onPinnedScroll_, {passive: true});
     this.registerDropTarget_();
   }
 
@@ -514,6 +558,10 @@ export class TabStripElement extends CrLitElement implements
       });
       this.scrollTop_ = this.$.tabScroll.scrollTop;
     }
+    this.updateScrolled_();
+    if (this.dragInProgress_) {
+      this.updateDragClip_();
+    }
     if (this.focusPending_) {
       this.focusPending_ = false;
       this.getRowElementForDrag(this.focusRow_)?.focus({preventScroll: true});
@@ -532,10 +580,12 @@ export class TabStripElement extends CrLitElement implements
     const easing = getComputedStyle(this).getPropertyValue('--koan-ease-out')
                        .trim() ||
         'cubic-bezier(0.22, 1, 0.36, 1)';
-    // The dragged row follows the pointer instead.
+    // The dragged row follows the pointer instead, and a cancelling row runs
+    // its own settle animation once restored.
     const dragged = this.dragDelegate_.draggedTabId;
+    const settling = this.dragDelegate_.settlingTabId;
     for (const el of this.shadowRoot.querySelectorAll<HTMLElement>('[data-row]')) {
-      if (el.dataset['row'] === dragged) {
+      if (el.dataset['row'] === dragged || el.dataset['row'] === settling) {
         continue;
       }
       const first = this.firstRects_.get(el.dataset['row']!);
@@ -572,7 +622,7 @@ export class TabStripElement extends CrLitElement implements
   // Measures row and group header heights from the drawn DOM. Unpinned rows
   // live in their own #tabScroll container, so listTop_ is always 0.
   private measureList_() {
-    const row = this.shadowRoot.querySelector<HTMLElement>(
+    const row = this.$.unpinnedList.querySelector<HTMLElement>(
         'webui-browser-tab:not([tile]):not([leaving])');
     const group = this.shadowRoot.querySelector<HTMLElement>(
         'webui-browser-tab-group');
@@ -1360,7 +1410,14 @@ export class TabStripElement extends CrLitElement implements
     // Skip for mass bulk closes (e.g. closing hundreds of tabs at once).
     const bulkRemove = this.items_.length - rows.length > 20;
     if (animate && !bulkRemove && !this.dragInProgress_ && this.items_.length) {
+      const nowMs = performance.now();
       const leaving = new Map<string, LeavingRow>();
+      for (const [id, entry] of this.leaving_) {
+        if (entry.expiresAt > nowMs && !ids.has(id) && leaving.size < 12) {
+          leaving.set(id, entry);
+        }
+      }
+      let addedLeaving = false;
       for (const row of this.items_) {
         if (leaving.size >= 12) {
           break;
@@ -1379,15 +1436,13 @@ export class TabStripElement extends CrLitElement implements
           width: el.offsetWidth,
           height: el.offsetHeight,
           pinned: row.pinned,
+          expiresAt: nowMs + duration,
         });
+        addedLeaving = true;
       }
-      if (leaving.size) {
+      if (addedLeaving || leaving.size !== this.leaving_.size) {
         this.leaving_ = leaving;
-        clearTimeout(this.leavingTimer_);
-        this.leavingTimer_ = setTimeout(() => {
-          this.leavingTimer_ = 0;
-          this.leaving_ = new Map();
-        }, duration);
+        this.scheduleLeavingPrune_();
       }
     } else if ((!animate || bulkRemove) && this.leaving_.size) {
       clearTimeout(this.leavingTimer_);
@@ -1432,16 +1487,40 @@ export class TabStripElement extends CrLitElement implements
     this.setItems_(rows);
   }
 
+  private scheduleLeavingPrune_() {
+    clearTimeout(this.leavingTimer_);
+    this.leavingTimer_ = 0;
+    if (!this.leaving_.size) {
+      return;
+    }
+    let nextExpiry = Infinity;
+    for (const entry of this.leaving_.values()) {
+      if (entry.expiresAt < nextExpiry) {
+        nextExpiry = entry.expiresAt;
+      }
+    }
+    const delay = Math.max(0, nextExpiry - performance.now());
+    this.leavingTimer_ = setTimeout(() => {
+      this.leavingTimer_ = 0;
+      const now = performance.now();
+      const kept = new Map<string, LeavingRow>();
+      for (const [id, entry] of this.leaving_) {
+        if (entry.expiresAt > now) {
+          kept.set(id, entry);
+        }
+      }
+      this.leaving_ = kept;
+      this.scheduleLeavingPrune_();
+    }, delay);
+  }
+
   protected isEntering_(id: string): boolean {
     return this.entering_.has(id);
   }
 
   protected leavingStyle_(item: LeavingRow): string {
-    const fav = item.row.tabData.favicon.dataUrl ?
-        `; --favicon-url: url(${item.row.tabData.favicon.dataUrl})` :
-        '';
-    return `top: ${item.top}px; left: ${item.left}px; width: ${item.width}px; ` +
-        `height: ${item.height}px${fav}`;
+    return `top: ${item.top}px; left: ${item.left}px; ` +
+        `width: ${item.width}px; height: ${item.height}px`;
   }
 
   protected isGroupEntering_(id: string): boolean {
@@ -1455,8 +1534,7 @@ export class TabStripElement extends CrLitElement implements
 
   // --koan-dur-base in ms; 0 with reduced motion.
   private motionDuration_(): number {
-    return parseFloat(getComputedStyle(this).getPropertyValue('--koan-dur-base')) ||
-        0;
+    return readDurationMs(this, '--koan-dur-base');
   }
 
   // Koan: activates the open tab showing `url` (the URL bar's "switch to
@@ -1610,6 +1688,14 @@ export class TabStripElement extends CrLitElement implements
         break;
       }
       if (prev.type === 'tab' && !prev.pinned) {
+        if (prev.groupId && this.tree_.group(prev.groupId)?.isCollapsed) {
+          const groupTabs =
+              this.tree_.tabIdsIn(prev.groupId).filter(id => id !== nodeId);
+          if (groupTabs.length > 0) {
+            anchor = groupTabs[groupTabs.length - 1]!;
+            break;
+          }
+        }
         anchor = prev.id;
         break;
       }
@@ -1655,6 +1741,7 @@ export class TabStripElement extends CrLitElement implements
   setDragInProgressForDrag(value: boolean) {
     const was = this.dragInProgress_;
     this.dragInProgress_ = value;
+    this.updateDragClip_();
     if (was && !value) {
       this.fire('koan-drag-ended');
     }
@@ -1679,7 +1766,6 @@ export class TabStripElement extends CrLitElement implements
   // DropTargetInterface implementation
   onDragEntered(
       sourceTabIds: NodeId[], localPoint: Point, mouseToTabXRatio: number) {
-    this.dragInProgress_ = true;
     const nodeId = sourceTabIds[0]!;
     this.dragDelegate_.onMojoDragEntered(nodeId, localPoint, mouseToTabXRatio);
   }
@@ -1689,19 +1775,25 @@ export class TabStripElement extends CrLitElement implements
   }
 
   onDragLeave() {
-    this.dragInProgress_ = false;
     this.dragDelegate_.onMojoDragLeave();
+    if (!this.dragDelegate_.dragInProgress) {
+      this.setDragInProgressForDrag(false);
+    }
   }
 
   onDrop(sourceTabIds: NodeId[], localPoint: Point) {
-    this.dragInProgress_ = false;
     const nodeId = sourceTabIds[0]!;
     this.dragDelegate_.onMojoDrop(nodeId, localPoint);
+    if (!this.dragDelegate_.dragInProgress) {
+      this.setDragInProgressForDrag(false);
+    }
   }
 
   onDragCancelled() {
-    this.dragInProgress_ = false;
     this.dragDelegate_.onMojoDragCancelled();
+    if (!this.dragDelegate_.dragInProgress) {
+      this.setDragInProgressForDrag(false);
+    }
   }
 }
 

@@ -69,8 +69,21 @@
   padding-bottom: 24px;
 }
 
-:host([drag-in-progress]) #pinnedSection {
+:host(:not([drag-in-progress])) #tabScroll[scrolled] {
+  mask-image: linear-gradient(to bottom, transparent, black 12px);
+}
+
+:host([pinned-unclipped]) #pinnedSection {
   overflow: visible;
+}
+
+:host([scroll-unclipped]) #tabScroll {
+  overflow: visible;
+}
+
+#pinnedSection:has(webui-browser-tab[dragging]),
+#tabScroll:has(webui-browser-tab[dragging]) {
+  z-index: 3;
 }
 
 #tabstrip.nodrag {

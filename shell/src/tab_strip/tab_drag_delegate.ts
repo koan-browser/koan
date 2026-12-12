@@ -16,6 +16,8 @@
 
 import type {NodeId} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
 
+import {readDurationMs} from '../popover_place.js';
+
 import type {TabStripItem} from './items.js';
 import type {TabElement} from './tab.js';
 import type {TabDragHost} from './tab_drag_host.js';
@@ -53,6 +55,7 @@ interface DragSession {
 export class TabDragDelegate {
   private host_: TabDragHost;
   private session_: DragSession|null = null;
+  private settlingTabId_: string|null = null;
 
   constructor(host: TabDragHost) {
     this.host_ = host;
@@ -64,6 +67,10 @@ export class TabDragDelegate {
 
   get draggedTabId(): string|null {
     return this.session_?.draggedTabId ?? null;
+  }
+
+  get settlingTabId(): string|null {
+    return this.settlingTabId_;
   }
 
   // After every render during a drag: re-measure the dragged row's slot and
@@ -137,6 +144,7 @@ export class TabDragDelegate {
   onMojoDragEntered(
       nodeId: NodeId, localPoint: {x: number, y: number},
       _mouseToTabXRatio: number) {
+    this.settlingTabId_ = null;
     this.host_.setDragInProgressForDrag(true);
     this.host_.setTabStripNoDrag(true);
     this.host_.activateTabForDrag(nodeId);
@@ -275,6 +283,40 @@ export class TabDragDelegate {
         items.some(
             item => item.type === 'group' && item.id === groupId &&
                 item.groupData.isCollapsed);
+    const blockMiddle = (from: number, to: number): number|null => {
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (let i = from; i <= to; ++i) {
+        const el = this.host_.getRowElementForDrag(items[i]!.id);
+        if (!el) {
+          continue;
+        }
+        const rect = el.getBoundingClientRect();
+        if (rect.height > 0) {
+          top = Math.min(top, rect.top);
+          bottom = Math.max(bottom, rect.bottom);
+        }
+      }
+      return top < bottom ? (top + bottom) / 2 : null;
+    };
+    const movePastBlock =
+        (blockStart: number, blockEnd: number, step: number,
+         updated: TabRow): Row[] => {
+          if (step > 0) {
+            return [
+              ...items.slice(0, index),
+              ...items.slice(index + 1, blockEnd + 1),
+              updated,
+              ...items.slice(blockEnd + 1),
+            ];
+          }
+          return [
+            ...items.slice(0, blockStart),
+            updated,
+            ...items.slice(blockStart, index),
+            ...items.slice(index + 1),
+          ];
+        };
     const canSwap = (row: Row|undefined) => {
       if (!row) {
         return false;
@@ -293,10 +335,147 @@ export class TabDragDelegate {
     };
     for (const step of steps) {
       const neighbour = items[index + step];
+      if (!neighbour) {
+        continue;
+      }
+      // Split pair protection: a split tab can only swap with its immediate
+      // split partner and never across dividers or into/out of groups.
+      if (dragged.split) {
+        const isPartner = neighbour.type === 'tab' &&
+            neighbour.pinned === dragged.pinned &&
+            neighbour.tile === dragged.tile &&
+            neighbour.groupId === dragged.groupId &&
+            ((dragged.split === 'start' && step === 1 &&
+              neighbour.split === 'end') ||
+             (dragged.split === 'end' && step === -1 &&
+              neighbour.split === 'start'));
+        if (!isPartner) {
+          continue;
+        }
+        const element = this.host_.getRowElementForDrag(neighbour.id);
+        if (!element) {
+          continue;
+        }
+        const rect = element.getBoundingClientRect();
+        const neighbourMiddle = rect.top + rect.height / 2;
+        if ((step < 0 && middle <= neighbourMiddle + 1) ||
+            (step > 0 && middle >= neighbourMiddle - 1)) {
+          const next = [...items];
+          next[index] = {...neighbour, split: dragged.split};
+          next[index + step] = {...dragged, split: neighbour.split};
+          return {items: next, step};
+        }
+        continue;
+      }
+      // Collapsed group with a visible active tab: treat [GroupHeader,
+      // ...visible tabs of that collapsed group] as one atomic unit so an
+      // ungrouped tab never lands between the collapsed header and its active
+      // tab.
+      if (!dragged.pinned &&
+          ((step > 0 && neighbour.type === 'group' &&
+            neighbour.groupData.isCollapsed) ||
+           (step < 0 && neighbour.type === 'tab' && !!neighbour.groupId &&
+            isGroupCollapsed(neighbour.groupId) &&
+            neighbour.groupId !== dragged.groupId))) {
+        let blockStart: number;
+        let blockEnd: number;
+        if (step > 0) {
+          const groupId = neighbour.id;
+          blockStart = index + 1;
+          blockEnd = blockStart;
+          while (items[blockEnd + 1]?.type === 'tab' &&
+                 (items[blockEnd + 1] as TabRow).groupId === groupId) {
+            blockEnd++;
+          }
+        } else {
+          const groupId = (neighbour as TabRow).groupId!;
+          blockEnd = index - 1;
+          blockStart = blockEnd;
+          while (blockStart > 0 && items[blockStart - 1]?.type === 'tab' &&
+                 (items[blockStart - 1] as TabRow).groupId === groupId) {
+            blockStart--;
+          }
+          if (blockStart > 0 && items[blockStart - 1]?.type === 'group' &&
+              items[blockStart - 1]!.id === groupId) {
+            blockStart--;
+          }
+        }
+        const unitMiddle = blockMiddle(blockStart, blockEnd);
+        if (unitMiddle === null) {
+          continue;
+        }
+        if ((step < 0 && middle <= unitMiddle + 1) ||
+            (step > 0 && middle >= unitMiddle - 1)) {
+          const updated: TabRow = {
+            ...dragged,
+            groupId: undefined,
+            groupColor: undefined,
+          };
+          return {
+            items: movePastBlock(blockStart, blockEnd, step, updated),
+            step,
+          };
+        }
+        continue;
+      }
+      // Unsplit tab crossing a split pair: jump over both rows atomically so
+      // no tab lands between a split pair's rows.
+      if (neighbour.type === 'tab' && neighbour.split) {
+        if (neighbour.pinned !== dragged.pinned ||
+            neighbour.tile !== dragged.tile) {
+          continue;
+        }
+        let blockStart: number;
+        let blockEnd: number;
+        if (step > 0) {
+          blockStart = index + 1;
+          const after = items[blockStart + 1];
+          blockEnd = neighbour.split === 'start' && after?.type === 'tab' &&
+                  after.split === 'end' ?
+              blockStart + 1 :
+              blockStart;
+        } else {
+          blockEnd = index - 1;
+          const before = items[blockEnd - 1];
+          blockStart = neighbour.split === 'end' && before?.type === 'tab' &&
+                  before.split === 'start' ?
+              blockEnd - 1 :
+              blockEnd;
+        }
+        const unitMiddle = blockMiddle(blockStart, blockEnd);
+        if (unitMiddle === null) {
+          continue;
+        }
+        if ((step < 0 && middle <= unitMiddle + 1) ||
+            (step > 0 && middle >= unitMiddle - 1)) {
+          let updated: TabRow = dragged;
+          if (!dragged.pinned) {
+            if (!dragged.groupId && neighbour.groupId &&
+                !isGroupCollapsed(neighbour.groupId)) {
+              updated = {
+                ...dragged,
+                groupId: neighbour.groupId,
+                groupColor: neighbour.groupColor,
+              };
+            } else if (dragged.groupId && !neighbour.groupId) {
+              updated = {
+                ...dragged,
+                groupId: undefined,
+                groupColor: undefined,
+              };
+            }
+          }
+          return {
+            items: movePastBlock(blockStart, blockEnd, step, updated),
+            step,
+          };
+        }
+        continue;
+      }
       if (!canSwap(neighbour)) {
         continue;
       }
-      const element = this.host_.getRowElementForDrag(neighbour!.id);
+      const element = this.host_.getRowElementForDrag(neighbour.id);
       if (!element) {
         continue;
       }
@@ -308,9 +487,9 @@ export class TabDragDelegate {
       if ((step < 0 && middle <= neighbourMiddle + 1) ||
           (step > 0 && middle >= neighbourMiddle - 1)) {
         const next = [...items];
-        next[index] = neighbour!;
+        next[index] = neighbour;
         let updated: TabRow = dragged;
-        if (neighbour!.id === TILE_DIVIDER_ID) {
+        if (neighbour.id === TILE_DIVIDER_ID) {
           updated = {
             ...dragged,
             pinned: true,
@@ -318,20 +497,20 @@ export class TabDragDelegate {
             groupId: undefined,
             groupColor: undefined,
           };
-        } else if (neighbour!.type === 'divider') {
+        } else if (neighbour.type === 'divider') {
           updated = {
             ...dragged,
             pinned: step < 0,
             groupId: undefined,
             groupColor: undefined,
           };
-        } else if (neighbour!.type === 'group') {
-          if (step > 0 && !neighbour!.groupData.isCollapsed) {
+        } else if (neighbour.type === 'group') {
+          if (step > 0 && !neighbour.groupData.isCollapsed) {
             // Dragging down across an expanded group header enters the group.
             updated = {
               ...dragged,
-              groupId: neighbour!.id,
-              groupColor: neighbour!.groupData.color,
+              groupId: neighbour.id,
+              groupColor: neighbour.groupData.color,
             };
           } else {
             // Crossing upward past a group header, or jumping across a
@@ -342,16 +521,16 @@ export class TabDragDelegate {
               groupColor: undefined,
             };
           }
-        } else if (neighbour!.type === 'tab' && !dragged.pinned) {
-          if (!dragged.groupId && neighbour!.groupId &&
-              !isGroupCollapsed(neighbour!.groupId)) {
+        } else if (neighbour.type === 'tab' && !dragged.pinned) {
+          if (!dragged.groupId && neighbour.groupId &&
+              !isGroupCollapsed(neighbour.groupId)) {
             // Dragging upward into the bottom of an expanded group enters it.
             updated = {
               ...dragged,
-              groupId: neighbour!.groupId,
-              groupColor: neighbour!.groupColor,
+              groupId: neighbour.groupId,
+              groupColor: neighbour.groupColor,
             };
-          } else if (dragged.groupId && !neighbour!.groupId) {
+          } else if (dragged.groupId && !neighbour.groupId) {
             // Dragging downward past the last tab of a group leaves it.
             updated = {
               ...dragged,
@@ -406,12 +585,38 @@ export class TabDragDelegate {
   // not from a copy taken when the drag started: tabs may have closed, opened
   // or changed their titles meanwhile.
   private cancel_() {
-    const dragging = this.session_ !== null;
-    this.clear_(/*settle=*/ dragging && !this.session_?.outside);
-    if (dragging) {
-      this.host_.restoreItemsForDrag();
+    const session = this.session_;
+    if (!session) {
+      this.clear_(false);
+      this.host_.requestUpdate();
+      return;
     }
+    const draggedId = session.draggedTabId;
+    let fromRect: DOMRect|null = null;
+    if (!session.outside) {
+      const element = this.host_.getTabElementForDrag(draggedId);
+      if (element && element.hasAttribute('dragging')) {
+        fromRect = element.getBoundingClientRect();
+      }
+    }
+    this.settlingTabId_ = fromRect ? draggedId : null;
+    this.clear_(/*settle=*/ false);
+    this.host_.restoreItemsForDrag();
     this.host_.requestUpdate();
+    if (fromRect) {
+      this.host_.updateComplete.then(() => {
+        if (this.settlingTabId_ === draggedId) {
+          this.settlingTabId_ = null;
+        }
+        if (this.session_) {
+          return;
+        }
+        const element = this.host_.getTabElementForDrag(draggedId);
+        if (element) {
+          this.animateSettle_(element, fromRect);
+        }
+      });
+    }
   }
 
   private isOverSidebar_(point: {x: number, y: number}): boolean {
@@ -473,21 +678,26 @@ export class TabDragDelegate {
     this.host_.setTabStripNoDrag(false);
     this.host_.setDragInProgressForDrag(false);
     if (element && fromRect) {
-      const style = getComputedStyle(element);
-      const fast = parseFloat(style.getPropertyValue('--koan-dur-fast')) || 0;
-      if (fast > 0) {
-        const toRect = element.getBoundingClientRect();
-        const dx = fromRect.left - toRect.left;
-        const dy = fromRect.top - toRect.top;
-        const easing = style.getPropertyValue('--koan-ease-out').trim() ||
-            'cubic-bezier(0.22, 1, 0.36, 1)';
-        element.animate(
-            [
-              {transform: `translate(${dx}px, ${dy}px) scale(1.02)`},
-              {transform: 'none'},
-            ],
-            {duration: Math.max(fast, 150), easing});
-      }
+      this.animateSettle_(element, fromRect);
     }
+  }
+
+  private animateSettle_(element: TabElement, fromRect: DOMRect) {
+    const fast = readDurationMs(element, '--koan-dur-fast');
+    if (fast <= 0) {
+      return;
+    }
+    const toRect = element.getBoundingClientRect();
+    const dx = fromRect.left - toRect.left;
+    const dy = fromRect.top - toRect.top;
+    const easing =
+        getComputedStyle(element).getPropertyValue('--koan-ease-out').trim() ||
+        'cubic-bezier(0.22, 1, 0.36, 1)';
+    element.animate(
+        [
+          {transform: `translate(${dx}px, ${dy}px) scale(1.02)`},
+          {transform: 'none'},
+        ],
+        {duration: Math.max(fast, 150), easing});
   }
 }

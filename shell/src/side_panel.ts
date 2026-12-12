@@ -8,6 +8,7 @@ import './webview.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {browserProxyFactory} from './browser.mojom-webui.js';
+import {readDurationMs} from './popover_place.js';
 import {getCss} from './side_panel.css.js';
 import {getHtml} from './side_panel.html.js';
 import type {WebviewElement} from './webview.js';
@@ -40,6 +41,12 @@ export class SidePanelElement extends CrLitElement {
   protected accessor showing_: boolean = false;
   private hideTimer_: number = 0;
 
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    clearTimeout(this.hideTimer_);
+    this.hideTimer_ = 0;
+  }
+
   show(guestContentsId: string, title: string) {
     clearTimeout(this.hideTimer_);
     this.hideTimer_ = 0;
@@ -55,11 +62,12 @@ export class SidePanelElement extends CrLitElement {
   }
 
   async close() {
+    if (!this.mounted_ || !this.showing_) {
+      return;
+    }
     clearTimeout(this.hideTimer_);
     this.showing_ = false;
-    const duration =
-        parseFloat(getComputedStyle(this).getPropertyValue('--koan-dur-base')) ||
-        0;
+    const duration = readDurationMs(this, '--koan-dur-base');
     const finish = async () => {
       this.hideTimer_ = 0;
       this.mounted_ = false;

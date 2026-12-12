@@ -156,6 +156,8 @@ cr-icon-button:focus-visible {
 /* Keeps the pill's place in the sidebar while the bar floats, with a subtle
  * ghost pill so the sidebar never shows an empty gap. */
 #addressSlot {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
   position: relative;
   flex: none;
   height: var(--koan-row-height);
@@ -259,16 +261,17 @@ webui-browser-searchbox {
 
 /* Inline editing: elevate #addressBox and style #inputWrapper as one unified
  * opaque card wrapping both input and dropdown with zero bisecting ring. */
-#addressBox:not([popover]):focus-within {
+#addressBox:not([popover]):has(webui-browser-searchbox:focus-within) {
   z-index: 35;
 }
 
-#addressBox:not([popover]):focus-within webui-browser-searchbox {
+#addressBox:not([popover]):has(webui-browser-searchbox:focus-within)
+    webui-browser-searchbox {
   --color-searchbox-background: var(--color-toolbar);
   --color-searchbox-background-hovered: var(--color-toolbar);
   --cr-searchbox-border-radius: var(--koan-radius-popover);
   --cr-searchbox-shadow: 0 0 0 1.5px
-      color-mix(in srgb, var(--color-sys-state-focus-ring, #1a73e8) 65%,
+      color-mix(in srgb, var(--color-sys-state-focus-ring, #1a73e8) 48%,
           transparent),
       0 12px 32px rgb(0 0 0 / 24%);
 }
@@ -315,6 +318,8 @@ webui-browser-searchbox {
 @media (max-width: 900px) {
   #addressBox[popover] {
     left: 50%;
+    width: min(88vw, 640px);
+    min-width: min(88vw, 360px);
   }
 }
 
@@ -684,7 +689,7 @@ koan-bookmarks-panel,
   position: absolute;
   inset: var(--koan-gutter) auto var(--koan-gutter) var(--koan-gutter);
   z-index: 30;
-  padding: 0 var(--koan-gutter) var(--koan-gutter) var(--koan-gutter);
+  padding: 4px var(--koan-gutter) var(--koan-gutter);
   background-color: var(--color-frame-active);
   border-radius: var(--koan-radius-popover);
   transform: translateX(calc(-100% - var(--koan-gutter) - 24px));
@@ -703,7 +708,8 @@ koan-bookmarks-panel,
 /* macOS: the floating peek card is inset by --koan-gutter from the left edge,
  * so header padding compensates by the same gutter to stay aligned with native
  * traffic lights. */
-:host([compact][traffic-lights]) #sidebarHeader {
+:host([compact][traffic-lights]) #sidebarHeader,
+:host([fullscreen-mode='browser'][traffic-lights]) #sidebarHeader {
   padding-left: max(0px, calc(var(--koan-tl-inset, 0px) - var(--koan-gutter)));
 }
 

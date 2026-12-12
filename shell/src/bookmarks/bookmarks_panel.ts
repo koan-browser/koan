@@ -15,7 +15,7 @@ import {CrLitElement, nothing} from '//resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {PermanentFolderType} from '../bookmarks_api.mojom-webui.js';
-import {placePopover, pointAnchor} from '../popover_place.js';
+import {placePopover, pointAnchor, readDurationMs} from '../popover_place.js';
 import type {PopoverAnchor} from '../popover_place.js';
 
 import {getCss} from './bookmarks_panel.css.js';
@@ -101,7 +101,8 @@ export class BookmarksPanelElement extends CrLitElement {
   }
 
   protected accessor rows_: BookmarkRow[] = [];
-  protected accessor leavingRows_: Array<{row: BookmarkRow, y: number}> = [];
+  protected accessor leavingRows_:
+      Array<{row: BookmarkRow, y: number, expiresAt: number}> = [];
   protected accessor first_: number = 0;
   protected accessor last_: number = 0;
   protected accessor focusedId_: string = '';
@@ -530,22 +531,55 @@ export class BookmarksPanelElement extends CrLitElement {
     if (!rows.length) {
       return;
     }
-    const duration =
-        parseFloat(getComputedStyle(this).getPropertyValue('--koan-dur-fast')) ||
-        0;
+    const duration = readDurationMs(this, '--koan-dur-fast');
     if (!duration) {
       return;
     }
-    this.leavingRows_ = rows.slice(0, 12);
+    const now = performance.now();
+    const currentIds = new Set(this.rows_.map(r => r.item.id));
+    const incomingIds = new Set(rows.map(r => r.row.item.id));
+    const merged: Array<{row: BookmarkRow, y: number, expiresAt: number}> = [];
+    for (const entry of this.leavingRows_) {
+      if (entry.expiresAt > now && !currentIds.has(entry.row.item.id) &&
+          !incomingIds.has(entry.row.item.id) && merged.length < 12) {
+        merged.push(entry);
+      }
+    }
+    for (const entry of rows) {
+      if (merged.length >= 12) {
+        break;
+      }
+      merged.push({...entry, expiresAt: now + duration});
+    }
+    this.leavingRows_ = merged;
+    this.scheduleLeavingPrune_();
+  }
+
+  private scheduleLeavingPrune_() {
     clearTimeout(this.leavingTimer_);
+    this.leavingTimer_ = 0;
+    if (!this.leavingRows_.length) {
+      return;
+    }
+    let nextExpiry = Infinity;
+    for (const entry of this.leavingRows_) {
+      if (entry.expiresAt < nextExpiry) {
+        nextExpiry = entry.expiresAt;
+      }
+    }
+    const delay = Math.max(0, nextExpiry - performance.now());
     this.leavingTimer_ = setTimeout(() => {
       this.leavingTimer_ = 0;
-      this.leavingRows_ = [];
-    }, duration);
+      const now = performance.now();
+      this.leavingRows_ = this.leavingRows_.filter(e => e.expiresAt > now);
+      this.scheduleLeavingPrune_();
+    }, delay);
   }
 
   private toggle_(row: BookmarkRow) {
     const prevRows = this.rows_;
+    const prevFirst = this.first_;
+    const prevLast = this.last_;
     const before = new Set(prevRows.map(r => r.item.id));
     const collapsing = this.expanded_.has(row.item.id);
     if (collapsing) {
@@ -557,7 +591,7 @@ export class BookmarksPanelElement extends CrLitElement {
     if (collapsing) {
       const after = new Set(this.rows_.map(r => r.item.id));
       const removed: Array<{row: BookmarkRow, y: number}> = [];
-      for (let i = this.first_; i < Math.min(this.last_, prevRows.length); ++i) {
+      for (let i = prevFirst; i < Math.min(prevLast, prevRows.length); ++i) {
         const r = prevRows[i]!;
         if (!after.has(r.item.id)) {
           removed.push({row: r, y: i * ROW_HEIGHT});
@@ -750,13 +784,15 @@ export class BookmarksPanelElement extends CrLitElement {
     }
     const index = this.rowIndex_(row.item.id);
     const prevRows = this.rows_;
+    const prevFirst = this.first_;
+    const prevLast = this.last_;
     const restore = bookmarksStore.delete(row.item.id);
     if (!restore) {
       return;
     }
     const after = new Set(this.rows_.map(r => r.item.id));
     const removed: Array<{row: BookmarkRow, y: number}> = [];
-    for (let i = this.first_; i < Math.min(this.last_, prevRows.length); ++i) {
+    for (let i = prevFirst; i < Math.min(prevLast, prevRows.length); ++i) {
       const r = prevRows[i]!;
       if (!after.has(r.item.id)) {
         removed.push({row: r, y: i * ROW_HEIGHT});

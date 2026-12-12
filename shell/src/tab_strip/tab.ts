@@ -148,7 +148,8 @@ export class TabElement extends CrLitElement {
     if (changedProperties.has('tabData' as keyof TabElement)) {
       if (this.tabData.favicon.dataUrl) {
         this.style.setProperty(
-            '--favicon-url', `url(${this.tabData.favicon.dataUrl})`);
+            '--favicon-url',
+            `url(${JSON.stringify(this.tabData.favicon.dataUrl)})`);
       }
       this.style.setProperty('z-index', this.tabData.isActive ? '1' : '0');
     }

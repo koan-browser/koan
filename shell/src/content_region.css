@@ -59,16 +59,13 @@ cr-tab-webview.leaving {
   overflow: hidden;
   background-color: var(--color-toolbar);
   box-shadow: var(--koan-card-shadow);
-  opacity: 0.93;
-  transition: box-shadow var(--koan-dur-fast) var(--koan-ease-out),
-      opacity var(--koan-dur-fast) var(--koan-ease-out);
+  transition: box-shadow var(--koan-dur-fast) var(--koan-ease-out);
 }
 
-/* The pane whose tab is active: full brightness and a subtle soft focus cue. */
+/* The pane whose tab is active: crisp accent rim and subtle lift. */
 cr-tab-webview.pane.focused {
-  opacity: 1;
   box-shadow: 0 0 0 1px
-      color-mix(in srgb, var(--color-sys-primary) 26%, transparent),
+      color-mix(in srgb, var(--color-sys-primary) 38%, transparent),
       0 4px 16px rgb(0 0 0 / 12%);
 }
 

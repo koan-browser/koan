@@ -18,7 +18,7 @@ export function getHtml(this: KoanSearchboxMatchElement) {
   <div class="aria-hidden-container" aria-hidden="true">
     <div id="focusIndicator" class="${this.getFocusIndicatorCssClass_()}"></div>
     <div id="iconWrap">
-      ${this.isEntitySuggestion ? html`
+      ${this.hasImage && !this.entityImageLoaded_ ? html`
         <span id="entityFallbackIcon" aria-hidden="true"></span>` : ''}
       <cr-searchbox-icon id="icon" .match="${this.match}"></cr-searchbox-icon>
     </div>

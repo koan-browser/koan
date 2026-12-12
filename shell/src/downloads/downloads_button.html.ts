@@ -24,6 +24,7 @@ export function getHtml(this: DownloadsButtonElement) {
   <span id="badge"></span>
 </button>
 <div id="card" popover="auto" role="dialog" aria-labelledby="heading"
+    @beforetoggle="${this.onBeforetoggle_}"
     @toggle="${this.onToggle_}" @keydown="${this.onListKeydown_}">
   <div id="header">
     <span id="heading">Downloads</span>
