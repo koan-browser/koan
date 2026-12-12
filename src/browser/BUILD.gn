@@ -237,7 +237,12 @@ source_set("shell_events") {
     "koan_shell_events.h",
     "koan_shell_recovery.cc",
     "koan_shell_recovery.h",
+    "koan_window_buttons.h",
   ]
+  if (is_mac) {
+    sources += [ "koan_window_buttons_mac.mm" ]
+    frameworks = [ "AppKit.framework" ]
+  }
   public_deps = [
     "//base",
     "//content/public/browser",
