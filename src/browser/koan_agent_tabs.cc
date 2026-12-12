@@ -124,12 +124,16 @@ class AgentTabsWatcher : public content::DevToolsAgentHostObserver {
   }
 
   base::RepeatingClosureList callbacks_;
-  // Hosts with a client, of any kind (pages, tabs, workers). Only compared,
-  // never dereferenced.
+  // Hosts with a client, of any kind (pages, tabs, workers).
+  // GetAgentWebContents() dereferences stored hosts and relies on
+  // DevToolsAgentHostDestroyed() removing each host before destruction.
   std::set<raw_ptr<content::DevToolsAgentHost>> attached_;
   // Dot-showing hosts with an extension debugger client attached, by count.
   // Kept so IsAgentTab() still shows the dot when the user's DevTools is also
   // open on the same tab (DevToolsAgentHostObserver only notifies on 0<->1).
+  // GetAgentWebContents() dereferences stored hosts and relies on
+  // TrackExtensionAgentClient()'s cleanup removing each host before
+  // destruction.
   std::map<raw_ptr<content::DevToolsAgentHost>, int> extension_clients_;
   bool scheduled_ = false;
   base::WeakPtrFactory<AgentTabsWatcher> weak_factory_{this};

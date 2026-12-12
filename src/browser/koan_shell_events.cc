@@ -627,28 +627,22 @@ class ShellEventsHandler
   // Note: .agents/notes/features/agents.md
   void SendAgentTabs() {
     agent_tabs_scheduled_ = false;
-    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
-    if (!IsJavascriptAllowed() || !model) {
+    if (!IsJavascriptAllowed() || !browser_ || !browser_->GetTabStripModel()) {
       return;
     }
     base::ListValue tabs;
     const std::set<content::WebContents*> agent_contents =
         koan::GetAgentWebContents();
     if (!agent_contents.empty()) {
-      bool any_in_window = false;
+      std::set<int32_t> handles;
       for (content::WebContents* wc : agent_contents) {
         tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(wc);
         if (tab && tab->GetBrowserWindowInterface() == browser_) {
-          any_in_window = true;
-          break;
+          handles.insert(tab->GetHandle().raw_value());
         }
       }
-      if (any_in_window) {
-        for (tabs::TabInterface* tab : *model) {
-          if (agent_contents.contains(tab->GetContents())) {
-            tabs.Append(base::NumberToString(tab->GetHandle().raw_value()));
-          }
-        }
+      for (int32_t handle : handles) {
+        tabs.Append(base::NumberToString(handle));
       }
     }
     if (tabs.empty()) {

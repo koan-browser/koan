@@ -9,47 +9,52 @@ diff --git a/components/tabs/impl/tab_collection_storage.cc b/components/tabs/im
  #include <memory>
  
  #include "base/notimplemented.h"
-@@ -50,6 +51,11 @@
+@@ -50,6 +51,13 @@ TabInterface* TabCollectionStorage::AddTab(ScopedTab tab, size_t index) {
  
    TabInterface* tab_ptr = tab.get();
    children_.insert(children_.begin() + index, std::move(tab));
-+  for (size_t& col_idx : collection_indices_) {
-+    if (col_idx >= index) {
-+      ++col_idx;
++  if (!collection_indices_.empty() && collection_indices_.back() >= index) {
++    for (auto it = std::lower_bound(collection_indices_.begin(),
++                                    collection_indices_.end(), index);
++         it != collection_indices_.end(); ++it) {
++      ++(*it);
 +    }
 +  }
    owning_collection_->OnTabAddedToTree();
    return tab_ptr;
  }
-@@ -70,6 +76,11 @@
+@@ -70,6 +78,13 @@ ScopedTab TabCollectionStorage::RemoveTab(TabInterface* tab) {
        if (stored_tab.get() == tab) {
          auto removed_tab = std::move(stored_tab);
          children_.erase(children_.begin() + i);
-+        for (size_t& col_idx : collection_indices_) {
-+          if (col_idx > i) {
-+            --col_idx;
++        if (!collection_indices_.empty() && collection_indices_.back() > i) {
++          for (auto it = std::upper_bound(collection_indices_.begin(),
++                                          collection_indices_.end(), i);
++               it != collection_indices_.end(); ++it) {
++            --(*it);
 +          }
 +        }
          owning_collection_->OnTabRemovedFromTree();
          return removed_tab;
        }
-@@ -86,6 +97,15 @@
+@@ -86,6 +101,16 @@ TabCollection* TabCollectionStorage::AddCollection(
  
    TabCollection* collection_ptr = collection.get();
    children_.insert(children_.begin() + index, std::move(collection));
-+  for (size_t& col_idx : collection_indices_) {
-+    if (col_idx >= index) {
-+      ++col_idx;
++  if (collection_indices_.empty() || collection_indices_.back() < index) {
++    collection_indices_.push_back(index);
++  } else {
++    auto pos = std::lower_bound(collection_indices_.begin(),
++                                collection_indices_.end(), index);
++    for (auto it = pos; it != collection_indices_.end(); ++it) {
++      ++(*it);
 +    }
++    collection_indices_.insert(pos, index);
 +  }
-+  collection_indices_.insert(
-+      std::lower_bound(collection_indices_.begin(), collection_indices_.end(),
-+                       index),
-+      index);
    owning_collection_->OnCollectionAddedToTree(collection_ptr);
    return collection_ptr;
  }
-@@ -110,6 +130,13 @@
+@@ -110,6 +135,13 @@ std::unique_ptr<TabCollection> TabCollectionStorage::RemoveCollection(
        if (stored_tab_collection.get() == collection) {
          auto removed_tab_collection = std::move(stored_tab_collection);
          children_.erase(children_.begin() + i);

@@ -25,12 +25,14 @@
 // Prints one JSON line per scenario, for the PR's before/after table.
 
 const port = process.env.CDP_PORT || '9601';
-const counts = (process.env.TAB_COUNTS || '1000').split(',').map(Number);
+const counts = (process.env.TAB_COUNTS || '2000').split(',').map(Number);
 const tabUrl = process.env.TAB_URL ||
     'data:text/html,<title>Many</title><body>tab</body>';
 const maxTask = Number(process.env.MAX_TASK_MS || 250);
-// Slowdown budget for opening tabs one by one (#873): last 100 tabs should
-// stay within max(12000, first100Ms * 3) ms (or MAX_OPEN_100_MS if set).
+// Slowdown budget for opening tabs one by one (#873): normalized last 100 tabs
+// should stay within max(4000, first100Ms * 2) ms (or MAX_OPEN_100_MS if set).
+// At default TAB_COUNTS=2000 on unpatched Wave-1b, per-100 time grows from
+// ~3.5 s to ~8.9 s (~2.5x), failing reliably while staying flake-free after.
 const maxOpen100Override =
     process.env.MAX_OPEN_100_MS ? Number(process.env.MAX_OPEN_100_MS) : 0;
 const restoreCount = Number(process.env.RESTORE_COUNT || 50);
@@ -260,22 +262,29 @@ for (const n of counts) {
     await waitFor(1, Date.now());
   }
   const t0 = Date.now();
-  const per100 = await worker.evaluate(`make(${n - 1}, ${url}, ${main})`);
+  const opened = n - 1;
+  const per100 = await worker.evaluate(`make(${opened}, ${url}, ${main})`);
   const first100Ms = per100[0];
-  const last100Ms = per100[per100.length - 1];
+  const bucketMs = per100[per100.length - 1];
+  const bucketCount = opened > 0 ? (opened % 100 || 100) : 0;
+  const last100Ms = bucketCount > 0
+      ? Math.round(bucketMs * (100 / bucketCount))
+      : 0;
   console.log(JSON.stringify({
     scenario: 'open one by one',
     tabs: n,
     totalMs: Date.now() - t0,
     first100Ms,
     last100Ms,
+    lastBucketCount: bucketCount,
   }));
   if (per100.length >= 2) {
     const openBudget =
-        maxOpen100Override || Math.max(12000, Math.round(first100Ms * 3));
+        maxOpen100Override || Math.max(4000, Math.round(first100Ms * 2));
     check(`open one by one at ${n}: last 100 tabs at most ${openBudget} ms`,
           last100Ms <= openBudget,
-          `first100=${first100Ms} ms last100=${last100Ms} ms`);
+          `first100=${first100Ms} ms last100=${last100Ms} ms (${
+              bucketCount} tabs)`);
   }
 
   await scenario('close other tabs', n,
