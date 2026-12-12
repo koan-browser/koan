@@ -1,0 +1,18 @@
+diff --git a/ui/views/bubble/bubble_frame_view.cc b/ui/views/bubble/bubble_frame_view.cc
+index 7a07de8525ebdc6cd15cdb72eb4e4ed0219e2727..0b6229493e6376fdfaadc992c85b6c86a0104893 100644
+--- a/ui/views/bubble/bubble_frame_view.cc
++++ b/ui/views/bubble/bubble_frame_view.cc
+@@ -1076,6 +1076,13 @@ gfx::Rect BubbleFrameView::GetAvailableAnchorWindowBounds() const {
+     if (anchor_view && anchor_view->GetWidget()) {
+       return anchor_view->GetWidget()->GetWindowBoundsInScreen();
+     }
++    // Koan: a bubble anchored to a WebUI element is mirrored against that
++    // element's window too, so one anchored in the shell's sidebar footer
++    // opens above the button and towards the page, not below the window.
++    if (bubble_delegate_view->koan_anchored_to_element() &&
++        bubble_delegate_view->anchor_widget()) {
++      return bubble_delegate_view->anchor_widget()->GetWindowBoundsInScreen();
++    }
+   }
+   return gfx::Rect();
+ }
