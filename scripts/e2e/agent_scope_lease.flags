@@ -1,0 +1,5 @@
+# agent_debugger has chrome.debugger and a toolbar action; test_helper has
+# tabs without debugger (proves "Stop all agents" never pauses non-agent
+# extensions). The timeout switch shortens the 60 s unused-lend expiry.
+--load-extension={root}/scripts/e2e/extensions/agent_debugger,{root}/scripts/e2e/extensions/test_helper
+--koan-agent-lend-timeout-ms=2500
