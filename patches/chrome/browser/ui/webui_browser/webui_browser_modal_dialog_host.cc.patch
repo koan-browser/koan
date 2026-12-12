@@ -1,0 +1,24 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_browser_modal_dialog_host.cc b/chrome/browser/ui/webui_browser/webui_browser_modal_dialog_host.cc
+index 45bc110ce38774eaa438fbc0f668b4a4ce2ada83..94a581b1e6ffe83679e7d534145360e0062a2882 100644
+--- a/chrome/browser/ui/webui_browser/webui_browser_modal_dialog_host.cc
++++ b/chrome/browser/ui/webui_browser/webui_browser_modal_dialog_host.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/webui_browser/webui_browser_window.h"
++#include "koan/browser/koan_modal_dialogs.h"
+ #include "ui/gfx/native_ui_util.h"
+ 
+ WebUIBrowserModalDialogHost::WebUIBrowserModalDialogHost(
+@@ -43,9 +44,8 @@ gfx::Point WebUIBrowserModalDialogHost::GetDialogPosition(
+   // We're expected to provide coordinates relative to the hosting view.
+   contents_bounds -= window_bounds.OffsetFromOrigin();
+ 
+-  return gfx::Point(
+-      contents_bounds.x() + (contents_bounds.width() - size.width()) / 2,
+-      contents_bounds.y() - 10);
++  // Koan: over the page card (koan_modal_dialogs.h).
++  return koan::TabModalDialogPosition(contents_bounds, size);
+ }
+ 
+ void WebUIBrowserModalDialogHost::AddObserver(

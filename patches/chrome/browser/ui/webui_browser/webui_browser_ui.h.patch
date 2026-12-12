@@ -1,0 +1,15 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_browser_ui.h b/chrome/browser/ui/webui_browser/webui_browser_ui.h
+index f0b2bca701326b52c82c47f0f9f60f9b5a8c6869..e2295fb1e4f1bbee448b4ecfcda5f33c747af19b 100644
+--- a/chrome/browser/ui/webui_browser/webui_browser_ui.h
++++ b/chrome/browser/ui/webui_browser/webui_browser_ui.h
+@@ -53,6 +53,10 @@ class WebUIBrowserUIConfig
+ 
+   // content::DefaultWebUIConfig:
+   bool IsWebUIEnabled(content::BrowserContext* browser_context) override;
++  // Koan: only a window's shell gets WebUIBrowserUI (koan_shell_recovery.h).
++  std::unique_ptr<content::WebUIController> CreateWebUIController(
++      content::WebUI* web_ui,
++      const GURL& url) override;
+ };
+ 
+ // The WebUI for chrome://webui-browser

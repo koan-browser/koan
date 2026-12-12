@@ -1,0 +1,832 @@
+/* Copyright 2025 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #import=//resources/cr_elements/cr_icons_lit.css.js
+ * #scheme=relative
+ * #include=cr-icons-lit
+ * #css_wrapper_metadata_end */
+
+:host {
+  display: block;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  /* The sidebar sits on the window frame's colour, like Zen and Arc. */
+  background-color: var(--color-frame-active);
+  color: var(--color-toolbar-text);
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  transition: background-color var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([inactive]) {
+  background-color: var(--color-frame-inactive);
+}
+
+#rootContainer {
+  position: relative;
+  display: flex;
+  height: 100%;
+}
+
+/* Sidebar ------------------------------------------------------------------ */
+
+#sidebar {
+  app-region: drag;
+  -webkit-app-region: drag;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  width: var(--koan-sidebar-width);
+  padding: 6px 4px var(--koan-gutter) var(--koan-gutter);
+  box-sizing: border-box;
+  min-height: 0;
+  transition: transform var(--koan-dur-slow) var(--koan-ease-out),
+      box-shadow var(--koan-dur-slow) var(--koan-ease-out);
+}
+
+/* While the page slides after compact mode turns off, it passes under the
+ * sidebar sliding back in, not over it. */
+:host([sliding]) #sidebar {
+  position: relative;
+  z-index: 30;
+}
+
+#sidebarHeader,
+#sidebarFooter {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: 34px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+#sidebarHeader cr-icon-button,
+#sidebarFooter cr-icon-button,
+#sidebarFooter webui-browser-extensions-bar,
+.captionButtonsDiv cr-button {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+cr-icon-button {
+  --cr-icon-button-icon-size: 18px;
+  --cr-icon-button-margin-end: 0;
+  --cr-icon-button-margin-start: 0;
+  --cr-icon-button-size: 30px;
+  --cr-icon-button-fill-color: var(--color-toolbar-button-icon);
+  border-radius: var(--koan-radius-row);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+cr-icon-button:active {
+  transform: scale(0.92);
+}
+
+.captionButtonsDiv {
+  display: flex;
+  flex: none;
+}
+
+.caption-button {
+  box-shadow: none;
+  border-radius: var(--koan-radius-row);
+  --cr-button-background-color: transparent;
+  --cr-button-border-color: transparent;
+  --cr-button-hover-background-color: var(--color-tab-background-highlighted);
+  --iron-icon-width: 14px;
+  --iron-icon-height: 14px;
+  --iron-icon-stroke-color: var(--color-toolbar-button-icon);
+  --iron-icon-fill-color: transparent;
+  stroke-width: 3px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  shape-rendering: crispEdges;
+}
+
+/* Under the scrim of ssh's modal prompt, which takes the pointer. */
+.caption-button[scrim-hover] {
+  --cr-button-background-color: var(--color-tab-background-highlighted);
+}
+
+:host([inactive]) .caption-button {
+  --iron-icon-stroke-color: var(--color-tab-foreground-active-frame-inactive);
+}
+
+/* URL pill */
+
+/* Keeps the pill's place in the sidebar while the bar floats, so the tabs
+ * don't move. */
+#addressSlot {
+  flex: none;
+  height: var(--koan-row-height);
+  margin-bottom: 4px;
+}
+
+#addressBox {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  /* The searchbox component is the New Tab Page's, whose colours are fixed
+   * light. In the browser's own bar it takes the omnibox's colours, which
+   * follow the theme: the mapping Chromium's WebUI omnibox popup uses
+   * (omnibox_popup/shared/omnibox_popup_shared_style.css). */
+  --color-searchbox-background: var(--color-omnibox-results-background);
+  --color-searchbox-foreground: var(--color-omnibox-text);
+  --color-searchbox-placeholder: var(--color-omnibox-text-dimmed);
+  --color-searchbox-results-background: var(--color-omnibox-results-background);
+  /* Fills that tint whatever is under them: the floating card is
+   * translucent, and an opaque fill there reads darker than a hover. */
+  --color-searchbox-results-background-hovered:
+      color-mix(in srgb, var(--color-omnibox-text) 6%, transparent);
+  --color-searchbox-results-background-selected:
+      color-mix(in srgb, var(--color-omnibox-text) 13%, transparent);
+  --color-searchbox-results-button-hover:
+      var(--color-omnibox-results-button-ink-drop-row-hovered);
+  --color-searchbox-results-button-selected-hover:
+      var(--color-omnibox-results-button-ink-drop-row-selected);
+  --color-searchbox-results-focus-indicator:
+      var(--color-omnibox-results-focus-indicator);
+  --color-searchbox-results-foreground: var(--color-omnibox-text);
+  --color-searchbox-results-foreground-selected:
+      var(--color-omnibox-results-text-selected);
+  --color-searchbox-results-foreground-dimmed:
+      var(--color-omnibox-results-text-dimmed);
+  --color-searchbox-results-dim-selected:
+      var(--color-omnibox-results-text-dimmed-selected);
+  --color-searchbox-results-icon: var(--color-omnibox-results-icon);
+  --color-searchbox-results-icon-selected:
+      var(--color-omnibox-results-icon-selected);
+  --color-searchbox-results-icon-focused-outline:
+      var(--color-omnibox-results-focus-indicator);
+  --color-searchbox-results-icon-container-background: unset;
+  --color-searchbox-results-starter-pack-icon:
+      var(--color-omnibox-results-starter-pack-icon);
+  --color-searchbox-results-typed-prefix: unset;
+  --color-searchbox-results-url: var(--color-omnibox-results-url);
+  --color-searchbox-results-url-selected:
+      var(--color-omnibox-results-url-selected);
+  --color-searchbox-results-action-chip:
+      var(--color-omnibox-results-button-border);
+  --color-searchbox-results-action-chip-icon:
+      var(--color-omnibox-results-button-icon);
+  --color-searchbox-results-action-chip-icon-selected:
+      var(--color-omnibox-results-button-icon-selected);
+  --color-searchbox-results-action-chip-focus-outline:
+      var(--color-omnibox-results-focus-indicator);
+  --color-searchbox-answer-icon-background:
+      var(--color-omnibox-answer-icon-g-m3-background);
+  --color-searchbox-answer-icon-foreground:
+      var(--color-omnibox-answer-icon-g-m3-foreground);
+  --color-searchbox-search-icon-background: var(--color-omnibox-results-icon);
+  --color-searchbox-selection-background:
+      var(--color-omnibox-selection-background);
+  --color-searchbox-selection-foreground:
+      var(--color-omnibox-selection-foreground);
+  --color-searchbox-dropdown-divider: var(--color-sys-divider);
+}
+
+webui-browser-searchbox {
+  --cr-searchbox-font-size: var(--koan-font-row);
+  --cr-searchbox-height: var(--koan-row-height);
+  --cr-searchbox-input-height: var(--koan-row-height);
+  --cr-searchbox-shadow: none;
+  --cr-searchbox-icon-left-position: 10px;
+  --cr-searchbox-icon-size-in-searchbox: 16px;
+  --cr-searchbox-icon-top-position: 0;
+  --cr-searchbox-match-padding: 4px 0;
+  --cr-searchbox-border-radius: var(--koan-radius-card);
+  /* A well in the sidebar, like the tiles, not a white box. */
+  --color-searchbox-background: color-mix(in srgb, currentColor 6%, transparent);
+  --color-searchbox-background-hovered:
+      color-mix(in srgb, currentColor 12%, transparent);
+  display: block;
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--koan-radius-card);
+  box-shadow: var(--koan-recessed);
+  transition: box-shadow var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+webui-browser-searchbox:focus-within {
+  box-shadow: 0 0 0 2px var(--color-sys-state-focus-ring, #1a73e8);
+}
+
+/* Open, the box and its suggestions are a solid card above everything. */
+webui-browser-searchbox[dropdown-is-visible] {
+  --cr-searchbox-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  --color-searchbox-background: var(--color-toolbar);
+  --color-searchbox-background-hovered: var(--color-toolbar);
+}
+
+/* Floating: from the keyboard, the bar is a card in the middle of the window,
+ * over the page (Zen's geometry: a fixed top anchor so it never jumps as
+ * results change, no scrim, a deep soft shadow). It appears at once; typing
+ * never waits for a transition. */
+#addressBox:popover-open {
+  position: fixed;
+  inset: auto;
+  top: max(48px, 28vh);
+  left: 50%;
+  translate: -50% 0;
+  width: min(66vw, 720px);
+  min-width: min(90vw, 480px);
+  margin: 0;
+  padding: 10px;
+  border: none;
+  border-radius: calc(var(--koan-radius-card) + 4px);
+  /* A column capped at the window: the results inside shrink to fit. */
+  flex-direction: column;
+  align-items: stretch;
+  box-sizing: border-box;
+  max-height: calc(100vh - max(48px, 28vh) - 16px);
+  color: var(--color-toolbar-text);
+  /* Opaque, no backdrop blur: under a translucent card the page changes how
+   * light the rows are, a blur costs GPU every frame the page moves, and
+   * Chromium clips the shadow of an element with a backdrop-filter. */
+  background-color: var(--color-toolbar);
+  box-shadow: 0 30px 120px -15px rgb(0 0 0 / 50%),
+      0 0 0 0.5px rgb(255 255 255 / 10%);
+  overflow: visible;
+}
+
+/* The input and its results fill the card, which grows with them. */
+#addressBox:popover-open webui-browser-searchbox {
+  --cr-searchbox-height: 52px;
+  --cr-searchbox-input-height: 52px;
+  --cr-searchbox-min-width: 100%;
+  --cr-searchbox-font-size: 16px;
+  --cr-searchbox-icon-size-in-searchbox: 20px;
+  --cr-searchbox-icon-left-position: 14px;
+  --cr-searchbox-border-radius: var(--koan-radius-card);
+  --color-searchbox-background: transparent;
+  --color-searchbox-background-hovered: transparent;
+  --color-searchbox-results-background: transparent;
+  --cr-searchbox-shadow: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  box-shadow: none;
+}
+
+/* About eight results show; more scroll (Chrome shows 8, Arc 5). */
+#addressBox:popover-open webui-browser-searchbox::part(searchbox-dropdown) {
+  max-height: min(56vh, 460px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, currentColor 25%, transparent)
+      transparent;
+}
+
+#addressBox:popover-open #locationIconButton {
+  display: none;
+}
+
+#locationIconButton {
+  position: absolute;
+  z-index: 101;
+  top: calc((var(--koan-row-height) - 28px) / 2);
+  left: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  /* Sits on the pill's tint; only hover marks it. */
+  background-color: transparent;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+/* The site-info button sits where the searchbox draws its own icon; hide
+ * that one while the button shows, or both paint on top of each other. */
+#addressBox:has(#locationIconButton:not([hidden])) #address::part(searchbox-icon) {
+  visibility: hidden;
+}
+
+#locationIconButton:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+#locationIcon {
+  fill: var(--color-searchbox-foreground);
+  stroke: var(--color-searchbox-foreground);
+  stroke-width: 0;
+  stroke-linecap: round;
+  shape-rendering: geometricPrecision;
+}
+
+/* The star: on the pill's right, shown on hover or focus, and always when
+ * the page is bookmarked. */
+#starButton {
+  position: absolute;
+  z-index: 101;
+  top: calc((var(--koan-row-height) - 28px) / 2);
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  background-color: transparent;
+  opacity: 0;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--color-searchbox-foreground);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#starButton[hidden] {
+  display: none;
+}
+
+#addressBox:hover #starButton,
+#starButton:focus-visible,
+#starButton[aria-pressed='true'] {
+  opacity: 1;
+}
+
+#starButton:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+#starButton:active {
+  scale: 0.9;
+}
+
+#starButton:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline-offset: -2px;
+}
+
+#starButton[aria-pressed='true'] {
+  --iron-icon-fill-color: var(--color-sys-primary);
+}
+
+#starButton[aria-pressed='true'] cr-icon {
+  animation: koan-star-pop var(--koan-dur-slow) var(--koan-ease-spring);
+}
+
+@keyframes koan-star-pop {
+  from {
+    transform: scale(0.5);
+  }
+}
+
+/* The zoom chip: the active page's zoom while it isn't the default, left of
+ * the star's place; a click resets it (Chrome's zoom page action). */
+#zoomChip {
+  position: absolute;
+  z-index: 101;
+  top: 7px;
+  right: 34px;
+  height: 22px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-searchbox-foreground);
+  /* Opaque, so the address under it doesn't show through. */
+  background-color: color-mix(in srgb, var(--color-searchbox-foreground) 14%,
+      var(--color-frame-active));
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#zoomChip[hidden] {
+  display: none;
+}
+
+/* The address ends before the star's place (it shows on hover), and before
+ * the chip and the star with a zoom, not under them. */
+#addressBox:has(#starButton:not([hidden]))
+    webui-browser-searchbox::part(searchbox-input) {
+  padding-inline-end: 34px;
+}
+
+#addressBox:has(#zoomChip:not([hidden]))
+    webui-browser-searchbox::part(searchbox-input) {
+  padding-inline-end: 82px;
+}
+
+#zoomChip:hover {
+  background-color: color-mix(in srgb, var(--color-searchbox-foreground) 22%,
+      var(--color-frame-active));
+}
+
+#zoomChip:active {
+  scale: 0.92;
+}
+
+#zoomChip:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Out of the way while the address is being edited. */
+#addressBox:popover-open #starButton,
+webui-browser-searchbox:focus-within ~ #starButton,
+#addressBox:popover-open #zoomChip,
+webui-browser-searchbox:focus-within ~ #zoomChip {
+  display: none;
+}
+
+/* Tabs and bookmarks share the sidebar's middle: one slides out to the left
+ * as the other slides in from the right. */
+
+#sidebarViews {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tabstripDiv,
+koan-bookmarks-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  /* The view coming in: it fades in once the other has mostly gone, so the
+   * two never show their text over each other. */
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out)
+      calc(var(--koan-dur-fast) / 2),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      visibility 0s linear 0s;
+}
+
+.tabstripDiv {
+  overflow: hidden;
+}
+
+koan-bookmarks-panel {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  opacity: 0;
+  transform: translateX(24px);
+  visibility: hidden;
+}
+
+:host([bookmarks]) koan-bookmarks-panel {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  /* Coming in: more specific than the "going out" rule below. */
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out)
+      calc(var(--koan-dur-fast) / 2),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      visibility 0s linear 0s;
+}
+
+:host([bookmarks]) .tabstripDiv {
+  opacity: 0;
+  transform: translateX(-24px);
+  visibility: hidden;
+}
+
+/* The panel is created on first open; it comes in from its hidden state
+ * then too, not at once. */
+@starting-style {
+  :host([bookmarks]) koan-bookmarks-panel {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+/* The view going out: a quick fade; it hides once its slide ends. */
+koan-bookmarks-panel,
+:host([bookmarks]) .tabstripDiv {
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      visibility 0s linear var(--koan-dur-base);
+}
+
+
+/* Nothing spins where nobody sees it: the downloads ring stops while the
+ * sidebar is away. */
+:host([compact]:not([peek])) koan-downloads-button {
+  --koan-downloads-play: paused;
+}
+
+/* The footer's bookmarks button reads as on while the panel shows. */
+#bookmarksButton[aria-pressed='true'] {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* Incognito: the profile button becomes a labelled chip, so the window says
+ * what it is; the colours are already Chrome's Incognito theme (--color-*). */
+.incognito-chip {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border: none;
+  border-radius: 15px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--color-toolbar-text);
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  --iron-icon-width: 18px;
+  --iron-icon-height: 18px;
+  --iron-icon-fill-color: currentColor;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.incognito-chip:hover {
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.incognito-chip:active {
+  transform: scale(0.96);
+}
+
+.incognito-chip:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline-offset: 1px;
+}
+
+/* Compact mode: the sidebar slides off the left edge and the page takes the
+ * window. The pointer at the left edge brings it back over the page. Only
+ * transform and shadow animate. */
+
+#hotZone {
+  display: none;
+}
+
+:host([compact]) #hotZone,
+:host([fullscreen-mode='browser']) #hotZone {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  display: block;
+  position: absolute;
+  inset: 0 auto 0 0;
+  /* Wider than the 6px resize border, which takes the pointer first in a
+   * window that isn't maximized. */
+  width: 16px;
+  z-index: 20;
+}
+
+:host([compact]) #sidebar,
+:host([fullscreen-mode='browser']) #sidebar {
+  position: absolute;
+  inset: var(--koan-gutter) auto var(--koan-gutter) 0;
+  z-index: 30;
+  padding-inline-end: var(--koan-gutter);
+  background-color: var(--color-frame-active);
+  border-radius: 0 var(--koan-radius-card) var(--koan-radius-card) 0;
+  transform: translateX(calc(-100% - 24px));
+}
+
+:host([compact][peek]) #sidebar,
+:host([fullscreen-mode='browser'][peek]) #sidebar {
+  transform: none;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 35%), 0 0 0 1px rgb(255 255 255 / 6%);
+}
+
+:host([compact]) #main {
+  padding-inline-start: var(--koan-gutter);
+}
+
+/* macOS: AppKit draws the traffic lights at the window's top left, in the
+ * row of the sidebar's header when the sidebar is in place. The peeking
+ * sidebar starts a gutter lower, so its header moves up by as much to meet
+ * them. */
+:host([compact][traffic-lights]) #sidebar {
+  padding-top: 0;
+}
+
+/* Page card ---------------------------------------------------------------- */
+
+#main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: var(--koan-gutter) var(--koan-gutter) var(--koan-gutter) 4px;
+  box-sizing: border-box;
+}
+
+content-region {
+  border-radius: var(--koan-radius-card);
+  background-color: var(--color-toolbar);
+  box-shadow: var(--koan-card-shadow);
+}
+
+/* Split view: each page is a card of its own (content_region.css). */
+content-region[split] {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+content-region[showing-side-panel] {
+  border-radius: var(--koan-radius-card) 0 0 var(--koan-radius-card);
+}
+
+side-panel {
+  border-radius: 0 var(--koan-radius-card) var(--koan-radius-card) 0;
+  overflow: hidden;
+}
+
+/* Browser fullscreen (F11): the page card fills the screen, the sidebar peeks
+ * from the left edge as in compact mode, and the window buttons go, since
+ * the window has no frame to minimize or restore. */
+:host([fullscreen-mode='browser']) .captionButtonsDiv {
+  display: none;
+}
+
+:host([fullscreen-mode='browser']) #main {
+  padding: 0;
+}
+
+:host([fullscreen-mode='browser']) #contentRegion {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* A short message ("Copied", "Agents stopped"): a small chip over the top of
+ * the page (#main); fades and settles in, fades out. Compositor-only
+ * (opacity, transform). */
+#toast {
+  position: absolute;
+  z-index: 40;
+  top: calc(var(--koan-gutter) + 12px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border-radius: 15px;
+  font-size: 12px;
+  color: var(--color-toolbar-text);
+  background-color: var(--color-toolbar);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 22%), 0 0 0 0.5px rgb(127 127 127 / 30%);
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--color-sys-primary);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -6px) scale(0.96);
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out);
+}
+
+#toast[shown] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+#toast .announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A page in fullscreen gets the whole window. */
+:host([fullscreen-mode='tab']) #sidebar {
+  display: none;
+}
+
+:host([fullscreen-mode='tab']) #main {
+  padding: 0;
+}
+
+:host([fullscreen-mode='tab']) #contentRegion {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* SSH remote profile (#445) ------------------------------------------------ */
+
+/* The footer's small menus (the profile button's), in the downloads list's
+ * card look, above the footer. */
+.footerMenu {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  position: fixed;
+  inset: auto;
+  min-width: 200px;
+  max-width: calc(100vw - 12px);
+  margin: 0;
+  padding: 6px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: calc(var(--koan-radius-card) + 2px);
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 28%), 0 0 0 1px rgb(0 0 0 / 8%);
+  font-size: 13px;
+}
+
+.footerMenu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: koan-menu-in var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+@keyframes koan-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(4px);
+  }
+}
+
+.menuItem {
+  height: 30px;
+  padding-inline: 8px;
+  border: none;
+  border-radius: 9px;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.menuItem:active {
+  background-color: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+/* Compact mode hides the dot with the sidebar, so a remote window keeps a
+ * thin line of the dot's colour along its left edge: a remote window is
+ * never mistaken for a direct one. It goes while the sidebar is out (the
+ * dot is there). */
+#remoteEdge {
+  display: none;
+}
+
+:host([remote]) #remoteEdge {
+  --light: var(--koan-group-grey);
+  display: block;
+  position: absolute;
+  inset: calc(var(--koan-gutter) + var(--koan-radius-card)) auto
+      calc(var(--koan-gutter) + var(--koan-radius-card)) 1px;
+  width: 3px;
+  border-radius: 2px;
+  background-color: var(--light);
+  pointer-events: none;
+  z-index: 25;
+  opacity: 0;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      background-color var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([remote='green']) #remoteEdge {
+  --light: var(--koan-group-green);
+}
+
+:host([remote='yellow']) #remoteEdge {
+  --light: var(--koan-group-yellow);
+}
+
+:host([remote='red']) #remoteEdge {
+  --light: var(--koan-group-red);
+}
+
+:host([remote][compact]:not([peek])) #remoteEdge,
+:host([remote][fullscreen-mode='browser']:not([peek])) #remoteEdge {
+  opacity: 1;
+}

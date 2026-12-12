@@ -15,7 +15,7 @@
 # macOS: renders nothing. It uses the committed PNGs in
 # branding/mac/rendered/, and builds the app icon with iconutil and actool
 # (full Xcode, DEVELOPER_DIR). Run it with the folder's env.sh sourced
-# (.agent/notes/mac.md). Works with bash 3.2 and BSD tools.
+# (.agents/notes/architecture/mac.md). Works with bash 3.2 and BSD tools.
 #
 # Don't run while a build is running.
 set -euo pipefail

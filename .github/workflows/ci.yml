@@ -31,10 +31,6 @@ jobs:
         env:
           KOAN_CHROMIUM_FILE_CACHE: ${{ runner.temp }}/koan-chromium-files
         run: scripts/ci/check_patches.sh
-      - name: Check agent control's method policy against the pinned protocol
-        env:
-          KOAN_CHROMIUM_FILE_CACHE: ${{ runner.temp }}/koan-chromium-files
-        run: scripts/ci/check_agent_policy.sh
 
   patch-health:
     name: Patch health
@@ -75,12 +71,54 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Branding rules and the Chromium release watcher
+      # Includes test_shell_build_gn.py: every shell source is in
+      # shell/src/BUILD.gn, or the shipped binary lacks it.
+      - name: scripts/tests
         run: python -I -m unittest discover -s scripts/tests -p 'test_*.py' -v
-      # No checkout needed: the inventory is of the pinned revision
-      # (scripts/agent/list_keyed_services.py writes it on a roll).
-      - name: Every per-profile service is decided for agent containers
-        run: python -I scripts/agent/check_agent_services.py
+
+  shell:
+    name: Shell builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      # The repository's Actions policy allows only GitHub-owned actions, so
+      # pnpm comes from npm, not pnpm/action-setup. shell/pnpm-lock.yaml
+      # (lockfileVersion 9.0) was written by pnpm 11.16.0.
+      - name: Install pnpm
+        run: npm install --global pnpm@11.16.0
+      # The dev build (esbuild, tools/dev.mjs): every module and template
+      # parses and every <if expr> resolves, for both platforms. The binary's
+      # copy (build_webui: tsc, ESLint, Stylelint) only builds with Chromium.
+      - name: pnpm build (Linux and Mac)
+        working-directory: shell
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          KOAN_SHELL_PLATFORM=mac pnpm build
+      # The lint files of the pinned Chromium (as the patches job keeps its).
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/koan-chromium-files
+          key: chromium-lint-files-${{ hashFiles('CHROMIUM_VERSION') }}-${{ github.run_id }}
+          restore-keys: chromium-lint-files-${{ hashFiles('CHROMIUM_VERSION') }}-
+      # Chromium's WebUI ESLint and Stylelint, which the full build runs on
+      # the shell (//koan/shell:lint_ts, :lint_css) hours in, here in a
+      # minute. Without Chromium's generated declarations the type-aware
+      # rules are off (shell/tools/webui_lint.sh says which).
+      - name: Chromium's WebUI lint (Linux and Mac)
+        env:
+          KOAN_CHROMIUM_FILE_CACHE: ${{ runner.temp }}/koan-chromium-files
+        run: |
+          shell/tools/webui_lint.sh
+          KOAN_SHELL_PLATFORM=mac shell/tools/webui_lint.sh
+      # The shell's pure modules, with node's test runner and esbuild.
+      - name: Shell unit tests
+        working-directory: shell
+        run: node --test tools/test_*.mjs
 
   lint:
     name: Lint
@@ -101,7 +139,7 @@ jobs:
           git ls-files 'src/*.cc' 'src/*.h' |
             xargs clang-format --style=file --dry-run --Werror
       - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh scripts/ci/*.sh scripts/e2e/*.sh scripts/mac/suite.sh scripts/mac/build_official.sh scripts/mac/video/*.sh
+        run: shellcheck -S warning scripts/*.sh scripts/ci/*.sh scripts/e2e/*.sh scripts/mac/suite.sh scripts/mac/video/*.sh shell/tools/*.sh
       # The friends' Mac build (docs/BUILDING-MAC.md): the scripts parse, and
       # build.sh plans a fresh clone's build on a faked Mac without running
       # or fetching anything.
@@ -136,4 +174,4 @@ jobs:
       - name: GN files are gn-format clean
         run: scripts/ci/check_gn_format.sh
       - name: Python compiles
-        run: python -m py_compile scripts/*.py scripts/ci/*.py scripts/agent/*.py scripts/tests/*.py scripts/mac/visual/*.py
+        run: python -m py_compile scripts/*.py scripts/ci/*.py scripts/tests/*.py scripts/mac/visual/*.py

@@ -1,0 +1,84 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_browser_ui.cc b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
+index a334f467b158c77378e264e8a259a938651618cf..a905665f4fa583cd2ae2dcd14c2e927450bb2412 100644
+--- a/chrome/browser/ui/webui_browser/webui_browser_ui.cc
++++ b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
+@@ -13,6 +13,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/bookmarks/bookmark_bar_controller.h"
+ #include "chrome/browser/ui/bookmarks/bookmarks_service_feature.h"
++#include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -49,6 +50,10 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui.h"
+ #include "content/public/browser/web_ui_data_source.h"
++#include "koan/browser/koan_searchbox_handler.h"
++#include "koan/browser/koan_shell_events.h"
++#include "koan/browser/koan_shell_recovery.h"
++#include "koan/browser/koan_shell_source.h"
+ #include "services/network/public/mojom/content_security_policy.mojom.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/views/interaction/element_tracker_views.h"
+@@ -92,6 +97,17 @@ bool WebUIBrowserUIConfig::IsWebUIEnabled(
+   return webui_browser::IsWebUIBrowserEnabled();
+ }
+ 
++std::unique_ptr<content::WebUIController>
++WebUIBrowserUIConfig::CreateWebUIController(content::WebUI* web_ui,
++                                            const GURL& url) {
++  // Koan: chrome://webui-browser outside a window's shell (typed in a tab)
++  // gets an inert controller instead of crashing the browser.
++  if (!WebUIBrowserWindow::FromWebShellWebContents(web_ui->GetWebContents())) {
++    return koan::CreateInertShellController(web_ui);
++  }
++  return DefaultWebUIConfig::CreateWebUIController(web_ui, url);
++}
++
+ // realbox uses ui/webui/resources/js/metrics_reporter, which in turn uses
+ // chrome.timeTicks.nowInMicroseconds(). In order to provide it we pass
+ // enable_chrome_send to MojoWebUIController constructor, since they're
+@@ -117,6 +133,32 @@ WebUIBrowserUI::WebUIBrowserUI(content::WebUI* web_ui)
+                               IDR_WEBUI_BROWSER_WEBUI_BROWSER_HTML);
+   source->AddResourcePaths(kTabStripApiResources);
+   source->AddResourcePaths(kWebuiToolbarSharedResources);
++  // Koan: messages between the core and the shell (Ctrl+T's URL bar, the
++  // URL bar's commands, the sidebar). The handler lives no longer than the
++  // Browser.
++  web_ui->AddMessageHandler(koan::CreateShellEventsHandler(
++      browser_.get(), source,
++      {
++          .is_enabled = base::BindRepeating(
++              [](BrowserWindowInterface* browser, int id) {
++                return browser && chrome::IsCommandEnabled(browser, id);
++              },
++              base::Unretained(browser_.get())),
++          .execute = base::BindRepeating(
++              [](BrowserWindowInterface* browser, int id) {
++                if (browser) {
++                  chrome::ExecuteCommand(browser, id);
++                }
++              },
++              base::Unretained(browser_.get())),
++      }));
++  // Koan: a crashed shell reloads instead of leaving a blank window.
++  koan::ReloadShellAfterCrash(web_ui->GetWebContents());
++  // Koan: --koan-shell-source serves the shell from a folder.
++  koan::MaybeServeShellFromFolder(
++      web_ui->GetWebContents(), source,
++      {kWebuiBrowserResources, kTabStripApiResources,
++       kWebuiToolbarSharedResources});
+ 
+   static constexpr webui::LocalizedString kStrings[] = {
+       // Localized strings (alphabetical order).
+@@ -203,7 +245,8 @@ void WebUIBrowserUI::CreatePageHandler(
+   content::WebContents* web_contents = web_ui()->GetWebContents();
+   // TODO(crbug.com/445510209): Pass `metrics_reporter_` after installing a
+   // WebUIOmniboxHandler.
+-  realbox_handler_ = std::make_unique<RealboxHandler>(
++  // Koan: the same handler with keyword mode (Tab to search).
++  realbox_handler_ = koan::CreateSearchboxHandler(
+       std::move(pending_page_handler), std::move(page),
+       Profile::FromWebUI(web_ui()), web_contents,
+       base::BindRepeating(&WebUIBrowserUI::GetOrCreateContextualSessionHandle,

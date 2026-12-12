@@ -3,7 +3,7 @@
 <component type="desktop-application">
   <id>dev.koan.Koan</id>
   <name>Koan</name>
-  <summary>A calm, keyboard-first browser your AI agents can use too</summary>
+  <summary>A calm, keyboard-first browser</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT AND MPL-2.0 AND BSD-3-Clause</project_license>
   <developer id="dev.koan">
@@ -11,11 +11,13 @@
   </developer>
   <description>
     <p>
-      Koan is a Chromium-based browser with vertical tabs, Spaces, Essentials,
-      Glance and split view. Local AI agents can work in tabs of their own,
-      signed in as you, without interrupting you or seeing your passwords.
+      Koan is a calm, keyboard-first browser on Chromium, with its tabs in a
+      sidebar.
     </p>
-    <p>This is an alpha build.</p>
+    <p>
+      This is an early alpha of Koan rebuilt from the ground up. Much of what
+      earlier builds had, agent control included, is not in it yet.
+    </p>
   </description>
   <launchable type="desktop-id">dev.koan.Koan.desktop</launchable>
   <url type="homepage">https://github.com/koan-browser/koan</url>

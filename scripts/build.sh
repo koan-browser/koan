@@ -24,7 +24,7 @@
 #   Every step is skipped when already done, so after an interruption (a
 #   closed lid, Ctrl-C, a network error) run it again and it resumes. To
 #   update: git pull && scripts/build.sh.
-#   KOAN_MAC (the maintainer's one folder, .agent/notes/mac.md) is optional:
+#   KOAN_MAC (the maintainer's one folder, .agents/notes/architecture/mac.md) is optional:
 #   without it the tool caches go into .cache/mac in the clone.
 #
 # Linux:
@@ -45,7 +45,7 @@
 #   --gen         only gn gen (CI uses it to check the build files before
 #                 the long build); no other step
 #   --sync-only   macOS: only steps 1-3 (prerequisites, fetch, patches and
-#                 branding); scripts/mac/build_official.sh uses it
+#                 branding)
 #
 # JOBS (parallel compile jobs) defaults to 2, 4 or 6 depending on the memory
 # available right now, so a build fits next to other apps in 16 GB of RAM.
@@ -94,14 +94,8 @@ done
 OS="$(koan_os)"
 # --dry-run may plan for a Mac on Linux (CI): nothing runs.
 if [[ $MODE == dry && -n ${KOAN_FAKE_OS:-} ]]; then OS=$KOAN_FAKE_OS; fi
-# What autoninja builds. On Linux `chrome` means the browser and the agent's
-# `koan` and `koan-relay`, which the Flatpak ships beside it
-# (scripts/ci/linux_package.sh); on the Mac the chrome target has them
-# already (//koan/cli:koan_bundle_data).
+# What autoninja builds.
 TARGETS=("$TARGET")
-if [[ $OS == linux && $TARGET == chrome ]]; then
-  TARGETS+=(koan/cli:koan koan/cli:koan-relay)
-fi
 # (The macOS system bash 3.2 calls an empty array unbound under set -u.)
 TARGETS+=(${EXTRA_TARGETS[@]+"${EXTRA_TARGETS[@]}"})
 if [[ $MODE != dry ]]; then koan_require_env; fi
@@ -263,17 +257,6 @@ write_args() {
     ln -sfn "$(dirname "$metal")" "$OUT/metal-toolchain"
     echo "angle_metal_toolchain_dir = \"$PWD/$OUT/metal-toolchain\"" >> "$new"
   fi
-  # Koan's test-only update hooks (src/browser/updates/BUILD.gn). CI sets
-  # this only for a run that is neither a release nor a base for the nightlies
-  # (scripts/ci/linux_env.sh, mac_env.sh).
-  if [[ ${KOAN_UPDATE_TEST_HOOKS:-0} == 1 ]]; then
-    echo "koan_update_test_hooks = true" >> "$new"
-  fi
-  # A develop nightly's version (src/version/version.gni). CI sets this only
-  # for a nightly (scripts/ci/mac_env.sh, linux_env.sh).
-  if [[ ${KOAN_NIGHTLY:-0} == 1 ]]; then
-    echo "koan_nightly = true" >> "$new"
-  fi
   if cmp -s "$new" "$OUT/args.gn"; then rm "$new"; else mv "$new" "$OUT/args.gn"; fi
 }
 
@@ -375,6 +358,9 @@ echo "$JOBS compile jobs (set JOBS to change$([[ $FAST == 1 ]] || echo ', --fast
 # checked against its pinned SHA-256 (src/third_party/ublock/ublock.gni), or
 # just checked when already there. A mismatch stops here.
 python3 -I "$ROOT/src/third_party/ublock/fetch_ublock.py"
+# The fetched release still tells Koan's start-up hold when it can filter
+# (koan_ublock_startup_hold.cc); CI's unit tests have no zip to check.
+python3 -I "$ROOT/scripts/tests/test_ublock_bundle.py" -q FetchedZipTest
 write_args
 gn gen "$OUT"
 if [[ $MODE == gen ]]; then
@@ -393,8 +379,8 @@ if [[ $TARGET == chrome ]]; then
     echo "built $PWD/$OUT/$(app_name).app"
     # Widevine VMP (Netflix) first: only with an EVS login on this Mac. Its
     # .sig goes inside the bundle, so it must come BEFORE the code signature
-    # (castLabs; scripts/mac/widevine_vmp_sign.sh, mac_package.sh,
-    # build_official.sh do the same), or it would break that signature.
+    # (castLabs; scripts/mac/widevine_vmp_sign.sh, mac_package.sh do the
+    # same), or it would break that signature.
     "$ROOT/scripts/mac/widevine_vmp_sign.sh" --if-configured \
       "$PWD/$OUT/$(app_name).app"
     # Same signature on every build, so the saved Keychain item (the key for

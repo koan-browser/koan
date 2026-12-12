@@ -134,9 +134,9 @@ compile() {
   # system modules for a runner image of another date. With another Xcode
   # it rebuilds them first, which takes minutes.
   local toolchain_now sdks
-  toolchain_now="$(xcodebuild -version | paste -sd' ' -), SDK $(xcrun --show-sdk-version)"
+  toolchain_now="$(xcodebuild -version | paste -sd' ' -), SDK $(koan_mac_sdk_version)"
   if [[ $toolchain_now == "$(cat .cache/ci-toolchain 2>/dev/null)" ]]; then
-    sdks="$(dirname "$(cd "$(xcrun --show-sdk-path)" && pwd -P)")"
+    sdks="$(dirname "$(cd "$(koan_mac_sdk_path)" && pwd -P)")"
     sudo find "$sdks" -exec touch -h -d 2001-01-01T00:00:00Z {} +
   else
     echo "::notice::The base was built with $(cat .cache/ci-toolchain 2>/dev/null || echo '?'), this runner has $toolchain_now: the system modules are rebuilt first"

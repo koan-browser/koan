@@ -11,7 +11,7 @@ finds for you, and its **Import from …** button imports at once (#648): pick *
 Next, and never press Import except in W-1C, which uses fixture profiles under `--koan-import-test-root`.
 
 What it should look like: shadcn's look (Koan's shadcn tokens, Geist, Lucide icons) whatever the browser's style, in
-light and dark; not Zen's colours, no glass. Audit: `.agent/notes/upstream/welcome.md` (W1-W26).
+light and dark; not Zen's colours, no glass. Audit: `.agents/notes/upstream/welcome.md` (W1-W26).
 
 ## The flow
 

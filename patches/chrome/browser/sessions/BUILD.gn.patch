@@ -1,12 +1,12 @@
 diff --git a/chrome/browser/sessions/BUILD.gn b/chrome/browser/sessions/BUILD.gn
+index 632a2c262b01ffc7a5a5bc16decad72bbf3dbaab..36c927273f057d35f6823c4765bceea54cdb3358 100644
 --- a/chrome/browser/sessions/BUILD.gn
 +++ b/chrome/browser/sessions/BUILD.gn
-@@ -171,6 +171,8 @@
-       "//components/media_device_salt",
+@@ -173,6 +173,7 @@ source_set("impl") {
+       "//components/page_content_annotations/content",
        "//components/pref_registry",
        "//components/tab_groups",
-+      "//koan/browser:tab_hooks",
-+      "//koan/browser/ui/views:views",
++      "//koan/browser:agent_scope_hooks",
      ]
  
      if (is_mac) {

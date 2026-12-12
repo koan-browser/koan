@@ -45,7 +45,7 @@ cd "$ROOT"
 step() { echo "==> $* ($(date -u +%H:%M:%S), $(df -h / | awk 'NR == 2 { print $4 }') free)"; }
 output() { echo "$1=$2"; [[ -z ${GITHUB_OUTPUT:-} ]] || echo "$1=$2" >> "$GITHUB_OUTPUT"; }
 
-KOAN_TOOLCHAIN="$(xcodebuild -version | paste -sd' ' -), SDK $(xcrun --show-sdk-version)"
+KOAN_TOOLCHAIN="$(xcodebuild -version | paste -sd' ' -), SDK $(koan_mac_sdk_version)"
 export KOAN_TOOLCHAIN
 echo "Toolchain: $KOAN_TOOLCHAIN"
 

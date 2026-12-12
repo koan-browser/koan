@@ -1,0 +1,113 @@
+diff --git a/components/tabs/impl/tab_collection.cc b/components/tabs/impl/tab_collection.cc
+--- a/components/tabs/impl/tab_collection.cc
++++ b/components/tabs/impl/tab_collection.cc
+@@ -10,6 +10,7 @@
+ #include <variant>
+ 
+ #include "base/check.h"
++#include "base/check_op.h"
+ #include "base/functional/callback.h"
+ #include "base/notreached.h"
+ #include "components/tabs/public/supports_handles.h"
+@@ -258,26 +259,38 @@
+ }
+ 
+ TabInterface* TabCollection::GetTabAtIndexRecursive(size_t index) const {
+-  size_t curr_index = 0;
++  const auto& children = impl_->GetChildren();
++  const auto& col_indices = impl_->collection_indices();
++  if (col_indices.empty()) {
++    CHECK_LT(index, children.size());
++    return std::get<ScopedTab>(children[index]).get();
++  }
+ 
+-  for (auto& child : impl_->GetChildren()) {
+-    if (std::holds_alternative<ScopedTab>(child)) {
+-      if (curr_index == index) {
+-        return std::get<ScopedTab>(child).get();
+-      } else {
+-        curr_index++;
+-      }
+-    } else if (std::holds_alternative<std::unique_ptr<TabCollection>>(child)) {
+-      TabCollection* collection =
+-          std::get<std::unique_ptr<TabCollection>>(child).get();
+-      size_t num_of_tabs_in_sub_collection = collection->TabCountRecursive();
++  size_t curr_index = 0;
++  size_t prev_child = 0;
++  for (size_t col_pos : col_indices) {
++    const size_t plain_tabs = col_pos - prev_child;
++    if (index < curr_index + plain_tabs) {
++      return std::get<ScopedTab>(children[prev_child + (index - curr_index)])
++          .get();
++    }
++    curr_index += plain_tabs;
+ 
+-      if (index < curr_index + num_of_tabs_in_sub_collection) {
+-        return collection->GetTabAtIndexRecursive(index - curr_index);
+-      } else {
+-        curr_index += num_of_tabs_in_sub_collection;
+-      }
++    TabCollection* collection =
++        std::get<std::unique_ptr<TabCollection>>(children[col_pos]).get();
++    const size_t num_of_tabs_in_sub_collection =
++        collection->TabCountRecursive();
++    if (index < curr_index + num_of_tabs_in_sub_collection) {
++      return collection->GetTabAtIndexRecursive(index - curr_index);
+     }
++    curr_index += num_of_tabs_in_sub_collection;
++    prev_child = col_pos + 1;
++  }
++
++  const size_t trailing_tabs = children.size() - prev_child;
++  if (index < curr_index + trailing_tabs) {
++    return std::get<ScopedTab>(children[prev_child + (index - curr_index)])
++        .get();
+   }
+   NOTREACHED();
+ }
+@@ -317,26 +330,29 @@
+ size_t TabCollection::ToDirectIndex(size_t index) {
+   CHECK(index <= TabCountRecursive());
+ 
++  const auto& children = impl_->GetChildren();
++  const auto& col_indices = impl_->collection_indices();
++  if (col_indices.empty()) {
++    return index;
++  }
++
+   size_t curr_index = 0;
+-  size_t direct_child_index = 0;
+-  for (const auto& child : impl_->GetChildren()) {
+-    CHECK(curr_index <= index);
+-    if (curr_index == index) {
+-      return direct_child_index;
++  size_t prev_child = 0;
++  for (size_t col_pos : col_indices) {
++    const size_t plain_tabs = col_pos - prev_child;
++    if (index <= curr_index + plain_tabs) {
++      return prev_child + (index - curr_index);
+     }
+-    if (std::holds_alternative<ScopedTab>(child)) {
+-      curr_index++;
+-    } else if (std::holds_alternative<std::unique_ptr<tabs::TabCollection>>(
+-                   child)) {
+-      curr_index += std::get<std::unique_ptr<tabs::TabCollection>>(child)
+-                        ->TabCountRecursive();
+-    }
+-    direct_child_index++;
++    curr_index += plain_tabs;
++    curr_index +=
++        std::get<std::unique_ptr<tabs::TabCollection>>(children[col_pos])
++            ->TabCountRecursive();
++    CHECK(curr_index <= index);
++    prev_child = col_pos + 1;
+   }
+ 
+-  CHECK(curr_index == index);
+-  CHECK(direct_child_index == ChildCount());
+-  return direct_child_index;
++  CHECK(index <= curr_index + (children.size() - prev_child));
++  return prev_child + (index - curr_index);
+ }
+ 
+ std::optional<TabCollection::Position> TabCollection::FindMovePositionRecursive(

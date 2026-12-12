@@ -3,12 +3,13 @@
 # on the free 4-core runners, each building out/Release for ~5 h and handing
 # it on to the next; the job that finishes makes the Flatpak, which stays an
 # artifact of the run under the name in the "flatpak" output. See
-# .agent/notes/linux-ci.md.
+# .agents/notes/architecture/linux-ci.md.
 #
 # Every run may build on the newest trusted run's tree and finished
-# out/Release (a develop nightly or a release; scripts/ci/find_base.sh),
-# but only a run the caller marks keep_base (develop's own or a release
-# tag's, never a pull request's or another ref's code) keeps its tree and
+# out/Release of the same Chromium (a develop nightly, a ci/rethink-v1
+# build or a release; scripts/ci/find_base.sh), but only a run the caller
+# marks keep_base (a trusted line's own, develop's or ci/rethink-v1's, or a
+# release tag's, never a pull request's or another ref's code) keeps its tree and
 # finished build for later runs to build on: objects from unmerged code
 # must not end up in a published Flatpak.
 #
@@ -29,7 +30,7 @@ on:
         default: false
         type: boolean
       keep_base:
-        description: Keep the source and the finished build 14 days for later runs to build on, and delete older runs' (trusted runs only, develop's or a release tag's)
+        description: Keep the source and the finished build 14 days for later runs to build on, and delete older runs' (trusted runs only; develop's, ci/rethink-v1's or a release tag's)
         required: false
         default: false
         type: boolean
@@ -76,27 +77,27 @@ jobs:
       - name: Prepare the runner
         run: scripts/ci/linux_runner_setup.sh
 
-      # The newest successful trusted run (a develop nightly or a release)
-      # that kept its tree and out/Release (only keep_base runs do): when it
-      # can be built on, this run rebuilds only what changed since.
+      # The newest successful trusted run (a develop nightly, a ci/rethink-v1
+      # build or a release) that kept its tree and out/Release (only
+      # keep_base runs do): when it can be built on, this run rebuilds only
+      # what changed since.
       - name: Find a build to build on
         id: base
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.run_id }}
-          BRANCH: develop
+          # The newest trusted run of this commit's Chromium, on any trusted
+          # line (develop, ci/rethink-v1). A keep_base run names its own
+          # line and commit: it takes another line's base only from its own
+          # history (find_base.sh).
+          LINE: ${{ inputs.keep_base && github.ref_name || '' }}
+          SHA: ${{ steps.ref.outputs.sha }}
         run: scripts/ci/find_base.sh linux.yml koan-linux
 
       - name: Fetch Chromium, apply patches and branding, gn gen
         id: fetch
         env:
-          # Test-only update hooks for a run whose build is never published
-          # (scripts/ci/linux_env.sh; scripts/tests/test_update_test_hooks.py).
-          KOAN_CI_UPDATE_TEST_HOOKS: ${{ (!inputs.keep_base && !inputs.release) && '1' || '0' }}
-          # A develop nightly's version (koan_nightly): a run kept as a base
-          # that isn't a release is a develop nightly (macos.yml, linux.yml).
-          KOAN_CI_NIGHTLY: ${{ (inputs.keep_base && !inputs.release) && '1' || '0' }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           KOAN_BASE_RUN: ${{ steps.base.outputs.base_run }}
@@ -108,12 +109,6 @@ jobs:
           else
             echo "Full build: fresh Chromium checkout" >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      # The C++ tests' build needs the test fonts and WebUI test sources the
-      # pruning deletes (issue #558); a separate step so the pruning, a
-      # full-build input, stays as the bases were made.
-      - name: Restore the tests' sources
-        run: python3 -I scripts/ci/restore_test_sources.py chromium/src "$(sed -n 2p CHROMIUM_VERSION)"
 
       - name: Pack the source
         run: |
@@ -287,8 +282,9 @@ jobs:
   # more (a failed one keeps them, for "Re-run failed jobs", until they
   # expire: source 3 days, out 2). Without keep_base, its source goes too.
   # With it, its source and finished out/Release stay 14 days for later
-  # runs to build on, and older trusted runs' copies go (develop's and
-  # releases'; a run on another ref never deletes them), but not right
+  # runs to build on, and older trusted runs' copies of its own line go
+  # (develop's and releases', or ci/rethink-v1's; a run on another ref
+  # never deletes them), but not right
   # away: a run that picked the previous base when its fetch started only
   # downloads its out/Release when build 1 starts, hours later, and
   # deleting it in between made that build a full one (#569). So scripts/ci/prune_bases.sh keeps a base
@@ -308,8 +304,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN: ${{ github.run_id }}
       KEEP_BASE: ${{ inputs.keep_base }}
-      # The nightlies' branch, also in a release run (whose ref is its tag).
-      BRANCH: develop
+      # This run's trusted line, whose older bases it deletes (develop's or
+      # ci/rethink-v1's, never the other's); develop for a release run,
+      # whose ref is its tag.
+      BRANCH: ${{ startsWith(github.ref, 'refs/tags/') && 'develop' || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

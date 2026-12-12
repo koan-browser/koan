@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
+index e45ad11011dd300250ef1508c00637a68d507ba1..4080a57fb89acb4bb7c880cefad424875979802c 100644
+--- a/chrome/browser/ui/views/profiles/BUILD.gn
++++ b/chrome/browser/ui/views/profiles/BUILD.gn
+@@ -554,6 +554,7 @@ if (is_win || is_mac || is_linux) {
+       "//content/public/browser",
+       "//content/public/common",
+       "//google_apis",
++      "//koan/browser:window_placement",
+       "//ui/base",
+       "//ui/base:types",
+       "//url",

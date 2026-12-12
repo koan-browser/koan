@@ -121,8 +121,14 @@ LOGOS = {
 # on every platform. WebUI's toolbars (cr-toolbar, cr-drawer, the extensions
 # page) show the product logo in light mode (chrome://theme/current-channel-
 # logo, branded above) but this Chromium SVG in dark mode, Koan's default.
+# product_logo.svg is IDR_PRODUCT_LOGO_SVG in a Chromium-branded build: the
+# logo on the profile picker (chrome://profile-picker) and the other sign-in,
+# intro and search engine choice pages; product_logo_animation.svg is the
+# intro page's (an <img>, so a still logo does).
 SVG_LOGOS = {
     'ui/webui/resources/images/chrome_logo_dark.svg': 'logo.svg',
+    'chrome/app/theme/chromium/product_logo.svg': 'logo.svg',
+    'chrome/app/theme/chromium/product_logo_animation.svg': 'logo.svg',
 }
 
 # Linux only: desktop and installer icons.
@@ -404,7 +410,7 @@ def stale_mac_renders():
 
 def require_mac_env():
   """macOS: refuses to run outside the one-folder environment (env.sh), so
-  actool's and iconutil's caches stay in it. See .agent/notes/mac.md."""
+  actool's and iconutil's caches stay in it. See .agents/notes/architecture/mac.md."""
   folder = os.environ.get('KOAN_MAC', '')
   home = os.environ.get('HOME', '')
   if not folder or not home.startswith(folder.rstrip('/') + '/'):

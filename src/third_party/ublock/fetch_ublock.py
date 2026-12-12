@@ -91,6 +91,8 @@ def main(argv):
     if got != want:
       sys.exit(f'fetch_ublock: {url} has SHA-256 {got}, not the pinned '
                f'{want} (ublock.gni): not using it')
+    # mkstemp makes it 0600; the packages ship it as it is, readable by all.
+    os.chmod(tmp, 0o644)
     os.replace(tmp, zip_path)
   finally:
     if os.path.exists(tmp):

@@ -1,4 +1,4 @@
-// What the user flows (uf_*.mjs, .agent/notes/user-flows.md) share, on top
+// What the user flows (uf_*.mjs, .agents/notes/architecture/user-flows.md) share, on top
 // of common.mjs (the gates, the marks, real input):
 // - steps: step(id, title, fn) writes an action mark (frames.sh cuts there),
 //   runs fn with a context whose check(name, ok, detail) records what the

@@ -7,7 +7,9 @@
 # (macos.yml).
 #
 # How: on a macOS runner, scripts/ci/incremental.sh turns the newest trusted
-# macOS build's tree (scripts/ci/find_base.sh, as the nightly does) into
+# macOS build's tree of the pull request's Chromium (scripts/ci/find_base.sh,
+# as the nightly does: a develop nightly, or a ci/rethink-v1 build for the
+# new base's pull requests and the branches stacked on it) into
 # this pull request's, its finished out/Koan is unpacked on top, and
 # scripts/ci/mac_compile_changed.sh runs gn gen and builds only the object
 # files of the changed sources, with the build's own flags, SDK and
@@ -20,9 +22,10 @@
 # includers, Koan files that are built only on Linux (they are skipped, and
 # Linux CI builds them), test sources (browser and unit tests: their targets
 # aren't in //chrome:chrome's graph, which is all the nightly builds, so
-# they are skipped, #716), and a pull request that moves CHROMIUM_VERSION
-# (no base tree to build on; the job says so and passes, and such a pull
-# request gets the macos-build label anyway). See .agent/notes/macos-ci.md.
+# they are skipped, #716), and a pull request of a Chromium no trusted build
+# has (one that moves CHROMIUM_VERSION, say: no base tree to build on; the
+# job says so and passes, and such a pull request gets the macos-build
+# label anyway). See .agents/notes/architecture/macos-ci.md.
 name: Mac compile
 
 on:
@@ -103,7 +106,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.run_id }}
-          BRANCH: develop
+          # No LINE: any trusted line of this commit's Chromium will do,
+          # since nothing here is ever a base.
         run: scripts/ci/find_base.sh macos.yml koan-mac
 
       # Only CHROMIUM_VERSION has to match: the branding and the fetch's
@@ -148,9 +152,6 @@ jobs:
 
       - name: Compile the changed files
         if: steps.tree.outputs.usable == 'true'
-        env:
-          # The base's gn args: no test-only update hooks (mac_env.sh).
-          KOAN_CI_UPDATE_TEST_HOOKS: "0"
         run: scripts/ci/mac_compile_changed.sh compile "$RUNNER_TEMP/sources.txt" "$LOGS"
 
       # Loudly, but not a failure: nothing this pull request can fix.
@@ -160,7 +161,7 @@ jobs:
           BASE_RUN: ${{ steps.base.outputs.base_run }}
         run: |
           if [[ -z $BASE_RUN ]]; then
-            msg="no trusted macOS build to compile on (find_base.sh): the changed files were not compiled for the Mac; add the macos-build label"
+            msg="no trusted macOS build of Chromium $(sed -n 1p CHROMIUM_VERSION) to compile on (find_base.sh): the changed files were not compiled for the Mac; add the macos-build label"
           else
             msg="run $BASE_RUN's tree can't be brought up to this pull request (a new CHROMIUM_VERSION?): the changed files were not compiled for the Mac; add the macos-build label"
           fi
@@ -174,7 +175,7 @@ jobs:
         run: |
           {
             echo
-            echo "- Built on: run ${BASE_RUN:-none} (macos.yml or release.yml)"
+            echo "- Built on: run ${BASE_RUN:-none} (macos.yml)"
             echo "- Job time: $(( ($(date +%s) - KOAN_CI_START) / 60 )) min"
           } >> "$GITHUB_STEP_SUMMARY"
 

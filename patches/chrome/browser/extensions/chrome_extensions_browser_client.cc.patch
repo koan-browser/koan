@@ -1,0 +1,27 @@
+diff --git a/chrome/browser/extensions/chrome_extensions_browser_client.cc b/chrome/browser/extensions/chrome_extensions_browser_client.cc
+index 887123792ea2a9d254044ae334b30d222af7df9c..fe0e926178fd9304708342ad3ba3bf2cbbdbb620 100644
+--- a/chrome/browser/extensions/chrome_extensions_browser_client.cc
++++ b/chrome/browser/extensions/chrome_extensions_browser_client.cc
+@@ -151,6 +151,7 @@
+ #include "extensions/common/manifest_handlers/chrome_url_overrides_handler.h"
+ #include "extensions/common/mojom/view_type.mojom-shared.h"
+ #include "extensions/common/permissions/permission_set.h"
++#include "koan/browser/remote/koan_remote_profiles.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+ 
+@@ -249,8 +250,12 @@ bool RegisterTransformers() {
+   pref_mapping->RegisterPrefTransformer(
+       prefs::kCookieControlsMode,
+       std::make_unique<CookieControlsModeTransformer>());
+-  pref_mapping->RegisterPrefTransformer(
+-      proxy_config::prefs::kProxy, std::make_unique<ProxyPrefTransformer>());
++  // Koan: no extension changes a remote profile's proxy or WebRTC policy
++  // (koan_remote_profiles.h).
++  pref_mapping->RegisterPrefTransformer(proxy_config::prefs::kProxy,
++                                        koan::CreateProxyPrefTransformer());
++  pref_mapping->RegisterPrefTransformer(prefs::kWebRTCIPHandlingPolicy,
++                                        koan::CreateWebRtcPrefTransformer());
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   pref_mapping->RegisterPrefTransformer(
+       proxy_config::prefs::kProxyOverrideRules,

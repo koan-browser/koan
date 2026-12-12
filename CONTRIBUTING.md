@@ -39,10 +39,10 @@ is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
   A Chromium build is expensive, so agreeing on the approach first saves
   everyone time.
 - To work on an existing issue, comment on it so others know.
-- Koan follows Zen's behaviour. When a change is about how something
-  should behave, say how Zen does it. Zen's source is the reference, and
-  [docs/ZEN_PARITY.md](docs/ZEN_PARITY.md) records where Koan matches or
-  deliberately differs.
+- Koan decides behaviour on its own merits; it no longer tracks parity
+  with Zen. When a change is about how something should behave, say what
+  other browsers (Zen, Arc, Chrome, Brave) do and why, from their source
+  where you can ([AGENTS.md](AGENTS.md), "Values").
 - AI-assisted contributions are welcome. You're responsible for every line
   you submit: understand it, build it and test it yourself.
 
@@ -50,12 +50,13 @@ is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ### Requirements
 
-- Koan ships for macOS on Apple Silicon, built on a Mac (see
-  [macOS](#macos) below), and as a nightly Flatpak for Linux x86-64, built by
-  CI (`.agent/notes/linux-ci.md`). Day-to-day development, the static checks
-  and the off-screen e2e tests run on Linux x86-64 (X11 or Wayland): Koan
-  is developed on an Arch-based distribution, and any distribution that can
-  build Chromium should work. There is no Windows build.
+- Koan is being rebuilt on a new base (Chromium 159, a Lit WebUI shell in
+  `shell/`). It ships as a Flatpak for Linux x86-64, built by CI
+  (`.agents/notes/architecture/linux-ci.md`); the macOS build of the new
+  base hasn't run yet ([macOS](#macos)). Development and the static checks
+  run on Linux x86-64 (X11 or Wayland): Koan is developed on an Arch-based
+  distribution, and any distribution that can build Chromium should work.
+  There is no Windows build.
 - 16 GB of RAM (more is better), and 100 GB or more of free disk space.
 - The tools Chromium's
   [Linux build instructions](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/build_instructions.md)
@@ -78,7 +79,30 @@ parallel compile jobs, and each job can take about 1 GB of RAM.
 `KOAN_CONFIG=release` builds the optimised `out/Release` configuration
 instead.
 
+### The shell
+
+The UI is a Lit WebUI in `shell/src` (GN `//koan/shell`), compiled into the
+binary by `build_webui`. Its principles and budgets are in
+[shell/AGENTS.md](shell/AGENTS.md). A shell change doesn't need a Chromium
+build to try:
+
+```sh
+cd shell && pnpm install && pnpm build    # or pnpm dev: rebuild on save
+chromium/src/out/Koan/chrome --user-data-dir=<a test profile> \
+  --koan-shell-source="$PWD/shell/out"    # serve the shell from shell/out
+```
+
+Before committing, build `koan/shell:resources` in `chromium/src` (seconds):
+it type-checks strictly and runs Chromium's WebUI ESLint and Stylelint,
+which `pnpm build` doesn't. A new file goes into the lists in
+`shell/src/BUILD.gn` (`scripts/tests/test_shell_build_gn.py` checks).
+
 ### macOS
+
+> The Mac build of the new base hasn't been built or run yet
+> (`.agents/notes/architecture/macos-ci.md`, "New base"); this section and
+> [docs/BUILDING-MAC.md](docs/BUILDING-MAC.md) describe the old build's
+> setup, which the new base keeps (`build/koan-mac.gn`, the same scripts).
 
 Just want Koan on your Mac? Follow [docs/BUILDING-MAC.md](docs/BUILDING-MAC.md):
 clone, run `scripts/build.sh`, done. This section is the maintainer's setup.
@@ -115,7 +139,7 @@ signing for one build. The keychain's password is public on purpose: it only
 guards a key that signs local builds. Start Koan from Finder or `open` when
 you check the keychain behaviour, not through `run_mac.sh` (its `env.sh`
 redirects `HOME`). Details, the Apple Development option and the static check
-`scripts/mac_signing_check.sh selftest`: `.agent/notes/mac.md`.
+`scripts/mac_signing_check.sh selftest`: `.agents/notes/architecture/mac.md`.
 
 **Everything stays in one folder**, e.g. `~/work/koan-mac`, so Chromium's
 tools (depot_tools, vpython, CIPD, siso) and Apple's don't scatter caches
@@ -188,15 +212,18 @@ Mac, so it catches Mac-only build errors.
   5 hours and hand `out/Koan` on to the next as an artifact, then a
   packaging step and the release. A full build takes about 16 hours
   (4 build jobs).
-- Runs of `macos.yml` and releases are incremental: they start from the
-  newest trusted build's tree and `out/Koan` (a develop nightly or a
-  release) and rebuild only what changed. A new `CHROMIUM_VERSION`,
-  branding or other fetch input, or Xcode, or no trusted build in the last
-  14 days, means a full build: the first one after the change, whichever
-  kind it is. Only runs that built develop itself (the nightly, a manual run
-  on develop) and releases leave such a base; a labelled pull request builds
-  on it but never becomes one, so unmerged code is never linked into what
-  users install ([docs/RELEASING.md](docs/RELEASING.md#how-releases-are-built)).
+- Runs of `macos.yml` are incremental: they start from the newest trusted
+  build's tree and `out/Koan` (a develop nightly) and rebuild only what
+  changed. A new `CHROMIUM_VERSION`, branding or other fetch input, or
+  Xcode, or no trusted build in the last 14 days, means a full build. Only
+  runs that built develop itself (the nightly, a manual run on develop)
+  leave such a base; a labelled pull request builds on it but never becomes
+  one, so unmerged code is never linked into what users install
+  (`scripts/ci/find_base.sh`). Until the new base (#741) is merged,
+  `ci/rethink-v1` is a second such line: a manual run on it leaves a base
+  but publishes nothing, and every build takes the newest base of its own
+  `CHROMIUM_VERSION`, so pull requests into `ci/rethink-v1` (and branches
+  stacked on it) build on that line's base.
 - **It never runs on pushes.** A run can still be a full build of about
   16 hours, so it runs only nightly or when asked for. To build a branch or pull
   request with Mac-specific code (a compile check plus a .dmg to try):
@@ -210,7 +237,7 @@ Mac, so it catches Mac-only build errors.
   (shellcheck), which is the cheap check for changes to the Mac build, and
   `mac-compile.yml` compiles the C++ files it changes for the Mac (below).
 - The nightly is skipped when nothing that goes into the app (`src/`,
-  `patches/`, `branding/`, `build/`, `scripts/`, `CHROMIUM_VERSION`, the
+  `shell/src/`, `patches/`, `branding/`, `build/`, `scripts/`, `CHROMIUM_VERSION`, the
   macOS workflows) changed since the commit the `nightly` release was built
   from. Manual runs always build.
 - **If a job fails** for a reason outside the code (a network error, a
@@ -218,20 +245,23 @@ Mac, so it catches Mac-only build errors.
   last job that finished, with the same commit (the build artifacts are
   kept for 2 days). A fix in the code needs a new run.
 
-How it works and what was measured: [.agent/notes/macos-ci.md](.agent/notes/macos-ci.md).
+How it works and what was measured: [.agents/notes/architecture/macos-ci.md](.agents/notes/architecture/macos-ci.md).
 
 ### Repository layout
 
 | Path | Contents |
 |---|---|
-| `src/` | All of Koan's code, built as GN `//koan` (symlinked as `chromium/src/koan`) |
+| `src/` | Koan's C++, built as GN `//koan` (symlinked as `chromium/src/koan`) |
+| `shell/` | The browser's UI: a Lit WebUI in `shell/src` (GN `//koan/shell`), and its dev build (`pnpm build`) |
 | `patches/` | Hook patches for Chromium: one `<upstream path>.patch` per changed upstream file |
 | `branding/` | Logo sources (SVG) and the macOS app icon (`mac/AppIcon.icon`). `scripts/apply_branding.sh` renders them into Chromium; the logo rules are in docs/BRANDING.md |
 | `build/` | GN arguments: `koan.gn` (development), `koan-release.gn` (release), `koan-mac.gn` (macOS) |
 | `scripts/` | Bootstrap, build, patch and branding tools, and test helpers |
-| `scripts/e2e/` | End-to-end tests that drive a real Koan build off-screen |
+| `scripts/e2e/` | The old build's end-to-end tests (native Views over UI DevTools); they don't apply to the new shell |
+| `flatpak/` | The Linux Flatpak's manifest and files |
+| `skills/` | The `koan-browser` agent skill (`npx skills add koan-browser/koan`) |
 | `docs/` | User and maintainer documentation |
-| `.agent/notes/` | Design notes, research, decisions and review records |
+| `.agents/notes/` | Design notes, research, decisions and review records |
 | `chromium/`, `depot_tools/` | The Chromium checkout and its tools (not tracked) |
 
 ## How Koan changes Chromium
@@ -306,123 +336,59 @@ version stays cheap.
 ## Testing
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every
-pull request. It checks that:
+pull request and on `develop`. It checks that:
 
-- every patch applies to the Chromium revision in `CHROMIUM_VERSION`;
-- the Python unit tests (the branding rules) pass;
-- clang-format, shellcheck and `node --check` find no problems.
+- every patch applies to the Chromium revision in `CHROMIUM_VERSION`, and a
+  new or grown patch has its row in docs/REBASE.md (patch health);
+- no private host name, address or key path is in a tracked file;
+- the Python unit tests in `scripts/tests/` pass (among them: every shell
+  source is listed in `shell/src/BUILD.gn`);
+- the shell's dev build (`pnpm build`, Linux and Mac) succeeds;
+- clang-format, `gn format`, shellcheck, actionlint and `node --check` find
+  no problems.
 
 When a pull request changes C++ in `src/` or a patch, "Mac compile (changed
 files)" ([`mac-compile.yml`](.github/workflows/mac-compile.yml)) compiles
 the changed files on a macOS runner with the Mac build's own flags, on top
-of the newest nightly's tree and `out/Koan` (11-16 minutes). It catches
-code that only the Mac rejects, such as a helper used only under
-`BUILDFLAG(IS_LINUX)` that is unused or unreachable on the Mac under
-`-Werror` (#598, #705). It doesn't link, and it compiles at most 60 files:
-the changed sources, a changed header's own `.cc`/`.mm` and its direct
-includers in `src/`, and the upstream files changed patches touch
-([`.agent/notes/macos-ci.md`](.agent/notes/macos-ci.md), "Mac compile check").
+of the newest Mac nightly's tree and `out/Koan`. It doesn't link, and it
+compiles at most 60 files
+([`.agents/notes/architecture/macos-ci.md`](.agents/notes/architecture/macos-ci.md), "Mac compile check").
+Until a Mac nightly of the new base exists it has no tree on the pinned
+Chromium to build on: it says so and passes.
 
 CI builds Chromium on Linux only for the nightly Flatpak and for a pull
-request a maintainer labels `linux-build`. Those builds also build
-`koan_unittests` and `koan_browsertests` and run all the unit tests and the
-importer's and the folder limits' browser tests (`koan_import_browsertest.cc`,
-`koan_folder_limits_browsertest.cc`) headless; a failure
-fails the run and is named in the job summary
-([`.agent/notes/linux-ci.md`](.agent/notes/linux-ci.md), "C++ tests"). The
-other browser tests still run on your build.
+request a maintainer labels `linux-build`; on the Mac, nightly and with the
+`macos-build` label. Those builds build the browser only: no C++ tests run
+in CI on the new base yet.
 
 Run the same checks locally before pushing:
 
 ```sh
 scripts/ci/check_patches.sh
-python3 -m unittest discover -s scripts/tests
+python3 -I scripts/ci/check_private_info.py
+python3 -I -m unittest discover -s scripts/tests -p 'test_*.py'
 git ls-files 'src/*.cc' 'src/*.h' | xargs clang-format --style=file --dry-run --Werror
-shellcheck -S warning scripts/*.sh scripts/ci/*.sh scripts/e2e/*.sh
+scripts/ci/check_gn_format.sh
+shellcheck -S warning scripts/*.sh scripts/ci/*.sh
+(cd shell && pnpm build)
 ```
 
-The macOS build runs separately, every night and on demand
-([macOS nightly build](#macos-nightly-build)).
+### Unit tests and behaviour
 
-Browser behaviour is tested against a real build, off-screen, so nothing
-opens on your desktop:
-
-- `scripts/e2e/run.sh <test>` runs one end-to-end test from
-  `scripts/e2e/<test>.mjs` (for example `layout`, `shortcuts`, `glance`,
-  `workspaces`, `scrollbars`). The tests inspect native views through UI
-  DevTools and send real input through the DevTools protocol.
-- `scripts/shot_ui.sh <out.png> -- <url>` renders the whole browser window,
-  UI included, to a screenshot.
-- `scripts/run_profile.sh` runs Koan on a persistent test profile, which is
-  useful for testing restarts and session restore.
-
-Add an end-to-end test for new behaviour, and keep the existing ones
-passing. For UI changes, compare your screenshots with Zen's.
-
-Icons (`.agent/notes/koan-icons.md`) have two tests of their own:
-
-- `koan_icons_unittests` (`src/browser/ui/vector_icons/koan_icons_unittest.cc`):
-  the registry table, the gfx hook (a Chromium icon paints pixel-equal to its
-  Koan icon) and the URL bar magnifier's ink. It is not in CI and not part of
-  another test binary: build it with `scripts/build.sh koan_icons_unittests`
-  and run `out/Koan/koan_icons_unittests`.
-- `scripts/e2e/icons.mjs` checks which icon each surface paints, at which
-  size. It reads `--koan-icon-trace=<file>`, a developer switch that only
-  builds with DCHECKs have (it does nothing in a release build); run it with
-  `scripts/e2e/run.sh icons`.
-
-### Which test to write
-
-Koan has three kinds of tests. Pick the cheapest one that can fail for the
-reason you care about.
-
-| Test | Use it for | Run it |
-| --- | --- | --- |
-| Unit test (`koan_unittests`, or the area's own target: `koan_shortcut_unittests`, `koan_views_unittests`, `koan_look_unittests`, `koan_icons_unittests`, `koan_agent_unittests`) | Pure logic: scoring and ordering, parsing and formatting, tables of data, colour maths, invariants of prefs. It must link without the browser. | `scripts/test_unit.sh`, a few seconds after a short build |
-| Browser test (`koan_browsertests`) | State that lives in the browser's own objects: Spaces, pinned tabs, what Koan keeps in the session and gets back after a restart. | `scripts/test_browser.sh`, on request: it starts a browser per test |
-| End-to-end test (`scripts/e2e`) | What the user sees and does: views, layout, input, menus, animations. | `scripts/e2e/run.sh <test>` |
-
-#### Adding a unit test
-
-1. Put the logic in a small `source_set` that depends on `//base` (and
-   `//ui/base` or the like) only, not on `//chrome/browser`. If it sits in a
-   big file next to views, move it out, as `koan_fuzzy_score.cc` and
-   `koan_space_title.cc` were moved out of the command palette and the
-   Spaces; keep the original call site a one-liner.
-2. Write `foo_unittest.cc` next to `foo.cc` with plain gtest. If its area
-   has a test target of its own (the shortcut table, views, colours, icons,
-   agent control), list it there; otherwise in the `sources` of
-   `koan_unittests` in `src/test/BUILD.gn`. Add the `source_set` to its
-   `deps`.
-3. Run `scripts/test_unit.sh --gtest_filter='Foo*'`.
-
-Test the edge cases that an end-to-end run can't reach cheaply: empty input,
-the largest and smallest values, malformed prefs, and each platform's branch
-(`BUILDFLAG(IS_MAC)`). A test that reads a table (like the shortcut table's)
-should check its invariants, so that a new row that breaks them fails at
-once.
-
-#### Adding a browser test
-
-Derive from `InProcessBrowserTest`, put the file in `src/test/browser/` and
-list it in `browsertests_impl` in `src/test/BUILD.gn`. `koan_browser_test_utils.h`
-has helpers for Koan's controllers. To test a restart, write a `PRE_Foo` test
-(the first browser, closed at the end) and a `Foo` test (the next one, on the
-same profile and with "continue where I left off" set), as
-`koan_session_restore_browsertest.cc` does. Use `chrome://` pages, which load
-without a server.
-
-End each `PRE_` run with `QuitLikeAUser()` (`koan_browser_test_utils.h`),
-not a bare `FlushSession()`. A test quits within milliseconds, sooner than a
-user could. A tab that hasn't committed its first navigation yet (a Space's
-empty tab that Koan has just made or swapped in) has no navigation in the
-session, the restore skips it, and a Space whose only tab it was is gone at
-the next start (#819). And the browser test's own launch tab (`about:blank`)
-joins the Space the session shows: `QuitLikeAUser()` shows the first Space,
-so a Space under test keeps only its own tabs.
-
-Both targets also build for macOS (`is_mac`), and the macOS CI can compile
-them. Keep platform code in them behind `BUILDFLAG(IS_MAC)` too.
+- **Unit tests** are per area, `test()` targets next to the code
+  (`koan_command_ranking_unittests`, `koan_ublock_unittests`,
+  `koan_chromium_import_unittests`). Put pure logic in a small `source_set`
+  that doesn't depend on `//chrome/browser`, test it with plain gtest, and
+  run the target from `out/Koan` (`autoninja -C out/Koan <target>` in
+  `chromium/src`).
+- **Behaviour** is checked in a running build: start Koan with its own
+  profile and `--remote-debugging-port`, drive it over the DevTools protocol
+  (the shell is the target of type `browser_ui`; reloading it keeps the
+  tabs), and look at it: screenshots, several frames for motion, light and
+  dark where colours change, and the keyboard path.
+- The old build's harness (`scripts/e2e/`, `scripts/test_unit.sh`,
+  `scripts/test_browser.sh`, `scripts/shot_ui.sh`) drives native Views and
+  test targets the new base doesn't have.
 
 ## Commits
 
@@ -434,9 +400,9 @@ request list can be filtered by type and area.
   squash-merged title with ` (#123)` stays within 72.
   - `type` is one of `feat`, `fix`, `perf`, `refactor`, `test`, `docs`,
     `build`, `ci`, `chore`, `style` or `revert`.
-  - `scope` is the area it touches, in lower case: for example `sidebar`,
-    `urlbar`, `spaces`, `glance`, `settings`, `agent`, `cli`, `updates`,
-    `mac`, `e2e`, `patches`, `release`, `ci`, `notes` or `repo`.
+  - `scope` is the area it touches, in lower case: for example `shell`,
+    `sidebar`, `urlbar`, `pinned-tabs`, `settings`, `agents`, `ublock`,
+    `mac`, `linux`, `patches`, `release`, `ci`, `notes` or `repo`.
   - `summary` says what Koan now does, in plain lower-case words (names
     keep their case), with no full stop.
   - A change that breaks something users or scripts rely on adds `!`
@@ -469,17 +435,17 @@ request list can be filtered by type and area.
 - **Description:** fill in the template, in this order:
   1. **Problem:** what was wrong or missing, and who it affects.
   2. **Solution:** what the pull request changes to solve it, naming the
-     files and the behaviour. For behaviour or UI changes, also how Zen does
-     it, and where Koan differs and why.
+     files and the behaviour. For behaviour or UI changes, also what other
+     browsers do, and why Koan's choice is right for its users.
   3. **How it's confirmed:** the evidence that it works: what you built and
-     ran (Mac steps, e2e and unit tests, CI runs, with links), screenshots
+     ran (unit tests, the running build, CI runs, with links), screenshots
      or a short video for UI changes, and anything that failed or that you
      couldn't test.
 
   Mark the pull request as a draft until it builds and its tests pass.
 - **Labels:** give it a type label and an area label (see [Labels](#labels)).
 - Update [docs/USAGE.md](docs/USAGE.md) for new features and shortcuts, and
-  [docs/ZEN_PARITY.md](docs/ZEN_PARITY.md) when parity changes.
+  the feature's note in `.agents/notes/features/`.
 - Rebase on `develop` before review. `develop` is protected: pull requests
   need passing CI and are reviewed by a maintainer before they're
   squash-merged.
@@ -504,12 +470,12 @@ Use `enhancement` and `docs`, not their older duplicates `feature` and
 
 ## Releases and Chromium updates
 
-- `develop` is the default branch and is always kept releasable. Releases
-  are tagged from it as `v<VERSION>` (the first was `v0.0.1-alpha.1`) and
-  built and published by GitHub Actions; the `nightly` pre-release is rebuilt
-  from it every night. Channels, versions, cadence and the steps:
-  [docs/RELEASING.md](docs/RELEASING.md); every release's notes are in
-  [docs/releases/](docs/releases/), listed in [CHANGELOG.md](CHANGELOG.md).
+- `develop` is the default branch. The `nightly-linux` (and, once the Mac
+  build runs, `nightly`) pre-release is rebuilt from it every night. The
+  new base's Linux alpha is a nightly published by hand as the `alpha-linux`
+  pre-release; there are no tagged releases or updates on the new base yet:
+  [docs/RELEASING.md](docs/RELEASING.md). The old build's tagged releases
+  are in [docs/releases/](docs/releases/) and [CHANGELOG.md](CHANGELOG.md).
 - Moving to a new Chromium version is a dedicated pull request that updates
   `CHROMIUM_VERSION` (always a release tag), refreshes every patch, and
   re-audits the hooks, as [docs/REBASE.md](docs/REBASE.md) describes.

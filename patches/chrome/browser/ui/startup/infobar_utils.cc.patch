@@ -1,47 +1,46 @@
 diff --git a/chrome/browser/ui/startup/infobar_utils.cc b/chrome/browser/ui/startup/infobar_utils.cc
-index 94d977b..41c3737 100644
+index 94d977bdfcc44454f27542ac3cd8d7f72055d7da..b16e1d0880df1e96bb4b802835de8cc568ec15a7 100644
 --- a/chrome/browser/ui/startup/infobar_utils.cc
 +++ b/chrome/browser/ui/startup/infobar_utils.cc
-@@ -41,6 +41,8 @@
+@@ -21,6 +21,8 @@
+ #include "chrome/browser/infobars/infobar_features.h"
+ #include "chrome/browser/obsolete_system/obsolete_system.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/sessions/exit_type_service.h"
++#include "chrome/browser/sessions/session_restore.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/session_crashed_bubble.h"
+ #include "chrome/browser/ui/startup/automation_infobar_delegate.h"
+@@ -41,6 +43,7 @@
  #include "components/tabs/public/tab_interface.h"
  #include "content/public/common/content_switches.h"
  #include "google_apis/google_api_keys.h"
-+#include "koan/browser/ui/views/koan_crash_restore.h"
-+#include "koan/common/koan_branding.h"
++#include "koan/browser/koan_session_defaults.h"
  
  #if !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_ANDROID)
  #include "chrome/browser/ui/startup/default_browser_prompt/default_browser_prompt.h"
-@@ -217,7 +219,12 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
-   const bool should_display_bubble =
+@@ -218,9 +221,21 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
        !is_web_app && HasPendingUncleanExit(browser->GetProfile());
    base::UmaHistogramBoolean("Startup.CrashBubbleShown", should_display_bubble);
--  if (should_display_bubble) {
-+  // Koan: Zen restores after a crash without asking, and a clean exit resets
-+  // the crash count. The bubble stays for Incognito (where it does nothing)
-+  // and for a crash that follows a silent restore.
-+  const bool koan_handled =
-+      !is_web_app && koan::RestoreAfterCrash(browser, should_display_bubble);
-+  if (should_display_bubble && !koan_handled) {
-     ShowSessionCrashedBubbleIfNotOffTheRecordProfile(
-         browser,
-         /*skip_tab_checking=*/false);
-@@ -253,7 +260,7 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
-   infobars::ContentInfoBarManager* infobar_manager =
-       infobars::ContentInfoBarManager::FromWebContents(web_contents);
+   if (should_display_bubble) {
+-    ShowSessionCrashedBubbleIfNotOffTheRecordProfile(
+-        browser,
+-        /*skip_tab_checking=*/false);
++    // Koan: restore the last session instead of asking, as the bubble's
++    // Restore button does: releasing the crash lock after the restore starts
++    // resumes session saving once the restore completes.
++    ExitTypeService* exit_type_service =
++        ExitTypeService::GetInstanceForProfile(browser->GetProfile());
++    if (koan::RestoreAfterCrashWithoutAsking() && exit_type_service &&
++        !browser->GetProfile()->IsOffTheRecord()) {
++      std::unique_ptr<ExitTypeService::CrashedLock> lock =
++          exit_type_service->CreateCrashedLock();
++      SessionRestore::RestoreSessionAfterCrash(browser);
++    } else {
++      ShowSessionCrashedBubbleIfNotOffTheRecordProfile(
++          browser,
++          /*skip_tab_checking=*/false);
++    }
+   }
  
--  if (!google_apis::HasAPIKeyConfigured()) {
-+  if (koan::kShowGoogleApiKeysInfoBar && !google_apis::HasAPIKeyConfigured()) {
-     if (infobars::IsInfoBarMigrated(
-             infobars::InfoBarDelegate::GOOGLE_API_KEYS_INFOBAR_DELEGATE)) {
-       if (auto* manager =
-@@ -320,7 +327,9 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
- #endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX)
- 
-   // The default browser prompt should only be shown after the first run.
--  if (is_first_run == chrome::startup::IsFirstRun::kNo) {
-+  // Koan: Zen asks for the default browser once, in its welcome.
-+  if (koan::kShowDefaultBrowserPrompts &&
-+      is_first_run == chrome::startup::IsFirstRun::kNo) {
- #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
-     if (base::FeatureList::IsEnabled(features::kSeparateDefaultAndPinPrompt)) {
-       const int seed = features::kSeparateDefaultAndPinPromptRandSeed.Get();
+   // These info bars are not shown when the browser is being controlled by

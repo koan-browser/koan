@@ -161,7 +161,7 @@ koan_probe_xcode_license() {
 koan_probe_metal() {
   if [[ -n ${KOAN_FAKE_METAL+x} ]]; then echo "$KOAN_FAKE_METAL"; return; fi
   # Not under CFFIXED_USER_HOME, where xcrun can't find the toolchain
-  # (.agent/notes/mac.md).
+  # (.agents/notes/architecture/mac.md).
   env -u CFFIXED_USER_HOME xcrun -f metal 2>/dev/null || true
 }
 koan_probe_disk_gb() { # <dir>

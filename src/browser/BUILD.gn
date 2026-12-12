@@ -1,384 +1,580 @@
 # Copyright 2026 The Koan Authors
-# Use of this source code is governed by the MIT license that can be
-# found in the LICENSE file.
+# Use of this source code is governed by the MIT license that can be found in
+# the LICENSE file.
 
+import("//build/config/ui.gni")
 import("//testing/test.gni")
 
-# Koan base::Features. Depends on //base only, so any upstream target can
-# depend on it cheaply.
+# Koan's own features, its kill switches (koan_features.h).
 source_set("features") {
   sources = [
     "koan_features.cc",
     "koan_features.h",
-    "koan_switches.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [ "//koan/common:glance_trigger" ]
-}
-
-# chrome://flags entries for the Koan features; included only by
-# chrome/browser/about_flags.cc.
-source_set("flag_entries") {
-  sources = [ "koan_flag_entries.h" ]
-  public_deps = [
-    ":features",
-    "//components/performance_manager",
-    "//components/webui/flags",
-  ]
-}
-
-# Where Koan's own settings are read for a profile (koan_host_prefs.h): the
-# host's, for a tab of one of Koan's real profiles (#759).
-source_set("host_prefs") {
-  sources = [
-    "koan_host_prefs.cc",
-    "koan_host_prefs.h",
-  ]
-  deps = [
-    "//components/prefs",
-    "//components/user_prefs",
-    "//content/public/browser",
-  ]
-}
-
-# Koan profile prefs, and Koan's defaults for upstream local-state prefs.
-source_set("prefs") {
-  sources = [
-    "koan_prefs.cc",
-    "koan_prefs.h",
-  ]
-  deps = [
-    ":features",
-    "//base",
-    "//chrome/common:constants",
-    "//components/performance_manager",
-    "//components/pref_registry",
-    "//components/prefs",
-    "//components/signin/public/base",
-    "//components/universal_optout",
-    "//koan/browser/agent:auto_resume",
-    "//koan/browser/agent:limits",
-    "//koan/browser/containers:access_prefs",
-
-    # ui::SystemTheme (system_theme.h).
-    "//ui/color:color_provider_key",
-  ]
-}
-
-# Copy current URL's text for several selected tabs. Pure logic.
-source_set("copy_urls") {
-  sources = [
-    "koan_copy_urls.cc",
-    "koan_copy_urls.h",
   ]
   public_deps = [ "//base" ]
 }
 
-# Which open tabs Switch to Tab may land on (#743). Pure logic.
-source_set("switch_to_tab") {
-  sources = [
-    "koan_switch_to_tab.cc",
-    "koan_switch_to_tab.h",
-  ]
-}
-
-# Which page chrome://newtab shows, called from chrome/browser/search/search.cc.
-source_set("new_tab_page") {
-  sources = [
-    "koan_new_tab_page.cc",
-    "koan_new_tab_page.h",
-  ]
-  public_deps = [
-    "//base",
-    "//url",
-  ]
-  deps = [
-    ":features",
-    ":host_prefs",
-    ":prefs",
-    "//components/prefs",
-    "//koan/common:url_constants",
-  ]
-}
-
-# Koan's keyboard shortcuts as data, for the shortcut controller and the
-# settings page.
-source_set("shortcut_table") {
-  sources = [
-    "koan_shortcut_table.cc",
-    "koan_shortcut_table.h",
-    "koan_welcome_shortcuts.cc",
-    "koan_welcome_shortcuts.h",
-  ]
-  public_deps = [
-    "//base",
-    "//ui/base",
-  ]
-  deps = [
-    ":features",
-    "//ui/events:event_constants",
-    "//ui/events:events_base",
-  ]
-}
-
-# The shortcut table's tests, against Zen 1.24b's keys. Build and run:
-#   autoninja -C out/Koan koan/browser:koan_shortcut_unittests
-#   out/Koan/koan_shortcut_unittests
-test("koan_shortcut_unittests") {
-  sources = [
-    "koan_shortcut_table_unittest.cc",
-    "koan_welcome_shortcuts_unittest.cc",
-  ]
-  deps = [
-    ":shortcut_table",
-    "//base",
-    "//base/test:run_all_unittests",
-    "//base/test:test_support",
-    "//testing/gtest",
-    "//ui/base",
-    "//ui/events:event_constants",
-    "//ui/events:events_base",
-  ]
-}
-
-# Agent control's unit tests (src/browser/agent, its containers in
-# src/browser/containers, and the `koan` tool in src/cli). Nothing else depends
-# on the agent directory yet, and GN reads a BUILD.gn only when some target
-# names a label in its directory, so this group is what makes the tests
-# buildable:
-#   autoninja -C out/Koan koan/browser:agent_unit_tests
-group("agent_unit_tests") {
-  testonly = true
-  deps = [
-    "//koan/browser/agent:koan_agent_events_fuzzer",
-    "//koan/browser/agent:koan_agent_filters_fuzzer",
-    "//koan/browser/agent:koan_agent_frame_fuzzer",
-    "//koan/browser/agent:koan_agent_session_fuzzer",
-    "//koan/browser/agent:koan_agent_unittests",
-    "//koan/browser/agent:koan_agent_url_fuzzer",
-    "//koan/browser/containers:koan_containers_unittests",
-    "//koan/cli:koan_cli_unittests",
-  ]
-}
-
-# The per-profile service guard of agent containers. Separate from the group
-# above because it links the whole browser:
-#   autoninja -C out/Koan koan/browser:agent_service_unittests
-group("agent_service_unittests") {
-  testonly = true
-  deps = [ "//koan/browser/containers:koan_agent_service_unittests" ]
-}
-
-# Zen's fuzzy score for the command palette. Pure logic, //base only.
-source_set("fuzzy_score") {
-  sources = [
-    "koan_fuzzy_score.cc",
-    "koan_fuzzy_score.h",
-  ]
-  public_deps = [ "//base" ]
-}
-
-# The shape of Zen folders: repairing a damaged tree and walking it
-# (koan_folder_tree.h). Pure logic, no dependencies.
-source_set("folder_tree") {
-  sources = [
-    "koan_folder_tree.cc",
-    "koan_folder_tree.h",
-  ]
-}
-
-# The Library's pure logic: URL and site formatting, Space card drag maths.
-source_set("library_logic") {
-  sources = [
-    "koan_library_logic.cc",
-    "koan_library_logic.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [ "//url" ]
-}
-
-# Which tabs "Close tabs I haven't used for" closes, and the list it keeps
-# them in (koan_tab_auto_close.h). Pure logic.
-source_set("tab_auto_close") {
-  sources = [
-    "koan_tab_auto_close.cc",
-    "koan_tab_auto_close.h",
-  ]
-  public_deps = [
-    "//base",
-    "//url",
-  ]
-}
-
-# A Space's icon and name in its tab group title. Pure logic.
-source_set("space_title") {
-  sources = [
-    "koan_space_title.cc",
-    "koan_space_title.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [
-    "//base:i18n",
-    "//third_party/icu",
-  ]
-}
-
-# Which window shows the welcome screen, for upstream hooks (the search
-# engine choice dialog waits for it). No dependencies.
-# The crashed-tab page's private-window tip: which key, and its text. Pure
-# logic, for koan_unittests.
-source_set("sad_tab_tip") {
-  sources = [
-    "koan_sad_tab_tip.cc",
-    "koan_sad_tab_tip.h",
-  ]
-  public_deps = [
-    "//base",
-    "//ui/base",
-  ]
-  deps = [ ":shortcut_table" ]
-}
-
-# Puts the tip on the crashed-tab page, called from
-# chrome/browser/ui/sad_tab_controller.cc (koan_sad_tab.h).
-source_set("sad_tab") {
-  sources = [
-    "koan_sad_tab.cc",
-    "koan_sad_tab.h",
-  ]
-  deps = [
-    ":host_prefs",
-    ":prefs",
-    ":sad_tab_tip",
-    "//components/prefs",
-    "//components/strings:components_strings_grit",
-    "//content/public/browser",
-    "//ui/base",
-  ]
-}
-
-source_set("welcome_state") {
-  sources = [
-    "koan_welcome_state.cc",
-    "koan_welcome_state.h",
-  ]
-}
-
-# Zen's tab behaviours, called from upstream tab code (tab_strip_model.cc,
-# back_to_opener_controller.cc). No tab strip deps, so those can use it.
-source_set("tab_hooks") {
-  sources = [
-    "koan_tab_hooks.cc",
-    "koan_tab_hooks.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [
-    ":features",
-    ":host_prefs",
-    ":prefs",
-    "//chrome/common:constants",
-    "//components/prefs",
-    "//content/public/browser",
-    "//koan/browser/ui/views",
-  ]
-}
-
-# The vertical tab strip's state under Koan's control (see
-# koan_vertical_tabs.h), called from the strip's state controller.
-source_set("vertical_tabs") {
-  sources = [
-    "koan_vertical_tabs.cc",
-    "koan_vertical_tabs.h",
-  ]
-  deps = [
-    ":features",
-    ":prefs",
-    "//base",
-    "//components/prefs",
-  ]
-}
-
-# Koan settings for renderer processes: switches appended from
-# ChromeContentBrowserClient::AppendExtraCommandLineSwitches(), and the
-# changes pushed to running processes.
-source_set("renderer_switches") {
-  sources = [
-    "koan_renderer_switches.cc",
-    "koan_renderer_switches.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [
-    ":features",
-    ":host_prefs",
-    ":prefs",
-    "//components/prefs",
-    "//components/user_prefs",
-    "//content/public/browser",
-    "//ipc",
-    "//koan/common:glance_trigger",
-    "//koan/common:renderer_settings_mojom",
-    "//mojo/public/cpp/bindings",
-  ]
-}
-
-# The Flatpak's Widevine CDM, from any profile folder (#617): called from
-# ChromeContentBrowserClient::AppendExtraCommandLineSwitches() for a zygote.
-source_set("flatpak_widevine") {
-  sources = [ "koan_flatpak_widevine.h" ]
-  if (is_linux) {
-    sources += [ "koan_flatpak_widevine_linux.cc" ]
-    deps = [
-      "//base",
-      "//chrome/common:constants",
-      "//third_party/widevine/cdm:buildflags",
-    ]
-  }
-}
-
-# Default-state overrides for upstream features, registered from
-# chrome/browser/chrome_browser_field_trials.cc.
+# Koan's feature defaults (Webium on, background Google requests off). Called
+# from ChromeBrowserFieldTrials::RegisterFeatureOverrides.
 source_set("feature_overrides") {
   sources = [
     "koan_feature_overrides.cc",
     "koan_feature_overrides.h",
   ]
-
-  # The official build's cap on ThinLTO link threads (//koan/build/BUILD.gn).
-  all_dependent_configs = [ "//koan/build:thin_lto_jobs" ]
   deps = [
-    "//base",
-    "//chrome/browser/ui:ui_features",
-    "//chrome/browser/ui/omnibox",
-    "//chrome/browser/ui/tabs:features",
-    "//chrome/browser/ui/toasts",
-    "//chrome/browser/ui/webui/new_tab_page/composebox/variations",
     "//chrome/common:chrome_features",
-    "//components/compose/core/browser:features",
-    "//components/contextual_tasks/public:feature_list",
-    "//components/feature_engagement/public:feature_constants",
-    "//components/lens:features",
+    "//components/network_time",
     "//components/omnibox/browser:aim_eligibility_service_features",
     "//components/omnibox/common",
     "//components/optimization_guide/core:features",
-    "//components/performance_manager",
+    "//components/permissions:permissions_common",
     "//components/search",
-    "//components/universal_optout:features",
+    "//components/surface_embed/common",
+    "//components/sync/base:features",
     "//components/variations",
-    "//koan/browser/ui/vector_icons:koan_icons",
-    "//third_party/blink/public/common",
-    "//ui/base:features",
+    "//extensions/common:extension_features",
+  ]
+}
+
+# Components Koan never downloads (koan_component_filter.h). Called from
+# BrowserProcessImpl::component_updater().
+source_set("component_filter") {
+  sources = [
+    "koan_component_filter.cc",
+    "koan_component_filter.h",
+  ]
+  deps = [
+    "//base",
+    "//components/component_updater",
+    "//components/update_client",
+  ]
+}
+
+# --koan-shell-source: serve the shell from a folder, with the window badge
+# that says so. Called from WebUIBrowserUI's and WebUIBrowserWindow's
+# constructors.
+source_set("shell_source") {
+  sources = [
+    "koan_shell_source.cc",
+    "koan_shell_source.h",
+    "koan_shell_source_badge.cc",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/base",
+  ]
+  deps = [
+    ":shell_source_check",
+    "//content/public/browser",
+    "//skia",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/views",
+  ]
+}
+
+# Who may provide the shell's folder (koan_shell_source_check.h). Pure POSIX
+# and //base, so its test needs nothing else.
+source_set("shell_source_check") {
+  sources = [
+    "koan_shell_source_check.cc",
+    "koan_shell_source_check.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
+# autoninja -C out/Koan koan/browser:koan_shell_source_unittests
+test("koan_shell_source_unittests") {
+  sources = [ "koan_shell_source_check_unittest.cc" ]
+  deps = [
+    ":shell_source_check",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+  ]
+}
+
+# The frame of a shell window on Linux (no title bar, resizable edges). Called
+# from WebUIBrowserWindow's widget delegate.
+source_set("frameless_frame_view") {
+  sources = [
+    "koan_frameless_frame_view.cc",
+    "koan_frameless_frame_view.h",
+  ]
+  deps = [
+    "//base",
+    "//ui/base",
+    "//ui/gfx/geometry",
+    "//ui/views",
+  ]
+}
+
+# Pinned tabs and tiles: one list per profile, every window in line with it,
+# close sends home (koan_pinned_tabs.h). The header alone is what upstream's
+# hooks include (ChromeBrowserMainParts, chrome::CloseTab, the profile's
+# RegisterProfilePrefs, the tab menu), so their targets need no Koan
+# dependencies; the definitions link through
+# //chrome/browser/ui/webui_browser:impl.
+source_set("pinned_tabs_hooks") {
+  sources = [ "koan_pinned_tabs.h" ]
+  public_deps = [ "//base" ]
+}
+
+source_set("pinned_tabs") {
+  sources = [ "koan_pinned_tabs.cc" ]
+  public_deps = [ ":pinned_tabs_hooks" ]
+  deps = [
+    "//base",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/profiles:profile_manager",
+    "//chrome/browser/resource_coordinator",
+    "//chrome/browser/resource_coordinator:mojo_bindings",
+    "//chrome/browser/sessions",
+    "//chrome/browser/ui:browser_tabrestore",
+    "//chrome/browser/ui:tab_ui_helper",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/common",
+    "//components/prefs",
+    "//components/sessions",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//services/network/public/cpp",
+    "//ui/base",
+    "//url",
+  ]
+}
+
+# The URL bar's learned command ranking (koan_command_ranking.h). The header
+# alone is what the profile's RegisterProfilePrefs() includes; the definitions
+# link through //chrome/browser/ui/webui_browser:impl (via :shell_events).
+source_set("command_ranking_hooks") {
+  sources = [ "koan_command_ranking.h" ]
+}
+
+source_set("command_ranking") {
+  sources = [
+    "koan_command_ranking.cc",
+    "koan_command_ranking_logic.cc",
+    "koan_command_ranking_logic.h",
+  ]
+  public_deps = [
+    ":command_ranking_hooks",
+    "//base",
+  ]
+  deps = [ "//components/prefs" ]
+}
+
+# autoninja -C out/Koan koan/browser:koan_command_ranking_unittests
+test("koan_command_ranking_unittests") {
+  sources = [ "koan_command_ranking_logic_unittest.cc" ]
+  deps = [
+    ":command_ranking",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+  ]
+}
+
+# Events between the core and the shell (Ctrl+T opens the URL bar for a new
+# tab, window and sidebar state, the URL bar's commands, opening bookmarks and
+# Ctrl+D's bookmark editor), and reloading the shell after its renderer
+# crashes.
+# Tabs an agent drives over the DevTools protocol (koan_agent_tabs.h), for
+# the shell's indicator and the window's capture lock.
+source_set("agent_tabs") {
+  sources = [
+    "koan_agent_tabs.cc",
+    "koan_agent_tabs.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    ":agent_grant",
+    "//chrome/browser/devtools",
+    "//content/public/browser",
+  ]
+}
+
+# Which tabs an extension may drive with chrome.debugger, the tab menu's stop
+# and lend, and agent tabs left out of session restore (koan_agent_scope.h).
+# The header alone is what upstream's hooks include (chrome.debugger,
+# chrome.tabs.create, chrome.windows.create, session restore); the
+# definitions link through :menus.
+source_set("agent_scope_hooks") {
+  sources = [ "koan_agent_scope.h" ]
+  public_deps = [ "//base" ]
+}
+
+# Which extensions may attach to one tab, and whether it is an agent's for
+# restore (koan_agent_grant.h): plain state, unit-tested.
+source_set("agent_grant") {
+  sources = [
+    "koan_agent_grant.cc",
+    "koan_agent_grant.h",
+  ]
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+}
+
+# autoninja -C out/Koan koan/browser:koan_agent_grant_unittests
+test("koan_agent_grant_unittests") {
+  sources = [ "koan_agent_grant_unittest.cc" ]
+  deps = [
+    ":agent_grant",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+    "//url",
+  ]
+}
+
+source_set("agent_scope") {
+  sources = [ "koan_agent_scope.cc" ]
+  public_deps = [ ":agent_scope_hooks" ]
+  deps = [
+    ":agent_grant",
+    ":agent_tabs",
+    "//base",
+    "//chrome/browser/devtools",
+    "//chrome/browser/extensions",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/sessions",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//components/prefs",
+    "//components/sessions",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//extensions/browser",
+    "//extensions/common",
+    "//url",
+  ]
+}
+
+# The shell's downloads button and list, fed by Chrome's download bubble
+# model, and Chrome's "Download is in progress" dialog when a window with
+# downloads closes (koan_downloads.h). Used by :shell_events and called from
+# WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads().
+source_set("downloads") {
+  sources = [
+    "koan_downloads.cc",
+    "koan_downloads.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/gfx",
+  ]
+  deps = [
+    "//chrome/app:generated_resources",
+    "//chrome/browser/download",
+    "//chrome/browser/download/bubble",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/download",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//components/download/content/public",
+    "//components/download/public/common:public",
+    "//content/public/browser",
+    "//net",
+    "//ui/base",
+  ]
+}
+
+# Split view's commands on upstream's split tabs (koan_split_view.h): Zen's
+# keys and the URL bar's commands, and the divider's ratio. Used by
+# :shell_events and :accelerators.
+source_set("split_view") {
+  sources = [
+    "koan_split_view.cc",
+    "koan_split_view.h",
+  ]
+  deps = [
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//components/split_tabs",
+    "//components/tabs:public",
+  ]
+}
+
+source_set("shell_events") {
+  sources = [
+    "koan_shell_events.cc",
+    "koan_shell_events.h",
+    "koan_shell_recovery.cc",
+    "koan_shell_recovery.h",
+    "koan_window_buttons.h",
   ]
   if (is_mac) {
-    deps += [ "//components/os_crypt/common:switches" ]
+    sources += [ "koan_window_buttons_mac.mm" ]
+    frameworks = [ "AppKit.framework" ]
+  }
+  public_deps = [
+    # The shell's Profile button (WebUIBrowserPageHandler, which reaches
+    # //koan through this target).
+    ":profile_menu",
+    "//base",
+    "//content/public/browser",
+  ]
+  deps = [
+    ":agent_scope",
+    ":agent_tabs",
+    ":command_ranking",
+    ":downloads",
+    ":pinned_tabs",
+    ":split_view",
+    "//chrome/app:command_ids",
+    "//chrome/app:generated_resources",
+    "//chrome/browser/bookmarks",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/search_engines",
+    "//chrome/browser/ui/bookmarks",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/tabs:utils",
+    "//chrome/browser/ui/zoom:browser_window_zoom_observer",
+    "//chrome/common",
+    "//components/bookmarks/browser",
+    "//components/prefs",
+    "//components/search_engines",
+    "//components/tabs:public",
+    "//components/zoom",
+    "//koan/browser/remote:profiles",
+    "//koan/browser/remote:shell",
+    "//ui/base",
+    "//ui/gfx:native_ui_types",
+    "//ui/gfx/geometry",
+    "//ui/views",
+    "//url",
+  ]
+  if (use_aura) {
+    deps += [ "//ui/aura" ]
+  }
+  if (is_mac) {
+    sources += [
+      "koan_shell_recovery_mac.h",
+      "koan_shell_recovery_mac.mm",
+    ]
+    deps += [ "//components/remote_cocoa/app_shim" ]
   }
 }
 
-# Koan's tests, so `gn gen` generates them: build //koan/test:koan_unittests
-# and //koan/test:koan_browsertests (scripts/test_unit.sh, test_browser.sh).
-group("tests") {
-  testonly = true
+# Koan's keys (Zen's defaults) over Chromium's accelerator table, the keys the
+# shell answers, and which keys a page gets first. Called from
+# WebUIBrowserWindow's LoadAccelerators(), AcceleratorPressed(),
+# PreHandleKeyboardEvent() and HandleKeyboardEvent().
+source_set("accelerators") {
+  sources = [
+    "koan_accelerators.cc",
+    "koan_accelerators.h",
+  ]
+  public_deps = [
+    ":menu_keys_hooks",
+    "//chrome/browser/ui:accelerator_table",
+  ]
   deps = [
-    "//koan/test:koan_browsertests",
-    "//koan/test:koan_unittests",
+    ":shell_events",
+    ":split_view",
+    "//chrome/app:command_ids",
+    "//chrome/browser/ui:browser_command_controller",
+    "//chrome/browser/ui/browser_window",
+    "//components/input",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//ui/base",
+    "//ui/content_accelerators",
+    "//ui/events:event_constants",
+    "//ui/events:events_base",
+  ]
+}
+
+# The macOS menu bar's keys from Koan's table (koan_menu_keys.h). The header
+# alone is what AcceleratorsCocoa (//chrome/browser/ui/cocoa) includes; the
+# definition links through :accelerators.
+source_set("menu_keys_hooks") {
+  sources = [ "koan_menu_keys.h" ]
+  public_deps = [ "//ui/base" ]
+}
+
+source_set("searchbox_handler") {
+  sources = [
+    "koan_searchbox_handler.cc",
+    "koan_searchbox_handler.h",
+  ]
+  public_deps = [ "//chrome/browser/ui/webui/searchbox" ]
+  deps = [ "//components/contextual_search:types" ]
+}
+
+# Session defaults: reopen the user's tabs on start and after a crash, and the
+# windows of every profile open at quit instead of the profile picker. Called
+# from SessionStartupPref, the startup infobars and RegisterLocalState().
+source_set("session_defaults") {
+  sources = [
+    "koan_session_defaults.cc",
+    "koan_session_defaults.h",
+  ]
+  deps = [
+    "//base",
+    "//chrome/common:constants",
+    "//components/prefs",
+  ]
+}
+
+# A new window wholly on a screen the user can see
+# (koan_window_placement.h). Called from ProfilePickerView::Init().
+source_set("window_placement_logic") {
+  sources = [
+    "koan_window_placement_logic.cc",
+    "koan_window_placement_logic.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+source_set("window_placement") {
+  sources = [ "koan_window_placement.h" ]
+  deps = [
+    ":window_placement_logic",
+    "//base",
+    "//ui/gfx/geometry",
+    "//ui/views",
+  ]
+  if (is_mac) {
+    sources += [ "koan_window_placement_mac.mm" ]
+    deps += [ "//ui/gfx" ]
+    frameworks = [
+      "AppKit.framework",
+      "CoreGraphics.framework",
+    ]
+  } else {
+    sources += [ "koan_window_placement.cc" ]
+    deps += [ "//ui/display" ]
+  }
+}
+
+# autoninja -C out/Koan koan/browser:koan_window_placement_unittests
+test("koan_window_placement_unittests") {
+  sources = [ "koan_window_placement_logic_unittest.cc" ]
+  deps = [
+    ":window_placement_logic",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+    "//ui/gfx/geometry",
+  ]
+}
+
+# Upstream menus adjusted for Koan's always-vertical sidebar. Called from the
+# tab context menu adapter and WebUIBrowserPageHandler::OpenAppMenu().
+source_set("menus") {
+  sources = [
+    "koan_menus.cc",
+    "koan_menus.h",
+  ]
+  deps = [
+    ":agent_scope",
+    ":pinned_tabs_hooks",
+    "//base",
+    "//chrome/app:command_ids",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//components/tabs:public",
+    "//ui/menus",
+  ]
+}
+
+# The sidebar's Profile button opens the app menu's profile submenu, above
+# the button (koan_profile_menu.h). Called from
+# WebUIBrowserPageHandler::OpenProfileMenu(); webui_browser:impl gets it
+# through :shell_events' public_deps.
+source_set("profile_menu_slot") {
+  sources = [
+    "koan_profile_menu_slot.cc",
+    "koan_profile_menu_slot.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
+# autoninja -C out/Koan koan/browser:koan_profile_menu_unittests
+test("koan_profile_menu_unittests") {
+  sources = [ "koan_profile_menu_slot_unittest.cc" ]
+  deps = [
+    ":profile_menu_slot",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//testing/gtest",
+  ]
+}
+
+source_set("profile_menu") {
+  sources = [
+    "koan_profile_menu.cc",
+    "koan_profile_menu.h",
+  ]
+  deps = [
+    ":profile_menu_slot",
+    "//base",
+    "//chrome/browser/ui:browser_element_identifiers",
+    "//chrome/browser/ui:layout_constants",
+    "//chrome/browser/ui/interaction",
+    "//chrome/browser/ui/toolbar",
+    "//content/public/browser",
+    "//ui/base",
+    "//ui/base/mojom:ui_base_types",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/menus",
+    "//ui/views",
+  ]
+}
+
+# Where the find bar goes (over the page, not under the sidebar's URL bar).
+# Called from FindBarOwnerWebUIBrowser::GetFindBarBoundingBox().
+source_set("find_bar") {
+  sources = [
+    "koan_find_bar.cc",
+    "koan_find_bar.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+# Where tab-modal dialogs go (over the page card, not the window's top edge).
+# Called from WebUIBrowserModalDialogHost::GetDialogPosition().
+source_set("modal_dialogs") {
+  sources = [
+    "koan_modal_dialogs.cc",
+    "koan_modal_dialogs.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+# Privacy defaults for a profile: Safe Browsing off, no saving of passwords
+# or autofill data unless the user turns it on, Brave Search, no new tab
+# page. Called from the profile's RegisterProfilePrefs()
+# (chrome/browser/profiles/pref_service_builder_utils.cc).
+source_set("privacy_defaults") {
+  sources = [
+    "koan_privacy_defaults.cc",
+    "koan_privacy_defaults.h",
+  ]
+  deps = [
+    "//base",
+    "//chrome/common:constants",
+    "//components/autofill/core/common",
+    "//components/password_manager/core/common",
+    "//components/prefs",
+    "//components/safe_browsing/core/common:safe_browsing_prefs",
+    "//components/search_engines",
   ]
 }

@@ -1,0 +1,504 @@
+/* Copyright 2026 The Koan Authors
+ * Use of this source code is governed by the MIT license that can be found in
+ * the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+/* Colours are the theme's (--color-*) or tints of the sidebar's text, so the
+ * panel follows light, dark and custom themes like the tab list does. Only
+ * transform (and its parts) and opacity animate. */
+
+:host {
+  --row-height: 32px;
+  --dim: color-mix(in srgb, currentColor 58%, transparent);
+  --tint-hover: color-mix(in srgb, currentColor 7%, transparent);
+  --tint-press: color-mix(in srgb, currentColor 11%, transparent);
+  --focus-ring: var(--color-sys-state-focus-ring);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+  font-size: 13px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* Header ------------------------------------------------------------------- */
+
+#header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding-inline: 10px 0;
+  flex: none;
+}
+
+#heading {
+  flex: 1;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  background-color: transparent;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--color-toolbar-button-icon);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.icon-button:hover {
+  background-color: var(--tint-hover);
+}
+
+.icon-button:active {
+  background-color: var(--tint-press);
+  scale: 0.92;
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.icon-button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* Search ------------------------------------------------------------------- */
+
+#searchBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 32px;
+  padding-inline: 10px 6px;
+  border-radius: var(--koan-radius-row);
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      box-shadow var(--koan-dur-fast) var(--koan-ease-out);
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--dim);
+}
+
+#searchBox:hover {
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+/* Inset: the sidebar clips anything outside the panel. */
+#searchBox:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+#search {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+#search::placeholder {
+  color: var(--dim);
+}
+
+#search::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* List --------------------------------------------------------------------- */
+
+#list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, currentColor 22%, transparent)
+      transparent;
+  outline: none;
+}
+
+#rows {
+  position: relative;
+}
+
+.row {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--row-height);
+  padding-inline: calc(10px + var(--depth, 0) * 16px) 4px;
+  box-sizing: border-box;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  cursor: default;
+  /* A row that changes place slides there (a move, a folder opening above
+   * it, a deleted row's neighbours closing the gap). */
+  transition: transform var(--koan-dur-base) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out),
+      box-shadow var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+/* A search re-sorts on every key: rows jump, they don't travel. */
+#list[searching] .row {
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.row:hover,
+.row[menu-open] {
+  background-color: var(--tint-hover);
+}
+
+.row:active {
+  background-color: var(--tint-press);
+  scale: 0.985;
+}
+
+.row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+.row[entering] {
+  animation: koan-row-in var(--koan-dur-base) var(--koan-ease-out) both;
+}
+
+@keyframes koan-row-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+.chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  --iron-icon-width: 14px;
+  --iron-icon-height: 14px;
+  --iron-icon-fill-color: var(--dim);
+  transition: rotate var(--koan-dur-base) var(--koan-ease-out);
+}
+
+.row[expanded] .chevron {
+  rotate: 90deg;
+}
+
+.folder-icon {
+  flex: none;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--color-bookmark-folder-icon, currentColor);
+}
+
+.favicon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+
+.title {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  /* Long titles fade out, as tab titles do. */
+  mask-image: linear-gradient(to right, black calc(100% - 20px), transparent);
+}
+
+.hint {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.hint:empty {
+  display: none;
+}
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin-inline-start: -4px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 5px;
+  outline: 2px solid var(--focus-ring);
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  font: inherit;
+}
+
+.more {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  opacity: 0;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--dim);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.row:hover .more,
+.row:focus-visible .more,
+.row[menu-open] .more {
+  opacity: 1;
+}
+
+.more:hover {
+  background-color: var(--tint-press);
+}
+
+/* Dragging: the row lifts and follows the pointer; the others open a gap
+ * where it would land, or a folder lights up to take it. */
+#list[dragging] .row {
+  cursor: grabbing;
+}
+
+.row[drag-source] {
+  z-index: 2;
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 24%), 0 0 0 1px rgb(0 0 0 / 6%);
+  scale: 1.02;
+  transition: scale var(--koan-dur-fast) var(--koan-ease-out),
+      opacity var(--koan-dur-fast) var(--koan-ease-out),
+      box-shadow var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+/* Over a folder, the row lets the lit folder show through and shrinks a
+ * little, as if going in. */
+#list[dropping-into] .row[drag-source] {
+  opacity: 0.8;
+  scale: 0.96;
+}
+
+.row[drop-into] {
+  background-color: color-mix(in srgb, var(--color-sys-primary) 16%,
+      transparent);
+  box-shadow: inset 0 0 0 1.5px var(--color-sys-primary);
+}
+
+/* Empty -------------------------------------------------------------------- */
+
+#empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 20px;
+  text-align: center;
+  animation: koan-fade-in var(--koan-dur-slow) var(--koan-ease-out) both;
+}
+
+@keyframes koan-fade-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  --iron-icon-width: 22px;
+  --iron-icon-height: 22px;
+  --iron-icon-fill-color: var(--dim);
+}
+
+.empty-title {
+  font-weight: 600;
+}
+
+.empty-body {
+  color: var(--dim);
+  line-height: 1.45;
+}
+
+kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* Undo --------------------------------------------------------------------- */
+
+#toast {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding-inline: 12px 4px;
+  border-radius: var(--koan-radius-card);
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 22%), 0 0 0 1px rgb(0 0 0 / 6%);
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out);
+}
+
+#toast[shown] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#undo {
+  flex: none;
+  height: 30px;
+  padding-inline: 10px;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  background: transparent;
+  color: var(--color-sys-primary);
+  font-weight: 600;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#undo:hover {
+  background-color: color-mix(in srgb, var(--color-sys-primary) 12%,
+      transparent);
+}
+
+#undo:active {
+  scale: 0.95;
+}
+
+#undo:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+/* Menu --------------------------------------------------------------------- */
+
+#menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 190px;
+  max-width: calc(100vw - 12px);
+  padding: 4px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border: none;
+  border-radius: var(--koan-radius-card);
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 24%), 0 0 0 1px rgb(0 0 0 / 8%);
+  font-size: 13px;
+}
+
+#menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  animation: koan-menu-in var(--koan-dur-fast) var(--koan-ease-out);
+  transform-origin: top left;
+}
+
+@keyframes koan-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+#menu button {
+  flex-shrink: 0;
+  height: 30px;
+  padding-inline: 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: start;
+  outline: none;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#menu button:hover,
+#menu button:focus-visible {
+  background-color: var(--tint-hover);
+}
+
+#menu button:active {
+  background-color: var(--tint-press);
+}
+
+#menu button:disabled {
+  opacity: 0.4;
+}
+
+#menu button.danger {
+  color: var(--color-sys-error);
+}
+
+#menu hr {
+  width: 100%;
+  height: 1px;
+  margin: 4px 0;
+  border: none;
+  background-color: var(--color-sys-divider);
+}

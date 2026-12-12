@@ -1,25 +1,41 @@
 #!/usr/bin/env bash
 # CI: finds the run an incremental build starts from: the newest successful
-# trusted run in this repository, other than this one, that still has its
-# source and its finished build (<prefix>-source.tar.zst and
-# <prefix>-out-final.tar.zst).
+# trusted run in this repository, other than this one, of the same Chromium
+# (CHROMIUM_VERSION), that still has its source and its finished build
+# (<prefix>-source.tar.zst and <prefix>-out-final.tar.zst).
 #
-#   GH_TOKEN=... GH_REPO=owner/repo RUN=<this run id> BRANCH=develop \
-#     [RELEASE_WORKFLOW=release.yml] \
+#   GH_TOKEN=... GH_REPO=owner/repo RUN=<this run id> \
+#     [BRANCHES="<trusted lines>"] [LINE=<this run's line> SHA=<its commit>] \
+#     [CHROMIUM=<CHROMIUM_VERSION's content>] \
+#     [RELEASE_WORKFLOW=<release workflow file>] \
 #     scripts/ci/find_base.sh <workflow file> <artifact prefix>
 #   e.g. scripts/ci/find_base.sh macos.yml koan-mac
 #
 # Trusted runs (scripts/ci/trusted_base.sh) are of two kinds: the platform's
-# nightly workflow (<workflow file>) on BRANCH (default develop) as a
-# schedule or workflow_dispatch event, and the release workflow's
-# (RELEASE_WORKFLOW, default release.yml; empty for none) for a v* tag. The
-# newest of either kind wins (created_at), so the first build after a full
-# one, nightly or release, builds on it, and so does every later one.
+# nightly workflow (<workflow file>) on a trusted line (BRANCHES, default
+# all of KOAN_TRUSTED_LINES: develop, and ci/rethink-v1 until the new base
+# is merged) as a schedule or workflow_dispatch event, and the release
+# workflow's (RELEASE_WORKFLOW, default none: the new base has no release
+# workflow) for a v* tag. The newest of them wins (created_at), so the
+# first build after a full one builds on it, and so does every later one.
 # Pull-request runs and other branches never are, and the chains only
-# upload <prefix>-out-final.tar.zst for runs that built develop or a release
-# tag (keep_base), so objects built from unmerged code never get linked
-# into what users install. The prefix keeps the platforms apart: a release
-# run has both koan-mac-* and koan-linux-* archives.
+# upload <prefix>-out-final.tar.zst for trusted runs (keep_base), so objects
+# built from unmerged code never get linked into what users install. The
+# prefix keeps the platforms apart: a release run has both koan-mac-* and
+# koan-linux-* archives.
+#
+# Which line: a run's CHROMIUM_VERSION (the file's content at the run's
+# commit) must be this commit's (CHROMIUM, default ../../CHROMIUM_VERSION):
+# a base of another Chromium is a full build anyway (incremental.sh), so
+# develop's Chromium 158 bases are passed over for the new base's 159 and
+# the other way round, with no list of which branch is stacked on which.
+# A trusted run (keep_base) passes LINE, its own branch, and SHA, its
+# commit: a nightly-workflow run of another line is then its base only
+# when that run's commit is in SHA's history (the compare API: ahead or
+# identical), so a develop nightly never builds on a ci/rethink-v1 base
+# before #741 is merged (with a merge commit) into develop, and does after.
+# Untrusted runs (pull requests, manual runs of other branches) leave no
+# base, so any trusted line of their Chromium will do.
 #
 # Prints base_run=<id>, or base_run= when there is none, also to
 # $GITHUB_OUTPUT when set, after the runs it passed over and why. When
@@ -32,15 +48,24 @@ set -euo pipefail
 WORKFLOW="${1:?usage: $0 <workflow file> <artifact prefix>}"
 PREFIX="${2:?usage: $0 <workflow file> <artifact prefix>}"
 : "${GH_REPO:?set GH_REPO}" "${RUN:?set RUN}"
-BRANCH="${BRANCH:-develop}"
-RELEASE_WORKFLOW="${RELEASE_WORKFLOW-release.yml}"
+RELEASE_WORKFLOW="${RELEASE_WORKFLOW:-}"
 # shellcheck source=scripts/ci/trusted_base.sh
 source "$(dirname "$0")/trusted_base.sh"
+BRANCHES="${BRANCHES:-$KOAN_TRUSTED_LINES}"
+LINE="${LINE:-}"
+if [[ -n $LINE ]]; then
+  : "${SHA:?set SHA, the commit this trusted run builds, with LINE}"
+fi
+if [[ -z ${CHROMIUM:-} ]]; then
+  CHROMIUM="$(cat "$(dirname "$0")/../../CHROMIUM_VERSION")"
+fi
+# Without trailing newlines, as the lookups below give it.
+CHROMIUM="$(printf '%s\n' "$CHROMIUM")"
 
 output() { echo "base_run=$1"; [[ -z ${GITHUB_OUTPUT:-} ]] || echo "base_run=$1" >> "$GITHUB_OUTPUT"; }
 
-# Only runs that can be a base are asked for, one request per workflow and
-# event, newest first: BRANCH's schedule and workflow_dispatch runs of
+# Only runs that can be a base are asked for, one request per workflow,
+# line and event, newest first: each line's schedule and workflow_dispatch runs of
 # WORKFLOW (branch= and event=), and RELEASE_WORKFLOW's push and
 # workflow_dispatch runs (event= only: a tag push's head_branch is the tag).
 # Every label added to any pull request starts a run of the nightly
@@ -81,9 +106,11 @@ list() {
   done
 }
 candidates() {
-  local event
-  for event in schedule workflow_dispatch; do
-    list "$WORKFLOW" "branch=$BRANCH&event=$event&"
+  local event branch
+  for branch in $BRANCHES; do
+    for event in schedule workflow_dispatch; do
+      list "$WORKFLOW" "branch=$branch&event=$event&"
+    done
   done
   if [[ -n $RELEASE_WORKFLOW ]]; then
     for event in push workflow_dispatch; do
@@ -125,14 +152,38 @@ while IFS=$'\t' read -r _ id conclusion event branch sha workflow; do
   names="$(gh_api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" \
     --jq '.artifacts[] | select(.expired | not) | .name')" ||
     api_failed "the archives of $what"
-  if grep -qx "$PREFIX-source.tar.zst" <<<"$names" &&
-      grep -qx "$PREFIX-out-final.tar.zst" <<<"$names"; then
-    echo "$what is the base"
-    output "$id"
-    exit 0
+  if ! grep -qx "$PREFIX-source.tar.zst" <<<"$names" ||
+      ! grep -qx "$PREFIX-out-final.tar.zst" <<<"$names"; then
+    have="$(grep -x "$PREFIX-\(source\|out-final\)\.tar\.zst" <<<"$names" | paste -sd' ' || true)"
+    echo "$what: archives missing or expired (unexpired: ${have:-neither})"
+    continue
   fi
-  have="$(grep -x "$PREFIX-\(source\|out-final\)\.tar\.zst" <<<"$names" | paste -sd' ' || true)"
-  echo "$what: archives missing or expired (unexpired: ${have:-neither})"
+  # After the archives, which rule out most old runs in one call each.
+  # Its Chromium: the file at its commit. None there (404): not this one.
+  chromium="$(gh_api "repos/$GH_REPO/contents/CHROMIUM_VERSION?ref=$sha" \
+    --jq '.content | gsub("\n"; "") | @base64d')" && rc=0 || rc=$?
+  if ((rc == GH_API_NOT_FOUND)); then
+    echo "$what: no CHROMIUM_VERSION at ${sha:0:12}"
+    continue
+  elif ((rc != 0)); then
+    api_failed "the CHROMIUM_VERSION of $what"
+  elif [[ $chromium != "$CHROMIUM" ]]; then
+    echo "$what: Chromium ${chromium%%$'\n'*}, not ${CHROMIUM%%$'\n'*}"
+    continue
+  fi
+  # A trusted run takes another line's nightly only from its own history.
+  if [[ -n $LINE && $workflow == "$WORKFLOW" && $branch != "$LINE" ]]; then
+    status="$(gh_api "repos/$GH_REPO/compare/$sha...$SHA?per_page=1" --jq .status)" && rc=0 || rc=$?
+    if ((rc != 0 && rc != GH_API_NOT_FOUND)); then
+      api_failed "whether $what is in the history of ${SHA:0:12}"
+    elif [[ $rc != 0 || ($status != ahead && $status != identical) ]]; then
+      echo "$what: another line than $LINE, and ${sha:0:12} is not in the history of ${SHA:0:12} (${status:-not found})"
+      continue
+    fi
+  fi
+  echo "$what is the base"
+  output "$id"
+  exit 0
 done < <(sort -r "$runs" | awk -F '\t' '!seen[$2]++')
-echo "no earlier trusted run with a source and a finished build among $looked candidates: a full build"
+echo "no earlier trusted run of Chromium ${CHROMIUM%%$'\n'*} with a source and a finished build among $looked candidates: a full build"
 output ""

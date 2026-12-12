@@ -2,7 +2,7 @@
 
 These steps are for the Mac loop and the hands-on tester. Use a DCHECK build and a profile past the welcome, with
 two Spaces: **Personal** (Default profile) and **Work** (Set Profile > New Profile… > "Work"). The design note is
-`.agent/notes/upstream/space-history.md`; `koan_space_history_browsertest.cc` covers the recording, the URL bar
+`.agents/notes/upstream/space-history.md`; `koan_space_history_browsertest.cc` covers the recording, the URL bar
 filter and the Library's queries. These steps cover the native URL bar, menus and the Library, which the browser
 test drives only through their controllers. Pick two sites you don't otherwise visit, here `example.org` and
 `wikipedia.org`.

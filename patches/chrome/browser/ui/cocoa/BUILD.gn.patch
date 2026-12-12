@@ -1,11 +1,12 @@
+diff --git a/chrome/browser/ui/cocoa/BUILD.gn b/chrome/browser/ui/cocoa/BUILD.gn
+index 67df703c0202239ab9e459600f05f60d70de7562..3511324bb48028434fab63f0370497ab29c4ceb2 100644
 --- a/chrome/browser/ui/cocoa/BUILD.gn
 +++ b/chrome/browser/ui/cocoa/BUILD.gn
-@@ -189,6 +189,8 @@
+@@ -187,6 +187,7 @@ source_set("cocoa") {
      "//components/tab_groups",
      "//components/tabs:impl",
      "//content/public/browser",
-+    "//koan/browser/ui/cocoa:hooks",
-+    "//koan/browser/ui/views",
++    "//koan/browser:menu_keys_hooks",
      "//mojo/public/cpp/bindings",
      "//skia",
      "//ui/base",

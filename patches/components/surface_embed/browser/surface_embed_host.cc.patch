@@ -1,0 +1,18 @@
+diff --git a/components/surface_embed/browser/surface_embed_host.cc b/components/surface_embed/browser/surface_embed_host.cc
+index a3284db5b1c63a432c46d4b942eefd50fde06758..1dd2dc87c0034f0a02a2e1e625d78066e7e7cd2e 100644
+--- a/components/surface_embed/browser/surface_embed_host.cc
++++ b/components/surface_embed/browser/surface_embed_host.cc
+@@ -225,6 +225,13 @@ void SurfaceEmbedHost::OnEmbedElementFocused(
+   if (!focused) {
+     // TODO(crbug.com/508638062): the <embed> element in the parent frame lost
+     // focus. Should we remove the page focus from the embedded page?
++    // Koan: yes. Focus moved elsewhere in the parent (e.g. Ctrl+L to the
++    // shell's URL bar), so keys must stop going to the embedded page.
++    if (focus_type != blink::mojom::FocusType::kPage) {
++      if (content::SurfaceEmbedConnector* connector = GetConnector()) {
++        connector->ClearFocus();
++      }
++    }
+     return;
+   }
+ 

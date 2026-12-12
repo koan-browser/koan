@@ -1,0 +1,31 @@
+diff --git a/ui/views/bubble/bubble_dialog_delegate_view.h b/ui/views/bubble/bubble_dialog_delegate_view.h
+index 234d2e1a6a954f64872df368ca28fc474464c0c6..4ae816d3ecdf9263825862952930c9399b559bcb 100644
+--- a/ui/views/bubble/bubble_dialog_delegate_view.h
++++ b/ui/views/bubble/bubble_dialog_delegate_view.h
+@@ -376,7 +376,17 @@ class VIEWS_EXPORT BubbleDialogDelegate
+   // Whether the arrow will be automatically adjusted and the bubble bounds
+   // clamped if needed to fit the bubble within the available screen bounds
+   // (work area).
+-  bool adjust_if_offscreen() const { return adjust_if_offscreen_; }
++  // Koan: a bubble anchored to a WebUI element (a button in Koan's shell, such
++  // as one in the sidebar footer) always adjusts, on Linux too, and mirrors
++  // against its anchor's window first (see
++  // BubbleFrameView::GetAvailableAnchorWindowBounds()).
++  bool adjust_if_offscreen() const {
++    return adjust_if_offscreen_ || koan_anchored_to_element_;
++  }
++  // Koan: set by SetAnchor() with a non-Views tracked element and kept until
++  // the anchor changes, also while that element is hidden (which nulls
++  // `anchor_tracked_element_`).
++  bool koan_anchored_to_element() const { return koan_anchored_to_element_; }
+   void set_adjust_if_offscreen(bool adjust) { adjust_if_offscreen_ = adjust; }
+ 
+   //////////////////////////////////////////////////////////////////////////////
+@@ -762,6 +772,7 @@ class VIEWS_EXPORT BubbleDialogDelegate
+   ui::ColorVariant color_ = ui::kColorBubbleBackground;
+   raw_ptr<Widget> anchor_widget_ = nullptr;
+   ui::SafeElementReference anchor_tracked_element_;
++  bool koan_anchored_to_element_ = false;  // Koan
+   // Set while this bubble is in the focus order of `anchor_tracked_element_`.
+   std::unique_ptr<ui::AnchoredDialogRegistry::Registration>
+       anchored_dialog_registration_;

@@ -1,52 +1,12 @@
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index e7bfa73b4d0581e742f7e9e31192538e0df9d134..47208d2b8aa9a06cb9a23a876d9508ec0b2b56bf 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -53,6 +53,7 @@
-   import("//chrome/updater/branding.gni")
-   import("//chrome/version.gni")
-   import("//content/public/app/mac_helpers.gni")
-+  import("//koan/version/version.gni")
-   import("//media/cdm/library_cdm/cdm_paths.gni")
-   import("//services/on_device_model/on_device_model.gni")
-   import("//third_party/icu/config.gni")
-@@ -540,10 +541,15 @@
-     }
-   }
- 
-+  # Koan: Koan's version in the app's Info.plist (koan/version/version.gni).
-+  koan_app_version_plist("koan_app_plist") {
-+    plist_target = ":chrome_app_plist"
-+  }
-+
-   mac_app_bundle("chrome_app") {
-     output_name = chrome_product_full_name
- 
--    info_plist_target = ":chrome_app_plist"
-+    info_plist_target = ":koan_app_plist"
-     extra_substitutions = [
-       "CHROMIUM_BUNDLE_ID=$chrome_mac_bundle_id",
-       "CHROMIUM_SHORT_NAME=$chrome_product_short_name",
-@@ -573,6 +579,14 @@
-       ":chrome_versioned_bundle_data",
+@@ -1412,6 +1412,7 @@ if (is_win) {
+       ":widevine_cdm_library",
+       "//chrome/browser/resources/media/mei_preload:component_bundle",
+       "//chrome/browser/web_applications/isolated_web_apps/key_distribution/preload:component_bundle",
++      "//koan/third_party/ublock:ublock_bundle_data",
      ]
  
-+    # Koan: the agent's `koan` tool in Contents/Resources/bin, signed with the
-+    # app (koan/cli/BUILD.gn).
-+    bundle_deps += [ "//koan/cli:koan_bundle_data" ]
-+
-+    # Koan: uBlock Origin's release zip and licence in
-+    # Contents/Resources/koan_ublock (koan/third_party/ublock/BUILD.gn).
-+    bundle_deps += [ "//koan/third_party/ublock:ublock_bundle_data" ]
-+
-     if (enable_updater) {
-       bundle_deps += [ ":chromium_updater_privileged_helper" ]
-     }
-@@ -1669,6 +1683,9 @@
-     "//components/variations/service",
-     "//components/webui/about",
-     "//content/public/child",
-+
-+    # Koan: --version prints Koan's version (app/chrome_main_delegate.cc).
-+    "//koan/version",
-     "//pdf",
-     "//services/tracing/public/cpp",
-     "//third_party/blink/public:blink_devtools_frontend_resources",
+     if (is_chrome_branded) {

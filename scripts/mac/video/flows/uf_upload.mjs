@@ -1,5 +1,5 @@
 // User flow: an agent attaches a file the person gave it (#420, `koan upload`
-// and act's upload step). Test cases UF-UP-* in .agent/notes/user-flows.md.
+// and act's upload step). Test cases UF-UP-* in .agents/notes/architecture/user-flows.md.
 // The person watches an agent fill a job application in its own tab: the
 // agent attaches the resume through the page's styled "Upload resume"
 // button (a hidden <input type=file>), the page shows what it received (its

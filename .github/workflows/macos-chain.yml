@@ -1,15 +1,15 @@
-# The macOS (Apple Silicon) build chain, shared by the nightly (macos.yml)
-# and releases (release.yml): fetch Chromium and apply Koan, then up to 16
+# The macOS (Apple Silicon) build chain of the nightly (macos.yml): fetch Chromium and apply Koan, then up to 16
 # chained build jobs (macos-build.yml), each building for ~5 h and handing
 # out/Koan on to the next; the job that finishes makes the .dmg, which stays
 # an artifact of the run under the name in the "dmg" output. See
-# .agent/notes/macos-ci.md.
+# .agents/notes/architecture/macos-ci.md.
 #
 # With incremental (the nightly and releases), the fetch job starts from the
-# newest trusted run's tree (a develop nightly or a release;
-# scripts/ci/find_base.sh) and build 1 from its finished out/Koan, so only
-# what changed since is rebuilt. Only a keep_base run (develop built by
-# develop, or a release tag; never unmerged code) leaves its source and
+# newest trusted run's tree of the same Chromium (a develop nightly, a
+# ci/rethink-v1 build or a release; scripts/ci/find_base.sh) and build 1
+# from its finished out/Koan, so only what changed since is rebuilt. Only a
+# keep_base run (a trusted line, develop or ci/rethink-v1, built by itself,
+# or a release tag; never unmerged code) leaves its source and
 # out/Koan for later runs to build on. So a full build happens once per
 # full-build input change (scripts/ci/incremental.sh), whichever kind of
 # run comes first, and every later one builds on the one before.
@@ -31,12 +31,12 @@ on:
         default: false
         type: boolean
       incremental:
-        description: Build on the newest trusted run's tree and out/Koan (a develop nightly or a release) when it can
+        description: Build on the newest trusted run's tree and out/Koan (a develop nightly, a ci/rethink-v1 build or a release) when it can
         required: false
         default: false
         type: boolean
       keep_base:
-        description: Keep this run's source and finished out/Koan as a base for later runs (only for a run of develop itself or of a release tag)
+        description: Keep this run's source and finished out/Koan as a base for later runs (only for a run of a trusted line, develop or ci/rethink-v1, itself or of a release tag)
         required: false
         default: false
         type: boolean
@@ -94,18 +94,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.run_id }}
-          BRANCH: develop
+          # The newest trusted run of this commit's Chromium, on any trusted
+          # line (develop, ci/rethink-v1). A keep_base run names its own
+          # line and commit: it takes another line's base only from its own
+          # history (find_base.sh).
+          LINE: ${{ inputs.keep_base && github.ref_name || '' }}
+          SHA: ${{ steps.ref.outputs.sha }}
         run: scripts/ci/find_base.sh macos.yml koan-mac
 
       - name: Fetch Chromium, apply patches and branding, gn gen
         id: fetch
         env:
-          # Test-only update hooks for a run whose build is never published
-          # (scripts/ci/linux_env.sh; scripts/tests/test_update_test_hooks.py).
-          KOAN_CI_UPDATE_TEST_HOOKS: ${{ (!inputs.keep_base && !inputs.release) && '1' || '0' }}
-          # A develop nightly's version (koan_nightly): a run kept as a base
-          # that isn't a release is a develop nightly (macos.yml, linux.yml).
-          KOAN_CI_NIGHTLY: ${{ (inputs.keep_base && !inputs.release) && '1' || '0' }}
           KOAN_BASE_RUN: ${{ steps.base.outputs.base_run }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -131,8 +130,9 @@ jobs:
           plutil -insert CFBundleIdentifier -string dev.koan.Koan.ci-check "$app/Contents/Info.plist"
           plutil -insert CFBundlePackageType -string APPL "$app/Contents/Info.plist"
           KOAN_CI_APP="$app" scripts/ci/mac_package.sh "$RUNNER_TEMP/dummy/dmg"
-          # Releases sign with a certificate in a temporary keychain
-          # (release.yml); check that part with a made-up one.
+          # A release would sign with a certificate in a temporary keychain
+          # (mac_codesign.sh; no Mac release on the new base yet); check that
+          # part with a made-up one.
           trap 'scripts/ci/mac_codesign.sh teardown' EXIT
           out="$(scripts/ci/mac_codesign.sh setup --throwaway)"
           KOAN_CODESIGN_IDENTITY="$(printf '%s\n' "$out" | sed -n 's/^identity=//p')" \
@@ -460,7 +460,8 @@ jobs:
   # more (a failed one keeps them, for "Re-run failed jobs", until they
   # expire: source 3 days, out 2). Its source goes too, unless it is a
   # keep_base run: its source and finished out/Koan stay for later runs to
-  # build on, and older develop runs' copies go, but not right away: a run
+  # build on, and older runs' copies of its own line go (develop's or
+  # ci/rethink-v1's), but not right away: a run
   # that picked the previous base when its fetch started only downloads its
   # out/Koan when build 1 starts, hours later, and deleting it in between
   # made that build a full one (#569). So scripts/ci/prune_bases.sh keeps a
@@ -481,7 +482,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN: ${{ github.run_id }}
       KEEP_BASE: ${{ inputs.keep_base }}
-      BRANCH: develop
+      # This run's trusted line, whose older bases it deletes (develop's or
+      # ci/rethink-v1's, never the other's); develop for a release run,
+      # whose ref is its tag.
+      BRANCH: ${{ startsWith(github.ref, 'refs/tags/') && 'develop' || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

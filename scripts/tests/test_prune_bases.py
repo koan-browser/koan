@@ -164,6 +164,8 @@ class FakeGhTest(unittest.TestCase):
     for key in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'GRACE_HOURS',
                 'FAKE_GH_FAIL', 'GH_API_TRIES'):
       env.pop(key, None)
+    # Release runs are bases only when asked for (none by default).
+    env['RELEASE_WORKFLOW'] = 'release.yml'
     env.update(extra)
     return env
 
@@ -304,6 +306,25 @@ class PruneBasesTest(FakeGhTest):
   # #589: an API error must never be read as "no base". A failed out-final
   # list made every base look like it had only its source, so "no base:
   # delete it".
+
+  def test_each_trusted_line_prunes_only_its_own(self):
+    # 2026-12-10: ci/rethink-v1 (the new base) keeps bases next to
+    # develop's; a run of one line never deletes the other's.
+    develop_old = self.add_run(ended=40 * HOUR)
+    develop = self.add_run(ended=30 * HOUR)
+    new_old = self.add_run(ended=40 * HOUR, branch='ci/rethink-v1',
+                           event='workflow_dispatch')
+    new = self.add_run(ended=30 * HOUR, branch='ci/rethink-v1',
+                       event='workflow_dispatch')
+    this = self.add_run(ended=0, branch='ci/rethink-v1',
+                        event='workflow_dispatch')
+    self.prune(this, BRANCH='ci/rethink-v1')
+    self.assertEqual(sorted(self.left()), [develop_old, develop, new, this])
+    # env() writes the record afresh: keep what the first run deleted gone.
+    self.artifacts = [a for a in self.artifacts if a['run'] != new_old]
+    develop_now = self.add_run(ended=0)
+    self.prune(develop_now)
+    self.assertEqual(sorted(self.left()), [develop, new, this, develop_now])
 
   def test_a_failing_archive_list_deletes_nothing(self):
     self.add_run(ended=60 * HOUR)  # Would go: superseded 40 h ago.

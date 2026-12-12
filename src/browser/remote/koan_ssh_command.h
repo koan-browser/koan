@@ -17,7 +17,7 @@
 
 // What Koan runs for a remote Space: the system ssh as a SOCKS tunnel, under a
 // small /bin/sh supervisor that ends the tunnel when Koan goes away.
-// .agent/notes/upstream/remote-spaces.md has the OpenSSH facts behind every
+// .agents/notes/upstream/remote-spaces.md has the OpenSSH facts behind every
 // option. Pure.
 namespace koan::remote {
 
@@ -94,6 +94,11 @@ std::vector<std::string> SshConfigQueryArgv(
 // printed as "false"), or none at all. Not for "yes" (printed as "true",
 // stricter than a prompt: an unknown key fails) or "ask".
 bool ShouldForceHostKeyPrompt(std::string_view dump);
+// The program the `ssh -G` output `dump`'s ProxyCommand runs: the command's
+// first word, as the shell that runs it ("exec <command>") looks it up, one
+// pair of quotes around it removed. Empty for no ProxyCommand ("none"),
+// which includes a ProxyJump: ssh runs the jump's ssh itself.
+std::string ProxyCommandProgramFromDump(std::string_view dump);
 // Adds "-o StrictHostKeyChecking=ask" to the tunnel's `ssh_argv`; a command
 // line option wins over the config files.
 void ForceHostKeyPrompt(std::vector<std::string>& ssh_argv);

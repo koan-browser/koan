@@ -11,3 +11,24 @@ ffmpeg_branding = "Chrome"
 # Ship stable feature defaults, not Chromium's experiment config (which, for
 # example, turns on the WebUI toolbar).
 disable_fieldtrial_testing_config = true
+# Brave Search is the default search engine (a pref default,
+# src/browser/koan_privacy_defaults.cc); Chromium's search engine choice
+# screen (EEA) would ask again on first start. Android's setting.
+choice_screen_in_chrome = false
+# Widevine DRM, as in the release and Mac builds: the component updater
+# downloads Google's CDM into the profile's WidevineCdm/ (it can't be bundled
+# unbranded); on Linux it loads at the next start
+# (.agents/notes/features/drm-video.md).
+enable_widevine = true
+# No Google API keys, by construction: upstream's default would bake in
+# Google's official keys if google_apis/internal/ is in the checkout. Without
+# keys, unbranded Chromium sends no variations, UMA, GCM or autofill server
+# requests (.agents/notes/findings/base-network-traffic-2026-12-06.md). A
+# user can still supply keys at run time (GOOGLE_API_KEY and
+# GOOGLE_DEFAULT_CLIENT_ID/_SECRET in the environment, --gaia-config,
+# --oauth2-client-id/-secret, the OverrideAPIKey feature; on macOS also the
+# app's Info.plist): an unbranded build reads them, by upstream's design.
+use_official_google_api_keys = false
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""

@@ -107,7 +107,7 @@ scripts/mac/build_official.sh --away      # build; --away = you're not using the
 
 It builds `chromium/src/out/KoanOfficial/Koan.app` next to your normal build
 and never installs it; at the end it prints how to benchmark it and how to
-install it. Details: `.agent/notes/mac.md`, "Official build".
+install it. Details: `.agents/notes/architecture/mac.md`, "Official build".
 
 ## How long it takes
 

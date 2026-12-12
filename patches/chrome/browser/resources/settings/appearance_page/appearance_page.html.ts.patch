@@ -1,63 +1,81 @@
 diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71f4fb1500 100644
 --- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-@@ -49,7 +49,8 @@
+@@ -48,7 +48,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
        </div>
  </if>
      </div>
 -    <div id="toolbarRow" class="settings-row">
-+    <!-- Koan: in Look and Feel (koan_settings_rows.cc). -->
++    <!-- Koan: the shell has no toolbar to customize (settings.md). -->
 +    <div id="toolbarRow" class="settings-row" hidden>
        <cr-link-row id="customizeToolbar" label="$i18n{customizeToolbar}"
            @click="${this.onCustomizeToolbarClick_}" external>
        </cr-link-row>
-@@ -62,8 +63,8 @@
-         </cr-button>
-       ` : ''}
-     </div>
--    <div id="colorSchemeModeRow" class="cr-row"
--        ?hidden="${!this.showColorSchemeMode_()}">
-+    <!-- Koan: Look and Feel > Mode is the one Mode row. -->
-+    <div id="colorSchemeModeRow" class="cr-row" hidden>
-       <div id="colorSchemeModeLabel" class="flex cr-padded-text"
-           aria-hidden="true">
-         $i18n{colorSchemeMode}
-@@ -123,6 +124,9 @@
-             this.pageVisibility_.homeButton,
-             this.pageVisibility_.bookmarksBar)}">
-     </div>
-+    <!-- Koan: up to Font size, in Koan's panes or hidden (SETTINGS_AUDIT.md).
-+    -->
-+    <div hidden>
-     ${!this.ntpSimplificationBookmarksBarEnabled_ ? html`
-       <settings-toggle-button id="showBookmarksBar"
-           ?hidden="${!this.pageVisibility_.bookmarksBar}"
-@@ -302,6 +306,7 @@
-         label="$i18n{showWindowDecorations}" inverted>
-     </settings-toggle-button>
+@@ -160,7 +161,10 @@ export function getHtml(this: SettingsAppearancePageElement) {
  </if>
-+    </div>
-     <div class="cr-row">
+ 
+ 
+-    <div class="cr-row">
++    <!-- Koan: tabs are always in the sidebar, so no tab strip position and
++         none of the vertical tab strip's options (Koan's shell ignores them);
++         .agents/notes/features/sidebar-tabs.md. -->
++    <div class="cr-row" hidden>
        <div class="flex cr-padded-text" aria-hidden="true">
-         $i18n{fontSize}
-@@ -330,15 +335,19 @@
-       </select>
+         $i18n{tabStripPosition}
+       </div>
+@@ -170,8 +174,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+               this.onTabStripPositionSettingsControlChange_}">
+       </settings-dropdown-menu>
      </div>
- <if expr="is_macosx">
-+    <!-- Koan: in Tab Management. -->
-+    <div hidden>
-     <settings-toggle-button class="hr" pref-key="webkit.webprefs.tabs_to_links"
-         label="$i18n{tabsToLinks}">
+-    <div class="list-frame indented-toggles"
+-        ?hidden="${!this.verticalTabsEnabledPref_?.value}">
++    <div class="list-frame indented-toggles" hidden>
+       ${this.showVerticalTabsExpandOnHoverSetting_() ? html`
+         <settings-toggle-button id="showVerticalTabsExpandOnHover"
+             pref-key="vertical_tabs.expand_on_hover"
+@@ -205,7 +208,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+           @change="${this.onShowOrganizerPanelButtonChange_}">
+       </settings-toggle-button>
+     ` : html`
+-      <settings-toggle-button id="showTabSearchButton" class="hr"
++      <settings-toggle-button id="showTabSearchButton" class="hr" hidden
+           pref-key="tab_search.pinned_to_tabstrip"
+           label="$i18n{showTabSearchButton}"
+           @change="${this.onShowTabSearchButtonChange_}">
+@@ -215,13 +218,12 @@ export function getHtml(this: SettingsAppearancePageElement) {
+ 
+     <settings-toggle-button class="hr" id="showSavedTabGroups"
+         pref-key="bookmark_bar.show_tab_groups"
+-        label="$i18n{showTabGroupsInBookmarksBar}"
+-        ?hidden="${this.showOrganizerPanelEnabled_}">
++        label="$i18n{showTabGroupsInBookmarksBar}" hidden>
      </settings-toggle-button>
-     <settings-toggle-button class="hr" pref-key="browser.confirm_to_quit"
-         label="$i18n{warnBeforeQuitting}">
+ 
+     <settings-toggle-button class="hr" id="autoPinNewTabGroups"
+         pref-key="auto_pin_new_tab_groups" label="$i18n{autoPinNewTabGroups}"
+-        ?hidden="${this.showOrganizerPanelEnabled_}">
++        hidden>
      </settings-toggle-button>
-+    </div>
+ 
+     ${this.showCtrlTabMru_ ? html`
+@@ -230,8 +232,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
+       </settings-toggle-button>
+     ` : ''}
+ 
+-    <div class="cr-row">$i18n{sidePanelPosition}</div>
+-    <div class="list-frame indented-rows">
++    <div class="cr-row" hidden>$i18n{sidePanelPosition}</div>
++    <div class="list-frame indented-rows" hidden>
+       ${this.configurableSidePanels_.map(item => html`
+         <div class="cr-row continuation">
+           <div class="flex cr-padded-text" aria-hidden="true">
+@@ -337,7 +339,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+     </settings-toggle-button>
  </if>
    </div>
 -  <settings-toggle-button class="hr" id="splitViewDragAndDrop"
-+  <!-- Koan: in Tab Management. -->
 +  <settings-toggle-button class="hr" id="splitViewDragAndDrop" hidden
        pref-key="browser.split_view_drag_and_drop_enabled"
-       label="${this.i18n(
-           this.splitViewHorizontalEnabled_ ?
+       label="$i18n{allowSplitViewDragAndDrop}">
+   </settings-toggle-button>

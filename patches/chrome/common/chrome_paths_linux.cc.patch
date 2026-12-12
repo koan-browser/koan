@@ -1,21 +1,15 @@
 diff --git a/chrome/common/chrome_paths_linux.cc b/chrome/common/chrome_paths_linux.cc
-index 5575c049b222f52b529ded1a6e7f739eba68e33b..8fef971781c759e253a30e4470aa54bc4dbc9109 100644
+index e8dd5145349295d18019186deb8b8448c711f539..66f35c50f1bf40d8674a4a16d702fa3d80c5ebb4 100644
 --- a/chrome/common/chrome_paths_linux.cc
 +++ b/chrome/common/chrome_paths_linux.cc
-@@ -17,6 +17,7 @@
- #include "build/build_config.h"
- #include "chrome/common/channel_info.h"
- #include "chrome/common/chrome_paths_internal.h"
-+#include "koan/common/koan_branding.h"
- 
- namespace chrome {
- 
-@@ -95,7 +96,7 @@ bool GetDefaultUserDataDirectory(base::FilePath* result) {
+@@ -96,7 +96,9 @@ bool GetDefaultUserDataDirectory(base::FilePath* result) {
  #elif BUILDFLAG(GOOGLE_CHROME_BRANDING)
    std::string data_dir_basename = "google-chrome";
  #else
 -  std::string data_dir_basename = "chromium";
-+  std::string data_dir_basename = koan::kDataDirBasename;
++  // Koan: its own profile folder, not Chromium's (the old build's name, so
++  // its profiles carry over).
++  std::string data_dir_basename = "koan";
  #endif
+   // LINT.ThenChange(//chrome/installer/linux/snap/build.py:ConfigDirName)
    *result = config_dir.Append(data_dir_basename + GetChannelSuffixForDataDir());
-   return true;

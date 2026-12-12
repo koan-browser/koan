@@ -1,12 +1,12 @@
 diff --git a/chrome/browser/importer/importer_list.cc b/chrome/browser/importer/importer_list.cc
-index 1d7c9bca117843a2a869bac43de3b4e53ceedf65..1462e53dedb131edf716f63d0d575417799ecb88 100644
+index 1d7c9bca117843a2a869bac43de3b4e53ceedf65..5986719f8adf87acb4d7cace1acb2b5cbc8c7933 100644
 --- a/chrome/browser/importer/importer_list.cc
 +++ b/chrome/browser/importer/importer_list.cc
 @@ -16,6 +16,7 @@
  #include "chrome/common/importer/importer_bridge.h"
  #include "chrome/grit/generated_resources.h"
  #include "components/user_data_importer/common/importer_data_types.h"
-+#include "koan/browser/importer/koan_import_sources.h"
++#include "koan/browser/importer/koan_chromium_import.h"
  #include "ui/base/l10n/l10n_util.h"
  
  #if BUILDFLAG(IS_MAC)
@@ -14,8 +14,8 @@ index 1d7c9bca117843a2a869bac43de3b4e53ceedf65..1462e53dedb131edf716f63d0d575417
  #else
    DetectFirefoxProfiles(locale, &profiles);
  #endif
-+  // Koan: Zen, Arc, Chrome... first (the welcome's pick first of all).
-+  koan::importer::AddSourceProfiles(locale, profiles);
++  // Koan: Chrome, Brave, Helium... first.
++  koan::importer::AddChromiumSources(profiles);
    if (include_interactive_profiles) {
      user_data_importer::SourceProfile bookmarks_profile;
      bookmarks_profile.importer_name =

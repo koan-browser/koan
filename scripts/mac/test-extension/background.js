@@ -1,4 +1,4 @@
-// Audit tests 25 and 26 (.agent/notes/vertical-tabs-tests.md). Load unpacked
+// Audit tests 25 and 26 (.agents/notes/findings/vertical-tabs-tests.md). Load unpacked
 // (chrome://extensions, or --load-extension=<this dir>). Click the toolbar
 // button (or send "run" from the service worker's DevTools) to run test 25;
 // the results are in chrome.storage.local ("result") and in the service

@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/ui/cocoa/accelerators_cocoa.mm b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+index 7182077016dc6e932a039a6f0fd75f939dca50a9..6809abcc830773317fcf87911ec20338499c36c7 100644
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -15,6 +15,7 @@
+ #include "base/memory/singleton.h"
+ #include "build/branding_buildflags.h"
+ #include "chrome/app/chrome_command_ids.h"
++#include "koan/browser/koan_menu_keys.h"
+ #include "printing/buildflags/buildflags.h"
+ #import "ui/base/accelerators/platform_accelerator_cocoa.h"
+ #import "ui/events/cocoa/cocoa_event_utils.h"
+@@ -151,6 +152,10 @@ AcceleratorsCocoa::AcceleratorsCocoa() {
+       std::make_pair(IDC_FULLSCREEN, AcceleratorForEnterFullscreen()));
+   CHECK(result.second, base::NotFatalUntil::M162);
+ 
++  // Koan: its keys over Chrome's, so the menu bar shows and runs the key that
++  // runs each command (koan_menu_keys.h).
++  koan::ApplyKoanMenuKeys(accelerators_);
++
+   if (!base::i18n::IsRTL()) {
+     return;
+   }

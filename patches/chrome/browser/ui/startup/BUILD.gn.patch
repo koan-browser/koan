@@ -1,13 +1,12 @@
 diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
-index d554afb..6c1a8f7 100644
+index 8318ebe4beafe71d27db917e70eb2029a162fa61..2b480f19bb8de772762337aae1fdfa8b92bdc619 100644
 --- a/chrome/browser/ui/startup/BUILD.gn
 +++ b/chrome/browser/ui/startup/BUILD.gn
-@@ -210,6 +210,8 @@ source_set("impl") {
-     ]
-     deps += [
-       ":startup_tab",
-+      "//koan/browser/ui/views",
-+      "//koan/common:branding",
-       "//apps",
-       "//base:i18n",
-       "//build:branding_buildflags",
+@@ -240,6 +240,7 @@ source_set("impl") {
+       "//chrome/browser/ui:chrome_pages",
+       "//chrome/browser/ui:session_crashed_bubble",
+       "//chrome/browser/ui:ui_features",
++      "//koan/browser:session_defaults",
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/extensions",
+       "//chrome/browser/ui/navigator",

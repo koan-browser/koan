@@ -1,21 +1,48 @@
 diff --git a/chrome/browser/profiles/pref_service_builder_utils.cc b/chrome/browser/profiles/pref_service_builder_utils.cc
-index 8986f4d..338e180 100644
+index 8986f4d47cc58ab13493cbafea52e91673e25144..18ec52ae98cce1c509419fdf39696ade8bb869fe 100644
 --- a/chrome/browser/profiles/pref_service_builder_utils.cc
 +++ b/chrome/browser/profiles/pref_service_builder_utils.cc
-@@ -36,6 +36,7 @@
+@@ -36,6 +36,12 @@
  #include "components/sync_preferences/pref_service_syncable.h"
  #include "components/variations/service/variations_service.h"
  #include "content/public/browser/network_service_instance.h"
-+#include "koan/browser/koan_prefs.h"
++#include "koan/browser/koan_agent_scope.h"
++#include "koan/browser/koan_command_ranking.h"
++#include "koan/browser/koan_pinned_tabs.h"
++#include "koan/browser/koan_privacy_defaults.h"
++#include "koan/browser/remote/koan_remote_prefs.h"
++#include "koan/browser/ublock/koan_ublock.h"
  #include "services/preferences/public/mojom/tracked_preference_validation_delegate.mojom.h"
  #include "ui/base/l10n/l10n_util.h"
  
-@@ -77,6 +78,8 @@ void RegisterProfilePrefs(bool is_signin_profile,
+@@ -77,6 +83,15 @@ void RegisterProfilePrefs(bool is_signin_profile,
        pref_registry);
    BrowserContextDependencyManager::GetInstance()
        ->RegisterProfilePrefsForServices(pref_registry);
-+  // Koan: Zen's defaults for prefs the services registered (koan_prefs.h).
-+  koan::prefs::OverrideServiceProfilePrefDefaults(pref_registry);
++
++  // Koan: its profile prefs, and its defaults after every profile pref is
++  // registered.
++  koan::RegisterPinnedTabPrefs(pref_registry);
++  koan::ublock::RegisterProfilePrefs(pref_registry);
++  koan::RegisterCommandRankingPrefs(pref_registry);
++  koan::RegisterAgentScopePrefs(pref_registry);
++  koan::remote::RegisterRemoteProfilePrefs(pref_registry);
++  koan::SetPrivacyPrefDefaults(pref_registry);
  }
  
  std::unique_ptr<sync_preferences::PrefServiceSyncable> CreateProfilePrefService(
+@@ -96,9 +111,13 @@ std::unique_ptr<sync_preferences::PrefServiceSyncable> CreateProfilePrefService(
+       supervised_user::FamilyLinkSettingsServiceFactory::GetForKey(key);
+   family_link_settings_service->Init(profile_path, io_task_runner,
+                                      !async_prefs);
+-  return chrome_prefs::CreateProfilePrefs(
++  auto prefs = chrome_prefs::CreateProfilePrefs(
+       profile_path, std::move(pref_validation_delegate), policy_service,
+       family_link_settings_service, device_parental_controls,
+       std::move(extension_pref_store), pref_registry, browser_policy_connector,
+       async_prefs, io_task_runner, os_crypt_async);
++  // Koan: the dev switch's mark, then DOWN for a remote profile, first.
++  koan::remote::ApplyRemotePrefsWhenLoaded(prefs.get(), profile_path,
++                                           g_browser_process->local_state());
++  return prefs;
+ }

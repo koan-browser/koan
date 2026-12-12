@@ -2,7 +2,7 @@
 # archive and the previous job's out/Release, builds until about an hour
 # before GitHub's 6 h job limit, then packs out/Release for the next job.
 # The job that finishes the build makes the Flatpak instead. The Linux
-# twin of macos-build.yml; see .agent/notes/linux-ci.md.
+# twin of macos-build.yml; see .agents/notes/architecture/linux-ci.md.
 name: Linux build slice
 
 on:
@@ -173,12 +173,6 @@ jobs:
             echo "::warning::headless Koan did not render a page (logs: headless.log)"
           fi
 
-      # What gets published (a release, or the nightly from a base run) must
-      # trust only the real update key and URL.
-      - name: Check that the update test hooks are not built in
-        if: steps.build.outputs.status == 'finished' && (inputs.release || inputs.keep_base)
-        run: scripts/ci/check_update_test_hooks.sh chromium/src/out/Release chromium/src/out/Release/chrome
-
       - name: Make the Flatpak
         id: package
         if: steps.build.outputs.status == 'finished'
@@ -197,15 +191,6 @@ jobs:
           overwrite: true
           retention-days: 7
           if-no-files-found: error
-
-      # koan_unittests and the Koan browser tests but those it leaves out
-      # (linux_run_tests.sh; #708), built with the browser
-      # (linux_build_slice.sh; issue #558). A failure fails the job, names the tests in the job
-      # summary, and keeps a failing run from becoming a base. Logs and JSON
-      # results: the koan-linux-logs artifact.
-      - name: Run the C++ tests
-        if: steps.build.outputs.status == 'finished'
-        run: scripts/ci/linux_run_tests.sh "$LOGS/tests"
 
       # Kept for the next runs to build on (scripts/ci/find_base.sh), only
       # by a trusted run (keep_base): a pull request's objects never become

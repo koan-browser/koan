@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/ui/webui_browser/find_bar_owner_webui_browser.cc b/chrome/browser/ui/webui_browser/find_bar_owner_webui_browser.cc
+index 18c88c375fa88bcf84ebee4be52e6d786aec4370..4f8f69c1c9c0f830b33d2dbfdc6191f97fdbece5 100644
+--- a/chrome/browser/ui/webui_browser/find_bar_owner_webui_browser.cc
++++ b/chrome/browser/ui/webui_browser/find_bar_owner_webui_browser.cc
+@@ -14,6 +14,7 @@
+ #include "chrome/browser/ui/window_feature_controller/window_feature_controller.h"
+ #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
+ #include "components/strings/grit/components_strings.h"
++#include "koan/browser/koan_find_bar.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/views/view.h"
+ #include "ui/views/widget/widget.h"
+@@ -56,6 +57,9 @@ gfx::Rect FindBarOwnerWebUIBrowser::GetFindBarBoundingBox() {
+       location_bar_bounds.x(), location_bar_bounds.bottom(),
+       location_bar_bounds.width(),
+       contents_container_bounds.bottom() - location_bar_bounds.bottom());
++  // Koan: over the page; the URL bar is in the sidebar.
++  bounding_box_in_screen =
++      koan::FindBarBoundingBox(location_bar_bounds, contents_container_bounds);
+   gfx::Rect bounding_box_in_owner =
+       bounding_box_in_screen -
+       window_->widget()->GetWindowBoundsInScreen().OffsetFromOrigin();

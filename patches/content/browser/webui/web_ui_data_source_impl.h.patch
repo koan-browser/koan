@@ -1,0 +1,17 @@
+diff --git a/content/browser/webui/web_ui_data_source_impl.h b/content/browser/webui/web_ui_data_source_impl.h
+index b7e7bada2c61f8e9a4b1cca8bc07955ad1b8d0a4..6b0d21c8a36cb4dc037f81cacc92e1aac92ce91a 100644
+--- a/content/browser/webui/web_ui_data_source_impl.h
++++ b/content/browser/webui/web_ui_data_source_impl.h
+@@ -80,6 +80,12 @@ class CONTENT_EXPORT WebUIDataSourceImpl : public URLDataSourceImpl,
+   bool IsWebUIDataSourceImpl() const override;
+   void AddFrameAncestor(const GURL& frame_ancestor) override;
+ 
++  // Koan: whether SetRequestFilter() installed a filter. The filter runs here,
++  // in the browser, so in-process resource loading must not serve this source.
++  bool HasRequestFilter() const {
++    return !should_handle_request_callback_.is_null();
++  }
++
+   // URL path to resource ID (Grit IDR) map.
+   const base::flat_map<std::string, int>& path_to_idr_map() const {
+     return path_to_idr_map_;

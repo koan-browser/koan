@@ -21,11 +21,11 @@ action("verify_zip") {
   ]
 }
 
-# uBlock Origin (GPL-3.0, README.md) as a separate file next to the browser:
+# uBlock Origin (GPL-3.0, README.md) as separate files next to the browser:
 # the release zip as it is, with its licence, in koan_ublock/. Koan installs it
 # from there into each profile (//koan/browser/ublock). Nothing of it is
 # linked or compiled into Koan. scripts/ci/linux_package.sh ships the folder
-# (/app/koan/koan_ublock in the Flatpak); tests read it from the build dir.
+# (/app/koan/koan_ublock in the Flatpak).
 copy("ublock_files") {
   sources = [
     "LICENSE.txt",
@@ -36,8 +36,9 @@ copy("ublock_files") {
 }
 
 if (is_mac) {
-  # Koan.app/Contents/Resources/koan_ublock, through the patch to
-  # chrome/BUILD.gn.
+  # The framework's Resources/koan_ublock, where koan_ublock.cc looks. Only
+  # chrome_framework's bundle_deps take it (chrome/BUILD.gn patch): a dep of
+  # a linked target would also put it in Koan.app and every helper app.
   bundle_data("ublock_bundle_data") {
     sources = [
       "LICENSE.txt",

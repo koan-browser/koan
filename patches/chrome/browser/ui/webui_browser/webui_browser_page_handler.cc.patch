@@ -1,0 +1,36 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_browser_page_handler.cc b/chrome/browser/ui/webui_browser/webui_browser_page_handler.cc
+index 19139d918a759248fc5e9261eca2085115cc24e2..3782d871671941103e93fe9fa8cb67625a19cdc6 100644
+--- a/chrome/browser/ui/webui_browser/webui_browser_page_handler.cc
++++ b/chrome/browser/ui/webui_browser/webui_browser_page_handler.cc
+@@ -38,6 +38,8 @@
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/web_contents.h"
++#include "koan/browser/koan_menus.h"
++#include "koan/browser/koan_profile_menu.h"
+ #include "ui/base/interaction/element_tracker.h"
+ #include "ui/base/ui_base_features.h"
+ #include "ui/gfx/vector_icon_types.h"
+@@ -249,6 +251,8 @@ void WebUIBrowserPageHandler::OpenAppMenu() {
+   menu_model_ =
+       std::make_unique<AppMenuModel>(GetBrowserWindow(), GetBrowser());
+   menu_model_->Init();
++  // Koan: no horizontal/vertical tabs switch (koan_menus.h).
++  koan::AdjustAppMenu(*menu_model_);
+   menu_ = std::make_unique<AppMenu>(
+       GetBrowser(), menu_model_.get(), views::MenuRunner::NO_FLAGS,
+       // The WebUI browser architecture doesn't currently use BrowserView or
+@@ -259,6 +263,13 @@ void WebUIBrowserPageHandler::OpenAppMenu() {
+ }
+ 
+ void WebUIBrowserPageHandler::OpenProfileMenu() {
++  // Koan: the profile submenu of the app menu, above the sidebar's Profile
++  // button; Chromium's bubble needs a BrowserView (koan_profile_menu.h).
++  if (koan::ShowProfileMenu(
++          GetBrowser(), GetBrowserWindow(), GetBrowserWindow()->widget(),
++          content::WebContents::FromRenderFrameHost(&render_frame_host()))) {
++    return;
++  }
+   ProfileMenuCoordinator::From(GetBrowser())
+       ->Show(
+           /*is_source_accelerator=*/false);

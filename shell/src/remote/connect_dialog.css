@@ -1,0 +1,87 @@
+/* Copyright 2026 The Koan Authors
+ * Use of this source code is governed by the MIT license that can be found in
+ * the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #import=./ssh_dialog_shared.css.js
+ * #scheme=relative
+ * #include=ssh-dialog-shared
+ * #css_wrapper_metadata_end */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.label {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+#host {
+  font-family: ui-monospace, monospace;
+  font-size: 12.5px;
+}
+
+#host::placeholder {
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+/* The aliases: a short list right under the field. */
+#hosts {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: -4px;
+  padding: 4px;
+  border-radius: var(--koan-radius-row);
+  background-color: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+#hosts[hidden] {
+  display: none;
+}
+
+.option {
+  height: 26px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 26px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.option:hover,
+.option[aria-selected='true'] {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.option[aria-selected='true'] {
+  box-shadow: inset 2px 0 0 var(--color-sys-primary);
+}
+
+#what {
+  margin: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#error {
+  margin: 0;
+  color: var(--color-sys-error);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#unavailable {
+  margin: 0;
+  line-height: 1.4;
+}

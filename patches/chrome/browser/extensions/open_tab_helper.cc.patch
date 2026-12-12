@@ -1,23 +1,21 @@
 diff --git a/chrome/browser/extensions/open_tab_helper.cc b/chrome/browser/extensions/open_tab_helper.cc
-index e18669b..d46e62f 100644
+index e2732c3ad258bfb073cb1aa77d36d7f44fbea96e..136a4f68dfdca587aaea907bc9c7543437099000 100644
 --- a/chrome/browser/extensions/open_tab_helper.cc
 +++ b/chrome/browser/extensions/open_tab_helper.cc
-@@ -29,6 +29,7 @@
+@@ -30,6 +30,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
-+#include "koan/browser/ui/views/koan_space_containers.h"
++#include "koan/browser/koan_agent_scope.h"
  #include "ui/base/base_window.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
  #include "ui/base/page_transition_types.h"
- #include "ui/base/window_open_disposition.h"
-@@ -236,6 +237,10 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
-     add_types |= AddTabTypes::ADD_PINNED;
+@@ -265,6 +266,8 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+   if (!new_contents) {
+     return base::unexpected(ExtensionTabUtil::kLockedFullscreenModeNewTabError);
    }
-   navigate_params.tabstrip_add_types = add_types;
-+  // Koan: an extension of a Space's real profile opens its tab in a Space of
-+  // that profile (#750, #754), until it has navigated.
-+  base::ScopedClosureRunner koan_placed = koan::PlaceExtensionTab(
-+      Profile::FromBrowserContext(function.browser_context()), navigate_params);
++  // Koan: the extension may drive the tabs it opens (koan_agent_scope.h).
++  koan::OnExtensionOpenedTab(function.extension(), new_contents);
  
-   // Ensure that this navigation will not get 'captured' into PWA windows, as
-   // this means that `browser` could be ignored. It may be useful/desired in
+   // Split the tab if the splitWithTabId is specified and the tab is valid.
+   // Returns an error and cleans up the newly created tab if the split view

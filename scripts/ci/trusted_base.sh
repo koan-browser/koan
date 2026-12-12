@@ -6,9 +6,12 @@
 # A base is a trusted build: one whose code is merged, so its objects may be
 # linked into what users install. Two kinds of run are, and nothing else
 # (no pull request, no other branch, no ref input):
-#   - WORKFLOW's runs on BRANCH (develop) itself, from a schedule or
-#     workflow_dispatch (the nightlies; macos.yml or linux.yml);
-#   - RELEASE_WORKFLOW's runs (release.yml; empty for none), from a pushed
+#   - WORKFLOW's runs on a trusted line itself (a branch in BRANCHES), from
+#     a schedule or workflow_dispatch (macos.yml or linux.yml): develop's
+#     nightlies, and the dispatched builds of ci/rethink-v1, the new base's
+#     integration branch until PR #741 is merged (KOAN_TRUSTED_LINES below);
+#   - RELEASE_WORKFLOW's runs (none on the new base; the old build's
+#     release.yml), from a pushed
 #     v* tag or a workflow_dispatch, either from BRANCH or from that tag.
 #     A release builds the tag's commit, and only org admins may create v*
 #     tags (the "release tags (v*)" ruleset); release.yml checks that it is
@@ -20,7 +23,21 @@
 # Only such runs upload <prefix>-out-final.tar.zst (keep_base), which is the
 # second lock: both have to fail before unmerged code becomes a base.
 #
-# Needs WORKFLOW, BRANCH, RELEASE_WORKFLOW and GH_REPO.
+# Needs WORKFLOW, BRANCHES (space-separated), RELEASE_WORKFLOW and GH_REPO.
+
+# The trusted lines: branches only maintainers can push to whose builds are
+# bases. find_base.sh searches them all (BRANCHES defaults to this);
+# prune_bases.sh one at a time (its BRANCH). ci/rethink-v1 is the new base's
+# integration branch (Chromium 159) while develop still holds the old build
+# (158): its runs keep a base but publish nothing (linux.yml, macos.yml).
+# Once PR #741 is merged into develop and a develop nightly has kept a base,
+# drop it here and from the `trusted` conditions of linux.yml and macos.yml
+# (.agents/notes/decisions/2026-12-10-new-base-trusted-line.md).
+# shellcheck disable=SC2034 # Read by find_base.sh, which sources this.
+KOAN_TRUSTED_LINES="develop ci/rethink-v1"
+
+# on_line <branch>: whether it is one of BRANCHES.
+on_line() { [[ " $BRANCHES " == *" $1 "* ]]; }
 
 # shellcheck source=scripts/ci/gh_api.sh
 source "$(dirname "${BASH_SOURCE[0]}")/gh_api.sh"
@@ -32,12 +49,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/gh_api.sh"
 trusted_base_run() {
   local workflow="$1" event="$2" branch="$3" sha="$4" ref type target rc
   if [[ $workflow == "$WORKFLOW" ]]; then
-    [[ $branch == "$BRANCH" && ($event == schedule || $event == workflow_dispatch) ]]
+    on_line "$branch" && [[ $event == schedule || $event == workflow_dispatch ]]
     return
   fi
   [[ -n $RELEASE_WORKFLOW && $workflow == "$RELEASE_WORKFLOW" ]] || return 1
   [[ $event == push || $event == workflow_dispatch ]] || return 1
-  if [[ $event == workflow_dispatch && $branch == "$BRANCH" ]]; then
+  if [[ $event == workflow_dispatch ]] && on_line "$branch"; then
     return 0
   fi
   # A tag name as release.yml accepts it; then the tag's commit (an

@@ -1,3 +1,0 @@
-# Koan real profiles (#749): off by default until #742 is done. A real
-# profile's proxy (#795) is set in Settings.
---enable-features=KoanRealProfiles

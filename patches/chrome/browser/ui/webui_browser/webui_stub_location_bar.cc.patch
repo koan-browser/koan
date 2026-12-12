@@ -1,0 +1,35 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc b/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc
+index 4d17c35698f8c3921e52c4045106f4f181d55f54..c31a45b717dd49a807eae3fb9b7bde38d04ac1a2 100644
+--- a/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc
++++ b/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc
+@@ -44,11 +44,14 @@ WebUIStubLocationBar::GetContentSettingBubbleModelDelegate() {
+ 
+ void WebUIStubLocationBar::FocusLocation(bool is_user_initiated,
+                                          bool clear_focus_if_failed) {
+-  NOTIMPLEMENTED();
++  // Koan: Ctrl+L and Alt+D focus the shell's URL bar.
++  window_->SetFocusToLocationBar(is_user_initiated);
+ }
+ 
+ void WebUIStubLocationBar::FocusSearch() {
+-  NOTIMPLEMENTED();
++  // Koan: Ctrl+K and Ctrl+E focus the shell's URL bar, which searches the
++  // default engine for anything that isn't a URL.
++  window_->SetFocusToLocationBar(/*is_user_initiated=*/true);
+ }
+ 
+ void WebUIStubLocationBar::UpdateFocusBehavior(bool toolbar_visible) {
+@@ -142,8 +145,11 @@ bool WebUIStubLocationBar::IsVisible() const {
+ }
+ 
+ bool WebUIStubLocationBar::IsDrawn() const {
+-  NOTIMPLEMENTED();
+-  return true;
++  // Koan: nothing draws this location bar's chips, so a permission request
++  // shown as one waited unseen. Not drawn, Chromium opens its prompt as a
++  // bubble anchored to the shell's site-info button (kLocationIconElementId).
++  // Note: .agents/notes/features/media-notifications.md
++  return false;
+ }
+ 
+ bool WebUIStubLocationBar::IsFullscreen() const {

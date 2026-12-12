@@ -35,6 +35,23 @@ class SshTunnelPlatform {
   class Process {
    public:
     virtual ~Process() = default;
+
+    // `failure`, ClassifySshExit()'s reason for this run's end given its
+    // stderr `lines`, made precise with what the platform knows and ssh's
+    // text can't tell (the config's ProxyCommand,
+    // RefineProxyCommandFailure(); inside the Flatpak the SSH agent,
+    // RefineSandboxedSshFailure()). Unchanged by default.
+    virtual SshFailure RefineFailure(
+        SshFailure failure,
+        const std::vector<std::string>& lines) const;
+    // Whether the tunnel tries again by itself after `failure` (this run's,
+    // refined): IsRetryableSshFailure() by default. The platform knows more
+    // for kProxyCommandNotFound (retried outside the Flatpak only).
+    virtual bool IsRetryable(SshFailure failure) const;
+    // For kHostKeyChanged: where the key ssh compared against is saved, as
+    // far as the platform could tell before ssh started. kUnknown by
+    // default.
+    virtual SshSavedHostKey SavedHostKey() const;
   };
 
   struct ProcessCallbacks {
@@ -118,6 +135,9 @@ struct SshTunnelStatus {
   // (untrusted text, sanitized).
   SshFailure failure = SshFailure::kNone;
   std::string detail;
+  // kRetrying, kFailed with kHostKeyChanged: where the key ssh compared the
+  // host's against is saved (Process::SavedHostKey()).
+  SshSavedHostKey saved_key;
   // kRetrying: when the next attempt starts.
   base::TimeTicks next_attempt;
   // kNeedsInput: the open prompt (also given to the SshPromptDelegate).
@@ -126,10 +146,12 @@ struct SshTunnelStatus {
   int failed_attempts = 0;
 };
 
-// One Space's SSH tunnel: runs ssh as a SOCKS proxy, reconnects with backoff
-// when it drops, and reports its state. PR 1 wires kConnected to the Space's
-// runtime proxy (and every other state to "no connection", so the Space never
-// falls back to a direct connection); PR 3 shows the states and prompts.
+// One remote profile's SSH tunnel: runs ssh as a SOCKS proxy, reconnects with
+// backoff when it drops, and reports its state. RemoteProfileController
+// (koan_remote_profile_controller.h) writes kConnected's port into the
+// profile's proxy pref, and every other state as DOWN, a value that names no
+// port and makes every request fail, so the profile never falls back to a
+// direct connection.
 class SshTunnel {
  public:
   class Observer : public base::CheckedObserver {
@@ -235,7 +257,10 @@ class SshTunnel {
   bool WatchdogRuns() const;
   void StartConfirmTimer();
   void OnConfirmTimeout();
-  void EndAttempt(SshFailure failure, std::string detail);
+  // `retryable`, if given, decides instead of IsRetryableSshFailure().
+  void EndAttempt(SshFailure failure,
+                  std::string detail,
+                  std::optional<bool> retryable = std::nullopt);
   void CancelPrompts();
   void RestartIfStale();
   void ResetBackoff();

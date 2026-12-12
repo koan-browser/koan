@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/chrome_browser_field_trials.cc b/chrome/browser/chrome_browser_field_trials.cc
-index 27d29be3163138789d8f3ddcccb2f8f07157a371..f80389a5a0b8dfa17ac2581435c1d6329a33ffbb 100644
+index ff5499119889fbb1642d339ebace07c73f894c21..7ce80cc41e15e271fd4ba33080d1f564ee04f1f0 100644
 --- a/chrome/browser/chrome_browser_field_trials.cc
 +++ b/chrome/browser/chrome_browser_field_trials.cc
-@@ -28,6 +28,7 @@
+@@ -30,6 +30,7 @@
  #include "components/site_isolation/features.h"
  #include "components/variations/feature_overrides.h"
  #include "components/version_info/version_info.h"
@@ -10,7 +10,7 @@ index 27d29be3163138789d8f3ddcccb2f8f07157a371..f80389a5a0b8dfa17ac2581435c1d632
  #include "third_party/blink/public/common/features.h"
  
  #if BUILDFLAG(IS_ANDROID)
-@@ -126,6 +127,7 @@ void ChromeBrowserFieldTrials::RegisterSyntheticTrials() {
+@@ -136,6 +137,7 @@ void ChromeBrowserFieldTrials::RegisterSyntheticTrials() {
  void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
      base::FeatureList* feature_list) {
    variations::FeatureOverrides feature_overrides(*feature_list);

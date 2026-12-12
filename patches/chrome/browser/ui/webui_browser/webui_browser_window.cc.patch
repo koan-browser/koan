@@ -1,0 +1,148 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_browser_window.cc b/chrome/browser/ui/webui_browser/webui_browser_window.cc
+index f62a8f30e551dc4fb94c5cfa252053c1c7467137..0cb9fc44c201de9acbba1d076339194562695f51 100644
+--- a/chrome/browser/ui/webui_browser/webui_browser_window.cc
++++ b/chrome/browser/ui/webui_browser/webui_browser_window.cc
+@@ -10,6 +10,11 @@
+ #include "chrome/browser/app_mode/app_mode_utils.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "koan/browser/koan_accelerators.h"
++#include "koan/browser/koan_downloads.h"
++#include "koan/browser/koan_frameless_frame_view.h"
++#include "koan/browser/koan_shell_events.h"
++#include "koan/browser/koan_shell_source.h"
+ #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/global_keyboard_shortcuts_mac.h"
+@@ -125,6 +130,8 @@ class WebUIBrowserWindow::WidgetDelegate : public views::WidgetDelegate {
+       gfx::Rect* bounds,
+       ui::mojom::WindowShowState* show_state) const override;
+   views::ClientView* CreateClientView(views::Widget* widget) override;
++  std::unique_ptr<views::FrameView> CreateFrameView(
++      views::Widget* widget) override;
+   std::u16string GetWindowTitle() const override;
+   bool ShouldDescendIntoChildForEventHandling(
+       gfx::NativeView child,
+@@ -162,7 +169,9 @@ WebUIBrowserWindow::WebUIBrowserWindow(BrowserWindowInterface* browser)
+                                            &params.show_state);
+   params.delegate = widget_delegate_.get();
+   params.native_widget = CreateNativeWidget();
+-#if BUILDFLAG(IS_CHROMEOS)
++// Koan: the shell draws the whole window on Linux too (sidebar, window
++// buttons), so no window-manager title bar.
++#if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_LINUX)
+   params.remove_standard_frame = true;
+ #endif
+   widget_->Init(std::move(params));
+@@ -195,6 +204,9 @@ WebUIBrowserWindow::WebUIBrowserWindow(BrowserWindowInterface* browser)
+ 
+   web_view->LoadInitialURL(GURL(chrome::kChromeUIWebuiBrowserURL));
+   web_view_ = widget_->SetClientContentsView(std::move(web_view));
++  // Koan: a window whose shell comes from --koan-shell-source says so, in a
++  // badge the shell's own code can't reach (koan_shell_source.h).
++  koan::MaybeShowShellSourceBadge(widget_.get(), ui_web_contents);
+   // Set the ColorProviderSource after attaching to the WebView otherwise
+   // attaching overwrites it.
+   // TODO(webium): |widget_| should use |this| as its ColorProviderSource as
+@@ -429,8 +441,9 @@ gfx::NativeWindow WebUIBrowserWindow::GetNativeWindow() const {
+ }
+ 
+ bool WebUIBrowserWindow::IsOnCurrentWorkspace() const {
+-  NOTIMPLEMENTED_LOG_ONCE();
+-  return false;
++  // Koan: match BrowserView on Linux and macOS so FindTabbedBrowser()
++  // reuses an existing window on profile switch instead of opening a new one.
++  return true;
+ }
+ 
+ bool WebUIBrowserWindow::IsVisibleOnScreen() const {
+@@ -691,7 +704,8 @@ void WebUIBrowserWindow::LoadAccelerators() {
+       browser_->GetProfile()->IsOffTheRecord() &&
+       browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
+ #endif
+-  for (const auto& entry : GetAcceleratorList()) {
++  // Koan: Zen's keys over Chromium's (koan_accelerators.h).
++  for (const auto& entry : koan::Accelerators(GetAcceleratorList())) {
+     // In app mode, only allow accelerators of allowlisted commands to pass
+     // through.
+     if (is_app_mode &&
+@@ -734,6 +748,15 @@ bool WebUIBrowserWindow::AcceleratorPressed(
+     return false;
+   }
+ 
++  // Koan: keys the shell answers (Ctrl+T opens the URL bar for a new tab,
++  // Ctrl+Shift+B the bookmarks panel).
++  if (koan::RunShellAccelerator(web_view_->GetWebContents(), command_id)) {
++    if (command_id == IDC_NEW_TAB) {
++      SetFocusToLocationBar(/*is_user_initiated=*/true);
++    }
++    return true;
++  }
++
+   return chrome::ExecuteCommand(browser_.get(), command_id,
+                                 accelerator.time_stamp());
+ }
+@@ -961,6 +984,11 @@ void WebUIBrowserWindow::ShowIntentPickerBubble(
+ 
+ void WebUIBrowserWindow::ShowBookmarkBubble(const GURL& url,
+                                             bool already_bookmarked) {
++  // Koan: the shell edits the new bookmark under the URL bar's star.
++  if (koan::ShowBookmarkEditor(web_view_->GetWebContents(), url,
++                               already_bookmarked)) {
++    return;
++  }
+   NOTIMPLEMENTED_LOG_ONCE();
+ }
+ 
+@@ -991,7 +1019,10 @@ void WebUIBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
+     int download_count,
+     UnloadController::DownloadCloseType dialog_type,
+     base::OnceCallback<void(bool)> callback) {
+-  NOTIMPLEMENTED_LOG_ONCE();
++  // Koan: Chrome's "Download is in progress" dialog (koan_downloads.h).
++  koan::ConfirmCloseWithDownloads(browser_, GetNativeWindow(),
++                                  download_count, dialog_type,
++                                  std::move(callback));
+ }
+ 
+ void WebUIBrowserWindow::UserChangedTheme(
+@@ -1068,6 +1099,12 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+     return content::KeyboardEventProcessingResult::NOT_HANDLED;
+   }
+ 
++  // Koan: as BrowserView, the page gets non-reserved keys first; the browser
++  // runs them in HandleKeyboardEvent() if the page doesn't take them.
++  if (koan::PageGetsKeyFirst(browser_, command_id, event)) {
++    return content::KeyboardEventProcessingResult::NOT_HANDLED_IS_SHORTCUT;
++  }
++
+   // TODO(webium): Handle shortcuts that are registered in the FocusManager.
+   // We handle only browser window shortcuts here. Secondary UIs can
+   // registered their own shortcuts (e.g. Ctrl+Enter closes the Find Bar) via
+@@ -1090,7 +1127,8 @@ WebUIBrowserWindow::PreHandleKeyboardEvent(
+ #if !BUILDFLAG(IS_MAC)
+ bool WebUIBrowserWindow::HandleKeyboardEvent(
+     const input::NativeWebKeyboardEvent& event) {
+-  return false;
++  // Koan: a browser key the page had first and left (koan_accelerators.h).
++  return koan::HandleKeyPageLeft(event, accelerator_manager_);
+ }
+ 
+ views::NativeWidget* WebUIBrowserWindow::CreateNativeWidget() {
+@@ -1312,6 +1350,16 @@ views::ClientView* WebUIBrowserWindow::WidgetDelegate::CreateClientView(
+                                     TransferOwnershipOfContentsView());
+ }
+ 
++// Koan: no title bar on Linux either (koan_frameless_frame_view.h).
++std::unique_ptr<views::FrameView>
++WebUIBrowserWindow::WidgetDelegate::CreateFrameView(views::Widget* widget) {
++#if BUILDFLAG(IS_LINUX)
++  return koan::CreateFramelessFrameView(widget);
++#else
++  return views::WidgetDelegate::CreateFrameView(widget);
++#endif
++}
++
+ std::u16string WebUIBrowserWindow::WidgetDelegate::GetWindowTitle() const {
+   // TODO(webium):  BrowserView::GetWindowTitle() has some magic for media
+   // on Mac.

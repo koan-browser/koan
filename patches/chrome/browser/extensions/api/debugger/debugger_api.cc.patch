@@ -1,59 +1,44 @@
 diff --git a/chrome/browser/extensions/api/debugger/debugger_api.cc b/chrome/browser/extensions/api/debugger/debugger_api.cc
-index 7d9cd37..91fdafd 100644
+index 206fc6d9e21444bc54051a214b3ed94a5edb59b4..19e1695ad26fcd1927865d0eae9841ed2e64c331 100644
 --- a/chrome/browser/extensions/api/debugger/debugger_api.cc
 +++ b/chrome/browser/extensions/api/debugger/debugger_api.cc
-@@ -54,6 +54,9 @@
- #include "extensions/browser/extension_registry_observer.h"
- #include "extensions/browser/extension_util.h"
- #include "extensions/browser/extensions_browser_client.h"
-+#include "koan/browser/containers/koan_agent_access.h"
-+#include "koan/browser/containers/koan_container_extensions.h"
-+#include "koan/browser/containers/koan_container_partition.h"
- #include "extensions/buildflags/buildflags.h"
- #include "extensions/common/constants.h"
- #include "extensions/common/error_utils.h"
-@@ -413,6 +416,15 @@ bool ExtensionMayAttachToWebContents(const Extension& extension,
-                                      Profile* extension_profile,
-                                      WebContents& web_contents,
-                                      std::string* error) {
-+  // Koan: no extension debugs an agent tab unless the user lets agents use
-+  // extensions, nor a tab of a Space profile it is off in.
-+  if (koan::containers::BlocksAgent(
-+          &web_contents, koan::containers::AgentCapability::kExtensions) ||
-+      koan::containers::IsExtensionOffInContents(&web_contents,
-+                                                 extension.id())) {
-+    *error = kRestrictedError;
-+    return false;
-+  }
-   content::RenderFrameHost* main = web_contents.GetPrimaryMainFrame();
-   content::RenderFrameHost* outer = main->GetOutermostMainFrameOrEmbedder();
-   if (outer != main) {
-@@ -507,6 +519,13 @@ bool ExtensionMayAttachToAgentHost(const Extension& extension,
-     *error = kRestrictedError;
+@@ -65,6 +65,7 @@
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ #include "extensions/common/switches.h"
++#include "koan/browser/koan_agent_scope.h"
+ #include "pdf/buildflags.h"
+ #include "url/origin.h"
+ #include "url/url_constants.h"
+@@ -667,6 +668,8 @@ class ExtensionDevToolsClientHost : public content::DevToolsAgentHostClient,
+ #endif
+   api::debugger::DetachReason detach_reason_ =
+       api::debugger::DetachReason::kTargetClosed;
++  // Koan: the user's stop (koan_agent_scope.h).
++  base::ScopedClosureRunner koan_stop_;
+ 
+   // A service worker keepalive used to keep the associated worker alive while
+   // this client is attached. Only used if `extension_service_worker_id_` has a
+@@ -717,6 +720,10 @@ bool ExtensionDevToolsClientHost::Attach() {
+   if (!agent_host_->AttachClient(this)) {
      return false;
    }
-+  // Koan: nor to a worker of a Space profile the extension is off in (its
-+  // pages: ExtensionMayAttachToWebContents()).
-+  if (koan::containers::IsExtensionOffInProcess(agent_host.GetProcessHost(),
-+                                                extension.id())) {
-+    *error = kRestrictedError;
-+    return false;
++  koan_stop_ = koan::OnExtensionDebuggerAttached(
++      extension_id(), *agent_host_,
++      base::BindOnce(&ExtensionDevToolsClientHost::WarningUiDestroyed,
++                     base::Unretained(this)));
+ 
+   // We allow policy-installed extensions to circumvent the normal
+   // infobar warning. See crbug.com/41302695.
+@@ -1411,6 +1418,11 @@ ExtensionFunction::ResponseAction DebuggerAttachFunction::Run() {
+     return RespondNow(Error(FormatErrorMessage(kAlreadyAttachedError)));
+   }
+ 
++  // Koan: only the tabs the extension opened or the user lent it.
++  if (!koan::MayExtensionDebug(extension_id(), *agent_host_, &error)) {
++    return RespondNow(Error(std::move(error)));
 +  }
-   if (WebContents* wc = agent_host.GetWebContents()) {
-     return ExtensionMayAttachToWebContents(extension, extension_profile, *wc,
-                                            error);
-@@ -1586,6 +1605,14 @@ ExtensionFunction::ResponseAction DebuggerGetTargetsFunction::Run() {
-         web_contents && web_contents->IsPrivileged()) {
-       continue;
-     }
-+    // Koan: nor a page or worker of a Space profile the extension is off in.
-+    if (extension() &&
-+        (koan::containers::IsExtensionOffInContents(host->GetWebContents(),
-+                                                    extension()->id()) ||
-+         koan::containers::IsExtensionOffInProcess(host->GetProcessHost(),
-+                                                   extension()->id()))) {
-+      continue;
-+    }
-     if (host->GetType() == DevToolsAgentHost::kTypeGuest && extension()) {
-       std::string error;
-       if (auto* wc = host->GetWebContents();
++
+   Profile* profile = Profile::FromBrowserContext(browser_context());
+ 
+   // Reject if an untrusted extension has screenshot capture disabled globally

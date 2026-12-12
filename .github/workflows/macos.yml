@@ -7,8 +7,8 @@
 # fetch job checks out the pinned Chromium, applies Koan and uploads the
 # tree; then up to 16 build jobs (macos-build.yml) each build for ~5 h and
 # hand out/Koan on to the next as an artifact; the job that finishes makes
-# the .dmg; the release job publishes it. The chain is macos-chain.yml,
-# which release.yml (tagged releases) shares. See .agent/notes/macos-ci.md.
+# the .dmg; the release job publishes it. The chain is macos-chain.yml.
+# See .agents/notes/architecture/macos-ci.md.
 #
 # Runs here are incremental: they start from the newest trusted run's tree
 # and out/Koan (a develop nightly or a tagged release, scripts/ci/
@@ -17,7 +17,10 @@
 # recent trusted run is left to build on), and only once: whichever kind of
 # run comes first. Only runs that built develop itself, and releases, leave
 # such a base; labelled pull requests and manual runs of other refs build on
-# it but never become one.
+# it but never become one. A manual run on ci/rethink-v1 (the new base's
+# integration branch, until #741 is merged) is trusted like develop's, so
+# later builds of the new base build on it, but publishes nothing; each
+# build takes the newest trusted run of its own Chromium (find_base.sh).
 #
 # The plan job skips the whole chain for other labels, for forks, and for
 # a nightly when nothing that goes into the app changed since the commit
@@ -67,14 +70,8 @@ jobs:
       contents: read
     outputs:
       build: ${{ steps.plan.outputs.build }}
-      # This run builds develop itself (nightly, or a manual run on develop
-      # without another ref): the only kind of run that publishes the
-      # nightly, and the only kind whose build later runs may build on.
-      # Never a pull request, a branch or a ref input, whose code isn't
-      # merged: their objects must not end up in what users install.
-      develop: >-
-        ${{ github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' &&
-        (inputs.ref == '' || inputs.ref == 'develop' || inputs.ref == null) }}
+      trusted: ${{ steps.plan.outputs.trusted }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - name: Decide
         id: plan
@@ -85,7 +82,28 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           LABEL: ${{ github.event.label.name }}
           SHA: ${{ github.sha }}
+          REF: ${{ github.ref_name }}
+          # This run builds a trusted line itself (develop's nightly or a
+          # manual run on develop, or a manual run on ci/rethink-v1, the new
+          # base's integration branch until #741 is merged; the list is
+          # KOAN_TRUSTED_LINES in scripts/ci/trusted_base.sh) without another
+          # ref: the only kind whose build later runs may build on. Never a
+          # pull request, a branch or a ref input, whose code isn't merged:
+          # their objects must not end up in what users install.
+          TRUSTED: >-
+            ${{ (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/ci/rethink-v1') &&
+            github.event_name != 'pull_request' &&
+            (inputs.ref == '' || inputs.ref == null || inputs.ref == github.ref_name) }}
+          # Only develop's trusted runs publish the nightly. A ci/rethink-v1
+          # build keeps its .dmg as an artifact of the run: old-build users
+          # must not get the new base before #741 is merged.
+          PUBLISH: ${{ github.ref == 'refs/heads/develop' }}
         run: |
+          [[ $TRUSTED == true ]] || PUBLISH=false
+          echo "trusted=$TRUSTED" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Trusted (kept as a base): $TRUSTED. Published as the nightly: $PUBLISH. Ref: $REF." |
+            tee -a "$GITHUB_STEP_SUMMARY"
           build=true
           if [[ $EVENT == pull_request && $LABEL != macos-build ]]; then
             build=false
@@ -103,7 +121,7 @@ jobs:
                 --jq '[.status, (.files | length)] | @tsv'); then
               read -r status count <<< "$cmp"
               changed=$(gh api "repos/$GH_REPO/compare/$old...$SHA" --jq '.files[].filename' |
-                grep -E '^(src/|patches/|branding/|build/|scripts/|CHROMIUM_VERSION$|VERSION$|\.github/workflows/macos)' || true)
+                grep -E '^(src/|shell/src/|patches/|branding/|build/|scripts/|CHROMIUM_VERSION$|VERSION$|\.github/workflows/macos)' || true)
               # The compare API lists at most 300 files: build then.
               if [[ ($status == identical || $status == ahead) && $count -lt 300 && -z $changed ]]; then
                 echo "Nothing that goes into the app changed since the nightly (${old:0:7}): not building." >> "$GITHUB_STEP_SUMMARY"
@@ -126,192 +144,18 @@ jobs:
       ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
       # Rebuild only what changed since the last successful develop run.
       incremental: true
-      # Only a run of develop itself leaves a base for later runs.
-      keep_base: ${{ needs.plan.outputs.develop == 'true' }}
+      # Only a run of a trusted line itself leaves a base for later runs.
+      keep_base: ${{ needs.plan.outputs.trusted == 'true' }}
     secrets:
       EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
       EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
 
-  # Signs the nightly for in-app updates on the nightly channel (#763, #764):
-  # the app with the nightly certificate (scripts/ci/
-  # codesign_identity_nightly.txt) and koan-update.json with the nightly
-  # update key (src/browser/updates/koan_update_nightly_public_key.txt). The
-  # keys are the "nightly" environment's (develop only, no reviewers), never
-  # the release's, and nothing they sign verifies as a release
-  # (update_manifest.py). Only a run of develop itself gets here, and the
-  # environment's branch rule refuses any other ref. Without the keys (before
-  # the owner sets them up, docs/RELEASING.md "Nightlies") it says so in the
-  # summary and the nightly is published ad hoc, as before. No write token
-  # here: the release job publishes.
-  sign:
-    name: Sign the nightly
-    needs: [plan, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.develop == 'true' }}
-    # The runner the build used: signing needs macOS (codesign, hdiutil).
-    runs-on: xcode-27
-    timeout-minutes: 90
-    environment: nightly
-    permissions:
-      contents: read
-    outputs:
-      signed: ${{ steps.keys.outputs.signed }}
-    env:
-      GH_REPO: ${{ github.repository }}
-      SHA: ${{ needs.build.outputs.sha }}
-      CHROMIUM: ${{ needs.build.outputs.chromium }}
-      DMG: ${{ needs.build.outputs.dmg }}
-      # mac_env.sh: a nightly (koan_version.py --nightly), for mac_package.sh.
-      KOAN_CI_NIGHTLY: "1"
-      IDENTITY_FILE: scripts/ci/codesign_identity_nightly.txt
-      PUBLIC_KEY_FILE: src/browser/updates/koan_update_nightly_public_key.txt
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.build.outputs.sha }}
-          persist-credentials: false
-
-      - name: Look for the nightly keys
-        id: keys
-        env:
-          KOAN_NIGHTLY_CODESIGN_P12: ${{ secrets.KOAN_NIGHTLY_CODESIGN_P12 }}
-          KOAN_NIGHTLY_CODESIGN_P12_PASSWORD: ${{ secrets.KOAN_NIGHTLY_CODESIGN_P12_PASSWORD }}
-          KOAN_NIGHTLY_UPDATE_SIGNING_KEY: ${{ secrets.KOAN_NIGHTLY_UPDATE_SIGNING_KEY }}
-        run: |
-          missing=()
-          for name in KOAN_NIGHTLY_CODESIGN_P12 KOAN_NIGHTLY_CODESIGN_P12_PASSWORD \
-              KOAN_NIGHTLY_UPDATE_SIGNING_KEY; do
-            [[ -n ${!name} ]] || missing+=("$name")
-          done
-          if ((${#missing[@]})); then
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Nightly not signed::The nightly environment has no ${missing[*]}: publishing it ad hoc, without koan-update.json (docs/RELEASING.md, \"Nightlies\")."
-            {
-              echo "### The nightly is not signed"
-              echo
-              echo "The \`nightly\` environment has no ${missing[*]}, so this nightly is published"
-              echo "ad hoc and without \`koan-update.json\`, as before #763 (docs/RELEASING.md, \"Nightlies\")."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # The secrets are there: their public halves must be committed too.
-          for file in "$IDENTITY_FILE" "$PUBLIC_KEY_FILE"; do
-            [[ -s $file ]] || { echo "the nightly secrets are set, but $file is missing" >&2; exit 1; }
-          done
-          echo "signed=true" >> "$GITHUB_OUTPUT"
-
-      - name: Download the disk image
-        if: steps.keys.outputs.signed == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.build.outputs.dmg }}
-          path: dist
-
-      # The build's .dmg is signed ad hoc. Its app is signed again below with
-      # the nightly certificate, in a new .dmg of the same name (release.yml's
-      # publish job does the same with the release certificate).
-      - name: Take Koan.app out of the disk image
-        id: adhoc
-        if: steps.keys.outputs.signed == 'true'
-        run: |
-          mnt="$RUNNER_TEMP/adhoc-mnt"
-          mkdir -p "$mnt" "$RUNNER_TEMP/app"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "dist/$DMG" > /dev/null
-          apps=("$mnt"/*.app)
-          if [[ ${#apps[@]} != 1 || ! -d ${apps[0]} ]]; then
-            echo "expected one .app in $DMG, found: ${apps[*]}" >&2
-            exit 1
-          fi
-          ditto "${apps[0]}" "$RUNNER_TEMP/app/$(basename "${apps[0]}")"
-          hdiutil detach "$mnt" > /dev/null
-          echo "app=$RUNNER_TEMP/app/$(basename "${apps[0]}")" >> "$GITHUB_OUTPUT"
-          rm -f "dist/$DMG" "dist/$DMG.sha256"
-
-      - name: Import the nightly signing certificate
-        id: signing
-        if: steps.keys.outputs.signed == 'true'
-        env:
-          KOAN_CODESIGN_P12: ${{ secrets.KOAN_NIGHTLY_CODESIGN_P12 }}
-          KOAN_CODESIGN_P12_PASSWORD: ${{ secrets.KOAN_NIGHTLY_CODESIGN_P12_PASSWORD }}
-          KOAN_CODESIGN_IDENTITY_FILE: ${{ env.IDENTITY_FILE }}
-        run: scripts/ci/mac_codesign.sh setup
-
-      # Checks that the app's KoanVersion is this commit's nightly version,
-      # signs, redoes the Widevine VMP signature, and makes dist/<the same
-      # .dmg name> and its .sha256.
-      - name: Sign and make the disk image
-        if: steps.keys.outputs.signed == 'true'
-        env:
-          KOAN_PACKAGE_APP: ${{ steps.adhoc.outputs.app }}
-          KOAN_SHA: ${{ needs.build.outputs.sha }}
-          KOAN_CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
-          KOAN_CODESIGN_KEYCHAIN: ${{ steps.signing.outputs.keychain }}
-          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
-          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
-        run: |
-          scripts/ci/mac_package.sh dist
-          if [[ $(sed -n 's/^file_name=//p' "$GITHUB_OUTPUT" | tail -n 1) != "$DMG" ]]; then
-            echo "the signed disk image is not named $DMG" >&2
-            exit 1
-          fi
-          scripts/ci/mac_signing_check.sh check-image "dist/$DMG" \
-            "$(tr -d '[:space:]' < "$IDENTITY_FILE")"
-
-      # The manifest the nightly channel reads from
-      # releases/download/nightly/koan-update.json. Its URL names the file
-      # in the same release: the release job uploads the manifest after the
-      # file, and the next nightly replaces both. The key is only in this
-      # step's env and a 0600 file that is removed here and again in the
-      # last step.
-      - name: Make the update manifest
-        if: steps.keys.outputs.signed == 'true'
-        env:
-          KOAN_NIGHTLY_UPDATE_SIGNING_KEY: ${{ secrets.KOAN_NIGHTLY_UPDATE_SIGNING_KEY }}
-        run: |
-          version="$(python3 -I src/version/koan_version.py show full --nightly)"
-          key="$RUNNER_TEMP/nightly-update-key.pem"
-          (umask 077 && printf '%s\n' "$KOAN_NIGHTLY_UPDATE_SIGNING_KEY" > "$key")
-          rm -f dist/koan-update.json
-          python3 -I scripts/ci/update_manifest.py make --channel nightly \
-            --platform mac-arm64 --file "dist/$DMG" \
-            --url "https://github.com/$GH_REPO/releases/download/nightly/$DMG" \
-            --version "$version" --chromium "$CHROMIUM" \
-            --notes-url "https://github.com/$GH_REPO/releases/tag/nightly" \
-            --key-file "$key" --output dist/koan-update.json
-          rm -f "$key"
-          python3 -I scripts/ci/update_manifest.py verify --channel nightly \
-            --manifest dist/koan-update.json --file "dist/$DMG" \
-            --platform mac-arm64 --public-key-file "$PUBLIC_KEY_FILE"
-          python3 -I scripts/ci/update_manifest.py check-nightly \
-            --manifest dist/koan-update.json --repo "$GH_REPO" --tag nightly \
-            --platform mac-arm64 --version "$version"
-          echo "Signed nightly $version ($DMG)" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload the signed nightly
-        if: steps.keys.outputs.signed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: koan-mac-nightly-signed
-          path: |
-            dist/${{ needs.build.outputs.dmg }}
-            dist/${{ needs.build.outputs.dmg }}.sha256
-            dist/koan-update.json
-          retention-days: 3
-          compression-level: 0
-
-      # Even when a step failed: the certificate must not stay on the runner.
-      - name: Remove the signing keychain and the update key
-        if: always()
-        run: |
-          scripts/ci/mac_codesign.sh teardown
-          rm -f "$RUNNER_TEMP/nightly-update-key.pem"
-
   release:
     name: Update the nightly pre-release
-    needs: [plan, build, sign]
-    # develop only: nightly runs, and manual runs on develop. Not when the
-    # signing failed: a nightly that should have been signed isn't published
-    # unsigned.
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.develop == 'true' && needs.sign.result == 'success' }}
+    needs: [plan, build]
+    # develop only: nightly runs, and manual runs on develop. Never
+    # ci/rethink-v1's, which are trusted but not published.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Belt and braces: never two release updates at once.
@@ -326,74 +170,35 @@ jobs:
       SHA: ${{ needs.build.outputs.sha }}
       CHROMIUM: ${{ needs.build.outputs.chromium }}
       DMG: ${{ needs.build.outputs.dmg }}
-      SIGNED: ${{ needs.sign.outputs.signed }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.build.outputs.sha }}
-          persist-credentials: false
-
       - name: Download the disk image
-        if: needs.sign.outputs.signed != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ env.DMG }}
-          path: dist
-
-      - name: Download the signed disk image and its manifest
-        if: needs.sign.outputs.signed == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: koan-mac-nightly-signed
           path: dist
 
       - name: Publish
         run: |
           cd dist
           shasum -a 256 "$DMG" > "$DMG.sha256"
-          if [[ $SIGNED == true ]]; then
-            version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' koan-update.json)"
-            signing="It is signed with Koan's own nightly certificate (not a
-          Developer ID, and not notarised, so macOS still blocks it the first
-          time: \"Apple could not verify 'Koan' is free of malware\"), and it
-          is version \`$version\` of the nightly channel, which installed
-          nightlies update to."
-          else
-            signing="The app is not signed with a Developer ID or notarised, so macOS
-          blocks it the first time (\"Apple could not verify 'Koan' is free
-          of malware\")."
-          fi
           cat > notes.md <<EOF
           Koan for macOS on Apple Silicon, built from develop at $SHA
           (Chromium $CHROMIUM) by [this run]($RUN_URL). Replaced by every
           nightly build.
 
-          $signing After copying it to Applications, run
+          The app is not signed with a Developer ID or notarised, so macOS
+          blocks it the first time ("Apple could not verify 'Koan' is free
+          of malware"). After copying it to Applications, run
           \`xattr -dr com.apple.quarantine /Applications/Koan.app\`, or
           use System Settings → Privacy & Security → Open Anyway. See
           [Installing the macOS build](https://github.com/$GH_REPO/blob/develop/docs/USAGE.md#installing-the-macos-build).
 
           SHA-256: \`$(cut -d' ' -f1 "$DMG.sha256")\`
           EOF
-          # The published nightly's version, for the check below.
-          gh release download nightly -p koan-update.json -O "$RUNNER_TEMP/previous.json" 2> /dev/null || true
           # A new tag each time: delete the old release and its tag, then
           # make them again at this commit.
           gh release delete nightly --cleanup-tag --yes || true
           gh release create nightly "$DMG" "$DMG.sha256" \
             --target "$SHA" --prerelease --latest=false \
             --title "Nightly ($(date -u +%Y-%m-%d), ${SHA:0:7})" --notes-file notes.md
-          # The manifest last, once the file it names is there: until then
-          # the nightly channel finds no manifest and tries again later.
-          if [[ $SIGNED == true ]]; then
-            gh release upload nightly koan-update.json
-          fi
-
-      # What an installed nightly will do: fetch the manifest from the
-      # rolling tag's address, then the file it names, and check both.
-      - name: Check the published nightly
-        if: needs.sign.outputs.signed == 'true'
-        run: |
-          scripts/ci/check_published_nightly.sh "$GH_REPO" nightly mac-arm64 \
-            "$RUNNER_TEMP/previous.json"

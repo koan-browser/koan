@@ -1,0 +1,63 @@
+/* Copyright 2026 The Koan Authors
+ * Use of this source code is governed by the MIT license that can be found in
+ * the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=vars-lit
+ * #css_wrapper_metadata_end */
+
+/* Koan's motion and shape tokens: every duration, easing and radius in the
+ * shell comes from here (shell/AGENTS.md, "Motion runs on the compositor"). */
+html {
+  --koan-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --koan-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --koan-dur-fast: 120ms;
+  --koan-dur-base: 200ms;
+  --koan-dur-slow: 320ms;
+
+  /* Shape and depth, after Aside's browser (aside.com, read 2026-12-06,
+   * research/aside-browser.md): soft rows, a selected row raised as a chip
+   * on a hairline, tiles and the URL pill as recessed wells, the page as a
+   * card on a hairline with a soft glow. */
+  --koan-radius-card: 16px;
+  --koan-radius-row: 14px;
+  --koan-gutter: 6px;
+  --koan-sidebar-width: 248px;
+  --koan-row-height: 32px;
+  /* A pinned tile (Essentials). */
+  --koan-tile-height: 40px;
+  --koan-radius-tile: 11px;
+  --koan-font-row: 14px;
+  /* A hairline in the theme's text colour, so it reads in light and dark. */
+  --koan-hairline: color-mix(in srgb, var(--color-toolbar-text) 12%,
+      transparent);
+  --koan-hairline-strong: color-mix(in srgb, var(--color-toolbar-text) 20%,
+      transparent);
+  /* Raised: a hairline, a lit top edge (reads on dark) and a small shadow
+   * (reads on light). */
+  --koan-raised: 0 0 0 0.5px var(--koan-hairline),
+      inset 0 0.5px 0 rgb(255 255 255 / 8%), 0 1px 2px rgb(0 0 0 / 8%);
+  --koan-recessed: inset 0 1px 3px rgb(0 0 0 / 8%);
+  --koan-card-shadow: 0 0 0 0.5px var(--koan-hairline-strong),
+      0 0 8px rgb(0 0 0 / 8%);
+
+  /* Tab group colours: Chrome's own, so they follow its theme (light, dark,
+   * custom) exactly as its tab strip does. */
+  --koan-group-grey: var(--color-tab-group-tab-strip-frame-active-grey);
+  --koan-group-blue: var(--color-tab-group-tab-strip-frame-active-blue);
+  --koan-group-red: var(--color-tab-group-tab-strip-frame-active-red);
+  --koan-group-pink: var(--color-tab-group-tab-strip-frame-active-pink);
+  --koan-group-green: var(--color-tab-group-tab-strip-frame-active-green);
+  --koan-group-yellow: var(--color-tab-group-tab-strip-frame-active-yellow);
+  --koan-group-purple: var(--color-tab-group-tab-strip-frame-active-purple);
+  --koan-group-cyan: var(--color-tab-group-tab-strip-frame-active-cyan);
+  --koan-group-orange: var(--color-tab-group-tab-strip-frame-active-orange);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    --koan-dur-fast: 0ms;
+    --koan-dur-base: 0ms;
+    --koan-dur-slow: 0ms;
+  }
+}

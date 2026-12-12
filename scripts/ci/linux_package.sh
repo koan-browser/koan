@@ -46,16 +46,12 @@ STAGE="$WORK/build/koan"
 
 if [[ ${KOAN_CI_DUMMY:-0} == 1 ]]; then
   OUT="$WORK/dummy-out"
-  mkdir -p "$OUT/locales"
+  mkdir -p "$OUT/locales" "$OUT/koan_ublock"
   printf '#!/bin/sh\necho "Koan packaging check: $*"\n' > "$OUT/chrome"
-  for f in chrome_crashpad_handler koan koan-relay; do
-    cp "$OUT/chrome" "$OUT/$f"
-  done
-  chmod +x "$OUT/chrome" "$OUT/chrome_crashpad_handler" "$OUT/koan" \
-    "$OUT/koan-relay"
-  mkdir -p "$OUT/koan_fonts" "$OUT/koan_ublock"
+  cp "$OUT/chrome" "$OUT/chrome_crashpad_handler"
+  chmod +x "$OUT/chrome" "$OUT/chrome_crashpad_handler"
   for f in icudtl.dat resources.pak chrome_100_percent.pak chrome_200_percent.pak \
-      locales/en-US.pak koan_fonts/OFL.txt koan_ublock/LICENSE.txt; do
+      locales/en-US.pak koan_ublock/LICENSE.txt; do
     : > "$OUT/$f"
   done
   echo "is_component_build = false" > "$OUT/args.gn"
@@ -70,16 +66,11 @@ if grep -q 'is_component_build = true' "$OUT/args.gn" 2>/dev/null; then
 fi
 
 echo "==> Staging $OUT"
-# koan_fonts: Geist for the native UI (//koan/browser/ui/fonts:font_files).
+# The Koan shell is compiled into resources.pak (//koan/shell, build_webui).
 # koan_ublock: uBlock Origin's release zip and licence, which Koan installs
 # into each profile (//koan/third_party/ublock:ublock_files).
-# koan and koan-relay: the agent's tools (//koan/cli), /app/koan/koan and
-# /app/koan/koan-relay in the Flatpak; agents on the host run them from the
-# Flatpak's files (`koan setup` links ~/.local/bin/koan). scripts/build.sh
-# builds them with chrome on Linux.
 required=(chrome chrome_crashpad_handler icudtl.dat resources.pak
-          chrome_100_percent.pak chrome_200_percent.pak locales koan_fonts
-          koan_ublock koan koan-relay)
+          chrome_100_percent.pak chrome_200_percent.pak locales koan_ublock)
 optional=(v8_context_snapshot.bin snapshot_blob.bin libEGL.so libGLESv2.so
           libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1
           libqt5_shim.so libqt6_shim.so libqt6_shim.so.6 libffmpeg.so
@@ -94,14 +85,7 @@ for f in "${optional[@]}"; do
 done
 find "$STAGE/locales" -name '*.pak.info' -delete
 if [[ ${KOAN_CI_DUMMY:-0} != 1 ]]; then
-  strip --strip-unneeded "$STAGE/chrome" "$STAGE/chrome_crashpad_handler" \
-    "$STAGE/koan" "$STAGE/koan-relay"
-  # koan and koan-relay run on the host, from the Flatpak's files, with the
-  # host's libraries: say which (agent-control.md section 4.6).
-  for tool in koan koan-relay; do
-    echo "$tool needs: $(readelf -d "$STAGE/$tool" |
-      sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | tr '\n' ' ')"
-  done
+  strip --strip-unneeded "$STAGE/chrome" "$STAGE/chrome_crashpad_handler"
 fi
 cp LICENSE THIRD_PARTY_NOTICES.md "$STAGE/"
 du -sh "$STAGE"

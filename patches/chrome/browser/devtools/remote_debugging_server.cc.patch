@@ -2,7 +2,7 @@ diff --git a/chrome/browser/devtools/remote_debugging_server.cc b/chrome/browser
 index 084c1427a65384a4cf8bb55c52a816cdaa9e9750..ceac48f06631ff20980212f6fc1c2b700517f415 100644
 --- a/chrome/browser/devtools/remote_debugging_server.cc
 +++ b/chrome/browser/devtools/remote_debugging_server.cc
-@@ -48,8 +48,10 @@
+@@ -48,8 +48,10 @@ namespace {
  bool g_tethering_enabled = false;
  
  #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)

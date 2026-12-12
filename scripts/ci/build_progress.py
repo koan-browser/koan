@@ -102,7 +102,7 @@ def check(log_path, state_path, run_id):
           f'so far), but the previous job left only {previous}: siso is '
           'rebuilding work an earlier job finished, and the chain would '
           'never end. See siso_explain in the logs artifact for why, and '
-          '.agent/notes/macos-ci.md ("Resuming").')
+          '.agents/notes/architecture/macos-ci.md ("Resuming").')
     return 1
   print(f'resume check: {total} steps to do, the previous job left '
         f'{previous}: ok')

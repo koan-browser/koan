@@ -15,7 +15,7 @@ koan_os() {
 # macOS: everything Koan's tools write stays in one folder (KOAN_MAC, e.g.
 # ~/work/koan-mac). Its env.sh points HOME, TMPDIR and the tool caches into
 # it; refuse to run without it, so caches (vpython, CIPD, siso, ...) never
-# land in the real home directory. See .agent/notes/mac.md.
+# land in the real home directory. See .agents/notes/architecture/mac.md.
 #
 # Without KOAN_MAC (a friend's fresh clone), the folder is the clone's own
 # .cache/mac: koan_use_clone_env sets it up, so nothing needs sourcing first.

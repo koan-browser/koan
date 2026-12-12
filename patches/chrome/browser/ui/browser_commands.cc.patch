@@ -1,149 +1,24 @@
 diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 99a8ccd83b4f7da993daafa2d8776d6dc91e122a..ed19bf8e3f634cf2fc5f6b0cc9f28af093ea9b62 100644
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
-@@ -207,6 +207,11 @@
+@@ -209,6 +209,7 @@
  #include "content/public/common/url_constants.h"
  #include "content/public/common/url_utils.h"
  #include "extensions/buildflags/buildflags.h"
-+#include "koan/browser/ui/views/koan_active_profile.h"
-+#include "koan/browser/ui/views/koan_pinned_tabs_hooks.h"
-+#include "koan/browser/ui/views/koan_spaces.h"
-+#include "koan/browser/ui/views/koan_split_view.h"
-+#include "koan/browser/ui/views/koan_url_bar.h"
++#include "koan/browser/koan_pinned_tabs.h"
  #include "pdf/buildflags.h"
  #include "printing/buildflags/buildflags.h"
  #include "rlz/buildflags/buildflags.h"
-@@ -335,9 +340,13 @@
-   return chrome::GetURLAndTitleToBookmark(web_contents, url, title);
- }
- 
--ReadingListModel* GetReadingListModel(BrowserWindowInterface* browser) {
--  ReadingListModel* model =
--      ReadingListModelFactory::GetForBrowserContext(browser->GetProfile());
-+// Koan: the reading list of `koan_contents`' profile (the active tab's when
-+// null), koan_active_profile.h.
-+ReadingListModel* GetReadingListModel(
-+    BrowserWindowInterface* browser,
-+    content::WebContents* koan_contents = nullptr) {
-+  ReadingListModel* model = ReadingListModelFactory::GetForBrowserContext(
-+      koan::TabDataProfile(browser, koan_contents));
-   if (!model || !model->loaded()) {
-     return nullptr;  // Ignore requests until model has loaded.
-   }
-@@ -406,6 +415,8 @@
-     const auto old_group = tab_strip_model->GetTabGroupForTab(index);
-     tab_strip_model->InsertWebContentsAt(dst_index, std::move(contents_dupe),
-                                          add_types, old_group);
-+    // Koan: Zen duplicates a pinned tab or Essential as a normal tab.
-+    pinned = koan::OnTabDuplicated(contents, raw_contents_dupe);
-   } else {
-     CreateAndShowNewWindowWithContents(std::move(contents_dupe), browser);
-   }
-@@ -552,7 +563,8 @@
-   base::Time max_time = base::Time::Min();
- 
-   for (tabs::TabInterface* tab : *browser->GetTabStripModel()) {
--    if (tab->IsActivated()) {
-+    // Koan: nor Zen's hidden empty tab.
-+    if (tab->IsActivated() || koan::IsEmptyTab(tab)) {
-       continue;
-     }
-     auto* lifecycle_unit =
-@@ -595,6 +607,11 @@
-     return false;
-   }
- 
-+  // Koan: nor a tab the sidebar hides (empty tab, hidden Essentials).
-+  if (koan::IsHiddenTab(tab)) {
-+    return false;
-+  }
-+
-   // Do not select the tab if it is not part of the focused state.
-   if (focused_group.has_value() &&
-       !tabs::TabStripModelSelectionState::IsTabValidInFocusedGroup(
-@@ -1461,6 +1478,10 @@
-   if (!active_tab) {
+@@ -1465,6 +1466,11 @@ void CloseTab(BrowserWindowInterface* browser) {
      return;
    }
-+  // Koan: a pinned tab or Essential follows Zen's close behaviour instead.
-+  if (koan::HandleCloseTabCommand(active_tab)) {
+ 
++  // Koan: a pinned tab goes back to its pinned URL and unloads instead.
++  if (koan::HandleCloseTabCommand(browser)) {
 +    return;
 +  }
- 
++
    // If the selection model consists of only the indices of a single split tab,
    // decide if just the active tab in the split is closed instead of all tabs in
-@@ -1797,6 +1818,11 @@
- void NewSplitTab(BrowserWindowInterface* browser,
-                  split_tabs::SplitTabLayout layout,
-                  split_tabs::SplitTabCreatedSource source) {
-+  // Koan: Zen's one-tab split (an empty pane and the URL bar) in place of
-+  // the split view's tab picker page.
-+  if (koan::OpenEmptySplit(browser, layout, source)) {
-+    return;
-+  }
-   TabStripModel* const tab_strip_model = browser->GetTabStripModel();
-   const int active_index = tab_strip_model->active_index();
-   // In Incognito or Enterprise Isolated modes, we can't show the regular Split
-@@ -2060,8 +2086,9 @@
- 
- void BookmarkCurrentTab(BrowserWindowInterface* browser) {
-   base::RecordAction(base::UserMetricsAction("Star"));
--  BookmarkModel* model =
--      BookmarkModelFactory::GetForBrowserContext(browser->GetProfile());
-+  // Koan: the tab's profile's bookmarks (koan_active_profile.h).
-+  BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(
-+      koan::TabDataProfile(browser, nullptr));
-   GURL url;
-   std::u16string title;
-   if (!BookmarkCurrentTabHelper(browser, model, &url, &title)) {
-@@ -2107,8 +2134,9 @@
- }
- 
- bool CanBookmarkCurrentTab(BrowserWindowInterface* browser) {
--  BookmarkModel* model =
--      BookmarkModelFactory::GetForBrowserContext(browser->GetProfile());
-+  // Koan: the tab's profile's bookmarks (koan_active_profile.h).
-+  BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(
-+      koan::TabDataProfile(browser, nullptr));
-   return browser_defaults::bookmarks_enabled &&
-          browser->GetProfile()->GetPrefs()->GetBoolean(
-              bookmarks::prefs::kEditBookmarksEnabled) &&
-@@ -2123,7 +2151,8 @@
- }
- 
- bool CanBookmarkAllTabs(BrowserWindowInterface* browser) {
--  return browser->GetTabStripModel()->count() > 1 &&
-+  // Koan: the tabs it saves (koan_active_profile.h).
-+  return koan::BookmarkAllTabsCount(browser) > 1 &&
-          CanBookmarkCurrentTab(browser);
- }
- 
-@@ -2148,7 +2177,7 @@
-   for (WebContents* const web_contents : web_contentses) {
-     GURL url;
-     std::u16string title;
--    ReadingListModel* model = GetReadingListModel(browser);
-+    ReadingListModel* model = GetReadingListModel(browser, web_contents);
-     if (!CanMoveWebContentsToReadLater(browser, web_contents, model, &url,
-                                        &title)) {
-       continue;
-@@ -2698,6 +2727,8 @@
- 
- void FocusLocationBar(BrowserWindowInterface* browser) {
-   base::RecordAction(UserMetricsAction("FocusLocation"));
-+  // Koan: Cmd+L floats the URL bar, also when it is already open in the pill.
-+  koan::OnFocusLocationBarCommand(browser);
-   BrowserWindow::FromBrowser(browser)->SetFocusToLocationBar(true);
-   ActivateWindowAfterFocusCommand(browser);
- }
-@@ -2934,8 +2965,9 @@
- }
- 
- void ClearCache(BrowserWindowInterface* browser) {
-+  // Koan: the active tab's profile's cache (koan_active_profile.h).
-   content::BrowsingDataRemover* remover =
--      browser->GetProfile()->GetBrowsingDataRemover();
-+      koan::TabDataProfile(browser, nullptr)->GetBrowsingDataRemover();
-   remover->Remove(base::Time(), base::Time::Max(),
-                   content::BrowsingDataRemover::DATA_TYPE_CACHE,
-                   content::BrowsingDataRemover::ORIGIN_TYPE_UNPROTECTED_WEB);
+   // the split.

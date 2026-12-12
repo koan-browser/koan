@@ -7,9 +7,10 @@
 
 namespace koan {
 
-// The uBlock Origin Koan builds in (#643, koan_ublock_installer.h). Its ID is
-// Koan's own: Chromium derives it from kUBlockOriginPublicKey. The key's
-// private half was never kept, so no one can publish anything under this ID.
+// The uBlock Origin Koan builds in (koan_ublock.h). Its ID is Koan's own, the
+// old build's, so its profiles keep their copy: Chromium derives it from
+// kUBlockOriginPublicKey. The key's private half was never kept, so no one can
+// publish anything under this ID.
 inline constexpr char kUBlockOriginId[] = "koancjiblbkecmacjenahiifpijdapjl";
 
 // The public key Koan installs it with (the manifest's "key": a
@@ -22,14 +23,6 @@ inline constexpr char kUBlockOriginPublicKey[] =
     "1mibOabOo7cDYVizGrXRXQ+RWo74cJ/Z0ymcF1FI0DwmPjpFHzSo8egllE/AezuN"
     "Plc82kkMwZpwYAD5j2uZZiQ218uZ1wHfxLurm38JTb3GjRaXkuqd3dOm3mEtnja3"
     "RQIDAQAB";
-
-// Other builds of uBlock Origin an import (#645) maps to Koan's, with their
-// settings and storage: the Chrome Web Store's (no longer served) and
-// Helium's built-in one.
-inline constexpr char kUBlockOriginWebStoreId[] =
-    "cjpalhdlnbpafiamejdnhcphjbkeiagm";
-inline constexpr char kUBlockOriginHeliumId[] =
-    "blockjmkbacgjkknlgpkjjiijinjdanf";
 
 }  // namespace koan
 

@@ -1,0 +1,117 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+:host {
+  display: block;
+  width: 100%;
+  -webkit-app-region: no-drag;
+}
+
+/* A group is a header row: chevron, colour dot, title, and the tab count. */
+#header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 8px 0 6px;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-align: start;
+  cursor: default;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#header:hover {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+#header:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+}
+
+#chevron {
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: currentColor;
+  opacity: 0.6;
+  transform: rotate(90deg);
+  transition: transform var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+:host([collapsed]) #chevron {
+  transform: none;
+}
+
+#dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--tab-group-color);
+  flex: none;
+  transition: transform var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+#header:hover #dot {
+  transform: scale(1.25);
+}
+
+#title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--tab-group-color);
+}
+
+/* An agent drives a tab in the group (tab.css's dot, without the ring). It
+ * takes no room while hidden, and grows in and out without moving the
+ * header's other parts more than its own width. */
+#agentDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--color-sys-primary);
+  flex: none;
+  transition: transform var(--koan-dur-base) var(--koan-ease-spring),
+      opacity var(--koan-dur-fast) var(--koan-ease-out),
+      display var(--koan-dur-fast) allow-discrete;
+}
+
+#agentDot[hidden] {
+  display: none;
+  opacity: 0;
+  transform: scale(0);
+}
+
+@starting-style {
+  #agentDot {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+
+#count {
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+:host([collapsed]) #count,
+#header:hover #count {
+  opacity: 0.55;
+}

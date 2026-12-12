@@ -527,7 +527,15 @@ async function restart(extraArgs, editPrefs) {
   editPrefs(prefs);
   writeFileSync(file, JSON.stringify(prefs));
   relaunched?.kill();
-  relaunched = spawn(args[0], [...args.slice(1), ...extraArgs, 'https://example.com/'], { stdio: 'ignore' });
+  // A second --disable-features would replace run.sh's: merge into it.
+  const extraOff = extraArgs.filter(a => a.startsWith('--disable-features='))
+      .map(a => a.slice('--disable-features='.length));
+  let base = args.slice(1);
+  if (extraOff.length && base.some(a => a.startsWith('--disable-features='))) {
+    base = base.map(a => a.startsWith('--disable-features=') ? [a, ...extraOff].join(',') : a);
+    extraArgs = extraArgs.filter(a => !a.startsWith('--disable-features='));
+  }
+  relaunched = spawn(args[0], [...base, ...extraArgs, 'https://example.com/'], { stdio: 'ignore' });
   await waitFor(() => fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then(() => true, () => false),
                 Boolean, 30000);
   await waitFor(async () => (await pages()).length, Boolean, 15000);

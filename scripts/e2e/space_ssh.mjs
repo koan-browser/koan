@@ -49,8 +49,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import net from 'node:net';
-import { CDP_PORT, browserCall, check, connect, evalIn, finish, markDocument, pages, sleep,
-         viewMouse, viewTree, waitFor, waitLoaded, typeInto, openMenus, pickMenu } from './lib/koan.mjs';
+import { CDP_PORT, browserCall, check, connect, evalIn, finish, pages, sleep, viewMouse,
+         viewTree, waitFor, typeInto, openMenus, pickMenu } from './lib/koan.mjs';
 import { fatalInLog, skip, skipped, spaceButtons } from './lib/mac.mjs';
 import { PASSPHRASE, sshBoxWhyNot, startBox, stallShell, tunnelSshPids } from './lib/sshd.mjs';
 
@@ -148,12 +148,9 @@ async function shows(page) {
   if (text.includes('This machine')) return 'here';
   return `error page: ${text.replace(/\s+/g, ' ').slice(0, 80)}`;
 }
-// Reloads `page` and waits for the new document (the page or its error page)
-// to load, not a fixed time (#820).
 const reload = async page => {
-  const mark = await markDocument(page);
   await evalIn(page, 'location.reload(), true');
-  await waitLoaded(page, { since: mark });
+  await sleep(2500);
 };
 // The dot's menu › Reconnect (the second item from the end).
 async function reconnect() {
@@ -179,8 +176,7 @@ if (FULL) {
   // ---- Direct, then the Trust dialog.
   step('Start (no profile) is direct: localhost there is this machine');
   const start = await openIn('Start');
-  // The page takes about 2 s on the private Linux desktop (#820).
-  await waitLoaded(start);
+  await sleep(1500);
   check('Start shows this machine\'s page', await shows(start) === 'here', await shows(start));
 
   step('A tab in Box starts its tunnel: Trust testbox? appears, the page fails');

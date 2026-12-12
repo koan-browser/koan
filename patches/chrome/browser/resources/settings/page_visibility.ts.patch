@@ -1,20 +1,24 @@
 diff --git a/chrome/browser/resources/settings/page_visibility.ts b/chrome/browser/resources/settings/page_visibility.ts
+index dc958930969a51dd091ed33930fe4d5ea76d22c8..a560b329ee6560be39fa5c33971f48795ffcb311 100644
 --- a/chrome/browser/resources/settings/page_visibility.ts
 +++ b/chrome/browser/resources/settings/page_visibility.ts
-@@ -44,7 +44,17 @@
+@@ -46,7 +46,20 @@ export interface PrivacyPageVisibility {
  
  function createPageVisibility(): PageVisibility|undefined {
    if (!loadTimeData.getBoolean('isGuest')) {
 -    return undefined;
-+    // Koan: the rows Zen hides (koan_settings_ui.cc, docs/SETTINGS_AUDIT.md).
++    // Koan: no AI page (Google's AI features), and no Appearance rows for
++    // things Koan's shell doesn't draw: home button, bookmarks bar, tab hover
++    // cards. .agents/notes/features/settings.md
 +    return {
++      ai: false,
 +      appearance: {
-+        bookmarksBar: true,
-+        homeButton: loadTimeData.getBoolean('koanShowHomeButtonRow'),
-+        hoverCard: true,
++        bookmarksBar: false,
++        homeButton: false,
++        hoverCard: false,
 +        pageZoom: true,
-+        setTheme: false,
-+        sidePanel: true,
++        setTheme: true,
++        sidePanel: false,
 +      },
 +    };
    }

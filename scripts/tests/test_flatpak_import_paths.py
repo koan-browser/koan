@@ -2,13 +2,19 @@
 # Copyright 2026 The Koan Authors
 # Use of this source code is governed by the MIT license that can be
 # found in the LICENSE file.
-"""Koan's Flatpak may read exactly the folders its import looks in (#493),
-and the agent may upload from none of them (#514).
+"""Koan's Flatpak may read exactly the folders the import dialog looks in on
+Linux, and two files of ~/.ssh for SSH remote profiles, read-only.
 
-The Linux browser table in src/browser/importer/koan_import_sources.cc and
-the read-only --filesystem entries in flatpak/dev.koan.Koan.yml must name
-the same folders: a folder only in the table is never found in the Flatpak,
-one only in the manifest is access Koan doesn't use.
+Settings' "Import bookmarks and settings" is Chromium's, which on Linux reads
+only Firefox (chrome/common/importer/firefox_importer_utils_linux.cc), plus
+Koan's Chromium-based browsers (src/browser/importer/koan_chromium_reader.cc,
+the Linux kBrowsers table). A folder the manifest grants beyond those is
+access Koan doesn't use; one it misses is a browser the Flatpak can't import.
+
+SSH remote profiles (src/browser/remote/, #445) read ~/.ssh/config and
+~/.ssh/known_hosts and use the SSH agent socket; nothing else of ~/.ssh, so
+private key files stay unreadable to the browser (owner, 2026-12-08). Granting
+all of ~/.ssh is the owner's open question; this test then changes with it.
 """
 
 import pathlib
@@ -16,43 +22,30 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-SOURCES = ROOT / 'src/browser/importer/koan_import_sources.cc'
 MANIFEST = ROOT / 'flatpak/dev.koan.Koan.yml'
-# The agent's upload refuses the folders RefusedHomeFolders() lists (#514).
-UPLOAD_LOGIC = ROOT / 'src/browser/agent/koan_agent_upload_logic.cc'
+KOAN_READER = ROOT / 'src/browser/importer/koan_chromium_reader.cc'
+UPSTREAM = (ROOT / 'chromium/src/chrome/common/importer/'
+            'firefox_importer_utils_linux.cc')
 
-# The Flatpak apps' icons (koan_import_icons_linux.cc), not a browser's data.
-ICON_ARGS = {
-    '--filesystem=xdg-data/flatpak/exports/share/icons:ro',
-    '--filesystem=/var/lib/flatpak/exports/share/icons:ro',
-}
-
-
-def linux_table_dirs(source):
-  """The data folders of the Linux browser table, in order."""
-  start = source.index('// Linux (#493)')
-  table = source[source.index('constexpr KnownBrowser kBrowsers[] = {',
-                              start):]
-  table = table[:table.index('};')]
-  return re.findall(r'(?:Gecko|ChromiumBased)\(\s*u"[^"]+",\s*"([^"]+)"',
-                    table)
+# kFirefoxProfileStorageBasePaths joined with kFirefoxProfilesIniSubpath's
+# folder. The XDG path (~/.config/mozilla/firefox) is looked up through
+# XDG_CONFIG_HOME, which in the sandbox is the app's own folder.
+FIREFOX_DIRS = [
+    '.mozilla/firefox',
+    'snap/firefox/common/.mozilla/firefox',
+    '.var/app/org.mozilla.firefox/.mozilla/firefox',
+]
 
 
-def refused_home_folders(source):
-  """The folders RefusedHomeFolders() lists (all platforms' and Linux's), or
-  None if the file has no such function."""
-  start = source.find('std::vector<base::FilePath> RefusedHomeFolders(')
-  if start < 0:
-    return None
-  body = source[start:source.index('\n}\n', start)]
-  return re.findall(r'"([^"]+)"', body)
+# SSH remote profiles: the user's ssh config and known hosts, read-only.
+SSH_FILES = ['.ssh/config', '.ssh/known_hosts']
 
 
-def outside_refused(dirs, refused):
-  """The import folders under none of the refused folders."""
-  def under(d, r):
-    return d == r or d.startswith(r.rstrip('/') + '/')
-  return [d for d in dirs if not any(under(d, r) for r in refused)]
+def chromium_dirs():
+  """The Linux kBrowsers table's folders in koan_chromium_reader.cc."""
+  source = KOAN_READER.read_text()
+  linux = source.split('#else', 1)[1].split('#endif', 1)[0]
+  return re.findall(r'\{u"[^"]+",\s*"([^"]+)"\}', linux)
 
 
 def manifest_home_args(manifest):
@@ -63,62 +56,34 @@ def manifest_home_args(manifest):
 
 class FlatpakImportPathsTest(unittest.TestCase):
 
-  def setUp(self):
-    self.dirs = linux_table_dirs(SOURCES.read_text())
-    self.manifest = MANIFEST.read_text()
-
-  def test_table_is_parsed(self):
-    self.assertIn('.zen', self.dirs)
-    self.assertIn('.config/google-chrome', self.dirs)
-    self.assertIn('.var/app/com.google.Chrome/config/google-chrome',
-                  self.dirs)
-
-  def test_manifest_reads_exactly_the_table_folders(self):
-    expected = [f'--filesystem=~/{d}:ro' for d in self.dirs]
+  def test_manifest_reads_exactly_the_importers_folders(self):
+    self.assertIn('.config/google-chrome', chromium_dirs())
+    expected = [
+        f'--filesystem=~/{d}:ro'
+        for d in FIREFOX_DIRS + chromium_dirs() + SSH_FILES
+    ]
     self.assertEqual(sorted(expected),
-                     sorted(manifest_home_args(self.manifest)))
+                     sorted(manifest_home_args(MANIFEST.read_text())))
 
-  def test_every_import_folder_is_read_only(self):
-    for arg in manifest_home_args(self.manifest):
-      self.assertTrue(arg.endswith(':ro'), arg)
+  def test_ssh_gets_the_agent_and_no_key_files(self):
+    manifest = MANIFEST.read_text()
+    self.assertRegex(manifest, r'(?m)^\s*-\s*--socket=ssh-auth\s*$')
+    ssh = [arg for arg in manifest_home_args(manifest) if '/.ssh' in arg]
+    self.assertEqual(sorted(ssh),
+                     sorted(f'--filesystem=~/{f}:ro' for f in SSH_FILES))
+    # Not the folder itself, nor anything that could reach it.
+    for arg in ('--filesystem=home', '--filesystem=host',
+                '--filesystem=~/.ssh', '--talk-name=org.freedesktop.Flatpak'):
+      self.assertNotRegex(manifest, rf'(?m)^\s*-\s*{re.escape(arg)}(:\w+)?\s*$')
 
-  def test_icons_are_read_only(self):
-    args = set(
-        re.findall(r'^\s*-\s*(--filesystem=\S+)\s*$', self.manifest,
-                   re.MULTILINE))
-    self.assertTrue(ICON_ARGS <= args)
-
-  def test_no_whole_folders(self):
-    # Never the home folder, ~/.config or ~/.var/app as a whole.
-    for d in self.dirs:
-      self.assertNotIn(d.rstrip('/'), {'', '.config', '.var/app', '.var'})
-      self.assertFalse(d.startswith('/'), d)
-      self.assertNotIn('..', d.split('/'), d)
-
-
-class ImportFoldersRefusedForUploadsTest(unittest.TestCase):
-  """Every folder Koan imports from (other browsers' profiles: cookies,
-  saved passwords) is one the agent may never upload from (#514)."""
-
-  def test_import_table_inside_refused_folders(self):
-    if not UPLOAD_LOGIC.exists():
-      self.skipTest('no koan_agent_upload_logic.cc yet (#514)')
-    refused = refused_home_folders(UPLOAD_LOGIC.read_text())
-    if refused is None:
-      self.skipTest('no RefusedHomeFolders() yet (#514)')
-    self.assertIn('.var/app', refused)
-    dirs = linux_table_dirs(SOURCES.read_text())
-    self.assertTrue(dirs)
-    self.assertEqual([], outside_refused(dirs, refused))
-
-  def test_outside_refused(self):
-    self.assertEqual(
-        ['.config/new-browser'],
-        outside_refused(['.zen', '.mozilla/firefox', '.config/new-browser',
-                         '.var/app/com.google.Chrome/config/google-chrome'],
-                        ['.zen', '.mozilla', '.var/app']))
-    # A prefix of a name isn't its folder.
-    self.assertEqual(['.zenith'], outside_refused(['.zenith'], ['.zen']))
+  def test_upstream_still_reads_them(self):
+    # Only where a Chromium checkout sits next to the repo (not in ci.yml).
+    if not UPSTREAM.exists():
+      self.skipTest('no Chromium checkout')
+    source = UPSTREAM.read_text()
+    self.assertIn('FILE_PATH_LITERAL("snap/firefox/common")', source)
+    self.assertIn('FILE_PATH_LITERAL(".var/app/org.mozilla.firefox")', source)
+    self.assertIn('FILE_PATH_LITERAL(".mozilla/firefox/profiles.ini")', source)
 
 
 if __name__ == '__main__':

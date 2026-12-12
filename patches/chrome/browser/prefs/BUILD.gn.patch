@@ -1,20 +1,20 @@
 diff --git a/chrome/browser/prefs/BUILD.gn b/chrome/browser/prefs/BUILD.gn
-index 66f9c0d285f331355dd808c821307c0467933a4f..a66d90893b4d1f1c5daa79125312efdf015a3470 100644
+index fd4a1c2e2008ca3defc993befef944e6106f019c..affaaf12321842dedb94e0c9d5b488bce15b91ce 100644
 --- a/chrome/browser/prefs/BUILD.gn
 +++ b/chrome/browser/prefs/BUILD.gn
-@@ -207,6 +207,7 @@ source_set("impl") {
+@@ -210,6 +210,7 @@ source_set("impl") {
      "//components/wallet/core/common:prefs",
      "//components/webui/chrome_urls",
      "//components/webui/flags",
-+    "//koan/browser:prefs",
++    "//koan/browser:session_defaults",
      "//services/preferences/public/cpp/tracked",
      "//services/preferences/public/mojom",
      "//services/preferences/tracked",
-@@ -545,6 +546,7 @@ source_set("util_impl") {
+@@ -547,6 +548,7 @@ source_set("util_impl") {
      "//components/sync_preferences",
      "//components/ukm",
      "//components/url_formatter",
-+    "//koan/common:branding",
++    "//koan/browser:session_defaults",
    ]
  
    if (is_chromeos) {

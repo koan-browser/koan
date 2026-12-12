@@ -16,7 +16,7 @@
 // helper is a tiny sh script in a per-tunnel 0700 directory that hands the
 // prompt to the browser over FIFOs (koan_ssh_askpass_server.h); this file is
 // the protocol and the UI's interface. Pure. The design and its threat model:
-// .agent/notes/upstream/remote-spaces.md.
+// .agents/notes/upstream/remote-spaces.md.
 namespace koan::remote {
 
 enum class SshPromptKind {
@@ -87,8 +87,8 @@ struct SshPromptReply {
 
 using SshPromptReplyCallback = base::OnceCallback<void(SshPromptReply)>;
 
-// The UI for ssh's prompts (a Koan dialog, PR 3). One per tunnel, called on
-// the tunnel's sequence. Each prompt has an id unique for the tunnel's
+// The UI for ssh's prompts (the shell's dialog, #445). One per tunnel, called
+// on the tunnel's sequence. Each prompt has an id unique for the tunnel's
 // lifetime.
 class SshPromptDelegate {
  public:

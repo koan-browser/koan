@@ -6,7 +6,7 @@
 // - the pref is back at true, so the edge hot zone still reveals the sidebar
 //   and the revealed sidebar still holds (upstream's expand-on-hover keeps it
 //   out while the pointer is over it; the pointer-over-the-sidebar half needs a
-//   real pointer and is in .agent/notes/vertical-tabs-tests.md, test 3);
+//   real pointer and is in .agents/notes/findings/vertical-tabs-tests.md, test 3);
 // - compact mode hides the sidebar by collapsing the strip, which upstream
 //   answers 3 seconds later with the "expand tabs on hover" hint: no hint
 //   shows, 4 seconds and 11 seconds after (the 10 minute timer of the hint

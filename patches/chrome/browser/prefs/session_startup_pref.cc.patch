@@ -1,22 +1,23 @@
 diff --git a/chrome/browser/prefs/session_startup_pref.cc b/chrome/browser/prefs/session_startup_pref.cc
-index 72fc94f5160a208d5507c22ad8fe5748cfcb39bb..0cf81096536e37d1b66c21e53bbb9576e943a1fa 100644
+index ebf99a645dd0a59663461672c16f230664aebec8..168753cdfe6023924fecb5f57a14eba5c928ebfd 100644
 --- a/chrome/browser/prefs/session_startup_pref.cc
 +++ b/chrome/browser/prefs/session_startup_pref.cc
-@@ -17,6 +17,7 @@
+@@ -14,6 +14,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/common/pref_names.h"
++#include "koan/browser/koan_session_defaults.h"
  #include "components/pref_registry/pref_registry_syncable.h"
  #include "components/prefs/pref_service.h"
  #include "components/url_formatter/url_fixer.h"
-+#include "koan/common/koan_branding.h"
+@@ -66,6 +67,10 @@ void SessionStartupPref::RegisterProfilePrefs(
  
- #if BUILDFLAG(IS_ANDROID)
- #include "base/android/device_info.h"
-@@ -70,7 +71,8 @@ SessionStartupPref::Type SessionStartupPref::GetDefaultStartupType() {
+ // static
+ SessionStartupPref::Type SessionStartupPref::GetDefaultStartupType() {
++  // Koan: reopen the user's tabs by default.
++  if (koan::ContinueSessionByDefault()) {
++    return SessionStartupPref::LAST;
++  }
+ #if BUILDFLAG(IS_CHROMEOS)
    return SessionStartupPref::LAST;
  #else
- #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC)
--  if (features::kSetDefaultToContinueSession.Get()) {
-+  if (koan::kRestoreLastSessionByDefault ||
-+      features::kSetDefaultToContinueSession.Get()) {
-     return SessionStartupPref::LAST;
-   }
- #elif BUILDFLAG(IS_ANDROID)

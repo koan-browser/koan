@@ -1,6 +1,6 @@
 # Glance: commands and teardown on the Mac (PR #165)
 
-These are the Mac steps for audit 3 GL2/GL4 (`.agent/notes/upstream/split-glance-library-media.md` §2.5: GT4, GT8, GT13, GT14) and for PR #165's review findings.
+These are the Mac steps for audit 3 GL2/GL4 (`.agents/notes/upstream/split-glance-library-media.md` §2.5: GT4, GT8, GT13, GT14) and for PR #165's review findings.
 
 Run the test Koan with `--vmodule=koan_glance_controller=1`: it logs `Koan Glance: open`, `closing`, `torn down`, `the page becomes a tab` and `tab strip change …`, which say why a card went.
 
@@ -74,4 +74,4 @@ Keys are posted with `scripts/mac/tools/keypress2 <pid> <keycode> c` (⌘), the 
     - Fullscreen enter and exit with a card open: the card stays over the contents, in place.
     - Drag the window to a second display with a card open: the card moves with it, in place.
 
-The Zen side-by-side, which goes to the tester: steps 1, 4, 5, 8 and 9 in Zen 1.24b's Glance (see `.agent/notes/zen-behaviour/glance.md`).
+The Zen side-by-side, which goes to the tester: steps 1, 4, 5, 8 and 9 in Zen 1.24b's Glance (see `.agents/notes/research/zen/behaviour/glance.md`).

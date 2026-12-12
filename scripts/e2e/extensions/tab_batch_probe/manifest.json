@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Koan tab batch probe (e2e)",
+  "version": "1",
+  "description": "Makes, discards, groups and counts many tabs for scripts/e2e/tab_batch_scale.mjs.",
+  "permissions": ["tabs", "tabGroups", "sessions"],
+  "background": {"service_worker": "worker.js"}
+}

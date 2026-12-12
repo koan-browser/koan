@@ -2,7 +2,7 @@
 // Use of this source code is governed by the MIT license that can be
 // found in the LICENSE file.
 //
-// Spaces lockdown checks (PR #159; .agent/notes/upstream/
+// Spaces lockdown checks (PR #159; .agents/notes/upstream/
 // tab-groups-omnibox-fullscreen.md section 1.6, tests 6, 11 and 15). Load
 // unpacked in a throwaway profile (--load-extension=<this dir>). From the
 // service worker's console (chrome://extensions > this extension > service

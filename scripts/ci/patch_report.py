@@ -14,7 +14,7 @@ tree against a base revision (the PR's merge base):
 
 It fails (exit 1) if a NEW patch has no row in docs/REBASE.md: a row in the
 hook table says what the patch hooks, why, and what to re-check at a rebase
-(rule 2 of "Upgrade-safe code" in .agent/notes/agent-brief.md). A row is a
+(rule 2 of "Upgrade-safe code" in .agents/notes/history/agent-brief.md). A row is a
 table line (starting with `|`) with a backticked name of the patch's file: its
 whole path, a trailing part of it from a directory on (`tabs/common/tab_view.cc`,
 `.../` allowed), or its bare file name, never part of a name (`foo.cc` is not

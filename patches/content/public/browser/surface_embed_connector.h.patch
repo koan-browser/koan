@@ -1,0 +1,15 @@
+diff --git a/content/public/browser/surface_embed_connector.h b/content/public/browser/surface_embed_connector.h
+index 95b2b18de74ed26e725b4dde62d31e912abec5d1..bf27b2a80f28ed51ebc2309723c6023d44c118b3 100644
+--- a/content/public/browser/surface_embed_connector.h
++++ b/content/public/browser/surface_embed_connector.h
+@@ -145,6 +145,10 @@ class CONTENT_EXPORT SurfaceEmbedConnector {
+   // the target selected when that sequence began.
+   virtual void SetPinchGestureMode(PinchGestureMode mode) = 0;
+ 
++  // Koan: moves page focus off the embedded WebContents, back to the root, as
++  // when the embedding element loses focus in the parent document.
++  virtual void ClearFocus() = 0;
++
+   // Sets the accessibility node ID and tree ID of the container element
+   // in the parent document. This is used to stitch the accessibility trees.
+   virtual void SetParentAccessibilityInfo(ui::AXNodeID ax_node_id,

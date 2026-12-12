@@ -6,9 +6,10 @@
 
 Chrome refuses --remote-debugging-port/-pipe on the default profile, but only
 in Google-branded builds. Koan's patch makes the non-branded check default to
-on. This test pins what the patch is allowed to do (flip that one default and
-nothing else) and that the docs say so. The behaviour is tested on the Mac by
-scripts/mac/remote_debugging.sh.
+on (#833). This test pins what the patch is allowed to do (flip that one
+default and nothing else) and that the docs say so. The behaviour is tested
+against a build by scripts/e2e/remote_debugging_default_profile.sh (Linux) and
+scripts/mac/remote_debugging.sh (Mac).
 """
 
 import pathlib
@@ -19,6 +20,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 PATCH = (ROOT / 'patches/chrome/browser/devtools/'
          'remote_debugging_server.cc.patch')
 KNOB = 'g_enable_default_user_data_dir_check_for_chromium_branding_for_testing'
+LINUX_SCRIPT = ROOT / 'scripts/e2e/remote_debugging_default_profile.sh'
+MAC_SCRIPT = ROOT / 'scripts/mac/remote_debugging.sh'
 
 
 class RemoteDebuggingPatchTest(unittest.TestCase):
@@ -57,18 +60,26 @@ class RemoteDebuggingPatchTest(unittest.TestCase):
     self.assertIn('remote_debugging_server.cc', rebase)
     self.assertIn(KNOB, rebase)
     self.assertIn('scripts/mac/remote_debugging.sh', rebase)
+    self.assertIn('scripts/e2e/remote_debugging_default_profile.sh', rebase)
+    self.assertIn('scripts/tests/test_remote_debugging_patch.py', rebase)
     security = (ROOT / 'SECURITY.md').read_text()
     self.assertIn('non-default data directory', security)
     self.assertIn('already running', security)
     self.assertIn('case-insensitive', security)
-    self.assertNotIn('read its cookies', security)
+    self.assertIn('~/.var/app/dev.koan.Koan/config/koan', security)
 
-  def test_mac_script_keeps_the_pipe_fds_open_and_the_real_home_out(self):
-    script = (ROOT / 'scripts/mac/remote_debugging.sh').read_text()
-    self.assertIn('3</dev/null 4>/dev/null', script)
-    self.assertNotIn('3<&-', script)
-    self.assertIn('HOME="$fake_home"', script)
-    self.assertIn('used_fake_home', script)
+  def test_scripts_keep_the_pipe_fds_open_and_the_real_profile_out(self):
+    for script in (LINUX_SCRIPT, MAC_SCRIPT):
+      text = script.read_text()
+      self.assertIn('3</dev/null 4>/dev/null', text, script)
+      self.assertNotIn('3<&-', text, script)
+    mac = MAC_SCRIPT.read_text()
+    self.assertIn('HOME="$fake_home"', mac)
+    self.assertIn('used_fake_home', mac)
+    linux = LINUX_SCRIPT.read_text()
+    self.assertIn('XDG_CONFIG_HOME="$work/$leg/config"', linux)
+    self.assertIn('-u CHROME_CONFIG_HOME', linux)
+    self.assertIn('-u CHROME_USER_DATA_DIR', linux)
 
 
 if __name__ == '__main__':

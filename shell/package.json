@@ -1,0 +1,12 @@
+{
+  "name": "koan-shell",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/dev.mjs",
+    "dev": "node tools/dev.mjs --watch"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.0"
+  }
+}

@@ -43,8 +43,11 @@ advisory unless you'd rather stay anonymous.
 
 Koan, like Chrome, refuses `--remote-debugging-port` and
 `--remote-debugging-pipe` when it runs on its default user data directory
-(`~/Library/Application Support/Koan`); it prints "DevTools remote debugging
-requires a non-default data directory" and starts no server. Without that,
+(`~/Library/Application Support/Koan` on macOS; `~/.config/koan` on Linux,
+or `$XDG_CONFIG_HOME/koan`, or `$CHROME_CONFIG_HOME/koan` when that is set;
+`~/.var/app/dev.koan.Koan/config/koan` in the Flatpak); it prints "DevTools
+remote debugging requires a non-default data directory" on stderr and starts
+no server. The rest of Koan starts normally. Without that,
 any local process could launch Koan with a debugging port against your real
 profile and control the browser, including your signed-in sessions. (This
 applies only when Koan isn't already running: a second launch hands its
@@ -56,7 +59,12 @@ This is a speed bump, not a boundary:
 
 - a process running as you can still copy the profile, or start Koan with
   another `--user-data-dir`;
-- the check compares the directory as a string. On macOS's case-insensitive
+- the check compares the directory, made absolute and resolved, with the
+  default one as a string. The default one depends on the environment: a
+  launch with another `XDG_CONFIG_HOME` (or `CHROME_CONFIG_HOME`) has another
+  default directory, so the real one passed as `--user-data-dir` then counts
+  as non-default;
+- on macOS's case-insensitive
   APFS, `--user-data-dir` spelled in another case
   (`.../library/application support/koan`) names the same directory but isn't
   recognised as the default one, so it can bypass the check. Chrome has the
@@ -73,7 +81,7 @@ Agents you approve (Settings > Agents) use the browser as you do, unless you
 turn a part off in **What agents can use**: your logins, saved passwords,
 addresses and cards, your extensions and history are all **on** by default.
 Each switch is read by every block it controls; with it off the block applies
-in agent tabs (`.agent/notes/agent-control.md` sections 7.0 and 7.2).
+in agent tabs (`.agents/notes/design/agent-control.md` sections 7.0 and 7.2).
 
 What that means, plainly:
 

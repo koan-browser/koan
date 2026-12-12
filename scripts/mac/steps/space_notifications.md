@@ -2,7 +2,7 @@
 
 These steps are for the Mac loop and the hands-on tester. Use a DCHECK build and a profile past the welcome, with
 Koan allowed to notify in System Settings > Notifications > Koan (banners). The design note is
-`.agent/notes/upstream/space-containers.md`, "Notifications (#478)" and "Service-worker notifications (#530)". The
+`.agents/notes/upstream/space-containers.md`, "Notifications (#478)" and "Service-worker notifications (#530)". The
 browser tests `KoanSpaceNotificationsBrowserTest.*` cover the permission, the label, the clicks, the routing and the
 refusals with a stub display service; these steps cover macOS's own Notification Center, which they can't, and a
 restart with a notification still on screen.

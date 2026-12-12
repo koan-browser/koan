@@ -1,0 +1,478 @@
+/* Copyright 2025 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+:host {
+  --favicon-size: 16px;
+  display: block;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+}
+
+.tab {
+  color: var(--color-tab-foreground-inactive-frame-active);
+  background-color: transparent;
+  border-radius: var(--koan-radius-row);
+  height: var(--koan-row-height);
+  padding: 0 6px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  /* The chip below stays behind the row's content. */
+  isolation: isolate;
+  font-size: var(--koan-font-row);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+/* A new tab slides in from the left; a row that only scrolls into view
+ * doesn't (the list draws rows as they near the viewport). */
+:host([entering]) .tab {
+  animation: koan-tab-in var(--koan-dur-slow) var(--koan-ease-out) both;
+}
+
+@keyframes koan-tab-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px) scale(0.98);
+  }
+}
+
+:host(:not([drag-in-progress]):not([active])) .tab:hover {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.tab:active {
+  transform: scale(0.985);
+}
+
+/* The list is one Tab stop; arrows move along it (tab_strip.ts). */
+:host(:focus) {
+  outline: none;
+}
+
+:host(:focus-visible) .tab {
+  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+  outline-offset: -2px;
+}
+
+/* The active tab is a chip raised on the sidebar, like the page itself. It
+ * fades in and out on the compositor (opacity), so a switch paints the rows
+ * once instead of every frame of a colour and shadow transition. */
+#chip {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: color-mix(in srgb, var(--color-toolbar) 85%, transparent);
+  box-shadow: var(--koan-raised);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([active]) #chip {
+  opacity: 1;
+}
+
+:host([active]) .tab {
+  color: var(--color-tab-foreground-active-frame-active);
+}
+
+:host([inactive-frame]) .tab {
+  color: var(--color-tab-foreground-inactive-frame-inactive);
+}
+
+:host([inactive-frame][active]) .tab {
+  color: var(--color-tab-foreground-active-frame-inactive);
+}
+
+#faviconContainer {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+#favicon {
+  height: var(--favicon-size);
+  width: var(--favicon-size);
+  background-size: contain;
+  background-image: var(--favicon-url);
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      filter var(--koan-dur-base) var(--koan-ease-out);
+}
+
+/* An agent drives this tab: a dot in the theme's primary colour on the
+ * favicon's corner, ringed in the sidebar's colour so it reads on any icon.
+ * It grows in when an agent attaches and shrinks away when it lets go; no
+ * animation runs while it shows (idle means idle). */
+#agentDot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--color-sys-primary);
+  box-shadow: 0 0 0 2px var(--color-frame-active);
+  transition: transform var(--koan-dur-base) var(--koan-ease-spring),
+      opacity var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+:host([active]) #agentDot {
+  box-shadow: 0 0 0 2px var(--color-toolbar);
+}
+
+#agentDot[hidden] {
+  display: block;
+  opacity: 0;
+  transform: scale(0);
+}
+
+#title {
+  flex: 1 1 0%;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  /* Fade long titles out instead of an ellipsis. */
+  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out);
+}
+
+/* Sound in the tab: a speaker that mutes it, always shown while the page
+ * plays (or is muted), as in Chrome's tab strip. It springs in when sound
+ * starts; the icon swaps in the click's frame. */
+.mute {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: -8px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.75;
+  animation: koan-indicator-in var(--koan-dur-base) var(--koan-ease-spring);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.mute:hover {
+  opacity: 1;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.mute:active {
+  transform: scale(0.9);
+}
+
+.mute[aria-pressed='true'] {
+  opacity: 0.5;
+}
+
+.mute svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
+/* Camera, microphone or screen in use: the theme's error colour, like
+ * Chrome's recording dot, so it reads at a glance in a long list. */
+#capture {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  color: var(--color-sys-error, #d93025);
+  animation: koan-indicator-in var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+#capture svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
+@keyframes koan-indicator-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+:host([tile]) .mute,
+:host([tile]) #capture {
+  display: none;
+}
+
+/* The close button shows on hover and on the active tab. */
+.close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.close:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.close:active {
+  transform: scale(0.9);
+}
+
+.close svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.tab:hover .close,
+:host([active]) .close {
+  opacity: 1;
+}
+
+/* A tab in a group sits under its header, marked by the group's colour. */
+:host([group-color='grey']) {
+  --tab-group-color: var(--koan-group-grey);
+}
+
+:host([group-color='blue']) {
+  --tab-group-color: var(--koan-group-blue);
+}
+
+:host([group-color='red']) {
+  --tab-group-color: var(--koan-group-red);
+}
+
+:host([group-color='pink']) {
+  --tab-group-color: var(--koan-group-pink);
+}
+
+:host([group-color='green']) {
+  --tab-group-color: var(--koan-group-green);
+}
+
+:host([group-color='yellow']) {
+  --tab-group-color: var(--koan-group-yellow);
+}
+
+:host([group-color='purple']) {
+  --tab-group-color: var(--koan-group-purple);
+}
+
+:host([group-color='cyan']) {
+  --tab-group-color: var(--koan-group-cyan);
+}
+
+:host([group-color='orange']) {
+  --tab-group-color: var(--koan-group-orange);
+}
+
+:host([in-group]) .tab {
+  margin-inline-start: 12px;
+}
+
+:host([in-group]) .tab::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--tab-group-color);
+  opacity: 0.7;
+}
+
+/* A split's two tabs (Chromium's split tabs, shown side by side in the page
+ * card) sit in one recessed well, joined across the 2px row gap, so the
+ * pair reads as one unit; the active one is raised in it as usual. Note:
+ * .agents/notes/features/split-view.md */
+:host([split]) .tab::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  box-shadow: var(--koan-recessed);
+  pointer-events: none;
+}
+
+:host([split='start']) .tab::after {
+  bottom: -2px;
+  border-radius: var(--koan-radius-row) var(--koan-radius-row) 0 0;
+}
+
+:host([split='end']) .tab::after {
+  border-radius: 0 0 var(--koan-radius-row) var(--koan-radius-row);
+}
+
+/* Pinned tabs are rows like the rest, above the divider. Unloaded, a pinned
+ * tab fades back; the selected one never does. */
+/* Unloaded (closed, or not opened in this window yet): greyed out. */
+:host([unloaded]) #favicon {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+:host([unloaded]) #title,
+:host([unloaded]) #slash {
+  opacity: 0.5;
+}
+
+/* A tile: the favicon alone, centred on a tinted square; selected, the same
+ * card as a selected row. Away from its pinned page, a dot under the icon
+ * (the favicon still turns into the way back on hover). */
+:host([tile]) .tab {
+  height: var(--koan-tile-height);
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: var(--koan-radius-tile);
+  /* A well: pressed into the sidebar until selected. */
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  box-shadow: var(--koan-recessed);
+}
+
+:host([tile]:not([drag-in-progress]):not([active])) .tab:hover {
+  background-color: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+:host([tile]) #chip {
+  background-color: var(--color-toolbar);
+}
+
+:host([tile]) #title,
+:host([tile]) #slash,
+:host([tile]) .close {
+  display: none;
+}
+
+:host([tile][away]) .tab::after {
+  content: '';
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background-color: currentColor;
+  opacity: 0.45;
+}
+
+:host(:not([closable])) .close {
+  visibility: hidden;
+}
+
+/* Away from its pinned page: a slash before the title (the pinned page is
+ * "above" this one), and the favicon turns into the way back on hover. */
+#slash {
+  display: none;
+  flex: none;
+  margin-inline: -4px -2px;
+  opacity: 0.45;
+}
+
+:host([away]) #slash {
+  display: inline;
+}
+
+.reset {
+  position: absolute;
+  inset: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-spring),
+      background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.reset svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+#faviconContainer:hover .reset,
+.reset:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.reset:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.reset:active {
+  transform: scale(0.9);
+}
+
+.reset:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+}
+
+:host([away]) #faviconContainer:hover #favicon,
+:host([away]) #faviconContainer:focus-within #favicon {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+/* Lifted while dragged. */
+:host([dragging]) {
+  position: relative;
+  z-index: 1;
+}
+
+:host([dragging]) .tab {
+  transform: scale(1.02);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 28%), 0 0 0 1px rgb(255 255 255 / 6%);
+  background-color: var(--color-toolbar);
+  animation: none;
+}
+
+/* A closed tab fades out to the left while the rows below slide up. */
+:host([leaving]) .tab {
+  animation: koan-tab-out var(--koan-dur-base) var(--koan-ease-out) forwards;
+  pointer-events: none;
+}
+
+@keyframes koan-tab-out {
+  to {
+    opacity: 0;
+    transform: translateX(-16px) scale(0.97);
+  }
+}

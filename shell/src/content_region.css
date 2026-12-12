@@ -1,0 +1,173 @@
+/* Copyright 2025 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+:host {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+}
+
+:host(.modalScrim) {
+  filter: brightness(50%);
+}
+
+cr-tab-webview {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  /* We hide background tabs with visibility:hidden and not display:none
+   * so that a plugin --- and therefore a SurfaceEmbedConnector --- actually
+   * exist in case someone wants to capture them. Similarly, they're taken out
+   * of flow with position: absolute and not just sized to 0x0 so they are sized
+   * appropriately for capture. */
+  visibility: hidden;
+  position: absolute;
+}
+
+cr-tab-webview.active {
+  visibility: visible;
+  position: static;
+}
+
+/* Split view (content_region.ts): the split's two pages, each a card of its
+ * own, the first filling --split of the card (minus half the gap), and the
+ * divider in the gap between them. Note:
+ * .agents/notes/features/split-view.md */
+:host([split]) {
+  --split-gap: var(--koan-gutter);
+  overflow: visible;
+}
+
+cr-tab-webview.pane,
+cr-tab-webview.leaving {
+  visibility: visible;
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: var(--koan-radius-card);
+  overflow: hidden;
+  background-color: var(--color-toolbar);
+  box-shadow: var(--koan-card-shadow);
+  transition: box-shadow var(--koan-dur-fast) ease-out;
+}
+
+/* The pane whose tab is active: a ring in the theme's accent. */
+cr-tab-webview.pane.focused {
+  box-shadow: 0 0 0 1.5px
+      color-mix(in srgb, var(--color-sys-primary) 70%, transparent),
+      0 0 8px rgb(0 0 0 / 8%);
+}
+
+:host(:not([stacked])) .pane-start {
+  right: calc((1 - var(--split, 0.5)) * 100% + var(--split-gap) / 2);
+}
+
+cr-tab-webview.leaving-start {
+  right: calc((1 - var(--leaving-split)) * 100% + var(--koan-gutter) / 2);
+}
+
+:host(:not([stacked])) .pane-end {
+  left: calc(var(--split, 0.5) * 100% + var(--split-gap) / 2);
+}
+
+cr-tab-webview.leaving-end {
+  left: calc(var(--leaving-split) * 100% + var(--koan-gutter) / 2);
+}
+
+:host([stacked]) .pane-start {
+  bottom: calc((1 - var(--split, 0.5)) * 100% + var(--split-gap) / 2);
+}
+
+:host([stacked]) .pane-end {
+  top: calc(var(--split, 0.5) * 100% + var(--split-gap) / 2);
+}
+
+cr-tab-webview.leaving-start.leaving-stacked {
+  right: 0;
+  bottom: calc((1 - var(--leaving-split)) * 100% + var(--koan-gutter) / 2);
+}
+
+cr-tab-webview.leaving-end.leaving-stacked {
+  left: 0;
+  top: calc(var(--leaving-split) * 100% + var(--koan-gutter) / 2);
+}
+
+/* A pane sliding out sits above the page that now fills the card. */
+cr-tab-webview.leaving {
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* A hit area wider than the gap; the grip shows on hover, focus and drag. */
+#divider {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--split, 0.5) * 100% - 6px);
+  width: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+
+:host([stacked]) #divider {
+  top: calc(var(--split, 0.5) * 100% - 6px);
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 12px;
+  cursor: row-resize;
+}
+
+:host([resizing]) #divider {
+  will-change: transform;
+}
+
+#divider .grip {
+  width: 4px;
+  height: 32px;
+  border-radius: 2px;
+  background-color: var(--koan-hairline-strong);
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity var(--koan-dur-fast) ease-out,
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+:host([stacked]) #divider .grip {
+  width: 32px;
+  height: 4px;
+}
+
+#divider:hover .grip,
+#divider:focus-visible .grip,
+:host([resizing]) #divider .grip {
+  opacity: 1;
+  transform: none;
+}
+
+#divider:focus-visible .grip,
+:host([resizing]) #divider .grip {
+  background-color: var(--color-sys-primary);
+}
+
+/* While the divider moves, the pages under it don't take the pointer. */
+:host([resizing]) cr-tab-webview {
+  pointer-events: none;
+}

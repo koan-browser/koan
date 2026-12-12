@@ -13,8 +13,10 @@ namespace koan::remote {
 // Text from ssh that can quote the remote server (a keyboard-interactive
 // prompt, a disconnect reason, a banner), made safe to show: at most
 // `max_bytes` of valid UTF-8, invalid sequences replaced by U+FFFD, control
-// characters (C0 but '\n' when `keep_newlines`, DEL, C1) and bidi controls
-// removed, tabs turned into spaces. It's still the server's words: the UI
+// characters (C0 but '\n' when `keep_newlines`, DEL, C1), bidi controls,
+// invisible format characters (zero-width ones, the soft hyphen, the byte
+// order mark, the tag characters) and U+2028 and U+2029 removed, tabs turned
+// into spaces. It's still the server's words: the UI
 // shows it as quoted, untrusted text.
 std::string SanitizeSshText(std::string_view text,
                             size_t max_bytes,
