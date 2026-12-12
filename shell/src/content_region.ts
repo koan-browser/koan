@@ -145,6 +145,12 @@ export class ContentRegionElement extends CrLitElement {
     const old = this.shownSplit_;
     const oldPanes = this.panes_;
     this.shownSplit_ = split;
+    // A divider drag belongs to the split it started on: it ends, with
+    // nothing committed, when that split goes away or another one is shown
+    // (a tab switch mid-drag), so its ratio never lands on another split.
+    if (split?.id !== old?.id) {
+      this.endDividerDrag_();
+    }
     this.panes_ = [];
     if (split) {
       for (const id of split.tabIds) {
@@ -327,6 +333,25 @@ export class ContentRegionElement extends CrLitElement {
     this.removeAttribute('resizing');
     this.commitRatio_(ratio);
   };
+
+  // The split went away or changed mid-drag (its other tab closed, a switch
+  // to a tab in another split): the drag ends here, with nothing to commit.
+  // Otherwise `drag_` stayed set, the next split took the old drag's ratio
+  // and the region stayed in `resizing`.
+  private endDividerDrag_() {
+    if (!this.drag_) {
+      return;
+    }
+    this.drag_ = null;
+    cancelAnimationFrame(this.dragFrame_);
+    this.dragFrame_ = 0;
+    // A divider kept for the next split drops the drag's offset; its pointer
+    // capture ends with the pointerup, which then finds no drag.
+    if (this.divider_) {
+      this.divider_.style.transform = '';
+    }
+    this.removeAttribute('resizing');
+  }
 
   private onDividerKeydown_ = (e: KeyboardEvent) => {
     if (!this.shownSplit_) {

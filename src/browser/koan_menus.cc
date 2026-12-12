@@ -143,6 +143,29 @@ bool ExecuteTabMenuCommand(BrowserWindowInterface* browser,
 }
 
 void AdjustAppMenu(ui::SimpleMenuModel& menu) {
+  // "Bookmarks and lists" (a BookmarkSubMenuModel, a SimpleMenuModel, built in
+  // its constructor): Koan has no bookmarks bar and no Chromium bookmarks side
+  // panel (the sidebar has its own panel). AppMenu caps this submenu at 400
+  // DIP (BookmarkMenuDelegate's kMaxMenuWidth), and with the shortcut column
+  // the longest labels were cut off ("Show bookmarks in side p...",
+  // "Import bookmarks and se..."); the import item takes the shorter name the
+  // URL bar's command uses. English, like Koan's other menu strings.
+  ui::MenuModel* bookmarks = &menu;
+  size_t manager_index = 0;
+  if (ui::MenuModel::GetModelAndIndexForCommandId(IDC_SHOW_BOOKMARK_MANAGER,
+                                                  &bookmarks, &manager_index) &&
+      bookmarks != &menu) {
+    auto& submenu = static_cast<ui::SimpleMenuModel&>(*bookmarks);
+    RemoveCommand(submenu, IDC_SHOW_BOOKMARK_BAR);
+    RemoveCommand(submenu, IDC_BOOKMARK_BAR_SUBMENU);
+    RemoveCommand(submenu, IDC_SHOW_BOOKMARK_SIDE_PANEL);
+    if (std::optional<size_t> import =
+            submenu.GetIndexOfCommandId(IDC_IMPORT_SETTINGS)) {
+      // TODO(koan): localize with the rest of Koan's strings.
+      submenu.SetLabel(*import, u"Import browser data\u2026");
+    }
+  }
+
   std::optional<size_t> index = menu.GetIndexOfCommandId(IDC_MORE_TOOLS_MENU);
   if (!index) {
     return;
