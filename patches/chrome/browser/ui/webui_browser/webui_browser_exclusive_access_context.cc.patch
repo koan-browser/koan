@@ -1,0 +1,32 @@
+diff --git a/chrome/browser/ui/webui_browser/webui_browser_exclusive_access_context.cc b/chrome/browser/ui/webui_browser/webui_browser_exclusive_access_context.cc
+index 1dc8329..fff5d55 100644
+--- a/chrome/browser/ui/webui_browser/webui_browser_exclusive_access_context.cc
++++ b/chrome/browser/ui/webui_browser/webui_browser_exclusive_access_context.cc
+@@ -63,7 +63,8 @@ void WebUIBrowserExclusiveAccessContext::EnterFullscreen(
+     return;
+   }
+ 
+-  WebUIBrowserWindow::FromBrowser(browser_)->ProcessFullscreen(true);
++  WebUIBrowserWindow::FromBrowser(browser_)->ProcessFullscreen(true,
++                                                               display_id);
+ }
+ 
+ void WebUIBrowserExclusiveAccessContext::ExitFullscreen() {
+@@ -78,6 +79,17 @@ void WebUIBrowserExclusiveAccessContext::ExitFullscreen() {
+   WebUIBrowserWindow::FromBrowser(browser_)->ProcessFullscreen(false);
+ }
+ 
++void WebUIBrowserExclusiveAccessContext::UpdateUIForTabFullscreen() {
++  // Only transitions while already in OS fullscreen bypass ProcessFullscreen();
++  // windowed-to-tab transitions enter through EnterFullscreen().
++  if (!IsFullscreen()) {
++    return;
++  }
++  if (auto* window = WebUIBrowserWindow::FromBrowser(browser_)) {
++    window->UpdateFullscreenUI();
++  }
++}
++
+ void WebUIBrowserExclusiveAccessContext::UpdateExclusiveAccessBubble(
+     const ExclusiveAccessBubbleParams& params,
+     ExclusiveAccessBubbleHideCallback first_hide_callback) {

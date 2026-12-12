@@ -801,7 +801,8 @@ side-panel {
 }
 
 /* A page in fullscreen gets the whole window. */
-:host([fullscreen-mode='tab']) #sidebar {
+:host([fullscreen-mode='tab']) #sidebar,
+:host([fullscreen-mode='tab']) #hotZone {
   display: none;
 }
 
@@ -929,4 +930,8 @@ side-panel {
 :host([remote][compact]:not([peek])) #remoteEdge,
 :host([remote][fullscreen-mode='browser']:not([peek])) #remoteEdge {
   opacity: 1;
+}
+
+:host([remote][fullscreen-mode='tab']) #remoteEdge {
+  display: none;
 }

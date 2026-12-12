@@ -1,16 +1,22 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_web_contents_delegate.cc b/chrome/browser/ui/webui_browser/webui_browser_web_contents_delegate.cc
-index 4840e84f61d9d034b5e41b6fe602415f1aa3ee49..c4f729a01ea75da2daff5cf71dc678af5e454156 100644
+index 4840e84..a32e6eb 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_web_contents_delegate.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_web_contents_delegate.cc
-@@ -10,6 +10,7 @@
+@@ -6,10 +6,13 @@
+ 
+ #include "base/logging.h"
+ #include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
++#include "chrome/browser/ui/exclusive_access/exclusive_access_manager.h"
+ #include "chrome/browser/ui/webui_browser/webui_browser_window.h"
  #include "chrome/common/chrome_render_frame.mojom.h"
++#include "content/public/browser/keyboard_event_processing_result.h"
  #include "content/public/browser/web_contents.h"
  #include "content/public/browser/web_contents_observer.h"
 +#include "koan/browser/koan_shell_recovery.h"
  #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
  #include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
  
-@@ -47,6 +48,11 @@ content::WebContents* WebUIBrowserWebContentsDelegate::OpenURLFromTab(
+@@ -47,6 +50,11 @@ content::WebContents* WebUIBrowserWebContentsDelegate::OpenURLFromTab(
      const content::OpenURLParams& params,
      base::OnceCallback<void(content::NavigationHandle&)>
          navigation_handle_callback) {
@@ -22,3 +28,14 @@ index 4840e84f61d9d034b5e41b6fe602415f1aa3ee49..c4f729a01ea75da2daff5cf71dc678af
    return window_->browser()->OpenURL(params,
                                       std::move(navigation_handle_callback));
  }
+@@ -64,6 +72,10 @@ content::KeyboardEventProcessingResult
+ WebUIBrowserWebContentsDelegate::PreHandleKeyboardEvent(
+     content::WebContents* source,
+     const input::NativeWebKeyboardEvent& event) {
++  if (auto* manager = ExclusiveAccessManager::From(window_->browser());
++      manager && manager->HandleUserKeyEvent(event)) {
++    return content::KeyboardEventProcessingResult::HANDLED;
++  }
+   return window_->PreHandleKeyboardEvent(event);
+ }
+ 
