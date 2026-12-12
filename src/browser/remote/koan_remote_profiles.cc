@@ -4,8 +4,6 @@
 
 #include "koan/browser/remote/koan_remote_profiles.h"
 
-#include <unistd.h>
-
 #include <map>
 #include <memory>
 #include <optional>
@@ -77,13 +75,30 @@ namespace {
 
 using remote::RemoteProfileController;
 
-// Flatpak puts /.flatpak-info in every sandbox. Its ssh isn't one Koan can
-// trust and it has no ssh config, keys or agent, so there are no tunnels
-// there until #445's third slice (a remote profile's proxy pref stays DOWN).
-// access(), not base::PathExists(): this runs on the UI thread, once.
+// Inside Koan's Flatpak (/.flatpak-info). Both checks below run once, with
+// plain system calls (this is the UI thread), and are cached.
 bool IsSandboxed() {
-  static const bool sandboxed = access("/.flatpak-info", F_OK) == 0;
-  return sandboxed;
+  return remote::IsInFlatpakSandbox();
+}
+
+// Whether Koan can run tunnels here: always outside the Flatpak; inside it
+// only if the sandbox has the SSH agent socket (the manifest's
+// --socket=ssh-auth, which an override can take away). Without it a remote
+// profile holds DOWN, says SSH isn't available and why
+// (RemoteShellValue()'s "sandboxed"), and no ssh runs.
+bool TunnelsAvailable() {
+  return !IsSandboxed() || remote::FlatpakAllowsSshAgent();
+}
+
+// Inside the Flatpak, Koan's own known_hosts, which ssh writes a key the user
+// trusts to (the sandbox shows ~/.ssh/known_hosts read-only): one for all
+// profiles, like the user's, in the user data folder (the app's own
+// ~/.var/app/<id>/config/koan, or a --user-data-dir). Empty outside it.
+base::FilePath SandboxKnownHostsFile(const Profile& profile) {
+  return IsSandboxed()
+             ? profile.GetPath().DirName().AppendASCII("KoanSsh").AppendASCII(
+                   "known_hosts")
+             : base::FilePath();
 }
 
 // Whether an extension may set the proxy or WebRTC policy of `context`: not
@@ -303,9 +318,13 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
   }
 
   base::Value State(bool off_the_record) const {
-    return base::Value(
+    base::DictValue value =
         remote::RemoteShellValue(controller_ ? &controller_->status() : nullptr,
-                                 !IsSandboxed(), off_the_record));
+                                 TunnelsAvailable(), off_the_record);
+    // The shell's words for "unavailable" and for some failures differ in
+    // the Flatpak.
+    value.Set("sandboxed", IsSandboxed());
+    return base::Value(std::move(value));
   }
   base::Value Prompts() const {
     return base::Value(prompts_ ? prompts_->Prompts() : base::ListValue());
@@ -317,7 +336,7 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
     if (off_the_record) {
       return remote::RemoteConnectRefusal::kIncognito;
     }
-    if (IsSandboxed()) {
+    if (!TunnelsAvailable()) {
       return remote::RemoteConnectRefusal::kUnavailable;
     }
     PrefService* prefs = profile_->GetPrefs();
@@ -346,6 +365,20 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
     if (controller_) {
       controller_->Reconnect();
     }
+  }
+  void ForgetHostKey() {
+    if (!controller_ || !platform_) {
+      return;
+    }
+    const remote::SshTunnelStatus& tunnel = controller_->status().tunnel;
+    if (tunnel.state != remote::SshTunnelState::kFailed ||
+        tunnel.failure != remote::SshFailure::kHostKeyChanged ||
+        tunnel.saved_key.where != remote::SshSavedHostKey::Where::kKoanFile) {
+      return;
+    }
+    platform_->ForgetSavedHostKey(
+        tunnel.saved_key.name, base::BindOnce(&ProfileEntry::OnHostKeyForgotten,
+                                              weak_factory_.GetWeakPtr()));
   }
   bool Reply(remote::ShellSshReply reply) {
     return prompts_ && prompts_->Reply(std::move(reply));
@@ -451,10 +484,11 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
     // records the extension.
     remote::WriteRemoteProxy(*prefs, std::nullopt);
     remote::UpdateExtensionPrefStores(profile_.get());
-    if (!IsSandboxed() && !platform_) {
+    if (TunnelsAvailable() && !platform_) {
       // Where the askpass helper goes if the temporary folder is noexec.
       platform_ = std::make_unique<remote::SshTunnelPlatformPosix>(
-          profile_->GetPath().AppendASCII("KoanSsh"));
+          profile_->GetPath().AppendASCII("KoanSsh"),
+          SandboxKnownHostsFile(*profile_));
     }
     RemoteProfileController::Params params;
     params.prefs = prefs;
@@ -482,6 +516,19 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
     }
     Recount();
     NotifyState();
+  }
+
+  // Koan's known_hosts no longer lists the host: the next attempt asks about
+  // the key in the Trust dialog.
+  void OnHostKeyForgotten(bool forgotten) {
+    if (!forgotten) {
+      LOG(WARNING) << "Remote profile: Koan couldn't remove the host's key "
+                      "from its own known_hosts";
+      return;
+    }
+    if (controller_) {
+      controller_->Reconnect();
+    }
   }
 
   // The controller and the prompt delegate it owns go; the shells hear that
@@ -527,7 +574,7 @@ class ProfileEntry : public extensions::ExtensionRegistryObserver,
   PrefChangeRegistrar registrar_;
   std::set<raw_ptr<PrefService>> otr_prefs_;
   // Before the controller, which uses it.
-  std::unique_ptr<remote::SshTunnelPlatform> platform_;
+  std::unique_ptr<remote::SshTunnelPlatformPosix> platform_;
   std::unique_ptr<RemoteProfileController> controller_;
   // The controller's prompt delegate, while it exists.
   raw_ptr<remote::ShellSshPromptDelegate> prompts_ = nullptr;
@@ -595,6 +642,11 @@ class ShellLink : public RemoteProfileShell {
   void Reconnect() override {
     if (entry_) {
       entry_->Reconnect();
+    }
+  }
+  void ForgetHostKey() override {
+    if (entry_) {
+      entry_->ForgetHostKey();
     }
   }
   remote::SshReplyRefusal Reply(const base::ListValue& args) override {
@@ -857,7 +909,7 @@ std::unique_ptr<RemoteProfileShell> ConnectRemoteProfileShell(
 
 void ListSshConfigHosts(
     base::OnceCallback<void(std::vector<std::string>)> callback) {
-  if (IsSandboxed()) {
+  if (!TunnelsAvailable()) {
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
         base::BindOnce(std::move(callback), std::vector<std::string>()));

@@ -163,6 +163,14 @@ TEST(KoanSshCommandTest, BuildsTheTunnelCommand) {
       "-o",
       "RequestTTY=no",
       "-o",
+      "ForwardAgent=no",
+      "-o",
+      "ForwardX11=no",
+      "-o",
+      "Tunnel=no",
+      "-o",
+      "KnownHostsCommand=none",
+      "-o",
       "PermitLocalCommand=yes",
       "-o",
       "LocalCommand=/bin/sh -c 'echo koan-ssh-ready "
@@ -252,6 +260,45 @@ TEST(KoanSshCommandTest, ForcesTheHostKeyPromptUnlessStrictOrAsk) {
   EXPECT_TRUE(ShouldForceHostKeyPrompt(""));
   // The keyword must be the whole first word.
   EXPECT_TRUE(ShouldForceHostKeyPrompt("xstricthostkeychecking true\n"));
+}
+
+// Options a tunnel never needs are off whatever the config says, and the
+// config can't turn them back on: ssh takes an option's first value, and the
+// command line's come first.
+TEST(KoanSshCommandTest, TurnsOffWhatTheTunnelNeverUses) {
+  const std::vector<std::string> argv =
+      BuildSshTunnelArgv(base::FilePath("/usr/bin/ssh"),
+                         Destination("", "box", std::nullopt), 1080, kToken);
+  const auto end = std::ranges::find(argv, "--");
+  for (const char* option : {"ForwardAgent=no", "ForwardX11=no", "Tunnel=no",
+                             "KnownHostsCommand=none"}) {
+    const auto it = std::find(argv.begin(), end, option);
+    ASSERT_NE(it, end) << option;
+    EXPECT_EQ(*(it - 1), "-o") << option;
+  }
+  // ClearAllForwardings would clear Koan's own -D too.
+  EXPECT_NE(std::find(argv.begin(), end, "ClearAllForwardings=no"), end);
+}
+
+TEST(KoanSshCommandTest, ReadsTheProxyCommandsProgram) {
+  EXPECT_EQ(ProxyCommandProgramFromDump(
+                "hostname box\nproxycommand cloudflared access ssh "
+                "--hostname %h\nport 22\n"),
+            "cloudflared");
+  EXPECT_EQ(ProxyCommandProgramFromDump(
+                "proxycommand /usr/local/bin/tailscale nc %h %p\n"),
+            "/usr/local/bin/tailscale");
+  // ssh runs "exec <command>", so a leading "exec" is the program the shell
+  // looks for.
+  EXPECT_EQ(ProxyCommandProgramFromDump("proxycommand exec nc %h %p\n"),
+            "exec");
+  EXPECT_EQ(
+      ProxyCommandProgramFromDump("proxycommand \"/opt/my tools/proxy\" %h\n"),
+      "/opt/my tools/proxy");
+  EXPECT_EQ(ProxyCommandProgramFromDump("proxycommand none\n"), "");
+  EXPECT_EQ(ProxyCommandProgramFromDump("proxyjump jump\n"), "");
+  EXPECT_EQ(ProxyCommandProgramFromDump(""), "");
+  EXPECT_EQ(ProxyCommandProgramFromDump("proxycommand \"unclosed %h\n"), "");
 }
 
 TEST(KoanSshCommandTest, SupervisesSsh) {

@@ -23,7 +23,10 @@ packaging changed shape. What changed for the new base:
   `linux-chain.yml` are gone. The update test hooks (`KOAN_CI_UPDATE_TEST_HOOKS`, `check_update_test_hooks.sh`) are gone (no updater).
 - `linux_package.sh` requires Chromium's own files (`chrome`, crashpad, ICU, paks, locales) and `koan_ublock`
   (uBlock Origin's zip and licence, [ublock](../features/ublock.md)): no `koan_fonts`, `koan`, `koan-relay`. The manifest no longer links fonts, and its read-only
-  folders are the three Firefox ones Chromium's import reads (`test_flatpak_import_paths.py`).
+  folders are the three Firefox ones Chromium's import reads (`test_flatpak_import_paths.py`), the Chromium
+  browsers' folders for Koan's import, and, for SSH remote profiles (#445 slice 3), `~/.ssh/config` and
+  `~/.ssh/known_hosts` with `--socket=ssh-auth` (the same test pins them and refuses the rest of `~/.ssh`;
+  [remote-profiles](../features/remote-profiles.md), "Flatpak").
 - `develop` pins Chromium 158, `rethink/v1` 159, so the first run on `rethink/v1` is a full build (incremental.sh
   sees `CHROMIUM_VERSION` changed); ~86k steps against the old ~73k, so expect 2 slices, ~9-10 h.
 - **Incremental builds of the new base (2026-12-10,
@@ -368,7 +371,8 @@ sandbox patches, on Flathub's big builders):
   (old build #639) passed PATH and XDG_* in its Spawn call for the same
   reason.
 - finish-args are com.google.Chrome's without its dconf module (GNOME proxy
-  settings).
+  settings), plus the import folders and the SSH agent socket and two
+  read-only ssh files (above).
 - The profile is `~/.var/app/dev.koan.Koan/config/koan` in the old build and
   the new base (`chrome_paths_linux.cc` patch). cobalt.ini's ConfigDir must
   say the same, or Widevine can't load ("New base alpha").

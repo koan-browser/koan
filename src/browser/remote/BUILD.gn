@@ -25,6 +25,8 @@ source_set("remote") {
     "koan_ssh_config.h",
     "koan_ssh_failure.cc",
     "koan_ssh_failure.h",
+    "koan_ssh_flatpak.cc",
+    "koan_ssh_flatpak.h",
     "koan_ssh_text.cc",
     "koan_ssh_text.h",
     "koan_ssh_tunnel.cc",
@@ -35,7 +37,8 @@ source_set("remote") {
 }
 
 # The real SshTunnelPlatform: processes, FIFOs and sockets (POSIX: macOS and
-# Linux; not used inside the Flatpak, koan_remote_profiles.cc).
+# Linux, the Flatpak included: the trust rule, Koan's known_hosts and the
+# agent probe there, koan_ssh_tunnel_platform_posix.h).
 source_set("platform") {
   sources = [
     "koan_ssh_askpass_server.cc",
@@ -206,6 +209,7 @@ test("koan_remote_unittests") {
     "koan_ssh_command_unittest.cc",
     "koan_ssh_config_unittest.cc",
     "koan_ssh_failure_unittest.cc",
+    "koan_ssh_flatpak_unittest.cc",
     "koan_ssh_text_unittest.cc",
     "koan_ssh_tunnel_platform_posix_unittest.cc",
     "koan_ssh_tunnel_system_events_unittest.cc",

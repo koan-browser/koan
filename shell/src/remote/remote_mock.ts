@@ -68,6 +68,12 @@ class MockRemoteCore implements RemoteCore {
     setTimeout(() => this.setState({state: 'connected'}), 1200);
   }
 
+  forgetHostKey() {
+    console.info('mock forget host key');
+    this.setState({savedKey: '', savedKeyFile: ''});
+    this.reconnect();
+  }
+
   reply(id: number, action: SshReplyAction, answer?: string):
       Promise<string> {
     console.info(`mock reply ${id} ${action}${answer ? ' (an answer)' : ''}`);

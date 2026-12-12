@@ -8,6 +8,7 @@
 #include <netinet/in.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <array>
@@ -22,6 +23,7 @@
 #include "base/posix/eintr_wrapper.h"
 #include "base/process/launch.h"
 #include "base/process/process.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/test/repeating_test_future.h"
 #include "base/test/task_environment.h"
@@ -325,6 +327,135 @@ TEST(KoanSshTunnelPlatformPosixTest, TrustsOnlyRootOwnedSystemBinaries) {
 #if BUILDFLAG(IS_MAC)
   EXPECT_EQ(ResolveSystemSsh(), base::FilePath("/usr/bin/ssh"));
 #endif
+}
+
+struct stat FileInfo(uid_t owner, mode_t mode) {
+  struct stat info = {};
+  info.st_uid = owner;
+  info.st_mode = S_IFREG | mode;
+  return info;
+}
+
+// The rule that replaces "owned by root" inside the Flatpak, and stays as
+// strict as before outside it.
+TEST(KoanSshTunnelPlatformPosixTest, TrustRuleForSystemBinaries) {
+  constexpr uid_t kUser = 1000;
+  constexpr uid_t kOther = 1001;
+  constexpr uid_t kOverflow = 65534;
+  auto trusted = [&](const struct stat& info, bool read_only, bool in_flatpak) {
+    return IsTrustedSystemExecutableInfo(info, read_only, in_flatpak, kUser,
+                                         kOverflow);
+  };
+  // Outside a Flatpak: root's, not writable by group or others, executable.
+  for (bool read_only : {false, true}) {
+    EXPECT_TRUE(trusted(FileInfo(0, 0755), read_only, /*in_flatpak=*/false));
+    // The user's own file, or the overflow uid's, is refused there, even on
+    // a read-only mount.
+    EXPECT_FALSE(trusted(FileInfo(kUser, 0755), read_only, false));
+    EXPECT_FALSE(trusted(FileInfo(kOverflow, 0755), read_only, false));
+  }
+  EXPECT_FALSE(trusted(FileInfo(0, 0775), false, false));
+  EXPECT_FALSE(trusted(FileInfo(0, 0757), false, false));
+  EXPECT_FALSE(trusted(FileInfo(0, 0644), false, false));
+  struct stat folder = FileInfo(0, 0755);
+  folder.st_mode = S_IFDIR | 0755;
+  EXPECT_FALSE(trusted(folder, false, false));
+
+#if BUILDFLAG(IS_LINUX)
+  // Inside the Flatpak, on the runtime's read-only /usr: owned by the user
+  // (a --user runtime), shown as the overflow uid (a system runtime: its
+  // owner, root on the host, isn't mapped into the sandbox's user
+  // namespace), or by root (a sandbox whose namespace maps root).
+  EXPECT_TRUE(trusted(FileInfo(kUser, 0755), true, true));
+  EXPECT_TRUE(trusted(FileInfo(kOverflow, 0755), true, true));
+  EXPECT_TRUE(trusted(FileInfo(0, 0755), true, true));
+  // A writable mount (the sandbox's /tmp, its root, the app's data) never.
+  for (uid_t owner : {kUser, kOverflow, uid_t{0}}) {
+    EXPECT_FALSE(trusted(FileInfo(owner, 0755), false, true)) << owner;
+  }
+  // Another user's file, or one others can write, never.
+  EXPECT_FALSE(trusted(FileInfo(kOther, 0755), true, true));
+  EXPECT_FALSE(trusted(FileInfo(kUser, 0775), true, true));
+  EXPECT_FALSE(trusted(FileInfo(kOverflow, 0757), true, true));
+  EXPECT_FALSE(trusted(FileInfo(kUser, 0644), true, true));
+  // No overflow uid read: only the user's and root's.
+  EXPECT_FALSE(IsTrustedSystemExecutableInfo(FileInfo(kOverflow, 0755), true,
+                                             true, kUser, std::nullopt));
+  EXPECT_TRUE(IsTrustedSystemExecutableInfo(FileInfo(kUser, 0755), true, true,
+                                            kUser, std::nullopt));
+  // The kernel's value (65534 by default) is never root's.
+  const std::optional<uid_t> overflow = KernelOverflowUid();
+  ASSERT_TRUE(overflow.has_value());
+  EXPECT_NE(*overflow, 0u);
+#else
+  // macOS has no Flatpak: only root's file, whatever is passed.
+  EXPECT_FALSE(trusted(FileInfo(kUser, 0755), true, true));
+  EXPECT_FALSE(trusted(FileInfo(kOverflow, 0755), true, true));
+  EXPECT_FALSE(KernelOverflowUid().has_value());
+#endif
+}
+
+// Forgetting a key Koan saved: the host's entries go, others stay, and
+// ssh-keygen's backup, which would still hold the key, goes too.
+TEST(KoanSshTunnelPlatformPosixTest, ForgetsAHostInKoansKnownHosts) {
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  const base::FilePath keygen = ResolveSystemSshKeygen();
+  if (keygen.empty()) {
+    GTEST_SKIP() << "no trusted /usr/bin/ssh-keygen here";
+  }
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  const base::FilePath file = dir.GetPath().Append("known_hosts");
+  constexpr char kKey[] =
+      "ssh-ed25519 "
+      "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+  ASSERT_TRUE(base::WriteFile(
+      file, base::StrCat({"[box]:2222 ", kKey, "\nother ", kKey, "\n"})));
+  EXPECT_TRUE(ForgetKnownHost(keygen, file, "[box]:2222"));
+  std::string left;
+  ASSERT_TRUE(base::ReadFileToString(file, &left));
+  EXPECT_EQ(left.find("[box]:2222"), std::string::npos);
+  EXPECT_NE(left.find("other "), std::string::npos);
+  EXPECT_FALSE(base::PathExists(file.AddExtension(".old")));
+  EXPECT_FALSE(ForgetKnownHost(keygen, file, ""));
+  EXPECT_FALSE(ForgetKnownHost(base::FilePath(), file, "box"));
+}
+
+TEST(KoanSshTunnelPlatformPosixTest, ReadsTheAgentsAnswer) {
+  // uint32 length, SSH2_AGENT_IDENTITIES_ANSWER (12), uint32 count.
+  constexpr std::array<uint8_t, 9> kNoKeys = {0, 0, 0, 5, 12, 0, 0, 0, 0};
+  constexpr std::array<uint8_t, 9> kTwoKeys = {0, 0, 1, 0, 12, 0, 0, 0, 2};
+  // SSH_AGENT_FAILURE (5), and a length that can't be an answer.
+  constexpr std::array<uint8_t, 9> kFailure = {0, 0, 0, 1, 5, 0, 0, 0, 0};
+  constexpr std::array<uint8_t, 9> kShort = {0, 0, 0, 4, 12, 0, 0, 0, 0};
+  constexpr std::array<uint8_t, 9> kHuge = {0x7f, 0, 0, 0, 12, 0, 0, 0, 1};
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kNoKeys), SshAgentState::kEmpty);
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kTwoKeys), SshAgentState::kHasKeys);
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kFailure), SshAgentState::kUnknown);
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kShort), SshAgentState::kUnknown);
+  EXPECT_EQ(ReadSshAgentIdentitiesAnswer(kHuge), SshAgentState::kUnknown);
+}
+
+TEST(KoanSshTunnelPlatformPosixTest, ProbesTheAgentSocket) {
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  EXPECT_EQ(ProbeSshAgent(base::FilePath()), SshAgentState::kNone);
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  EXPECT_EQ(ProbeSshAgent(dir.GetPath().Append("agent.sock")),
+            SshAgentState::kUnreachable);
+  // A path too long for a Unix socket.
+  EXPECT_EQ(ProbeSshAgent(base::FilePath("/" + std::string(200, 'a'))),
+            SshAgentState::kUnreachable);
+}
+
+TEST(KoanSshTunnelPlatformPosixTest, AFileOnDiskIsNotAReplacedBindMount) {
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  base::ScopedTempDir dir;
+  ASSERT_TRUE(dir.CreateUniqueTempDir());
+  const base::FilePath file = dir.GetPath().Append("config");
+  ASSERT_TRUE(base::WriteFile(file, "Host box\n"));
+  EXPECT_FALSE(IsReplacedBindMountedFile(file));
+  EXPECT_FALSE(IsReplacedBindMountedFile(dir.GetPath().Append("none")));
 }
 
 }  // namespace

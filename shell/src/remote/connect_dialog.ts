@@ -16,7 +16,7 @@ import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {getCss} from './connect_dialog.css.js';
 import {getHtml} from './connect_dialog.html.js';
-import {connectRefusalText, DIRECT, remoteCore, sshHostProblem} from './remote_core.js';
+import {connectRefusalText, DIRECT, remoteCore, sshHostProblem, unavailableText} from './remote_core.js';
 import type {RemoteState} from './remote_core.js';
 
 // Aliases shown at once under the field.
@@ -126,6 +126,19 @@ export class ConnectDialogElement extends CrLitElement {
     return this.state_.remote && this.state_.host ?
         `It goes through ${this.state_.host} now; a new host replaces it.` :
         '';
+  }
+
+  // What ssh signs in with. Inside the Flatpak the sandbox shows ssh only
+  // ~/.ssh/config, ~/.ssh/known_hosts and the SSH agent, never key files.
+  protected keysText_(): string {
+    return this.state_.sandboxed ?
+        'ssh uses your ssh config and the keys your SSH agent holds: in the ' +
+            'Flatpak it can’t read key files, so add yours with ssh-add.' :
+        'ssh uses your own config, keys and agent.';
+  }
+
+  protected unavailableText_(): string {
+    return unavailableText(this.state_);
   }
 
   protected canConnect_(): boolean {

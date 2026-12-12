@@ -6,8 +6,10 @@
 // in the sidebar's footer: green connected, yellow connecting or
 // reconnecting, red failed or overridden, grey stopped or not available. Its
 // tooltip gives the host and the reason; a click opens a small menu with the
-// host and state, ssh's last error line, Reconnect, "Stop using <host>", and
-// a line for an extension whose proxy control Koan removed. Shown only while
+// host and state, ssh's last error line, Reconnect, "Forget the saved key
+// for <host>" (a changed host key whose old key Koan saved, in the Flatpak),
+// "Stop using <host>", and a line for an extension whose proxy control Koan
+// removed. Shown only while
 // the profile is remote (the app hides it otherwise). Everything here comes
 // from the core ("koan-remote"); the menu is shell state.
 // Note: .agents/notes/features/remote-profiles.md
@@ -17,7 +19,7 @@ import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {placePopover} from '../popover_place.js';
 
-import {DIRECT, failureText, overrideText, remoteCore, stateText} from './remote_core.js';
+import {canForgetHostKey, DIRECT, overrideText, remoteCore, stateFailureText, stateText} from './remote_core.js';
 import type {RemoteState} from './remote_core.js';
 import {getCss} from './remote_dot.css.js';
 import {getHtml} from './remote_dot.html.js';
@@ -95,7 +97,11 @@ export class RemoteDotElement extends CrLitElement {
   }
 
   protected reason_(): string {
-    return failureText(this.state.failure ?? '', this.state.state);
+    return stateFailureText(this.state);
+  }
+
+  protected canForgetHostKey_(): boolean {
+    return canForgetHostKey(this.state);
   }
 
   protected overrideLine_(): string {
@@ -182,6 +188,13 @@ export class RemoteDotElement extends CrLitElement {
   protected onReconnectClick_() {
     this.menu_.hidePopover();
     remoteCore().reconnect();
+  }
+
+  // The core removes the host from its own known_hosts and reconnects; ssh
+  // then asks about the new key in the usual dialog.
+  protected onForgetHostKeyClick_() {
+    this.menu_.hidePopover();
+    remoteCore().forgetHostKey();
   }
 
   // The profile is direct again at once; the core confirms (the dot goes).

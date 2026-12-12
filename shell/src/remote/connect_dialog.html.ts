@@ -32,7 +32,7 @@ export function getHtml(this: ConnectDialogElement) {
     </div>
     <p id="what">${this.whatText_()}</p>
     <p class="note">While the tunnel is down, nothing in this profile loads.
-      ssh uses your own config, keys and agent.</p>
+      ${this.keysText_()}</p>
     ${this.replacesText_() ? html`
       <p class="note">${this.replacesText_()}</p>
     ` : html``}
@@ -40,8 +40,7 @@ export function getHtml(this: ConnectDialogElement) {
       <p id="error" role="alert">${this.error_}</p>
     ` : html``}
   ` : html`
-    <p id="unavailable">SSH isn’t available in the Flatpak yet: its
-      sandbox can’t use your ssh config, keys or agent.</p>
+    <p id="unavailable">${this.unavailableText_()}</p>
   `}
   <div id="buttons">
     ${this.state_.available ? html`

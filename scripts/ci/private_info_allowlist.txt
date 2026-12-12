@@ -14,3 +14,4 @@ test_key_ed25519
 # Spaces tunnel (src/browser/remote, #445).
 .ssh/config
 .ssh/known_hosts
+.ssh/known_hosts2

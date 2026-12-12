@@ -36,6 +36,11 @@ export function getHtml(this: RemoteDotElement) {
   <button id="reconnect" class="item" type="button" role="menuitem"
       ?disabled="${!this.canReconnect_()}"
       @click="${this.onReconnectClick_}">Reconnect</button>
+  ${this.canForgetHostKey_() ? html`
+    <button id="forgetKey" class="item" type="button" role="menuitem"
+        @click="${this.onForgetHostKeyClick_}">Forget the saved key for
+      ${this.host_()}</button>
+  ` : html``}
   <button id="stop" class="item" type="button" role="menuitem"
       @click="${this.onStopClick_}">Stop using ${this.host_()}</button>
 </div>

@@ -262,6 +262,10 @@ class ShellEventsHandler
         base::BindRepeating(&ShellEventsHandler::HandleRemoteReconnect,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "koanRemoteForgetHostKey",
+        base::BindRepeating(&ShellEventsHandler::HandleRemoteForgetHostKey,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "koanSshReply", base::BindRepeating(&ShellEventsHandler::HandleSshReply,
                                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
@@ -1101,6 +1105,14 @@ class ShellEventsHandler
     }
   }
 
+  // []: the dot's "Forget the saved key for <host>". The core decides which
+  // host and file, from its own state; the shell names neither.
+  void HandleRemoteForgetHostKey(const base::ListValue&) {
+    if (remote_) {
+      remote_->ForgetHostKey();
+    }
+  }
+
   // [callbackId, id, action, answer?] -> "" when ssh got the answer, else
   // why not (SshReplyRefusalName()): the shell shows the prompt again. The
   // answer is never logged; RemoteProfileShell::Reply() checks every
@@ -1290,7 +1302,7 @@ class ShellEventsHandler
         kResetCommandRanking,
         ranking_prefs && !ranking_prefs->GetDict(kCommandRankingPref).empty());
     // Shown wherever the profile could be made remote; where Koan can't run
-    // tunnels (the Flatpak) the dialog says so.
+    // tunnels (a Flatpak without the ssh-auth socket) the dialog says so.
     states.Set(kConnectSsh,
                browser_ && !browser_->GetProfile()->IsOffTheRecord());
     ResolveJavascriptCallback(args[0], states);

@@ -57,8 +57,8 @@ struct RemoteProfileStatus {
   // `host` is a destination ParseSshDestination() accepts. When it isn't,
   // there is no tunnel and the profile's proxy pref stays DOWN.
   bool valid = false;
-  // False where Koan can't run a tunnel (inside the Flatpak, until #445's
-  // third slice): no tunnel, and the proxy pref stays DOWN.
+  // False where Koan can't run a tunnel (inside a Flatpak whose sandbox has
+  // no SSH agent socket): no tunnel, and the proxy pref stays DOWN.
   bool available = true;
   // The tunnel's own state; kFailed when there is no tunnel (`valid` or
   // `available` false).
