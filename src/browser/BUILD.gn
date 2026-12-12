@@ -398,12 +398,63 @@ source_set("searchbox_handler") {
   deps = [ "//components/contextual_search:types" ]
 }
 
-# Session defaults: reopen the user's tabs on start and after a crash. Called
-# from SessionStartupPref and the startup infobars.
+# Session defaults: reopen the user's tabs on start and after a crash, and the
+# windows of every profile open at quit instead of the profile picker. Called
+# from SessionStartupPref, the startup infobars and RegisterLocalState().
 source_set("session_defaults") {
   sources = [
     "koan_session_defaults.cc",
     "koan_session_defaults.h",
+  ]
+  deps = [
+    "//base",
+    "//chrome/common:constants",
+    "//components/prefs",
+  ]
+}
+
+# A new window wholly on a screen the user can see
+# (koan_window_placement.h). Called from ProfilePickerView::Init().
+source_set("window_placement_logic") {
+  sources = [
+    "koan_window_placement_logic.cc",
+    "koan_window_placement_logic.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+source_set("window_placement") {
+  sources = [ "koan_window_placement.h" ]
+  deps = [
+    ":window_placement_logic",
+    "//base",
+    "//ui/gfx/geometry",
+    "//ui/views",
+  ]
+  if (is_mac) {
+    sources += [ "koan_window_placement_mac.mm" ]
+    deps += [ "//ui/gfx" ]
+    frameworks = [
+      "AppKit.framework",
+      "CoreGraphics.framework",
+    ]
+  } else {
+    sources += [ "koan_window_placement.cc" ]
+    deps += [ "//ui/display" ]
+  }
+}
+
+# autoninja -C out/Koan koan/browser:koan_window_placement_unittests
+test("koan_window_placement_unittests") {
+  sources = [ "koan_window_placement_logic_unittest.cc" ]
+  deps = [
+    ":window_placement_logic",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+    "//ui/gfx/geometry",
   ]
 }
 

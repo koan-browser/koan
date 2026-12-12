@@ -51,8 +51,24 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 M="${KOAN_MAC_ROOT:-$HOME/work/koan-mac}"
 TOOLS="${KOAN_MAC_TOOLS:-$M/tmp}"
-UI_PORT=9640
-CDP_PORT=9641
+_ports="$(python3 -c '
+import socket, sys
+socks, ports = [], []
+for name, raw in (("UI_PORT", sys.argv[1]), ("CDP_PORT", sys.argv[2])):
+    port = int(raw) if raw else 0
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", port))
+    except OSError as e:
+        sys.stderr.write(f"suite.sh: {name} ({port}) is already in use: {e}\n")
+        sys.exit(1)
+    socks.append(s)
+    ports.append(s.getsockname()[1])
+for s in socks:
+    s.close()
+print(ports[0], ports[1])
+' "${UI_PORT:-}" "${CDP_PORT:-}")" || exit 1
+read -r UI_PORT CDP_PORT <<<"$_ports"
 
 usage() { sed -n '2,/^set -u/p' "$0" | sed 's/^# \{0,1\}//; /^set -u/d'; exit 2; }
 
