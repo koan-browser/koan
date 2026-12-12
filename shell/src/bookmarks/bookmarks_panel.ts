@@ -15,7 +15,7 @@ import {CrLitElement, nothing} from '//resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {PermanentFolderType} from '../bookmarks_api.mojom-webui.js';
-import {placePopover, pointAnchor} from '../popover_place.js';
+import {placePopover, pointAnchor, readDurationMs} from '../popover_place.js';
 import type {PopoverAnchor} from '../popover_place.js';
 
 import {getCss} from './bookmarks_panel.css.js';
@@ -96,10 +96,13 @@ export class BookmarksPanelElement extends CrLitElement {
       draggingId_: {state: true, type: String},
       dragY_: {state: true, type: Number},
       loaded_: {state: true, type: Boolean},
+      leavingRows_: {state: true, type: Array},
     };
   }
 
   protected accessor rows_: BookmarkRow[] = [];
+  protected accessor leavingRows_:
+      Array<{row: BookmarkRow, y: number, expiresAt: number}> = [];
   protected accessor first_: number = 0;
   protected accessor last_: number = 0;
   protected accessor focusedId_: string = '';
@@ -128,6 +131,7 @@ export class BookmarksPanelElement extends CrLitElement {
   private rowIndices_ = new Map<string, number>();
   // Rows that just appeared because a folder opened.
   private entering_ = new Set<string>();
+  private leavingTimer_ = 0;
 
   override connectedCallback() {
     super.connectedCallback();
@@ -142,6 +146,8 @@ export class BookmarksPanelElement extends CrLitElement {
     this.unsubscribe_ = null;
     this.resizeObserver_?.disconnect();
     this.resizeObserver_ = null;
+    clearTimeout(this.leavingTimer_);
+    this.leavingTimer_ = 0;
   }
 
   override firstUpdated() {
@@ -521,14 +527,78 @@ export class BookmarksPanelElement extends CrLitElement {
     bookmarksStore.open(row.item.id, disposition);
   }
 
+  private fadeOut_(rows: Array<{row: BookmarkRow, y: number}>) {
+    if (!rows.length) {
+      return;
+    }
+    const duration = readDurationMs(this, '--koan-dur-fast');
+    if (!duration) {
+      return;
+    }
+    const now = performance.now();
+    const currentIds = new Set(this.rows_.map(r => r.item.id));
+    const incomingIds = new Set(rows.map(r => r.row.item.id));
+    const merged: Array<{row: BookmarkRow, y: number, expiresAt: number}> = [];
+    for (const entry of this.leavingRows_) {
+      if (entry.expiresAt > now && !currentIds.has(entry.row.item.id) &&
+          !incomingIds.has(entry.row.item.id) && merged.length < 12) {
+        merged.push(entry);
+      }
+    }
+    for (const entry of rows) {
+      if (merged.length >= 12) {
+        break;
+      }
+      merged.push({...entry, expiresAt: now + duration});
+    }
+    this.leavingRows_ = merged;
+    this.scheduleLeavingPrune_();
+  }
+
+  private scheduleLeavingPrune_() {
+    clearTimeout(this.leavingTimer_);
+    this.leavingTimer_ = 0;
+    if (!this.leavingRows_.length) {
+      return;
+    }
+    let nextExpiry = Infinity;
+    for (const entry of this.leavingRows_) {
+      if (entry.expiresAt < nextExpiry) {
+        nextExpiry = entry.expiresAt;
+      }
+    }
+    const delay = Math.max(0, nextExpiry - performance.now());
+    this.leavingTimer_ = setTimeout(() => {
+      this.leavingTimer_ = 0;
+      const now = performance.now();
+      this.leavingRows_ = this.leavingRows_.filter(e => e.expiresAt > now);
+      this.scheduleLeavingPrune_();
+    }, delay);
+  }
+
   private toggle_(row: BookmarkRow) {
-    const before = new Set(this.rows_.map(r => r.item.id));
-    if (this.expanded_.has(row.item.id)) {
+    const prevRows = this.rows_;
+    const prevFirst = this.first_;
+    const prevLast = this.last_;
+    const before = new Set(prevRows.map(r => r.item.id));
+    const collapsing = this.expanded_.has(row.item.id);
+    if (collapsing) {
       this.expanded_.delete(row.item.id);
     } else {
       this.expanded_.add(row.item.id);
     }
     this.refresh_();
+    if (collapsing) {
+      const after = new Set(this.rows_.map(r => r.item.id));
+      const removed: Array<{row: BookmarkRow, y: number}> = [];
+      for (let i = prevFirst; i < Math.min(prevLast, prevRows.length); ++i) {
+        const r = prevRows[i]!;
+        if (!after.has(r.item.id)) {
+          removed.push({row: r, y: i * ROW_HEIGHT});
+        }
+      }
+      this.fadeOut_(removed);
+    }
     // The rows an opened folder shows drop in under it.
     this.entering_ =
         new Set(this.rows_.map(r => r.item.id).filter(id => !before.has(id)));
@@ -616,6 +686,7 @@ export class BookmarksPanelElement extends CrLitElement {
           this.shadowRoot.activeElement?.closest('#menu') !== null) {
         this.focusRow_(this.rowIndex_(row.item.id));
       }
+      this.fire('koan-popover-closed');
     }
   }
 
@@ -712,10 +783,22 @@ export class BookmarksPanelElement extends CrLitElement {
       return;
     }
     const index = this.rowIndex_(row.item.id);
+    const prevRows = this.rows_;
+    const prevFirst = this.first_;
+    const prevLast = this.last_;
     const restore = bookmarksStore.delete(row.item.id);
     if (!restore) {
       return;
     }
+    const after = new Set(this.rows_.map(r => r.item.id));
+    const removed: Array<{row: BookmarkRow, y: number}> = [];
+    for (let i = prevFirst; i < Math.min(prevLast, prevRows.length); ++i) {
+      const r = prevRows[i]!;
+      if (!after.has(r.item.id)) {
+        removed.push({row: r, y: i * ROW_HEIGHT});
+      }
+    }
+    this.fadeOut_(removed);
     this.undo_ = {title: this.rowTitle_(row), restore};
     clearTimeout(this.undoTimer_);
     this.undoTimer_ = setTimeout(() => this.undo_ = null, UNDO_MS);

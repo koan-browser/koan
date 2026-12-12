@@ -10,52 +10,52 @@ export function getHtml(this: WebuiBrowserAppElement) {
   return html`<!--_html_template_start_-->
 <div id="rootContainer">
   <div id="hotZone" @mouseenter="${this.onHotZoneMouseenter_}"></div>
-  <div id="sidebar" @mouseenter="${this.onSidebarMouseenter_}"
+  <div id="sidebar"
+      style="--koan-tl-inset: ${this.trafficLights_ ? this.tabStripInset_ : 0}px"
+      @mouseenter="${this.onSidebarMouseenter_}"
       @mouseleave="${this.onSidebarMouseleave_}">
-    <div id="sidebarHeader"
-        style="padding-left:${this.trafficLights_ ? this.tabStripInset_ : 0}px">
+    <div id="sidebarHeader" @mousedown="${this.onToolbarMousedown_}">
       <cr-icon-button id="compactButton" iron-icon="webui-browser:sidebar"
-          title="Toggle sidebar" @click="${this.onToggleCompactClick_}">
+          aria-label="Toggle sidebar" @click="${this.onToggleCompactClick_}">
       </cr-icon-button>
-      <cr-icon-button id="backButton" iron-icon="cr:arrow-back" title="Back"
+      <cr-icon-button id="backButton" iron-icon="cr:arrow-back"
+          aria-label="Back"
           ?disabled="${this.backButtonDisabled_}" @click="${this.onBackClick_}"
           @contextmenu="${this.onBackContextmenu_}">
       </cr-icon-button>
       <cr-icon-button id="forwardButton" iron-icon="cr:arrow-forward"
-          title="Forward"
+          aria-label="Forward"
           ?disabled="${this.forwardButtonDisabled_}"
           @click="${this.onForwardClick_}"
           @contextmenu="${this.onForwardContextmenu_}">
       </cr-icon-button>
       <cr-icon-button class="${this.reloadOrStopIcon_}"
-          title="${this.reloadOrStopTooltip_()}"
+          aria-label="${this.reloadOrStopTooltip_()}"
           @click="${this.onReloadOrStopClick_}">
       </cr-icon-button>
       <div class="spacer"></div>
 <if expr="not is_macosx">
       <div class="captionButtonsDiv">
         <cr-button id="minimizeButton" type="button" class="caption-button"
-            title="Minimize"
             aria-label="Minimize" @click="${this.onMinimizeClick_}">
           <cr-icon icon="webui-browser:chrome-minimize"></cr-icon>
         </cr-button>
         <cr-button id="maximizeButton" type="button" class="caption-button"
-            title="${this.maximized_ ? 'Restore' : 'Maximize'}"
             aria-label="${this.maximized_ ? 'Restore' : 'Maximize'}"
             @click="${this.onMaximizeClick_}">
           <cr-icon icon="webui-browser:${
       this.maximized_ ? 'chrome-restore' : 'chrome-maximize'}"></cr-icon>
         </cr-button>
         <cr-button id="closeButton" type="button" class="caption-button"
-            title="Close"
             aria-label="Close" @click="${this.onCloseClick_}">
           <cr-icon icon="webui-browser:close"></cr-icon>
         </cr-button>
       </div>
 </if>
     </div>
-    <div id="addressSlot">
-    <div id="addressBox" @focusout="${this.onAddressFocusout_}"
+    <div id="addressSlot" @pointerdown="${this.onAddressSlotPointerdown_}">
+    <div id="addressBox" @focusin="${this.onAddressFocusin_}"
+        @focusout="${this.onAddressFocusout_}"
         @keydown="${this.onAddressKeydown_}">
       <webui-browser-searchbox id="address"
           @url-reverted="${this.onUrlReverted_}"></webui-browser-searchbox>
@@ -90,41 +90,46 @@ export function getHtml(this: WebuiBrowserAppElement) {
             ?inactive-frame="${this.inactive_}" @tab-added="${this.onTabAdded_}"
             @tab-closed="${this.onTabClosed_}"
             @tab-updated="${this.onTabUpdated_}"
-            @splits-changed="${this.onSplitsChanged_}">
+            @splits-changed="${this.onSplitsChanged_}"
+            @koan-drag-ended="${this.onKoanDragEnded_}">
         </webui-browser-tab-strip>
       </div>
       ${this.bookmarksCreated_ ? html`
         <koan-bookmarks-panel id="bookmarksPanel"
             ?inert="${!this.bookmarksShown_}"
+            @focusout="${this.onBookmarksFocusout_}"
+            @koan-popover-closed="${this.onKoanPopoverClosed_}"
             @close="${this.onBookmarksPanelClose_}">
         </koan-bookmarks-panel>
       ` : html``}
     </div>
-    <div id="sidebarFooter">
+    <div id="sidebarFooter" @mousedown="${this.onToolbarMousedown_}">
       <webui-browser-extensions-bar id="extensionsBar">
       </webui-browser-extensions-bar>
       <div class="spacer"></div>
       <koan-downloads-button id="downloadsButton"
-          .downloads="${this.downloads_}">
+          .downloads="${this.downloads_}"
+          @koan-popover-closed="${this.onKoanPopoverClosed_}">
       </koan-downloads-button>
       <cr-icon-button id="bookmarksButton"
-          iron-icon="webui-browser:bookmark-filled" title="Bookmarks"
+          iron-icon="webui-browser:bookmark-filled" aria-label="Bookmarks"
           aria-pressed="${this.bookmarksShown_}"
           @click="${this.onBookmarksClick_}">
       </cr-icon-button>
       ${this.remote_.remote ? html`
-        <koan-remote-dot id="remoteDot" .state="${this.remote_}">
+        <koan-remote-dot id="remoteDot" .state="${this.remote_}"
+            @koan-popover-closed="${this.onKoanPopoverClosed_}">
         </koan-remote-dot>
       ` : html``}
       ${this.incognito_ ? html`
         <button id="avatarButton" class="incognito-chip" type="button"
-            title="Incognito" @click="${this.onAvatarClick_}">
+            aria-label="Incognito" @click="${this.onAvatarClick_}">
           <cr-icon icon="koan:incognito"></cr-icon>
           <span>Incognito</span>
         </button>
       ` : html`
         <cr-icon-button id="avatarButton" iron-icon="cr:person-filled"
-            title="Profile" aria-haspopup="menu"
+            aria-label="Profile" aria-haspopup="menu"
             @pointerdown="${this.onAvatarPointerdown_}"
             @click="${this.onAvatarClick_}">
         </cr-icon-button>
@@ -141,18 +146,16 @@ export function getHtml(this: WebuiBrowserAppElement) {
         </div>
       `}
       <cr-icon-button id="appMenuButton" iron-icon="cr:more-vert"
-          title="$i18n{appMenuTooltip}" @click="${this.onAppMenuClick_}">
+          aria-label="$i18n{appMenuTooltip}" @click="${this.onAppMenuClick_}">
       </cr-icon-button>
     </div>
   </div>
   <div id="main">
     <content-region id="contentRegion"
-        ?showing-side-panel="${this.showingSidePanel_}"
         @koan-pane-focus="${this.onKoanPaneFocus_}"
         @koan-page-attach="${this.onKoanPageAttach_}">
     </content-region>
-    <side-panel id="sidePanel" @side-panel-closed="${this.onSidePanelClosed_}">
-    </side-panel>
+    <side-panel id="sidePanel"></side-panel>
     <div id="toast" role="status" ?shown="${this.toastShown_}">
       <cr-icon icon="koan:check"></cr-icon>
       <span aria-hidden="true">${this.toastText_}</span>

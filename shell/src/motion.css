@@ -10,36 +10,34 @@
  * shell comes from here (shell/AGENTS.md, "Motion runs on the compositor"). */
 html {
   --koan-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --koan-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --koan-ease-sheet: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --koan-ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
   --koan-dur-fast: 120ms;
-  --koan-dur-base: 200ms;
-  --koan-dur-slow: 320ms;
+  --koan-dur-base: 190ms;
+  --koan-dur-slow: 280ms;
 
-  /* Shape and depth, after Aside's browser (aside.com, read 2026-12-06,
-   * research/aside-browser.md): soft rows, a selected row raised as a chip
-   * on a hairline, tiles and the URL pill as recessed wells, the page as a
-   * card on a hairline with a soft glow. */
-  --koan-radius-card: 16px;
-  --koan-radius-row: 14px;
+  /* Borderless Arc geometry: refined radii, crisp 13px sidebar rows, flat
+   * translucent surfaces, and soft ambient elevation without hairlines. */
+  --koan-radius-card: 10px;
+  --koan-radius-row: 8px;
+  --koan-radius-tile: 10px;
+  --koan-radius-popover: 12px;
   --koan-gutter: 6px;
-  --koan-sidebar-width: 248px;
+  --koan-sidebar-width: clamp(212px, 24vw, 248px);
   --koan-row-height: 32px;
   /* A pinned tile (Essentials). */
   --koan-tile-height: 40px;
-  --koan-radius-tile: 11px;
-  --koan-font-row: 14px;
-  /* A hairline in the theme's text colour, so it reads in light and dark. */
-  --koan-hairline: color-mix(in srgb, var(--color-toolbar-text) 12%,
+  --koan-font-row: 13px;
+  /* Subtle dividers in the theme's text colour, so they read in light and dark. */
+  --koan-hairline: color-mix(in srgb, var(--color-toolbar-text) 9%,
       transparent);
-  --koan-hairline-strong: color-mix(in srgb, var(--color-toolbar-text) 20%,
+  --koan-hairline-strong: color-mix(in srgb, var(--color-toolbar-text) 16%,
       transparent);
-  /* Raised: a hairline, a lit top edge (reads on dark) and a small shadow
-   * (reads on light). */
-  --koan-raised: 0 0 0 0.5px var(--koan-hairline),
-      inset 0 0.5px 0 rgb(255 255 255 / 8%), 0 1px 2px rgb(0 0 0 / 8%);
-  --koan-recessed: inset 0 1px 3px rgb(0 0 0 / 8%);
-  --koan-card-shadow: 0 0 0 0.5px var(--koan-hairline-strong),
-      0 0 8px rgb(0 0 0 / 8%);
+  /* Borderless ambient shadows: tonal contrast + soft elevation, no 0.5px ring. */
+  --koan-raised: 0 1px 3px rgb(0 0 0 / 10%), 0 1px 1px rgb(0 0 0 / 5%);
+  --koan-card-shadow: 0 2px 10px rgb(0 0 0 / 8%);
+  --koan-popover-shadow: 0 16px 40px rgb(0 0 0 / 26%),
+      0 2px 8px rgb(0 0 0 / 10%);
 
   /* Tab group colours: Chrome's own, so they follow its theme (light, dark,
    * custom) exactly as its tab strip does. */

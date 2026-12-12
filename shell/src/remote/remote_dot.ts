@@ -160,8 +160,11 @@ export class RemoteDotElement extends CrLitElement {
 
   protected onToggle_(e: ToggleEvent) {
     this.open_ = e.newState === 'open';
-    if (!this.open_ && this.menu_.matches(':focus-within')) {
-      this.button_.focus();
+    if (!this.open_) {
+      if (this.menu_.matches(':focus-within')) {
+        this.button_.focus();
+      }
+      this.fire('koan-popover-closed');
     }
   }
 

@@ -93,7 +93,7 @@ button {
   height: 32px;
   padding-inline: 10px 6px;
   border-radius: var(--koan-radius-row);
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       box-shadow var(--koan-dur-fast) var(--koan-ease-out);
   --iron-icon-width: 16px;
@@ -102,12 +102,13 @@ button {
 }
 
 #searchBox:hover {
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 /* Inset: the sidebar clips anything outside the panel. */
 #searchBox:focus-within {
-  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  box-shadow: inset 0 0 0 1.5px
+      color-mix(in srgb, var(--focus-ring) 55%, transparent);
 }
 
 #search {
@@ -155,7 +156,7 @@ button {
   align-items: center;
   gap: 8px;
   height: var(--row-height);
-  padding-inline: calc(10px + var(--depth, 0) * 16px) 4px;
+  padding-inline: calc(10px + var(--depth, 0) * 16px) 8px;
   box-sizing: border-box;
   border-radius: var(--koan-radius-row);
   outline: none;
@@ -191,10 +192,22 @@ button {
   animation: koan-row-in var(--koan-dur-base) var(--koan-ease-out) both;
 }
 
+.row[leaving] {
+  animation: koan-row-out var(--koan-dur-fast) var(--koan-ease-out) forwards;
+  pointer-events: none;
+}
+
 @keyframes koan-row-in {
   from {
     opacity: 0;
     translate: 0 -6px;
+  }
+}
+
+@keyframes koan-row-out {
+  to {
+    opacity: 0;
+    translate: -10px 0;
   }
 }
 
@@ -232,8 +245,15 @@ button {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  /* Long titles fade out, as tab titles do. */
-  mask-image: linear-gradient(to right, black calc(100% - 20px), transparent);
+  /* Subtle edge fade at rest; wider fade when .more overlays on hover. */
+  mask-image: linear-gradient(to right, black calc(100% - 10px), transparent);
+}
+
+.row:hover .title,
+.row:focus-visible .title,
+.row[menu-open] .title {
+  mask-image: linear-gradient(to right, black calc(100% - 38px),
+      transparent calc(100% - 20px));
 }
 
 .hint {
@@ -265,9 +285,12 @@ button {
 }
 
 .more {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  transform: translateY(-50%);
   display: grid;
   place-items: center;
-  flex: none;
   width: 24px;
   height: 24px;
   padding: 0;
@@ -275,6 +298,7 @@ button {
   border-radius: 6px;
   background: transparent;
   opacity: 0;
+  pointer-events: none;
   --iron-icon-width: 16px;
   --iron-icon-height: 16px;
   --iron-icon-fill-color: var(--dim);
@@ -286,6 +310,13 @@ button {
 .row:focus-visible .more,
 .row[menu-open] .more {
   opacity: 1;
+  pointer-events: auto;
+}
+
+.row[folder]:hover .chevron,
+.row[folder]:focus-visible .chevron,
+.row[folder][menu-open] .chevron {
+  opacity: 0;
 }
 
 .more:hover {
@@ -385,7 +416,7 @@ kbd {
   border-radius: var(--koan-radius-card);
   background-color: var(--color-toolbar);
   color: var(--color-toolbar-text);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 22%), 0 0 0 1px rgb(0 0 0 / 6%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
   opacity: 0;
   transform: translateY(12px);
   pointer-events: none;
@@ -436,6 +467,8 @@ kbd {
 /* Menu --------------------------------------------------------------------- */
 
 #menu {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
   position: fixed;
   inset: auto;
   margin: 0;
@@ -445,22 +478,29 @@ kbd {
   box-sizing: border-box;
   overflow-y: auto;
   border: none;
-  border-radius: var(--koan-radius-card);
+  border-radius: var(--koan-radius-popover);
   background-color: var(--color-toolbar);
   color: var(--color-toolbar-text);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 24%), 0 0 0 1px rgb(0 0 0 / 8%);
+  box-shadow: var(--koan-popover-shadow);
   font-size: 13px;
+  transform-origin: top left;
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out),
+      overlay var(--koan-dur-fast) allow-discrete,
+      display var(--koan-dur-fast) allow-discrete;
 }
 
 #menu:popover-open {
   display: flex;
   flex-direction: column;
-  animation: koan-menu-in var(--koan-dur-fast) var(--koan-ease-out);
-  transform-origin: top left;
+  opacity: 1;
+  transform: none;
 }
 
-@keyframes koan-menu-in {
-  from {
+@starting-style {
+  #menu:popover-open {
     opacity: 0;
     transform: scale(0.96);
   }

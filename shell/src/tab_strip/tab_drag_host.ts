@@ -9,6 +9,7 @@ import type {TabElement} from './tab.js';
 
 export interface TabDragHost {
   shadowRoot: ShadowRoot|null;
+  readonly updateComplete: Promise<boolean>;
   itemsForDrag: TabStripItem[];
   tabDragService: TabDragServiceRemote;
   getBoundingClientRect(): DOMRect;

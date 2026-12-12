@@ -8,6 +8,7 @@ import './webview.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {browserProxyFactory} from './browser.mojom-webui.js';
+import {readDurationMs} from './popover_place.js';
 import {getCss} from './side_panel.css.js';
 import {getHtml} from './side_panel.html.js';
 import type {WebviewElement} from './webview.js';
@@ -27,7 +28,8 @@ export class SidePanelElement extends CrLitElement {
 
   static override get properties() {
     return {
-      showing_: {state: true, type: Boolean},
+      mounted_: {type: Boolean, reflect: true, attribute: 'mounted'},
+      showing_: {type: Boolean, reflect: true, attribute: 'showing'},
       title_: {state: true, type: String},
       webView: {state: true, type: Object},
     };
@@ -35,12 +37,23 @@ export class SidePanelElement extends CrLitElement {
 
   accessor webView: WebviewElement|null = null;
   protected accessor title_: string = '';
+  protected accessor mounted_: boolean = false;
   protected accessor showing_: boolean = false;
+  private hideTimer_: number = 0;
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    clearTimeout(this.hideTimer_);
+    this.hideTimer_ = 0;
+  }
 
   show(guestContentsId: string, title: string) {
+    clearTimeout(this.hideTimer_);
+    this.hideTimer_ = 0;
     this.webView = document.createElement('cr-webview');
     this.webView.guestId = guestContentsId;
     this.title_ = title;
+    this.mounted_ = true;
     this.showing_ = true;
   }
 
@@ -49,15 +62,34 @@ export class SidePanelElement extends CrLitElement {
   }
 
   async close() {
+    if (!this.mounted_ || !this.showing_) {
+      return;
+    }
+    clearTimeout(this.hideTimer_);
     this.showing_ = false;
-    this.webView = null;
-    await this.updateComplete;
-    this.dispatchEvent(new Event('side-panel-closed', {bubbles: true}));
-    browserProxyFactory.getInstance().handler.onSidePanelClosed();
+    const duration = readDurationMs(this, '--koan-dur-base');
+    const finish = async () => {
+      this.hideTimer_ = 0;
+      this.mounted_ = false;
+      this.webView = null;
+      await this.updateComplete;
+      this.dispatchEvent(new Event('side-panel-closed', {bubbles: true}));
+      browserProxyFactory.getInstance().handler.onSidePanelClosed();
+    };
+    if (duration > 0) {
+      this.hideTimer_ = setTimeout(() => {
+        finish();
+      }, duration);
+    } else {
+      await finish();
+    }
   }
 
   hide() {
+    clearTimeout(this.hideTimer_);
+    this.hideTimer_ = 0;
     this.showing_ = false;
+    this.mounted_ = false;
   }
 }
 

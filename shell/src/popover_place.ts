@@ -37,6 +37,20 @@ export function pointAnchor(x: number, y: number): PopoverAnchor {
   return {left: x, top: y, right: x, bottom: y};
 }
 
+// Reads a CSS duration custom property (`--koan-dur-*`) in milliseconds,
+// handling both `ms` and `s` units (0 when empty, invalid, or reduced motion).
+export function readDurationMs(el: Element, token: string): number {
+  const raw = getComputedStyle(el).getPropertyValue(token).trim();
+  if (!raw) {
+    return 0;
+  }
+  const value = parseFloat(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    return 0;
+  }
+  return raw.endsWith('ms') ? value : raw.endsWith('s') ? value * 1000 : value;
+}
+
 // `el` must already be open (showPopover), so it has a size.
 export function placePopover(
     el: HTMLElement, anchor: PopoverAnchor, options: PlaceOptions = {}) {

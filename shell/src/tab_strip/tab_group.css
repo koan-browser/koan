@@ -10,6 +10,7 @@
 :host {
   display: block;
   width: 100%;
+  app-region: no-drag;
   -webkit-app-region: no-drag;
 }
 
@@ -32,11 +33,16 @@
   letter-spacing: 0.01em;
   text-align: start;
   cursor: default;
-  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 #header:hover {
   background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+#header:active {
+  transform: scale(0.985);
 }
 
 #header:focus-visible {

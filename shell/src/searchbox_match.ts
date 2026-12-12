@@ -76,15 +76,94 @@ export function retagSearchboxCss(styles: CSSResultGroup): CSSStyleSheet[] {
 // (#addressBox), where they map to the theme.
 const koanRowSheet = new CSSStyleSheet();
 koanRowSheet.replaceSync(`
+  :host {
+    container-type: inline-size;
+  }
   :host(:not([is-lens-searchbox_])) .container:not(.actions) {
     margin-inline-end: 0;
     border-radius: var(--koan-radius-row);
+    transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
   }
   /* The query keeps its room in a narrow row; the description ("- Microsoft
-     Bing Search") is cut first. Title-and-URL rows keep upstream's split. */
+     Bing Search") is cut first. Title-and-URL rows with an action chip give
+     #primaryText priority so titles stay readable while the URL shrinks. */
   #primaryText {
     flex-shrink: 0;
     max-width: 100%;
+  }
+  :host([has-action]) #text-container,
+  :host([has-action]) #suggestion {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  :host([has-action]) .actions.container {
+    flex-grow: 0;
+  }
+  :host([has-action]:not([secondary-text-placement='below-primary-text']))
+      #primaryText {
+    flex: 0 1 auto;
+    min-width: 10ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :host([has-action]:not([secondary-text-placement='below-primary-text']))
+      #secondaryText {
+    flex: 1 3 0%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Entity rows without a loaded thumbnail still keep clean vertical rhythm
+     and a theme-aware fallback search icon so text doesn't float over an empty
+     column. */
+  :host([is-entity-suggestion]) .container:not(.actions) {
+    padding-block: 4px;
+  }
+  #iconWrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  #entityFallbackIcon {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 16px;
+    height: 16px;
+    transform: translate(-50%, -50%);
+    background-color: var(--color-searchbox-search-icon-background,
+        var(--color-searchbox-results-icon));
+    -webkit-mask: url(//resources/images/icon_search.svg) no-repeat center / contain;
+    pointer-events: none;
+  }
+  /* Borderless soft Arc-style "Switch to this tab" action pill. */
+  cr-searchbox-action {
+    --cr-searchbox-action-height: 24px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+    border-radius: 6px;
+    transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+  }
+  cr-searchbox-action:hover {
+    background-color: color-mix(in srgb, currentColor 14%, transparent);
+  }
+  @container (max-width: 560px) {
+    cr-searchbox-action {
+      font-size: 11px;
+    }
+  }
+  @container (max-width: 480px) {
+    :host([has-action]) #separator,
+    :host([has-action]) #secondaryText {
+      display: none;
+    }
+  }
+  @container (max-width: 300px) {
+    :host([has-action]) #actions-container {
+      display: none;
+    }
   }
   /* Upstream shows it with a more specific selector. */
   #focusIndicator {
@@ -189,6 +268,7 @@ export class KoanSearchboxMatchElement extends CrLitElement {
       removeButtonTitle_: {type: String},
       separatorText_: {type: String},
       tailSuggestPrefix_: {type: String},
+      entityImageLoaded_: {state: true, type: Boolean},
     };
   }
 
@@ -224,8 +304,10 @@ export class KoanSearchboxMatchElement extends CrLitElement {
       loadTimeData.getString('removeSuggestion');
   protected accessor separatorText_: string = '';
   protected accessor tailSuggestPrefix_: string = '';
+  protected accessor entityImageLoaded_: boolean = false;
 
   private pageHandler_: PageHandlerInterface;
+  private iconImg_: HTMLImageElement|null = null;
 
   constructor() {
     super();
@@ -244,6 +326,7 @@ export class KoanSearchboxMatchElement extends CrLitElement {
       this.hasAction = this.match.actions?.length > 0;
       this.hasKeywordChip = this.match.keywordModel?.type === KeywordType.kChip;
       this.hasImage = !!this.match.suggestTemplate.image?.url;
+      this.entityImageLoaded_ = false;
       this.showSecondaryTextOnlyOnSelection =
           this.match.showSecondaryTextOnlyOnSelection;
       this.isEntitySuggestion = this.match.type === ENTITY_MATCH_TYPE;
@@ -276,6 +359,68 @@ export class KoanSearchboxMatchElement extends CrLitElement {
     this.addEventListener('focusin', () => this.onMatchFocusin_());
     this.addEventListener(
         'mousedown', (event) => this.onMatchMouseDown_(event));
+    this.bindEntityImage_();
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this.iconImg_) {
+      this.iconImg_.removeEventListener('load', this.onEntityImageLoad_);
+      this.iconImg_.removeEventListener('error', this.onEntityImageError_);
+      this.iconImg_ = null;
+    }
+  }
+
+  override updated(changedProperties: PropertyValues<this>) {
+    super.updated(changedProperties);
+    if (changedProperties.has('match') && this.hasImage) {
+      this.checkEntityImage_();
+    }
+  }
+
+  private onEntityImageLoad_ = () => {
+    this.syncEntityImageLoaded_();
+  };
+
+  private onEntityImageError_ = () => {
+    this.entityImageLoaded_ = false;
+  };
+
+  private syncEntityImageLoaded_() {
+    const img = this.iconImg_;
+    this.entityImageLoaded_ = !!img && this.hasImage && !img.hidden &&
+        !!img.getAttribute('src') && img.complete && img.naturalWidth > 0;
+  }
+
+  private async bindEntityImage_() {
+    const icon = this.shadowRoot.querySelector<CrLitElement>('#icon');
+    if (!icon) {
+      return;
+    }
+    await icon.updateComplete;
+    if (!this.isConnected || this.iconImg_) {
+      return;
+    }
+    const img = icon.shadowRoot?.querySelector<HTMLImageElement>('#image');
+    if (!img) {
+      return;
+    }
+    this.iconImg_ = img;
+    img.addEventListener('load', this.onEntityImageLoad_);
+    img.addEventListener('error', this.onEntityImageError_);
+    this.syncEntityImageLoaded_();
+  }
+
+  private async checkEntityImage_() {
+    if (!this.iconImg_) {
+      await this.bindEntityImage_();
+      return;
+    }
+    const icon = this.shadowRoot.querySelector<CrLitElement>('#icon');
+    await icon?.updateComplete;
+    if (this.isConnected) {
+      this.syncEntityImageLoaded_();
+    }
   }
 
   //============================================================================

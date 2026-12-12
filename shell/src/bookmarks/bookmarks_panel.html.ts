@@ -74,6 +74,18 @@ export function getHtml(this: BookmarksPanelElement) {
         </button>
       </div>
     `)}
+    ${repeat(this.leavingRows_, item => item.row.item.id, item => html`
+      <div class="row" aria-hidden="true" leaving
+          ?folder="${item.row.item.url === null}"
+          style="transform: translateY(${item.y}px); --depth: ${item.row.depth}">
+        ${item.row.item.url === null ? html`
+          <cr-icon class="folder-icon" icon="webui-browser:folder"></cr-icon>
+        ` : html`
+          <span class="favicon" style="${this.faviconStyle_(item.row)}"></span>
+        `}
+        <span class="title">${this.rowTitle_(item.row)}</span>
+      </div>
+    `)}
   </div>
   ${this.loaded_ && !this.rows_.length ? html`
     <div id="empty">

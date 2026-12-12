@@ -14,6 +14,7 @@ import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {getCss} from './content_region.css.js';
+import {readDurationMs} from './popover_place.js';
 import type {Split} from './tab_strip/tab_tree.js';
 import type {TabWebviewElement} from './webview.js';
 
@@ -154,8 +155,9 @@ export class ContentRegionElement extends CrLitElement {
     this.panes_ = [];
     if (split) {
       for (const id of split.tabIds) {
-        this.createWebView_(id);
-        this.panes_.push(this.webviews.get(id)!);
+        if (this.createWebView_(id)) {
+          this.panes_.push(this.webviews.get(id)!);
+        }
       }
     }
     for (const pane of oldPanes) {
@@ -166,15 +168,22 @@ export class ContentRegionElement extends CrLitElement {
         pane.classList.remove('pane', 'pane-start', 'pane-end', 'focused');
       }
     }
-    this.toggleAttribute('split', !!split);
-    this.toggleAttribute('stacked', !!split?.stacked);
-    if (!split) {
+    const ready = !!split && this.panes_.length === 2;
+    this.toggleAttribute('split', ready);
+    this.toggleAttribute('stacked', ready && !!split.stacked);
+    if (!ready) {
+      if (split) {
+        this.shownSplit_ = null;
+      }
       this.divider_?.remove();
       this.divider_ = null;
       return;
     }
     if (!this.drag_) {
       this.style.setProperty('--split', String(split.ratio));
+    }
+    if (this.panes_.length !== 2) {
+      return;
     }
     const [start, end] = this.panes_ as [TabWebviewElement, TabWebviewElement];
     start.classList.add('pane', 'pane-start');
@@ -194,8 +203,12 @@ export class ContentRegionElement extends CrLitElement {
     }
   }
 
-  private motion_(): number {
-    return matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240;
+  private motion_(): {duration: number, easing: string} {
+    const style = getComputedStyle(this);
+    const duration = readDurationMs(this, '--koan-dur-base');
+    const easing = style.getPropertyValue('--koan-ease-out').trim() ||
+        'cubic-bezier(0.22, 1, 0.36, 1)';
+    return {duration, easing};
   }
 
   // Compositor-only: transform and opacity.
@@ -206,7 +219,7 @@ export class ContentRegionElement extends CrLitElement {
   }
 
   private slideIn_(pane: TabWebviewElement, split: Split) {
-    const duration = this.motion_();
+    const {duration, easing} = this.motion_();
     if (!duration) {
       return;
     }
@@ -215,22 +228,22 @@ export class ContentRegionElement extends CrLitElement {
           {transform: this.offEdge_(pane, split), opacity: 0},
           {transform: 'none', opacity: 1},
         ],
-        // A beat for the page to paint at its new size first: until it does,
-        // Surface Embed stretches its last frame.
+        // One frame for the page to paint at its new size so Surface Embed
+        // does not stretch its old frame, without a noticeable stall.
         {
           duration,
-          delay: 100,
+          delay: 16,
           fill: 'backwards',
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          easing,
         });
     this.divider_?.animate(
-        [{opacity: 0}, {opacity: 1}], {duration, easing: 'ease-out'});
+        [{opacity: 0}, {opacity: 1}], {duration, easing});
   }
 
   // A pane leaving a split stays where it was, above the page now filling
   // the card, while it slides out; then it hides as any background tab.
   private slideOut_(pane: TabWebviewElement, split: Split) {
-    const duration = this.motion_();
+    const {duration, easing} = this.motion_();
     if (!duration) {
       return;
     }
@@ -243,7 +256,7 @@ export class ContentRegionElement extends CrLitElement {
           {transform: 'none', opacity: 1},
           {transform: this.offEdge_(pane, split), opacity: 0},
         ],
-        {duration: duration * 0.75, easing: 'cubic-bezier(0.4, 0, 1, 1)'});
+        {duration: Math.round(duration * 0.75), easing});
     animation.onfinish = animation.oncancel = () =>
         pane.classList.remove(
         'leaving', 'leaving-start', 'leaving-end', 'leaving-stacked');
@@ -434,6 +447,8 @@ export class ContentRegionElement extends CrLitElement {
       this.removeWebView_(tabId);
       if (tabId === this.activeTab_) {
         this.activateTab(tabId);
+      } else if (this.shownSplit_?.tabIds.includes(tabId)) {
+        this.layoutSplit_(false);
       }
     }
   }

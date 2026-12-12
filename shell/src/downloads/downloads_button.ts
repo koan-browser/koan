@@ -17,7 +17,7 @@ import '//resources/cr_elements/cr_icon/cr_icon.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
-import {placePopover} from '../popover_place.js';
+import {placePopover, readDurationMs} from '../popover_place.js';
 
 import {getCss} from './downloads_button.css.js';
 import {getHtml} from './downloads_button.html.js';
@@ -104,6 +104,17 @@ export class DownloadsButtonElement extends CrLitElement {
   // (a cancelled row stops its bar at once) and the core's next list
   // confirms it. Shell state, lost with the shell.
   private pending_ = new Map<string, string>();
+  // The list was open when the press on the button began.
+  private wasOpen_: boolean = false;
+  // Whether the button was activated by pointer (so we don't force a focus
+  // ring onto the first row or back onto the button on mouse click).
+  private pointerClick_: boolean = false;
+  // Set when a pointer press is closing the card so light-dismiss doesn't
+  // push focus back onto #button while keyboard Escape still restores focus.
+  private pointerClosing_: boolean = false;
+  // Captured in `beforetoggle` (while focus is still inside #card) so `toggle`
+  // can restore focus to #button on keyboard Escape dismissal.
+  private hadFocusOnClose_: boolean = false;
 
   override willUpdate(changed: PropertyValues<this>) {
     super.willUpdate(changed);
@@ -151,28 +162,53 @@ export class DownloadsButtonElement extends CrLitElement {
   private async nudge_() {
     await this.updateComplete;
     const icon = this.shadowRoot.querySelector<HTMLElement>('#glyph');
-    if (!icon || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!icon) {
       return;
     }
+    const duration = readDurationMs(this, '--koan-dur-slow');
+    if (!duration) {
+      return;
+    }
+    const style = getComputedStyle(this);
+    const easing = style.getPropertyValue('--koan-ease-spring').trim() ||
+        'cubic-bezier(0.34, 1.35, 0.64, 1)';
     icon.animate(
         [{transform: 'translateY(-3px) scale(0.9)'}, {transform: 'none'}],
-        {duration: 320, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)'});
+        {duration, easing});
   }
 
   private get card_(): HTMLElement {
     return this.shadowRoot.querySelector<HTMLElement>('#card')!;
   }
 
-  protected onButtonClick_() {
-    if (this.open_) {
+  protected onButtonMousedown_(e: MouseEvent) {
+    if (e.button === 0) {
+      e.preventDefault();
+    }
+  }
+
+  protected onButtonPointerdown_(e: PointerEvent) {
+    this.pointerClick_ = e.pointerType !== '';
+    this.wasOpen_ = this.open_ || this.card_.matches(':popover-open');
+    this.pointerClosing_ = this.pointerClick_ && this.wasOpen_;
+  }
+
+  protected onButtonClick_(e: MouseEvent) {
+    const byPointer = this.pointerClick_ || e.detail > 0;
+    this.pointerClick_ = false;
+    const wasOpen = byPointer && this.wasOpen_;
+    this.wasOpen_ = false;
+    if (this.open_ || wasOpen || this.card_.matches(':popover-open')) {
+      this.pointerClosing_ = byPointer && this.card_.matches(':popover-open');
       this.close_();
       return;
     }
-    this.openList_();
+    this.openList_(/*focusFirstRow=*/ !byPointer);
   }
 
-  // Opens the list above the button, focus on its first row.
-  private async openList_() {
+  // Opens the list above the button; focuses its first row for keyboard users.
+  private async openList_(focusFirstRow: boolean) {
+    this.pointerClosing_ = false;
     this.open_ = true;
     await this.updateComplete;
     // Over the sidebar, its left edge on the sidebar's gutter, just above
@@ -188,7 +224,9 @@ export class DownloadsButtonElement extends CrLitElement {
     placePopover(
         card, {left, top: rect.top, right: left, bottom: rect.bottom},
         {prefer: 'above', gap: 6});
-    this.rows_()[0]?.focus();
+    if (focusFirstRow) {
+      this.rows_()[0]?.focus();
+    }
   }
 
   private close_() {
@@ -199,15 +237,25 @@ export class DownloadsButtonElement extends CrLitElement {
     this.open_ = false;
   }
 
+  protected onBeforetoggle_(e: ToggleEvent) {
+    if (e.newState === 'closed') {
+      this.hadFocusOnClose_ = this.card_.matches(':focus-within');
+    }
+  }
+
   protected onToggle_(e: ToggleEvent) {
     if (e.newState !== 'closed') {
       return;
     }
-    const hadFocus = this.card_.matches(':focus-within');
+    const pointerClosing = this.pointerClosing_;
+    this.pointerClosing_ = false;
+    const hadFocus = this.hadFocusOnClose_ || this.card_.matches(':focus-within');
+    this.hadFocusOnClose_ = false;
     this.open_ = false;
-    if (hadFocus) {
+    if (hadFocus && !pointerClosing) {
       this.shadowRoot.querySelector<HTMLElement>('#button')?.focus();
     }
+    this.fire('koan-popover-closed');
   }
 
   private rows_(): HTMLElement[] {

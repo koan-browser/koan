@@ -42,6 +42,8 @@ export interface TabRow {
   // Set when the tab is in a tab group.
   groupId?: string;
   groupColor?: number;
+  // Position within the visible rows of its group, for the continuous rail.
+  groupPos?: 'first'|'middle'|'last'|'only';
   // Set when the tab is in a split: its first or second tab, drawn as one
   // unit.
   split?: 'start'|'end';

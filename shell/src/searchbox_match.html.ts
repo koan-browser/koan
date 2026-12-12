@@ -17,7 +17,11 @@ export function getHtml(this: KoanSearchboxMatchElement) {
 <div class="container">
   <div class="aria-hidden-container" aria-hidden="true">
     <div id="focusIndicator" class="${this.getFocusIndicatorCssClass_()}"></div>
-    <cr-searchbox-icon id="icon" .match="${this.match}"></cr-searchbox-icon>
+    <div id="iconWrap">
+      ${this.hasImage && !this.entityImageLoaded_ ? html`
+        <span id="entityFallbackIcon" aria-hidden="true"></span>` : ''}
+      <cr-searchbox-icon id="icon" .match="${this.match}"></cr-searchbox-icon>
+    </div>
     <div id="text-container">
       <span id="tail-suggest-prefix" ?hidden="${!this.tailSuggestPrefix_}">
         <span id="prefix">${this.tailSuggestPrefix_}</span>

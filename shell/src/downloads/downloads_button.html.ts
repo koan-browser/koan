@@ -9,9 +9,11 @@ import type {DownloadsButtonElement} from './downloads_button.js';
 
 export function getHtml(this: DownloadsButtonElement) {
   return html`<!--_html_template_start_-->
-<button id="button" type="button" title="Downloads"
+<button id="button" type="button"
     aria-label="${this.buttonLabel_()}" aria-haspopup="dialog"
     aria-expanded="${this.open_}" ?hidden="${!this.shown}"
+    @mousedown="${this.onButtonMousedown_}"
+    @pointerdown="${this.onButtonPointerdown_}"
     @click="${this.onButtonClick_}">
   <svg id="ring" viewBox="0 0 30 30" aria-hidden="true">
     <circle class="track" cx="15" cy="15" r="13"></circle>
@@ -22,6 +24,7 @@ export function getHtml(this: DownloadsButtonElement) {
   <span id="badge"></span>
 </button>
 <div id="card" popover="auto" role="dialog" aria-labelledby="heading"
+    @beforetoggle="${this.onBeforetoggle_}"
     @toggle="${this.onToggle_}" @keydown="${this.onListKeydown_}">
   <div id="header">
     <span id="heading">Downloads</span>

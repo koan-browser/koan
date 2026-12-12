@@ -9,8 +9,8 @@
 
 
 :host {
-  min-width: 32px;
-  height: 32px;
+  min-width: 30px;
+  height: 30px;
   display: none;
 }
 
@@ -21,17 +21,26 @@
 cr-button {
   padding: 0;
   --cr-button-background-color: transparent;
+  --cr-button-hover-background-color:
+      color-mix(in srgb, currentColor 10%, transparent);
   --cr-button-border-color: transparent;
   --cr-button-border: 0;
-  min-width: 32px;
-  --cr-button-height: 32px;
+  min-width: 30px;
+  --cr-button-height: 30px;
+  border-radius: var(--koan-radius-row);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+cr-button:active {
+  transform: scale(0.92);
 }
 
 icon-from-table {
-  width: 20px;
-  height: 20px;
-  margin: 6px;
-  --icon-size: 20px;
+  width: 16px;
+  height: 16px;
+  margin: 7px;
+  --icon-size: 16px;
   border-radius: 4px; /* matches the rounding effect of cr-icon-button */
 }
 

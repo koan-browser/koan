@@ -7,36 +7,75 @@
  * #scheme=relative
  * #css_wrapper_metadata_end */
 
+:host {
+  display: none;
+  flex: none;
+  width: 340px;
+  max-width: 42vw;
+  height: 100%;
+  opacity: 0;
+  transform: translateX(16px);
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-sheet);
+}
+
+:host([mounted]) {
+  display: block;
+}
+
+:host([showing]) {
+  opacity: 1;
+  transform: none;
+}
+
+@starting-style {
+  :host([showing]) {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
 #frame {
   display: flex;
   flex-direction: column;
+  gap: 4px;
   height: 100%;
   background-color: var(--color-toolbar);
-  padding: 8px;
+  padding: 6px;
   box-sizing: border-box;
 }
 
 #header {
   display: flex;
   align-items: center;
-  padding: 0 10px;
+  min-height: 32px;
+  padding: 0 4px 0 8px;
 }
 
 #header h2 {
-  font-size: 14px;
-  font-weight: 500;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 20px;
 }
 
 #closeButton {
   --cr-icon-button-icon-size: 16px;
+  --cr-icon-button-size: 28px;
+  --cr-icon-button-focus-outline-color: transparent;
+  border-radius: var(--koan-radius-row);
   /* Put button at the header tail */
   margin-left: auto;
 }
 
+#closeButton:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline-offset: -2px;
+}
+
 #content {
   flex: 1;
-  border-radius: 16px;
-  border: 1px var(--color-side-panel-content-area-separator) solid;
+  min-height: 0;
+  border-radius: calc(var(--koan-radius-card) - 4px);
   overflow: hidden;
 }

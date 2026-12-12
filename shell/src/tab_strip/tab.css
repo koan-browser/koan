@@ -20,7 +20,7 @@
   background-color: transparent;
   border-radius: var(--koan-radius-row);
   height: var(--koan-row-height);
-  padding: 0 6px 0 10px;
+  padding: 0 10px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -42,6 +42,39 @@
   from {
     opacity: 0;
     transform: translateX(-12px) scale(0.98);
+  }
+}
+
+/* Expanding a tab group reveals its child tabs with a gentle stagger. */
+:host([group-entering]) .tab {
+  animation: koan-group-tab-in var(--koan-dur-base) var(--koan-ease-out)
+      var(--koan-enter-delay, 0ms) both;
+}
+
+:host([group-enter-rank='1']) {
+  --koan-enter-delay: 15ms;
+}
+
+:host([group-enter-rank='2']) {
+  --koan-enter-delay: 30ms;
+}
+
+:host([group-enter-rank='3']) {
+  --koan-enter-delay: 45ms;
+}
+
+:host([group-enter-rank='4']) {
+  --koan-enter-delay: 60ms;
+}
+
+:host([group-enter-rank='5']) {
+  --koan-enter-delay: 75ms;
+}
+
+@keyframes koan-group-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
   }
 }
 
@@ -71,7 +104,7 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background-color: color-mix(in srgb, var(--color-toolbar) 85%, transparent);
+  background-color: color-mix(in srgb, var(--color-toolbar) 92%, transparent);
   box-shadow: var(--koan-raised);
   opacity: 0;
   pointer-events: none;
@@ -142,10 +175,17 @@
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  /* Fade long titles out instead of an ellipsis. */
-  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+  /* Subtle edge fade at rest; wider fade only when .close overlays on hover
+   * or active, reclaiming ~34px on inactive rows. */
+  mask-image: linear-gradient(to right, black calc(100% - 10px), transparent);
   transition: opacity var(--koan-dur-base) var(--koan-ease-out),
       transform var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([closable]) .tab:hover #title,
+:host([active][closable]) #title {
+  mask-image: linear-gradient(to right, black calc(100% - 38px),
+      transparent calc(100% - 20px));
 }
 
 /* Sound in the tab: a speaker that mutes it, always shown while the page
@@ -158,7 +198,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin-inline-end: -8px;
+  margin-inline-end: -4px;
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -171,6 +211,13 @@
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
+:host([closable]:not([tile])) .tab:hover .mute,
+:host([active][closable]:not([tile])) .mute,
+:host([closable]:not([tile])) .tab:hover #capture,
+:host([active][closable]:not([tile])) #capture {
+  transform: translateX(-24px);
+}
+
 .mute:hover {
   opacity: 1;
   background-color: color-mix(in srgb, currentColor 10%, transparent);
@@ -178,6 +225,11 @@
 
 .mute:active {
   transform: scale(0.9);
+}
+
+:host([closable]:not([tile])) .tab:hover .mute:active,
+:host([active][closable]:not([tile])) .mute:active {
+  transform: translateX(-24px) scale(0.9);
 }
 
 .mute[aria-pressed='true'] {
@@ -198,6 +250,7 @@
   gap: 2px;
   color: var(--color-sys-error, #d93025);
   animation: koan-indicator-in var(--koan-dur-base) var(--koan-ease-spring);
+  transition: transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 #capture svg {
@@ -213,15 +266,62 @@
   }
 }
 
-:host([tile]) .mute,
+/* Compact corner badges on Essentials tiles: clickable 16x16 mute pill and
+ * subtle 6px recording dot. */
+:host([tile]) .mute {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, var(--color-toolbar) 86%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+  opacity: 0.92;
+  z-index: 2;
+}
+
+:host([tile]) .mute:hover {
+  opacity: 1;
+  background-color: var(--color-toolbar);
+  transform: scale(1.08);
+}
+
+:host([tile]) .mute svg {
+  width: 10px;
+  height: 10px;
+}
+
 :host([tile]) #capture {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--color-sys-error, #d93025);
+  box-shadow: 0 0 0 1.5px var(--color-frame-active);
+  z-index: 2;
+  pointer-events: none;
+}
+
+:host([tile][active]) #capture {
+  box-shadow: 0 0 0 1.5px var(--color-toolbar);
+}
+
+:host([tile]) #capture svg {
   display: none;
 }
 
-/* The close button shows on hover and on the active tab. */
+/* The close button overlays the trailing edge on hover and on the active tab,
+ * so inactive rows keep their full title width. */
 .close {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -232,6 +332,7 @@
   background: transparent;
   color: inherit;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
       background-color var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
@@ -242,7 +343,7 @@
 }
 
 .close:active {
-  transform: scale(0.9);
+  transform: translateY(-50%) scale(0.9);
 }
 
 .close svg {
@@ -251,9 +352,10 @@
   fill: currentColor;
 }
 
-.tab:hover .close,
-:host([active]) .close {
+:host([closable]) .tab:hover .close,
+:host([active][closable]) .close {
   opacity: 1;
+  pointer-events: auto;
 }
 
 /* A tab in a group sits under its header, marked by the group's colour. */
@@ -294,38 +396,57 @@
 }
 
 :host([in-group]) .tab {
-  margin-inline-start: 12px;
+  margin-inline-start: 14px;
 }
 
+/* Continuous subtle Arc group tree rail bridging the 2px row gap. */
 :host([in-group]) .tab::before {
   content: '';
   position: absolute;
   inset-inline-start: -8px;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  border-radius: 1px;
+  top: -1px;
+  bottom: -1px;
+  width: 1.5px;
+  border-radius: 0;
   background-color: var(--tab-group-color);
-  opacity: 0.7;
+  opacity: 0.42;
+  pointer-events: none;
 }
 
-/* A split's two tabs (Chromium's split tabs, shown side by side in the page
- * card) sit in one recessed well, joined across the 2px row gap, so the
- * pair reads as one unit; the active one is raised in it as usual. Note:
- * .agents/notes/features/split-view.md */
+:host([in-group][group-pos='first']) .tab::before {
+  top: 4px;
+  border-radius: 1px 1px 0 0;
+}
+
+:host([in-group][group-pos='last']) .tab::before {
+  bottom: 4px;
+  border-radius: 0 0 1px 1px;
+}
+
+:host([in-group][group-pos='only']) .tab::before {
+  top: 4px;
+  bottom: 4px;
+  border-radius: 1px;
+}
+
+/* A split's two tabs sit in one flat translucent well, joined seamlessly
+ * across the 2px row gap with zero mid-seam; adjacent splits stay distinct. */
 :host([split]) .tab::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -2;
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
-  box-shadow: var(--koan-recessed);
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
   pointer-events: none;
 }
 
 :host([split='start']) .tab::after {
   bottom: -2px;
   border-radius: var(--koan-radius-row) var(--koan-radius-row) 0 0;
+}
+
+:host([split='end']) {
+  margin-bottom: 4px;
 }
 
 :host([split='end']) .tab::after {
@@ -345,22 +466,20 @@
   opacity: 0.5;
 }
 
-/* A tile: the favicon alone, centred on a tinted square; selected, the same
- * card as a selected row. Away from its pinned page, a dot under the icon
- * (the favicon still turns into the way back on hover). */
+/* A tile: the favicon alone, centred on a flat translucent square; selected,
+ * raised softly like an active row. Away from its pinned page, a subtle dot
+ * below the icon (which fades out on hover when .reset shows). */
 :host([tile]) .tab {
   height: var(--koan-tile-height);
   padding: 0;
   gap: 0;
   justify-content: center;
   border-radius: var(--koan-radius-tile);
-  /* A well: pressed into the sidebar until selected. */
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
-  box-shadow: var(--koan-recessed);
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
 }
 
 :host([tile]:not([drag-in-progress]):not([active])) .tab:hover {
-  background-color: color-mix(in srgb, currentColor 11%, transparent);
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 :host([tile]) #chip {
@@ -373,25 +492,31 @@
   display: none;
 }
 
-:host([tile][away]) .tab::after {
-  content: '';
+#awayDot {
   position: absolute;
-  bottom: 6px;
+  bottom: 3px;
   left: 50%;
-  width: 4px;
-  height: 4px;
-  margin-left: -2px;
+  width: 3.5px;
+  height: 3.5px;
+  transform: translateX(-50%);
   border-radius: 50%;
   background-color: currentColor;
-  opacity: 0.45;
+  opacity: 0.48;
+  pointer-events: none;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+:host([tile][away]) .tab:hover #awayDot,
+:host([tile][away]) #faviconContainer:focus-within ~ #awayDot {
+  opacity: 0;
 }
 
 :host(:not([closable])) .close {
   visibility: hidden;
 }
 
-/* Away from its pinned page: a slash before the title (the pinned page is
- * "above" this one), and the favicon turns into the way back on hover. */
+/* Away from its pinned page: a slash before the title on non-tile pinned
+ * rows, and the favicon turns into the way back on hover. */
 #slash {
   display: none;
   flex: none;
@@ -399,7 +524,7 @@
   opacity: 0.45;
 }
 
-:host([away]) #slash {
+:host([away]:not([tile])) #slash {
   display: inline;
 }
 
@@ -459,12 +584,18 @@
 
 :host([dragging]) .tab {
   transform: scale(1.02);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 28%), 0 0 0 1px rgb(255 255 255 / 6%);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 24%);
   background-color: var(--color-toolbar);
   animation: none;
 }
 
-/* A closed tab fades out to the left while the rows below slide up. */
+/* A closed tab fades out to the left while the rows below slide up at once. */
+:host([leaving]) {
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+}
+
 :host([leaving]) .tab {
   animation: koan-tab-out var(--koan-dur-base) var(--koan-ease-out) forwards;
   pointer-events: none;
