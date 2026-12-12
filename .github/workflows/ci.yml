@@ -99,6 +99,22 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
           KOAN_SHELL_PLATFORM=mac pnpm build
+      # The lint files of the pinned Chromium (as the patches job keeps its).
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/koan-chromium-files
+          key: chromium-lint-files-${{ hashFiles('CHROMIUM_VERSION') }}-${{ github.run_id }}
+          restore-keys: chromium-lint-files-${{ hashFiles('CHROMIUM_VERSION') }}-
+      # Chromium's WebUI ESLint and Stylelint, which the full build runs on
+      # the shell (//koan/shell:lint_ts, :lint_css) hours in, here in a
+      # minute. Without Chromium's generated declarations the type-aware
+      # rules are off (shell/tools/webui_lint.sh says which).
+      - name: Chromium's WebUI lint (Linux and Mac)
+        env:
+          KOAN_CHROMIUM_FILE_CACHE: ${{ runner.temp }}/koan-chromium-files
+        run: |
+          shell/tools/webui_lint.sh
+          KOAN_SHELL_PLATFORM=mac shell/tools/webui_lint.sh
       # The shell's pure modules, with node's test runner and esbuild.
       - name: Shell unit tests
         working-directory: shell
@@ -123,7 +139,7 @@ jobs:
           git ls-files 'src/*.cc' 'src/*.h' |
             xargs clang-format --style=file --dry-run --Werror
       - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh scripts/ci/*.sh scripts/e2e/*.sh scripts/mac/suite.sh scripts/mac/video/*.sh
+        run: shellcheck -S warning scripts/*.sh scripts/ci/*.sh scripts/e2e/*.sh scripts/mac/suite.sh scripts/mac/video/*.sh shell/tools/*.sh
       # The friends' Mac build (docs/BUILDING-MAC.md): the scripts parse, and
       # build.sh plans a fresh clone's build on a faked Mac without running
       # or fetching anything.

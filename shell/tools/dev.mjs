@@ -121,6 +121,23 @@ function walk(dir) {
   });
 }
 
+// --preprocess=<dir>: write the sources as build_webui() hands them to its
+// checks (tools/webui_lint.sh) instead of building: every .ts and .css with
+// its <if> blocks resolved, and each .css's .css.ts wrapper next to it.
+const preprocessArg = process.argv.find(a => a.startsWith('--preprocess='));
+if (preprocessArg) {
+  const dir = preprocessArg.slice('--preprocess='.length);
+  const css = [];
+  for (const rel of walk(src)) {
+    if (rel.endsWith('.ts') || rel.endsWith('.css')) {
+      write(join(dir, rel), preprocessIf(readFileSync(join(src, rel), 'utf8')));
+      if (rel.endsWith('.css')) css.push(rel);
+    }
+  }
+  execFileSync('python3', [wrapper, '--in_folder', dir, '--out_folder', dir, '--in_files', ...css]);
+  process.exit(0);
+}
+
 makeDirs(out);
 chmodSync(out, 0o755);
 const files = walk(src);

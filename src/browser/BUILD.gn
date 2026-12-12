@@ -334,6 +334,8 @@ source_set("shell_events") {
     "//components/search_engines",
     "//components/tabs:public",
     "//components/zoom",
+    "//koan/browser/remote:profiles",
+    "//koan/browser/remote:shell",
     "//ui/base",
     "//ui/gfx:native_ui_types",
     "//ui/gfx/geometry",

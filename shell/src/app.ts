@@ -9,6 +9,7 @@ import './content_region.js';
 import './extensions_bar.js';
 import './icons.html.js';
 import './motion.css.js';
+import './remote/remote_dot.js';
 import './side_panel.js';
 import '/strings.m.js';
 import './tab_strip/tab_strip.js';
@@ -39,6 +40,11 @@ import {browserProxyFactory, FullscreenContext, SecurityIcon} from './browser.mo
 import type {ContentRegionElement} from './content_region.js';
 import {NO_DOWNLOADS} from './downloads/downloads_button.js';
 import type {Downloads} from './downloads/downloads_button.js';
+import {placePopover} from './popover_place.js';
+import type {ConnectDialogElement} from './remote/connect_dialog.js';
+import {dotColor} from './remote/remote_dot.js';
+import {DIRECT, remoteCore, setRemoteCoreForDevelopment} from './remote/remote_core.js';
+import type {RemoteState, SshPrompt} from './remote/remote_core.js';
 import type {SidePanelElement} from './side_panel.js';
 import type {TabAdded, TabClosed, TabUpdated} from './tab_strip/events.js';
 import type {Split} from './tab_strip/tab_tree.js';
@@ -125,6 +131,16 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // The window's downloads, from the core ("koan-downloads"): the
       // footer's downloads button and its list.
       downloads_: {state: true, type: Object},
+      // The profile's SSH remote and ssh's prompts, from the core
+      // ("koan-remote", "koan-ssh-prompts"; remote/remote_core.ts).
+      remote_: {state: true, type: Object},
+      sshPrompts_: {state: true, type: Array},
+      // The state dot's colour while the profile is remote, for compact
+      // mode's edge marker; no attribute while direct.
+      remoteColor_: {type: String, reflect: true, attribute: 'remote'},
+      // The SSH dialogs, built the first time they are needed.
+      connectCreated_: {state: true, type: Boolean},
+      promptsCreated_: {state: true, type: Boolean},
     };
   }
 
@@ -160,6 +176,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor incognito_: boolean =
       loadTimeData.valueExists('koanIncognito') &&
       loadTimeData.getBoolean('koanIncognito');
+  protected accessor remote_: RemoteState = DIRECT;
+  protected accessor sshPrompts_: SshPrompt[] = [];
+  protected accessor remoteColor_: string|undefined = undefined;
+  protected accessor connectCreated_: boolean = false;
+  protected accessor promptsCreated_: boolean = false;
+  // The profile menu was open when the press on its button began.
+  private profileMenuWasOpen_: boolean = false;
   private toastTimer_: number = 0;
   // A star click is waiting for the core; the star shows filled meanwhile.
   private starTimer_: number = 0;
@@ -402,8 +425,173 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.showToast_(text, 5000);
   }
 
+  // The profile button: Incognito's chip opens Chromium's Incognito menu;
+  // a profile's button opens a small menu with Chromium's profile menu and
+  // "Connect over SSH…" (#445).
   protected onAvatarClick_(_: Event) {
+    if (this.incognito_) {
+      this.openChromiumProfileMenu_();
+      return;
+    }
+    const menu = this.profileMenu_;
+    if (menu.matches(':popover-open') || this.profileMenuWasOpen_) {
+      // Open when the press began: the press's light dismiss closed it
+      // already, and this click must not open it again.
+      this.profileMenuWasOpen_ = false;
+      menu.hidePopover();
+      return;
+    }
+    menu.showPopover();
+    const button = this.shadowRoot.querySelector<HTMLElement>('#avatarButton')!;
+    placePopover(
+        menu, button.getBoundingClientRect(),
+        {prefer: 'above', align: 'end', gap: 6});
+    menu.querySelector<HTMLElement>('button')?.focus();
+  }
+
+  // A press on the profile button: whether its menu was open then.
+  protected onAvatarPointerdown_() {
+    this.profileMenuWasOpen_ = !this.incognito_ &&
+        this.profileMenu_.matches(':popover-open');
+  }
+
+  private openChromiumProfileMenu_() {
     browserProxyFactory.getInstance().handler.openProfileMenu();
+  }
+
+  private get profileMenu_(): HTMLElement {
+    return this.shadowRoot.querySelector<HTMLElement>('#profileMenu')!;
+  }
+
+  protected onProfilesClick_() {
+    this.profileMenu_.hidePopover();
+    this.openChromiumProfileMenu_();
+  }
+
+  protected onConnectSshClick_() {
+    this.profileMenu_.hidePopover();
+    this.openConnectDialog_(() => this.shadowRoot
+                                      .querySelector<HTMLElement>(
+                                          '#avatarButton')
+                                      ?.focus());
+  }
+
+  protected onProfileMenuToggle_(e: ToggleEvent) {
+    if (e.newState === 'closed' && this.profileMenu_.matches(':focus-within')) {
+      this.shadowRoot.querySelector<HTMLElement>('#avatarButton')?.focus();
+    }
+  }
+
+  // Up and down move between the menu's items, as in a native menu.
+  protected onProfileMenuKeydown_(e: KeyboardEvent) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') {
+      return;
+    }
+    e.preventDefault();
+    const items =
+        [...this.profileMenu_.querySelectorAll<HTMLElement>('button')];
+    const at = items.indexOf(this.shadowRoot.activeElement as HTMLElement);
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    items[(at + step + items.length) % items.length]?.focus();
+  }
+
+  // SSH remote profile ------------------------------------------------------
+
+  // The core's messages; in a binary without the core's side, the
+  // development stand-in when asked for (remote/remote_mock.ts).
+  private listenForRemote_() {
+    let mock = false;
+    if (!loadTimeData.valueExists('koanRemoteCore')) {
+      try {
+        mock = localStorage.getItem('koan-dev-remote-mock') === '1';
+      } catch {
+        // No storage: no stand-in.
+      }
+    }
+    const listen = () => remoteCore().listen(
+        state => this.onRemote_(state), prompts => this.onSshPrompts_(prompts));
+    if (!mock) {
+      listen();
+      return;
+    }
+    import('./remote/remote_mock.js').then(module => {
+      setRemoteCoreForDevelopment(module.createMockRemoteCore());
+      listen();
+    });
+  }
+
+  private onRemote_(state: RemoteState) {
+    this.remote_ = state;
+    // undefined removes the reflected attribute ('' would set remote="").
+    this.remoteColor_ = state.remote ? dotColor(state) : undefined;
+  }
+
+  // ssh asks something: the prompt dialog loads the first time.
+  private onSshPrompts_(prompts: SshPrompt[]) {
+    this.sshPrompts_ = prompts;
+    if (prompts.length && !this.promptsCreated_) {
+      import('./lazy_load.js').then(() => {
+        this.promptsCreated_ = true;
+      });
+    }
+  }
+
+  // A prompt closed: focus goes back where it was in the shell, else to the
+  // page.
+  protected onSshPromptClosed_(e: CustomEvent<{returnTo: Element|null}>) {
+    const back = e.detail.returnTo;
+    if (back instanceof HTMLElement && back.isConnected &&
+        !composedContains(this.$.contentRegion, back)) {
+      back.focus();
+    } else {
+      this.$.contentRegion.activeWebview?.setActive(true);
+    }
+  }
+
+  // ssh's prompt is modal, so the caption buttons are inert under its scrim:
+  // a click there still minimizes, maximizes or closes the window (closing
+  // it is the user's way out; the core then cancels the prompt), and the
+  // button under the pointer shows its hover.
+  protected onSshBackdropPointer_(
+      e: CustomEvent<{x: number, y: number, click: boolean}>) {
+    const {x, y, click} = e.detail;
+    let hit: HTMLElement|null = null;
+    for (const button of this.shadowRoot.querySelectorAll<HTMLElement>(
+             '.caption-button')) {
+      const box = button.getBoundingClientRect();
+      const inside =
+          x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+      button.toggleAttribute('scrim-hover', inside && !click);
+      if (inside) {
+        hit = button;
+      }
+    }
+    if (!click || !hit) {
+      return;
+    }
+    switch (hit.id) {
+      case 'minimizeButton':
+        this.onMinimizeClick_(e);
+        break;
+      case 'maximizeButton':
+        this.onMaximizeClick_(e);
+        break;
+      case 'closeButton':
+        this.onCloseClick_(e);
+        break;
+    }
+  }
+
+  // "Connect over SSH…" from the URL bar or the profile button.
+  private async openConnectDialog_(returnFocus: () => void) {
+    if (!this.connectCreated_) {
+      await import('./lazy_load.js');
+      this.connectCreated_ = true;
+      await this.updateComplete;
+    }
+    const dialog = this.shadowRoot.querySelector<ConnectDialogElement>(
+        'koan-ssh-connect-dialog');
+    dialog?.show(this.remote_, returnFocus);
   }
 
   protected onMinimizeClick_(_: Event) {
@@ -707,10 +895,17 @@ export class WebuiBrowserAppElement extends CrLitElement {
         this.showBookmarks_(true);
         return;
       }
+      if (id === 'connect-ssh') {
+        this.openConnectDialog_(
+            () => this.$.contentRegion.activeWebview?.setActive(true));
+        return;
+      }
       this.$.contentRegion.activeWebview?.setActive(true);
       // eslint-disable-next-line no-restricted-properties
       chrome.send('koanRunCommand', [id]);
     });
+    // Before "koanShellReady", which makes the core send the state.
+    this.listenForRemote_();
     // A core that takes "koanNewTabBar" is told this shell reports the bar
     // (an older core ignores the argument).
     // eslint-disable-next-line no-restricted-properties
@@ -994,6 +1189,17 @@ export class WebuiBrowserAppElement extends CrLitElement {
       this.$.contentRegion.activeWebview.openPageInfoMenu();
     }
   }
+}
+
+// Whether `node` is inside `container`, across shadow roots.
+function composedContains(container: Node, node: Node): boolean {
+  for (let at: Node|null = node; at;
+       at = at.parentNode ?? (at instanceof ShadowRoot ? at.host : null)) {
+    if (at === container) {
+      return true;
+    }
+  }
+  return false;
 }
 
 declare global {

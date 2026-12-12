@@ -4,13 +4,21 @@
 
 #include "koan/browser/remote/koan_ssh_config.h"
 
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <iterator>
 #include <set>
+#include <utility>
 
+#include "base/files/file.h"
 #include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
+#include "base/files/scoped_file.h"
 #include "base/functional/function_ref.h"
+#include "base/posix/eintr_wrapper.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/threading/scoped_blocking_call.h"
@@ -136,7 +144,7 @@ void ReadFileHosts(const base::FilePath& path,
     return;
   }
   std::string text;
-  if (!base::ReadFileToStringWithMaxSize(path, &text, kMaxConfigSize)) {
+  if (!ReadSshConfigText(path, &text)) {
     return;
   }
   // An Include's hosts come where the Include is.
@@ -194,6 +202,31 @@ bool IsConcreteSshHost(std::string_view pattern) {
   return !pattern.empty() && pattern.front() != '!' &&
          pattern.find_first_of("*?") == std::string_view::npos &&
          IsValidSshHost(pattern);
+}
+
+bool ReadSshConfigText(const base::FilePath& path, std::string* text) {
+  base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
+                                                base::BlockingType::MAY_BLOCK);
+  // Non-blocking, so a FIFO with no writer doesn't hold the thread at open();
+  // only a regular file is read.
+  base::ScopedFD fd(HANDLE_EINTR(open(
+      path.value().c_str(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)));
+  if (!fd.is_valid()) {
+    return false;
+  }
+  struct stat info;
+  if (fstat(fd.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
+      info.st_size < 0 ||
+      static_cast<uint64_t>(info.st_size) > kMaxConfigSize) {
+    return false;
+  }
+  base::ScopedFILE stream(base::FileToFILE(base::File(std::move(fd)), "r"));
+  if (!stream) {
+    return false;
+  }
+  // False too if the file grew past the cap since fstat().
+  return base::ReadStreamToStringWithMaxSize(stream.get(), kMaxConfigSize,
+                                             text);
 }
 
 base::FilePath ResolveSshInclude(std::string_view include,

@@ -132,5 +132,78 @@ and a detected-only `Overridden` state. Detail and source checks: #445.
 - **An extension Koan cannot remove** (agent): only the log changed (the ERROR says the profile stays DOWN; no
   "overridden" WARNING for a hidden value); the state stays `kExtension` and the tunnel stays off, for slice 2.
 
+## Slice 2's choices (agent, owner to review, 2026-12-09)
+
+Neither #445 nor the brief settled these; each is easy to change in the shell.
+
+- **Where Connect over SSH sits**: a URL bar command ("Connect over SSH", keywords ssh, remote, tunnel, proxy,
+  localhost, server; hidden in Incognito) and the profile button. The profile button now opens a small Koan menu
+  (Profiles…, which opens Chromium's profile menu, and Connect over SSH… or, while remote, Connect to another
+  host…), because Chromium's own menu can't take an item without an upstream patch and opens off the screen anyway
+  (feature note, open questions). Incognito's chip still opens Chromium's Incognito menu.
+- **Incognito can't connect**: the command is hidden and the core refuses `koanRemoteConnect` from an Incognito
+  window, since it would change the regular profile for good. Reconnect and Stop using work there.
+- **The dialog closes at once on Connect** (input never waits on a round trip); the shell checks only what ssh can
+  never take (empty, too long, spaces, a leading dash) and, if the core refuses the host anyway, opens the dialog
+  again with the reason. The core answers with a code (`empty`, `too-long`, `option`, `invalid`, `incognito`,
+  `unavailable`, `overridden`) and the shell writes the sentence. Connecting to the host the profile already uses
+  reconnects; while something else holds the profile's proxy that would do nothing, so the core refuses it with
+  `overridden` and the dialog says what holds the proxy (review of #827, 2026-12-09).
+- **The failure words live in the shell**: the core sends a failure name (`host-key-not-verified`), the shell the
+  sentence (the old build's wording), so wording changes need no core build.
+- **Dot colours** are the theme's tab group colours (green, yellow, red, grey), not fixed values. Waiting for an
+  answer is yellow. Nothing pulses: a reconnect can wait a minute, and an animation would run all that time.
+- **Compact mode**: a 3 px line of the dot's colour along the window's left edge while the sidebar is away.
+- **Prompts**: shown in every window of the profile, Incognito's included; the first answer wins and the others
+  close. With real ssh there is one at a time: the tunnel (slice 1's `SshTunnel::OnPrompt()`, unchanged) cancels an
+  unanswered prompt when a new one comes, so a newer question replaces an older one. The shell's queue line ("N
+  more questions after this one") stays for the development stand-in and the delegate's own order, and is
+  harmless (real-input test of #827, 2026-12-09). A notice's Hide hides it
+  in that window only. A host key and a yes/no question focus the refusing button, so Enter refuses. The secret
+  field is read when sent and emptied; the shell keeps no copy. The kind "code" covers every keyboard-interactive
+  question that doesn't say password; its field says "Answer". Prompt ids are unique in the browser process, so a
+  reply in flight across Stop using and a new connection can't name a new prompt.
+- **A refused answer comes back** (review of #827, 2026-12-09): `koanSshReply` is a promise. If the core refuses
+  the answer (`too-long`, `invalid`, or `gone` while the prompt is still listed), the prompt shows again with one
+  line saying why, following the shell's rule that a rejected command rolls back. An answer over ssh's 1023 bytes
+  is refused in the dialog at once and stays in the field to fix; the field has no `maxlength`, since cutting a
+  pasted password short would send a wrong one.
+- **Escape cancels the prompt shown, once**: the dialog handles Escape itself (a held key doesn't walk the queue);
+  if the browser closes the dialog anyway while a prompt waits, it opens again at once, focused, and focus doesn't
+  go back to the page.
+- **The host-key dialog** (owner, 2026-12-09): the heading is neutral, "Trust this host key?", because with a
+  `ProxyJump` the key may be the jump host's; the line under it says what the profile connects to (the destination
+  as typed); the lead says ssh doesn't know the key yet and to trust it only if the fingerprint matches the key of
+  the host ssh names. Don't Trust is the primary-styled, focused, default button and sits on the right, where
+  Continue and Connect sit, so a double click carried over from them lands on it; Trust is the plain one on its
+  left. Trust and the Yes of a yes/no question ignore clicks for 600 ms after the prompt (or the next queued one)
+  shows.
+- **The list is sent only when it changed**, and the dialog keeps the prompt it shows (its typed text and focus)
+  when another prompt is added or goes behind it.
+- **Attention** (owner, 2026-12-09): when a new question arrives and none of the profile's windows is active, each
+  window of the profile asks for attention through its widget's `FlashFrame()`, the call Chromium's own
+  `BrowserView::FlashFrame()` makes, and stops when no question is left. At 159 only X11 implements it (the
+  urgency hint, cleared when the window is activated); on Wayland and the Mac upstream does nothing, and Koan adds
+  no patch for it.
+- **After the real-input test of #827** (agent, owner to review, 2026-12-09), all in the shell, no new build:
+  - *A wrong secret*: "That didn't work. Try again." shows when a new secret prompt has the same kind, host and
+    text as the one this window just answered, within 30 s and with no other prompt in between. ssh doesn't say
+    why it asks again, so the line doesn't guess; only the window that answered shows it.
+  - *Closing the window*: the modal dialog made the shell's caption buttons inert, so the close click was
+    swallowed (the cause is the shell, not the core). Clicks and hover on the scrim are passed to the window, which
+    hit-tests its caption buttons and runs minimize, maximize or close. The dialog stays modal (focus trap,
+    Escape, the inert page) rather than becoming a non-modal one with a hand-made trap. A click elsewhere on the
+    scrim puts focus back in the dialog. The Connect dialog was left as it is: Escape and Cancel close it.
+  - *A small window*: at most 560 px high the card starts at 48 px, under the caption row, so it never covers the
+    close button; only ssh's text shrinks (to two lines for a host key or a question) and scrolls.
+- **Kept as they are** (owner, 2026-12-09): "Stop using <host>" has no confirmation, since connecting again undoes
+  it; the extra click on the profile button stays; prompts still show in Incognito windows.
+- **No shell for 15 s** refuses the waiting prompts (a secret cancelled, so ssh is killed). With a shell present a
+  prompt waits as long as ssh does: the server's `LoginGraceTime` (2 min by default) ends it.
+- **Event names**: `koan-ssh-prompts` carries the list of waiting prompts rather than one prompt per event, so a
+  reloaded shell, a cancel and the queue are one message.
+- **A development stand-in** for the core (`shell/src/remote/remote_mock.ts`) loads only in a binary without the
+  core and behind a localStorage flag set from DevTools, so the UI can be looked at without a build.
+
 Consequence / code: `src/browser/remote/`, `docs/REBASE.md` (the "SSH remote profiles" row), feature note
 [remote-profiles](../features/remote-profiles.md), issue #445.

@@ -41,10 +41,17 @@ bool IsConcreteSshHost(std::string_view pattern);
 base::FilePath ResolveSshInclude(std::string_view include,
                                  const base::FilePath& home);
 
+// One config file's text, for reading its hosts: only a regular file of at
+// most 1 MiB is read. A FIFO, a socket, a device or a directory that an
+// Include or --koan-ssh-config names is skipped without blocking. False if
+// the file isn't read. Blocking.
+bool ReadSshConfigText(const base::FilePath& path, std::string* text);
+
 // The concrete Host aliases of `home`/.ssh/config and its Includes, in config
 // order without duplicates. Includes are followed best effort: up to
 // OpenSSH's depth of 16, with wildcards in the last path component only
-// (sorted, like glob(3)). Blocking (reads files).
+// (sorted, like glob(3)); a file that isn't a regular one is skipped
+// (ReadSshConfigText()). Blocking (reads files).
 std::vector<std::string> ReadSshConfigHosts(const base::FilePath& home);
 
 }  // namespace koan::remote
