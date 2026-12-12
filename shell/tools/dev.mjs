@@ -1,10 +1,18 @@
 // Builds the shell into out/ the way Chromium's build_webui() lays it out
 // (one .js module per .ts file, one .css.js per .css file), so a Koan
 // started with --koan-shell-source=<abs path to out> serves it instead of
-// its own copy. --watch rebuilds a file when it changes; restart Koan to see
-// it (reloading the shell in place crashes the browser today).
+// its own copy. --watch rebuilds a file when it changes; reload the shell to
+// see it (Ctrl+R in its DevTools, or CDP Page.reload on the browser_ui
+// target).
+//
+// out/ is never removed while it is rebuilt, so a Koan running from it never
+// finds it missing: every file is written to a temporary name and renamed into
+// place, and after a full build the files no source produced any more are
+// deleted. Modes are 0755 for folders and 0644 for files whatever the umask:
+// --koan-shell-source refuses a folder or file writable by its group or by
+// other users.
 import {execFileSync} from 'node:child_process';
-import {mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, watch, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -15,9 +23,46 @@ const src = join(root, 'src');
 const out = join(root, 'out');
 const wrapper = join(root, 'tools', 'css_to_wrapper.py');
 
+// Every file a full build wrote, to delete what it no longer produces.
+const written = new Set();
+
+function makeDirs(dir) {
+  if (existsSync(dir)) return;
+  makeDirs(dirname(dir));
+  mkdirSync(dir);
+  chmodSync(dir, 0o755);
+}
+
 function write(file, code) {
-  mkdirSync(dirname(file), {recursive: true});
-  writeFileSync(file, code);
+  makeDirs(dirname(file));
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, code);
+  chmodSync(tmp, 0o644);
+  renameSync(tmp, file);
+  written.add(file);
+}
+
+// Deletes what isn't in `written` under `dir`; true if `dir` is left empty.
+// Uses lstatSync so symlinks (including dangling ones) are unlinked directly
+// and never followed out of out/.
+function prune(dir) {
+  let empty = true;
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (lstatSync(path).isDirectory()) {
+      if (prune(path)) {
+        rmdirSync(path);
+      } else {
+        chmodSync(path, 0o755);  // One an older build made under umask 002.
+        empty = false;
+      }
+    } else if (!written.has(path)) {
+      rmSync(path);
+    } else {
+      empty = false;
+    }
+  }
+  return empty;
 }
 
 // Chromium's grit preprocessing (preprocess_if_expr.py), for the conditions
@@ -76,10 +121,12 @@ function walk(dir) {
   });
 }
 
-rmSync(out, {recursive: true, force: true});
+makeDirs(out);
+chmodSync(out, 0o755);
 const files = walk(src);
 const started = performance.now();
 files.forEach(build);
+prune(out);
 console.log(`built ${files.length} files into ${out} in ${Math.round(performance.now() - started)} ms`);
 
 if (process.argv.includes('--watch')) {

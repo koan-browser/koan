@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui_browser/webui_browser_ui.cc b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
-index a334f467b158c77378e264e8a259a938651618cf..642d4ee3ecaa0cdc0ea3d692806da42600724550 100644
+index a334f467b158c77378e264e8a259a938651618cf..a905665f4fa583cd2ae2dcd14c2e927450bb2412 100644
 --- a/chrome/browser/ui/webui_browser/webui_browser_ui.cc
 +++ b/chrome/browser/ui/webui_browser/webui_browser_ui.cc
 @@ -13,6 +13,7 @@
@@ -39,7 +39,7 @@ index a334f467b158c77378e264e8a259a938651618cf..642d4ee3ecaa0cdc0ea3d692806da426
  // realbox uses ui/webui/resources/js/metrics_reporter, which in turn uses
  // chrome.timeTicks.nowInMicroseconds(). In order to provide it we pass
  // enable_chrome_send to MojoWebUIController constructor, since they're
-@@ -117,6 +133,31 @@ WebUIBrowserUI::WebUIBrowserUI(content::WebUI* web_ui)
+@@ -117,6 +133,32 @@ WebUIBrowserUI::WebUIBrowserUI(content::WebUI* web_ui)
                                IDR_WEBUI_BROWSER_WEBUI_BROWSER_HTML);
    source->AddResourcePaths(kTabStripApiResources);
    source->AddResourcePaths(kWebuiToolbarSharedResources);
@@ -66,12 +66,13 @@ index a334f467b158c77378e264e8a259a938651618cf..642d4ee3ecaa0cdc0ea3d692806da426
 +  koan::ReloadShellAfterCrash(web_ui->GetWebContents());
 +  // Koan: --koan-shell-source serves the shell from a folder.
 +  koan::MaybeServeShellFromFolder(
-+      source, {kWebuiBrowserResources, kTabStripApiResources,
-+               kWebuiToolbarSharedResources});
++      web_ui->GetWebContents(), source,
++      {kWebuiBrowserResources, kTabStripApiResources,
++       kWebuiToolbarSharedResources});
  
    static constexpr webui::LocalizedString kStrings[] = {
        // Localized strings (alphabetical order).
-@@ -203,7 +244,8 @@ void WebUIBrowserUI::CreatePageHandler(
+@@ -203,7 +245,8 @@ void WebUIBrowserUI::CreatePageHandler(
    content::WebContents* web_contents = web_ui()->GetWebContents();
    // TODO(crbug.com/445510209): Pass `metrics_reporter_` after installing a
    // WebUIOmniboxHandler.
