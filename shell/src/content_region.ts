@@ -170,7 +170,7 @@ export class ContentRegionElement extends CrLitElement {
     }
     const ready = !!split && this.panes_.length === 2;
     this.toggleAttribute('split', ready);
-    this.toggleAttribute('stacked', ready && !!split.stacked);
+    this.toggleAttribute('stacked', ready && split.stacked);
     if (!ready) {
       if (split) {
         this.shownSplit_ = null;

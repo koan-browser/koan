@@ -314,6 +314,15 @@ export class KoanSearchboxMatchElement extends CrLitElement {
     this.pageHandler_ = SearchboxBrowserProxy.getInstance().handler;
   }
 
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this.iconImg_) {
+      this.iconImg_.removeEventListener('load', this.onEntityImageLoad_);
+      this.iconImg_.removeEventListener('error', this.onEntityImageError_);
+      this.iconImg_ = null;
+    }
+  }
+
   override willUpdate(changedProperties: PropertyValues<this>) {
     super.willUpdate(changedProperties);
 
@@ -360,15 +369,6 @@ export class KoanSearchboxMatchElement extends CrLitElement {
     this.addEventListener(
         'mousedown', (event) => this.onMatchMouseDown_(event));
     this.bindEntityImage_();
-  }
-
-  override disconnectedCallback() {
-    super.disconnectedCallback();
-    if (this.iconImg_) {
-      this.iconImg_.removeEventListener('load', this.onEntityImageLoad_);
-      this.iconImg_.removeEventListener('error', this.onEntityImageError_);
-      this.iconImg_ = null;
-    }
   }
 
   override updated(changedProperties: PropertyValues<this>) {
