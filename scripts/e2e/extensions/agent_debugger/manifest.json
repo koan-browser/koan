@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Koan e2e agent",
+  "version": "1.0",
+  "description": "scripts/e2e/agent_scope_lease.mjs: an agent-like extension (tabs, debugger, a toolbar action) whose service worker the test drives over CDP. Like OpenCode Browse, it attaches to a tab when its action runs on it.",
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {},
+  "permissions": [
+    "tabs",
+    "debugger"
+  ]
+}

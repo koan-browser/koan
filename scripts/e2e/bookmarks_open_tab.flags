@@ -1,0 +1,3 @@
+# The agent_scope extension ({root} is the repo): an agent-like extension the
+# test drives to check which tabs an extension may debug.
+--load-extension={root}/scripts/e2e/extensions/agent_scope

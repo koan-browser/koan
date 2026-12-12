@@ -1,7 +1,7 @@
 # Split view
 
 > Status: built on the new base (rethink/v1), Linux verified (light theme not checked) · Platforms: macOS, Linux ·
-> Updated: 2026-12-06
+> Updated: 2026-12-10
 > Code: `src/browser/koan_split_view.{h,cc}`, `src/browser/koan_shell_events.{h,cc}` (`koanSetSplitRatio`, commands
 > `split-tabs` / `split-stacked` / `unsplit`), `src/browser/koan_accelerators.cc`, `shell/src/content_region.{ts,css}`,
 > `shell/src/tab_strip/{tab_tree.ts,tab_strip.ts,tab.css}`, `shell/src/omnibox_commands.ts`
@@ -36,6 +36,14 @@ view. It is Chromium's split tabs, drawn by the shell: Koan adds keys and the dr
   with a tab you pick").
 - The partner is the next unsplit tab after the active one, wrapping, with the same pinned state; with none, V/H open
   Chromium's picker split instead.
+- The picker ("Choose a tab") is only ever half of a split. Split from a pinned tab it is pinned too (a split is pinned
+  or not as a whole) but it is not a pin: it is never in the pinned list, never comes back on its own after a restart
+  and never shows in other windows; split from a pinned tile, it is drawn beside its tile above the tiles divider. Out
+  of a split (unsplit, its partner closed, a lone one restored) or with nothing left to pick, it closes its tab;
+  upstream turned it into a new tab page (#830). That follows Chrome's last-tab rule: when the picker is the window's
+  only tab (its partner was closed in a two-tab window, or the picker URL was opened alone), the window closes. When
+  every other tab is already in a split, nothing is left to pick, so the split key opens and closes the picker within a
+  frame with no visible change.
 - Motion: a split forming on the active tab slides its new pane in from its side; unsplitting slides the other pane
   out; switching tabs into or out of a split is instant. Reduced motion: none.
 
@@ -49,6 +57,17 @@ view. It is Chromium's split tabs, drawn by the shell: Koan adds keys and the dr
   `content_region.ts` shows the active tab's split: both webviews get `.pane`, positioned from `--split`; a divider
   element is added by hand (the region's DOM is manual, Surface Embed proxies break on re-attach). A webview's
   `focus` (a click in its page) fires `koan-pane-focus`; the app activates that tab.
+- The picker: Chromium's `chrome://tab-search.top-chrome/split_new_tab_page.html` (`chrome::NewSplitTab`). Its page
+  left a split by navigating itself to `chrome://newtab`, which Koan rewrites to about:blank; that navigation from the
+  top-chrome WebUI process fails `CanCommitNewOrigin` and crashed the browser on every unsplit (Linux and Mac, #830).
+  Patch `chrome/browser/resources/tab_search/split_view/app.ts`: `redirectToNtp_()` calls the page handler's
+  `closeWebUiTab()` instead (REBASE row "Split view's tab picker closes itself"). `CloseWebUiTab()` only acts on
+  `TYPE_NORMAL` windows, so in an app or popup window it does nothing and the picker stays as an empty list.
+  `koan_pinned_tabs.cc` leaves it out of the pinned list (`IsSplitPicker`). Test: `scripts/e2e/split_picker.mjs`.
+- Splitting a group's only tab kept the group in the model; the group was lost earlier, by the click on its row: with
+  a pinned tab in the window a click reaches the shell's drop (`commitDrag`), which moved the tab with the tab strip
+  API's empty path (the ungrouped tabs). Now a drop where the tab already is sends nothing, and a grouped tab's drop
+  moves it within its group (the group's path, an index among its tabs) (#830).
 - Divider drag: `transform` in the input's frame, `--split` (both pages' layout) once per animation frame, the ratio
   to the core on release (`koanSetSplitRatio` [tab handle, ratio]).
 - A hidden tab's webview is full-card size; shown in a pane, its page needs a frame at the new size, and until it

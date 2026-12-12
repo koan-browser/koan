@@ -41,7 +41,9 @@ bool ExecuteTabMenuCommand(BrowserWindowInterface* browser,
                            tabs::TabInterface* tab,
                            int command_id);
 
-// The app menu (AppMenuModel), once built: the switch is in "More tools".
+// The app menu (AppMenuModel), once built: the switch is in "More tools";
+// "Bookmarks and lists" loses the bookmarks bar and Chromium's bookmarks side
+// panel, and its import item a label too wide for the submenu's width cap.
 void AdjustAppMenu(ui::SimpleMenuModel& menu);
 
 }  // namespace koan

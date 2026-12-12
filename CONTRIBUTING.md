@@ -219,7 +219,11 @@ Mac, so it catches Mac-only build errors.
   runs that built develop itself (the nightly, a manual run on develop)
   leave such a base; a labelled pull request builds on it but never becomes
   one, so unmerged code is never linked into what users install
-  (`scripts/ci/find_base.sh`).
+  (`scripts/ci/find_base.sh`). Until the new base (#741) is merged,
+  `ci/rethink-v1` is a second such line: a manual run on it leaves a base
+  but publishes nothing, and every build takes the newest base of its own
+  `CHROMIUM_VERSION`, so pull requests into `ci/rethink-v1` (and branches
+  stacked on it) build on that line's base.
 - **It never runs on pushes.** A run can still be a full build of about
   16 hours, so it runs only nightly or when asked for. To build a branch or pull
   request with Mac-specific code (a compile check plus a .dmg to try):

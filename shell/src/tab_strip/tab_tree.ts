@@ -103,6 +103,9 @@ export class TabTree {
   private root_: Node;
   private nodes_ = new Map<string, Node>();
   private parents_ = new Map<string, Node>();
+  // Split nodes tracked incrementally so fireSplits_() stays O(splits) on
+  // every structural event, even with thousands of tabs (#835).
+  private splitNodes_ = new Set<Node>();
 
   constructor(snapshot: Container) {
     this.root_ = nodeFromContainer(snapshot);
@@ -115,8 +118,11 @@ export class TabTree {
     this.insert_({id: tab.id, kind: 'tab', tab, children: []}, position);
   }
 
-  insertCollection(container: Container, position: Position) {
-    this.insert_(nodeFromContainer(container), position);
+  // Returns the collection's id.
+  insertCollection(container: Container, position: Position): string {
+    const node = nodeFromContainer(container);
+    this.insert_(node, position);
+    return node.id;
   }
 
   remove(id: string) {
@@ -125,7 +131,7 @@ export class TabTree {
     if (!node || !parent) {
       return;
     }
-    parent.children = parent.children.filter(child => child !== node);
+    detach(parent, node);
     this.unindex_(node);
   }
 
@@ -135,7 +141,7 @@ export class TabTree {
     if (!node || !parent) {
       return;
     }
-    parent.children = parent.children.filter(child => child !== node);
+    detach(parent, node);
     this.parents_.delete(id);
     this.place_(node, to);
   }
@@ -163,11 +169,15 @@ export class TabTree {
 
   // Queries -------------------------------------------------------------------
 
+  hasSplits(): boolean {
+    return this.splitNodes_.size > 0;
+  }
+
   // Every split of the window, in tab order.
   splits(): Split[] {
     const splits: Split[] = [];
-    for (const node of this.nodes_.values()) {
-      if (node.kind !== 'split' || !node.split) {
+    for (const node of this.splitNodes_) {
+      if (!node.split) {
         continue;
       }
       splits.push({
@@ -209,11 +219,17 @@ export class TabTree {
   // one.
   pinnedPath(): string[]|null {
     const pinned = [...this.nodes_.values()].find(n => n.kind === 'pinned');
-    if (!pinned) {
+    return pinned ? this.pathTo(pinned.id) : null;
+  }
+
+  // The same path to the collection `id` (a tab group's); null when the
+  // tree has no such node.
+  pathTo(id: string): string[]|null {
+    if (!this.nodes_.has(id)) {
       return null;
     }
-    const path = [pinned.id];
-    for (let parent = this.parents_.get(pinned.id); parent;
+    const path = [id];
+    for (let parent = this.parents_.get(id); parent;
          parent = this.parents_.get(parent.id)) {
       path.unshift(parent.id);
     }
@@ -302,6 +318,9 @@ export class TabTree {
 
   private index_(node: Node, parent?: Node) {
     this.nodes_.set(node.id, node);
+    if (node.kind === 'split') {
+      this.splitNodes_.add(node);
+    }
     if (parent) {
       this.parents_.set(node.id, parent);
     }
@@ -310,8 +329,20 @@ export class TabTree {
 
   private unindex_(node: Node) {
     this.nodes_.delete(node.id);
+    if (node.kind === 'split') {
+      this.splitNodes_.delete(node);
+    }
     this.parents_.delete(node.id);
     node.children.forEach(child => this.unindex_(child));
+  }
+}
+
+// Takes `node` out of its parent's children in place: closing or moving
+// thousands of tabs in one batch must not copy the list for each one (#835).
+function detach(parent: Node, node: Node) {
+  const i = parent.children.indexOf(node);
+  if (i !== -1) {
+    parent.children.splice(i, 1);
   }
 }
 

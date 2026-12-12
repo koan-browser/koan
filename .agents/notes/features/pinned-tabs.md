@@ -63,7 +63,12 @@ reordering or a tile change in one window reaches the others in the next task; a
 pin closes quietly unless it is selected or away from its pinned page (then it becomes a normal tab, so nothing is
 lost); a duplicated pinned tab becomes a normal tab; restart and crash come back from Chrome's session and are then
 brought in line with the list (a pin made seconds before a crash comes back as a pinned unloaded tab, its page as a
-normal tab). Incognito has its own list in memory, shared by that session's incognito windows.
+normal tab). A pinned tab whose entry id the list doesn't know and didn't remove in this run is judged by whether
+the list has any entries (#843). While the list is empty (the list pref lost or reset, a profile copied without
+`Preferences`), every such tab becomes a normal tab, never closed; before, every such copy but the selected one was
+closed. With a non-empty list such an id is a pin removed in an earlier run (a window reopened from Recently closed
+after a restart still holds it), and the copy is closed unless it is selected, as before. Incognito has its own list
+in memory, shared by that session's incognito windows.
 
 ## Why this model (and what was ruled out)
 
@@ -76,8 +81,9 @@ normal tab). Incognito has its own list in memory, shared by that session's inco
 - **The entry id rides on the navigation entries** (a `sessions::ExtendedInfoHandler`), not on session tab extra
   data: Chrome rewrites navigations whenever it rebuilds the session file, so the id survives rebuilds, restart,
   crash restore and reopen-closed-tab with one registration hook.
-- **The list is a profile pref, committed at once** (`CommitPendingWrite`), so after a crash it is never behind the
-  session file. Incognito keeps it in memory so incognito pins never reach disk.
+- **The list is a profile pref, committed at once when an entry comes or goes** (`CommitPendingWrite`), so after a
+  crash it is never behind the session file; a reorder or tile change waits for the profile's next scheduled write
+  (#843: a crash loses only that change). Incognito keeps it in memory so incognito pins never reach disk.
 - **Reset, then unload, as Zen does** (owner confirmed the background load, 2026-12-06).
 - **Rows and tiles, one kind of pin**: a tile is a pinned entry with a flag, same pinned URL, close and restore.
   Tiles carry no title, so rows stay the default; tiles are for a few favourites.
@@ -92,7 +98,7 @@ normal tab). Incognito has its own list in memory, shared by that session's inco
 - `koan_pinned_tabs.h` (hooks, header only, `//koan/browser:pinned_tabs_hooks`) / `.cc` (`:pinned_tabs`, linked
   through `webui_browser:impl`).
   - `PinnedList` (Profile user data): entries, loaded from pref `koan.pinned_tabs` (list of dicts), saved and
-    committed on each change; memory only off the record. Keeps tiles first, at most `kMaxPinnedTiles` (12). Remembers
+    committed at once on an add or a remove (`Write::kNow`); memory only off the record. Keeps tiles first, at most `kMaxPinnedTiles` (12). Remembers
     removed entries' URLs for the run (to judge other windows' copies).
   - `PinnedIdInfoHandler`: extended info key `koan_pinned_id`; `PinnedIdData` is `NavigationEntry` user data. Unpinning
     clears it, so only pinned tabs carry an id. Registered by `StartPinnedTabs()` from `ChromeBrowserMainParts`.
@@ -130,6 +136,11 @@ normal tab). Incognito has its own list in memory, shared by that session's inco
   "koan-tab-pages", for every tab since 2026-12-06: [session-restore](session-restore.md)).
 - `AddUnloadedTab` saves its entry without page state: one built from a never-loaded entry carries document sequence
   number -1, and after a restart the renderer committing it was killed (a dead pinned copy). Fixed 2026-12-06.
+- Split view's tab picker (`chrome::kChromeUISplitViewNewTabPageURL`) is never an entry (#830): split from a pinned
+  tab, Chrome pins it with its partner, but `Adopt` skips it, `Reconcile` leaves it where it is (no id, not stale, and
+  entries are placed around it: `PinnedSlot`), the list drops a saved picker on load, and its close button closes it.
+  Saved as a pin, every restart added an unloaded picker copy that crashed the browser when it loaded
+  ([split-view](split-view.md)). The tab picked in it is pinned by Chrome and adopted like any new pin.
 - REBASE rows: "Pinned tabs and tiles: ...", "Discarding a Webium tab".
 
 Verified on Linux (2026-12-06, dev build, CDP, three windows): pin in one window shows unloaded and greyed (history
@@ -167,4 +178,5 @@ the remaining pin; the removed pin's tab was unloaded and closed quietly.
 
 - Surface Embed after discard: fix in C++ (reconnect to the new main frame), then the shell could keep webviews
   across discards ([session-restore](session-restore.md)).
-- Localize the menu and URL bar strings with the rest of Koan's strings.
+- Localize the menu and URL bar strings with the rest of Koan's strings (`TODO(koan)` in `koan_menus.cc`, among them
+  the app menu's "Import browser data…" label, #842, and `omnibox_commands.ts`).

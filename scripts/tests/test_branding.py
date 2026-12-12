@@ -206,6 +206,15 @@ class ManifestTest(unittest.TestCase):
     for source in branding.SVG_LOGOS.values():
       self.assertTrue((ROOT / 'branding' / source).is_file(), source)
 
+  def test_product_logo_svg_is_koans(self):
+    # IDR_PRODUCT_LOGO_SVG: the profile picker's logo (issue #864), and the
+    # intro page's animated one.
+    for rel in ('chrome/app/theme/chromium/product_logo.svg',
+                'chrome/app/theme/chromium/product_logo_animation.svg'):
+      with self.subTest(rel=rel):
+        self.assertEqual(branding.SVG_LOGOS[rel], 'logo.svg')
+        self.assertIn(rel, branding.BRANDED_FILES)
+
   def test_branded_files_are_unique(self):
     self.assertEqual(len(branding.BRANDED_FILES),
                      len(set(branding.BRANDED_FILES)))

@@ -30,8 +30,9 @@ struct BrowserCommands {
 // Messages between the core and the shell. Core to shell: WebUI listener
 // events, once the shell says "koanShellReady" ("koan-new-tab",
 // "koan-toggle-bookmarks", "koan-search-engine" {name},
-// "koan-window-state" {maximized}, "koan-sidebar" {collapsed},
+// "koan-window-state" {maximized, fullscreen}, "koan-sidebar" {collapsed},
 // "koan-zoom" {percent, isDefault, changed}, "koan-url-copied",
+// "koan-agents-stopped" paused (koan_agent_scope.h),
 // "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}], "koan-agent-tabs"
 // [id] (koan_agent_tabs.h), "koan-tab-pages" {loaded: [id], unloaded: [id]}
 // (which tabs hold a page; the shell gives only those and the active tab a
@@ -40,7 +41,8 @@ struct BrowserCommands {
 // bar's commands, "koanCommandStates" (which of them are enabled now),
 // "koanRunCommand" (run one by name) and "koanRecordCommandUse" [used,
 // [passedOver]] (one engagement, for the ranking), and
-// "koanSetSidebarCollapsed" [collapsed], "koanOpenBookmark" [id, disposition]
+// "koanSetSidebarCollapsed" [collapsed], "koanSetWindowButtonsHidden"
+// [hidden] (koan_window_buttons.h), "koanOpenBookmark" [id, disposition]
 // from the bookmarks panel, "koanClosePinnedTab" [id], "koanResetPinnedTab"
 // [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h),
 // "koanSetTabMuted" [id, muted] (a tab row's speaker),
@@ -66,6 +68,13 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
 // tab ("koan-new-tab"); the tab is created only when something is picked.
 // False when no shell listens there (Chromium then opens a tab as usual).
 bool OpenUrlBarForNewTab(content::WebContents* shell_contents);
+
+// Ctrl+W / Cmd+W while the shell in `shell_contents` has its URL bar open for
+// a new tab that doesn't exist yet (it says so with "koanNewTabBar"): asks it
+// to close the bar ("koan-close-new-tab-bar"), as Esc does, so the tab behind
+// the bar stays. False otherwise (the key closes the active tab).
+// Note: .agents/notes/features/url-bar.md
+bool CloseNewTabBar(content::WebContents* shell_contents);
 
 // Zen's split keys (koan_split_view.h's command ids): runs one in the window
 // of the shell in `shell_contents`. False when `command_id` isn't one or no

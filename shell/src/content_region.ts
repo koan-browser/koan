@@ -99,9 +99,13 @@ export class ContentRegionElement extends CrLitElement {
   }
 
   activateTab(tabId: string) {
+    // A tab the tree no longer has (it closed while its event was on the
+    // way) is not shown: asking the core for its page would kill the shell.
+    if (!this.createWebView_(tabId)) {
+      return;
+    }
     const switched = this.activeTab_ !== tabId;
     this.activeTab_ = tabId;
-    this.createWebView_(tabId);
     const webview = this.webviews.get(tabId);
     assert(webview);
     // A pane sliding out that turns out to be the tab shown next (the other
@@ -133,11 +137,20 @@ export class ContentRegionElement extends CrLitElement {
   // its tab stays active moves: the new pane slides in from its side, a
   // leaving one slides out. A tab switch shows the other split at once.
   private layoutSplit_(switched: boolean) {
-    const split =
-        this.splits_.find(s => s.tabIds.includes(this.activeTab_)) ?? null;
+    // A split whose other tab the tree no longer has is not drawn.
+    const split = this.splits_.find(
+                      s => s.tabIds.includes(this.activeTab_) &&
+                          s.tabIds.every(id => this.isKnownTab_(id))) ??
+        null;
     const old = this.shownSplit_;
     const oldPanes = this.panes_;
     this.shownSplit_ = split;
+    // A divider drag belongs to the split it started on: it ends, with
+    // nothing committed, when that split goes away or another one is shown
+    // (a tab switch mid-drag), so its ratio never lands on another split.
+    if (split?.id !== old?.id) {
+      this.endDividerDrag_();
+    }
     this.panes_ = [];
     if (split) {
       for (const id of split.tabIds) {
@@ -321,6 +334,25 @@ export class ContentRegionElement extends CrLitElement {
     this.commitRatio_(ratio);
   };
 
+  // The split went away or changed mid-drag (its other tab closed, a switch
+  // to a tab in another split): the drag ends here, with nothing to commit.
+  // Otherwise `drag_` stayed set, the next split took the old drag's ratio
+  // and the region stayed in `resizing`.
+  private endDividerDrag_() {
+    if (!this.drag_) {
+      return;
+    }
+    this.drag_ = null;
+    cancelAnimationFrame(this.dragFrame_);
+    this.dragFrame_ = 0;
+    // A divider kept for the next split drops the drag's offset; its pointer
+    // capture ends with the pointerup, which then finds no drag.
+    if (this.divider_) {
+      this.divider_.style.transform = '';
+    }
+    this.removeAttribute('resizing');
+  }
+
   private onDividerKeydown_ = (e: KeyboardEvent) => {
     if (!this.shownSplit_) {
       return;
@@ -366,6 +398,12 @@ export class ContentRegionElement extends CrLitElement {
     this.tabIds_.set(handleOf(tabId), tabId);
     if (isActive) {
       this.activateTab(tabId);
+    } else if (this.splits_.some(s => s.tabIds.includes(tabId) &&
+                                    s.tabIds.includes(this.activeTab_))) {
+      // The tab strip reports a split ("splits-changed") before the
+      // "tab-added" of a tab inserted straight into it, so the split of the
+      // active tab was skipped then: both of its tabs are known now.
+      this.layoutSplit_(false);
     } else if (this.loaded_.has(handleOf(tabId))) {
       this.createWebView_(tabId);
     }
@@ -400,15 +438,29 @@ export class ContentRegionElement extends CrLitElement {
     }
   }
 
-  private createWebView_(tabId: string) {
+  // Whether the tab tree still has this tab, as its last "tab-added" and
+  // "tab-closed" events said (app.ts).
+  private isKnownTab_(tabId: string): boolean {
+    return this.tabIds_.get(handleOf(tabId)) === tabId;
+  }
+
+  // Makes the tab's webview, which asks the core for the tab's page
+  // (getGuestIdForTabId). Upstream answers an id that no longer resolves with
+  // mojo::ReportBadMessage, which kills the shell's renderer, so a tab the
+  // tree no longer has gets none. Returns whether the tab has a webview now.
+  private createWebView_(tabId: string): boolean {
     if (this.webviews.has(tabId)) {
-      return;
+      return true;
+    }
+    if (!this.isKnownTab_(tabId)) {
+      return false;
     }
     const webview = document.createElement('cr-tab-webview');
     webview.addEventListener('focus', this.onWebviewFocus_);
     webview.attachTabContents(tabId);
     this.webviews.set(tabId, webview);
     this.shadowRoot.appendChild(webview);
+    return true;
   }
 
   private removeWebView_(tabId: string) {

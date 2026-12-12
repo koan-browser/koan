@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Quit key</title>
+<h1>Quit key</h1>
+<p>This page takes every key (preventDefault), so a quit key that still quits is the browser's, not the page's.</p>
+<script>
+  window.keysSeen = [];
+  addEventListener('keydown', e => { keysSeen.push(e.key); e.preventDefault(); }, true);
+</script>
