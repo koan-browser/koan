@@ -99,6 +99,10 @@ mkdir -p "$DEST"
 stage="$(mktemp -d)"
 ditto "$app" "$stage/$name.app"
 ln -s /Applications "$stage/Applications"
+# The licences go with the binary (ungoogled-chromium's BSD-3-Clause asks for
+# its notice in the documentation that ships with it), next to the app: in
+# the bundle they would have to be signed with it.
+cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
 rm -f "$DEST/$dmg"
 # hdiutil now and then fails with "Resource busy" on CI runners; retry.
 for attempt in 1 2 3; do
