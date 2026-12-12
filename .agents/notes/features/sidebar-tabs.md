@@ -41,6 +41,29 @@ The footer's bookmark button swaps the tab list for the bookmarks panel ([bookma
 Pinned tabs are rows above a line at the top of the list; dragging a tab across the line pins or unpins it, and
 middle click closes a tab ([pinned-tabs](pinned-tabs.md)).
 
+## Tab drag (new base, #837, 2026-12-10)
+
+Upstream's `TabDragService` runs the drag natively (`components/browser_apis/tab_drag/`); the shell's
+`tab_drag_delegate.ts` is its drop target and moves the rows.
+
+- **No tear-off** (the owner's rule since 2026-11-11, PR #302, kept on the new base): a tab dragged out of the
+  sidebar stays attached to its window: `kKoanTabsTearOff` in upstream's `tab_drag_session.cc` (Koan's hook,
+  [REBASE](../../../docs/REBASE.md) "Tab drags never tear off"). So moving a tab to another window by drag is gone
+  too; the tab menu's "Move tab to new window" / "to another window"
+  does it. Dragging every tab of a window (one tab) still moves the window, as upstream.
+- **Outside the sidebar** (the tab strip's rect plus 15 px, upstream's tear threshold): the rows go back to the
+  tree's order and the dragged row to its slot; a drop there is a cancel.
+- **Cancel** (Escape, lost capture, a drop outside, the target leaving): the rows are rebuilt from the tab tree
+  (`restoreItemsForDrag()` → `refresh_()`), never from a copy taken when the drag began, so a tab closed during the
+  drag leaves no ghost row and titles are current.
+- Escape reaches the drag through upstream's input adapters (`AuraInputAdapter` pre-target handler,
+  `MacInputAdapter` app monitor). The Linux report's "Escape does nothing" was the test bench: on the private
+  Mutter, the first key from a fresh RemoteDesktop virtual keyboard loses its key-down, and the pointer's button
+  events after it never reach Koan (moves still do), so the drag never saw the release and the next move out of the
+  sidebar tore the tab off. Any key sent first avoids it.
+- Test: `scripts/e2e/tab_drag_cancel.mjs` (drives the shell's drop target over CDP); real pointer steps in #837's
+  pull request.
+
 ## The list at scale
 
 - **Virtual** ([decision](../decisions/2026-12-06-virtual-tab-list.md)): the pinned section is always drawn; below it
