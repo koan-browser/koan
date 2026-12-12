@@ -1,0 +1,65 @@
+diff --git a/components/tabs/impl/tab_collection_storage.cc b/components/tabs/impl/tab_collection_storage.cc
+--- a/components/tabs/impl/tab_collection_storage.cc
++++ b/components/tabs/impl/tab_collection_storage.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "components/tabs/public/tab_collection_storage.h"
+ 
++#include <algorithm>
+ #include <memory>
+ 
+ #include "base/notimplemented.h"
+@@ -50,6 +51,11 @@
+ 
+   TabInterface* tab_ptr = tab.get();
+   children_.insert(children_.begin() + index, std::move(tab));
++  for (size_t& col_idx : collection_indices_) {
++    if (col_idx >= index) {
++      ++col_idx;
++    }
++  }
+   owning_collection_->OnTabAddedToTree();
+   return tab_ptr;
+ }
+@@ -70,6 +76,11 @@
+       if (stored_tab.get() == tab) {
+         auto removed_tab = std::move(stored_tab);
+         children_.erase(children_.begin() + i);
++        for (size_t& col_idx : collection_indices_) {
++          if (col_idx > i) {
++            --col_idx;
++          }
++        }
+         owning_collection_->OnTabRemovedFromTree();
+         return removed_tab;
+       }
+@@ -86,6 +97,15 @@
+ 
+   TabCollection* collection_ptr = collection.get();
+   children_.insert(children_.begin() + index, std::move(collection));
++  for (size_t& col_idx : collection_indices_) {
++    if (col_idx >= index) {
++      ++col_idx;
++    }
++  }
++  collection_indices_.insert(
++      std::lower_bound(collection_indices_.begin(), collection_indices_.end(),
++                       index),
++      index);
+   owning_collection_->OnCollectionAddedToTree(collection_ptr);
+   return collection_ptr;
+ }
+@@ -110,6 +130,13 @@
+       if (stored_tab_collection.get() == collection) {
+         auto removed_tab_collection = std::move(stored_tab_collection);
+         children_.erase(children_.begin() + i);
++        auto it = std::lower_bound(collection_indices_.begin(),
++                                   collection_indices_.end(), i);
++        CHECK(it != collection_indices_.end() && *it == i);
++        it = collection_indices_.erase(it);
++        for (; it != collection_indices_.end(); ++it) {
++          --(*it);
++        }
+         owning_collection_->OnCollectionRemovedFromTree(
+             removed_tab_collection.get());
+         return removed_tab_collection;

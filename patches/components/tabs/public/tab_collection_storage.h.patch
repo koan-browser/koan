@@ -1,0 +1,25 @@
+diff --git a/components/tabs/public/tab_collection_storage.h b/components/tabs/public/tab_collection_storage.h
+--- a/components/tabs/public/tab_collection_storage.h
++++ b/components/tabs/public/tab_collection_storage.h
+@@ -94,12 +94,21 @@
+   // information about the individual elements.
+   const ChildrenVector& GetChildren() const { return children_; }
+ 
++  // Sorted direct indices in `children_` that hold a child TabCollection.
++  const std::vector<size_t>& collection_indices() const {
++    return collection_indices_;
++  }
++
+  private:
+   // This is where the actual storage is present. `children_` is a vector of
+   // either a `TabInterface`or a `TabCollection` and has ownership of the
+   // elements.
+   ChildrenVector children_;
+ 
++  // Sorted direct indices of child TabCollections in `children_`, so
++  // index-to-tab lookups skip plain tabs in O(1).
++  std::vector<size_t> collection_indices_;
++
+   // The collection that owns this TabCollectionStorage.
+   const raw_ref<TabCollection> owning_collection_;
+ };

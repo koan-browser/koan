@@ -6,6 +6,7 @@
 
 #include <map>
 #include <set>
+#include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -62,6 +63,31 @@ class AgentTabsWatcher : public content::DevToolsAgentHostObserver {
   bool HasExtensionClient(
       const scoped_refptr<content::DevToolsAgentHost>& host) const {
     return host && extension_clients_.contains(host.get());
+  }
+
+  std::set<content::WebContents*> GetAgentWebContents() const {
+    std::set<content::WebContents*> result;
+    auto check_host = [&](content::DevToolsAgentHost* host) {
+      if (!host) {
+        return;
+      }
+      const std::string type = host->GetType();
+      if (type != content::DevToolsAgentHost::kTypePage &&
+          type != content::DevToolsAgentHost::kTypeTab) {
+        return;
+      }
+      content::WebContents* contents = host->GetWebContents();
+      if (contents && IsAgentTab(contents)) {
+        result.insert(contents);
+      }
+    };
+    for (content::DevToolsAgentHost* host : attached_) {
+      check_host(host);
+    }
+    for (const auto& [host, _] : extension_clients_) {
+      check_host(host);
+    }
+    return result;
   }
 
   // content::DevToolsAgentHostObserver:
@@ -129,6 +155,10 @@ bool Attached(const scoped_refptr<content::DevToolsAgentHost>& host) {
 
 bool AnyAgentTabs() {
   return AgentTabsWatcher::Get().AnyAttached();
+}
+
+std::set<content::WebContents*> GetAgentWebContents() {
+  return AgentTabsWatcher::Get().GetAgentWebContents();
 }
 
 bool IsAgentDotHost(content::WebContents* contents,

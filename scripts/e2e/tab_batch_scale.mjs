@@ -29,6 +29,10 @@ const counts = (process.env.TAB_COUNTS || '1000').split(',').map(Number);
 const tabUrl = process.env.TAB_URL ||
     'data:text/html,<title>Many</title><body>tab</body>';
 const maxTask = Number(process.env.MAX_TASK_MS || 250);
+// Slowdown budget for opening tabs one by one (#873): last 100 tabs should
+// stay within max(12000, first100Ms * 3) ms (or MAX_OPEN_100_MS if set).
+const maxOpen100Override =
+    process.env.MAX_OPEN_100_MS ? Number(process.env.MAX_OPEN_100_MS) : 0;
 const restoreCount = Number(process.env.RESTORE_COUNT || 50);
 const base = `http://127.0.0.1:${port}`;
 
@@ -257,13 +261,22 @@ for (const n of counts) {
   }
   const t0 = Date.now();
   const per100 = await worker.evaluate(`make(${n - 1}, ${url}, ${main})`);
+  const first100Ms = per100[0];
+  const last100Ms = per100[per100.length - 1];
   console.log(JSON.stringify({
     scenario: 'open one by one',
     tabs: n,
     totalMs: Date.now() - t0,
-    first100Ms: per100[0],
-    last100Ms: per100[per100.length - 1],
+    first100Ms,
+    last100Ms,
   }));
+  if (per100.length >= 2) {
+    const openBudget =
+        maxOpen100Override || Math.max(12000, Math.round(first100Ms * 3));
+    check(`open one by one at ${n}: last 100 tabs at most ${openBudget} ms`,
+          last100Ms <= openBudget,
+          `first100=${first100Ms} ms last100=${last100Ms} ms`);
+  }
 
   await scenario('close other tabs', n,
                  `chrome.send('koanRunCommand', ['close-other-tabs'])`, 1);

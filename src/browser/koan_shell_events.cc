@@ -5,6 +5,7 @@
 #include "koan/browser/koan_shell_events.h"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -496,8 +497,10 @@ class ShellEventsHandler
     agent_tabs_ = base::Value();
     SendAgentTabs();
     loaded_.clear();
-    for (int i = 0; model && i < model->count(); ++i) {
-      CheckLoaded(model->GetTabAtIndex(i));
+    if (model) {
+      for (tabs::TabInterface* tab : *model) {
+        CheckLoaded(tab);
+      }
     }
   }
 
@@ -629,10 +632,23 @@ class ShellEventsHandler
       return;
     }
     base::ListValue tabs;
-    for (int i = 0; koan::AnyAgentTabs() && i < model->count(); ++i) {
-      tabs::TabInterface* tab = model->GetTabAtIndex(i);
-      if (koan::IsAgentTab(tab->GetContents())) {
-        tabs.Append(base::NumberToString(tab->GetHandle().raw_value()));
+    const std::set<content::WebContents*> agent_contents =
+        koan::GetAgentWebContents();
+    if (!agent_contents.empty()) {
+      bool any_in_window = false;
+      for (content::WebContents* wc : agent_contents) {
+        tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(wc);
+        if (tab && tab->GetBrowserWindowInterface() == browser_) {
+          any_in_window = true;
+          break;
+        }
+      }
+      if (any_in_window) {
+        for (tabs::TabInterface* tab : *model) {
+          if (agent_contents.contains(tab->GetContents())) {
+            tabs.Append(base::NumberToString(tab->GetHandle().raw_value()));
+          }
+        }
       }
     }
     if (tabs.empty()) {
@@ -658,8 +674,7 @@ class ShellEventsHandler
         !base::StringToInt(id.GetString(), &handle)) {
       return nullptr;
     }
-    for (int i = 0; i < model->count(); ++i) {
-      tabs::TabInterface* tab = model->GetTabAtIndex(i);
+    for (tabs::TabInterface* tab : *model) {
       if (tab->GetHandle().raw_value() == handle) {
         return tab;
       }
