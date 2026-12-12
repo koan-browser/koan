@@ -1,0 +1,18 @@
+diff --git a/ui/views/controls/menu/menu_controller.cc b/ui/views/controls/menu/menu_controller.cc
+index 15f97c6ab1845e2b8eef403925cbb877ba0cb7eb..51a6f2edfe5db83288ba02cc9c366916e1a914a4 100644
+--- a/ui/views/controls/menu/menu_controller.cc
++++ b/ui/views/controls/menu/menu_controller.cc
+@@ -4653,6 +4653,13 @@ void MenuController::SetAnchorParametersForItem(MenuItemView* item,
+       if (state_.anchor == MenuAnchorPosition::kTopRight) {
+         anchor->anchor_position = ui::OwnedWindowAnchorPosition::kBottomRight;
+         anchor->anchor_gravity = ui::OwnedWindowAnchorGravity::kBottomLeft;
++      } else if (state_.anchor == MenuAnchorPosition::kBubbleTopRight) {
++        // Koan: above the anchor, flipped below without room (#831).
++        anchor->anchor_position = ui::OwnedWindowAnchorPosition::kTopLeft;
++        anchor->anchor_gravity = ui::OwnedWindowAnchorGravity::kTopRight;
++      } else if (state_.anchor == MenuAnchorPosition::kBubbleTopLeft) {
++        anchor->anchor_position = ui::OwnedWindowAnchorPosition::kTopRight;
++        anchor->anchor_gravity = ui::OwnedWindowAnchorGravity::kTopLeft;
+       } else {
+         anchor->anchor_position = ui::OwnedWindowAnchorPosition::kBottomLeft;
+         anchor->anchor_gravity = ui::OwnedWindowAnchorGravity::kBottomRight;

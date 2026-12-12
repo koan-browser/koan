@@ -31,7 +31,8 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
 
 - **Sidebar** on the left: compact-mode, back, forward and reload buttons and the window buttons at the top; the URL
   bar under them; the tab list; a footer with extensions, downloads, bookmarks, your profile and the app menu.
-  Tabs are always vertical. Middle click closes a tab; right click opens Chrome's tab menu.
+  The profile button lists your other profiles (a click switches to one) and can add a profile, open the Guest
+  profile, customize or close this one and manage them all. Tabs are always vertical. Middle click closes a tab; right click opens Chrome's tab menu.
 - **The page** sits in a rounded card next to the sidebar.
 - **URL bar**: type an address or a search (Brave Search). Open tabs match as "Switch to tab". It also runs
   commands: type a few letters of one ("reload", "settings", "split") or start with `>` to list them all. Commands
