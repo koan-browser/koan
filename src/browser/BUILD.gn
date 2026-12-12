@@ -126,6 +126,7 @@ source_set("pinned_tabs") {
     "//chrome/browser/ui:tab_ui_helper",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/common",
     "//components/prefs",
     "//components/sessions",
     "//components/tabs:public",

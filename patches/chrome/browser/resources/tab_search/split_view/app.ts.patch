@@ -1,0 +1,37 @@
+diff --git a/chrome/browser/resources/tab_search/split_view/app.ts b/chrome/browser/resources/tab_search/split_view/app.ts
+index 5b242789e332adb3bb1e5243c6d188073e2535bf..c4ba35026ebcdc60d10602c0e0b732970c148957 100644
+--- a/chrome/browser/resources/tab_search/split_view/app.ts
++++ b/chrome/browser/resources/tab_search/split_view/app.ts
+@@ -18,8 +18,6 @@ import type {SelectableLazyListElement} from '../selectable_lazy_list.js';
+ import {getDisplayHostnameForUrl, normalizeURL, TabData, TabItemType} from '../tab_data.js';
+ import type {BrowserProxy, ProfileData, Tab, TabsRemovedInfo, TabUpdateInfo} from '../tab_search.mojom-webui.js';
+ import {browserProxyFactory} from '../tab_search.mojom-webui.js';
+-import type {TabSearchApiProxy} from '../tab_search_api_proxy.js';
+-import {TabSearchApiProxyImpl} from '../tab_search_api_proxy.js';
+ import type {TabSearchItemElement} from '../tab_search_item.js';
+ import {tabHasMediaAlerts} from '../tab_search_utils.js';
+ 
+@@ -59,8 +57,6 @@ export class SplitNewTabPageAppElement extends CrLitElement {
+   protected accessor webuiRoundedIconsEnabled_: boolean =
+       loadTimeData.getBoolean('webuiRoundedIconsEnabled');
+   private apiProxy_: BrowserProxy = browserProxyFactory.getInstance();
+-  private tabSearchApiProxy_: TabSearchApiProxy =
+-      TabSearchApiProxyImpl.getInstance();
+   private initialFocusPromise_: Promise<void>|null = null;
+   private listenerIds_: number[] = [];
+   private visibilityChangedListener_: () => void;
+@@ -263,8 +259,13 @@ export class SplitNewTabPageAppElement extends CrLitElement {
+     return tabData;
+   }
+ 
++  // Koan: out of a split (or with nothing to pick), the picker closes its
++  // tab instead of loading chrome://newtab. Koan's new tab page is
++  // about:blank, and this top-chrome WebUI navigating itself there fails
++  // the CanCommitNewOrigin CHECK (a browser crash, #830).
++  // Note: .agents/notes/features/split-view.md
+   private redirectToNtp_() {
+-    this.tabSearchApiProxy_.redirectToNtp();
++    this.apiProxy_.handler.closeWebUiTab();
+   }
+ 
+   private hostWindowChanged_() {

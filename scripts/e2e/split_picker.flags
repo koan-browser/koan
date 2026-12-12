@@ -1,0 +1,3 @@
+# The tabs probe extension ({root} is the repo): the test reads and sets
+# tabs, pins and groups through it.
+--load-extension={root}/scripts/e2e/extensions/tabs_probe
