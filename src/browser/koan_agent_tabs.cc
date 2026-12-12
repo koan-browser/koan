@@ -6,6 +6,7 @@
 
 #include <map>
 #include <set>
+#include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -64,6 +65,31 @@ class AgentTabsWatcher : public content::DevToolsAgentHostObserver {
     return host && extension_clients_.contains(host.get());
   }
 
+  std::set<content::WebContents*> GetAgentWebContents() const {
+    std::set<content::WebContents*> result;
+    auto check_host = [&](content::DevToolsAgentHost* host) {
+      if (!host) {
+        return;
+      }
+      const std::string type = host->GetType();
+      if (type != content::DevToolsAgentHost::kTypePage &&
+          type != content::DevToolsAgentHost::kTypeTab) {
+        return;
+      }
+      content::WebContents* contents = host->GetWebContents();
+      if (contents && IsAgentTab(contents)) {
+        result.insert(contents);
+      }
+    };
+    for (content::DevToolsAgentHost* host : attached_) {
+      check_host(host);
+    }
+    for (const auto& [host, _] : extension_clients_) {
+      check_host(host);
+    }
+    return result;
+  }
+
   // content::DevToolsAgentHostObserver:
   void DevToolsAgentHostAttached(content::DevToolsAgentHost* host) override {
     attached_.insert(host);
@@ -98,12 +124,16 @@ class AgentTabsWatcher : public content::DevToolsAgentHostObserver {
   }
 
   base::RepeatingClosureList callbacks_;
-  // Hosts with a client, of any kind (pages, tabs, workers). Only compared,
-  // never dereferenced.
+  // Hosts with a client, of any kind (pages, tabs, workers).
+  // GetAgentWebContents() dereferences stored hosts and relies on
+  // DevToolsAgentHostDestroyed() removing each host before destruction.
   std::set<raw_ptr<content::DevToolsAgentHost>> attached_;
   // Dot-showing hosts with an extension debugger client attached, by count.
   // Kept so IsAgentTab() still shows the dot when the user's DevTools is also
   // open on the same tab (DevToolsAgentHostObserver only notifies on 0<->1).
+  // GetAgentWebContents() dereferences stored hosts and relies on
+  // TrackExtensionAgentClient()'s cleanup removing each host before
+  // destruction.
   std::map<raw_ptr<content::DevToolsAgentHost>, int> extension_clients_;
   bool scheduled_ = false;
   base::WeakPtrFactory<AgentTabsWatcher> weak_factory_{this};
@@ -129,6 +159,10 @@ bool Attached(const scoped_refptr<content::DevToolsAgentHost>& host) {
 
 bool AnyAgentTabs() {
   return AgentTabsWatcher::Get().AnyAttached();
+}
+
+std::set<content::WebContents*> GetAgentWebContents() {
+  return AgentTabsWatcher::Get().GetAgentWebContents();
 }
 
 bool IsAgentDotHost(content::WebContents* contents,

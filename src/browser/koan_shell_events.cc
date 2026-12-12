@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -535,8 +536,10 @@ class ShellEventsHandler
     agent_tabs_ = base::Value();
     SendAgentTabs();
     loaded_.clear();
-    for (int i = 0; model && i < model->count(); ++i) {
-      CheckLoaded(model->GetTabAtIndex(i));
+    if (model) {
+      for (tabs::TabInterface* tab : *model) {
+        CheckLoaded(tab);
+      }
     }
   }
 
@@ -663,15 +666,22 @@ class ShellEventsHandler
   // Note: .agents/notes/features/agents.md
   void SendAgentTabs() {
     agent_tabs_scheduled_ = false;
-    TabStripModel* model = browser_ ? browser_->GetTabStripModel() : nullptr;
-    if (!IsJavascriptAllowed() || !model) {
+    if (!IsJavascriptAllowed() || !browser_ || !browser_->GetTabStripModel()) {
       return;
     }
     base::ListValue tabs;
-    for (int i = 0; koan::AnyAgentTabs() && i < model->count(); ++i) {
-      tabs::TabInterface* tab = model->GetTabAtIndex(i);
-      if (koan::IsAgentTab(tab->GetContents())) {
-        tabs.Append(base::NumberToString(tab->GetHandle().raw_value()));
+    const std::set<content::WebContents*> agent_contents =
+        koan::GetAgentWebContents();
+    if (!agent_contents.empty()) {
+      std::set<int32_t> handles;
+      for (content::WebContents* wc : agent_contents) {
+        tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(wc);
+        if (tab && tab->GetBrowserWindowInterface() == browser_) {
+          handles.insert(tab->GetHandle().raw_value());
+        }
+      }
+      for (int32_t handle : handles) {
+        tabs.Append(base::NumberToString(handle));
       }
     }
     if (tabs.empty()) {
@@ -697,8 +707,7 @@ class ShellEventsHandler
         !base::StringToInt(id.GetString(), &handle)) {
       return nullptr;
     }
-    for (int i = 0; i < model->count(); ++i) {
-      tabs::TabInterface* tab = model->GetTabAtIndex(i);
+    for (tabs::TabInterface* tab : *model) {
       if (tab->GetHandle().raw_value() == handle) {
         return tab;
       }

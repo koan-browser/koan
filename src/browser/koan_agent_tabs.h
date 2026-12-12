@@ -5,6 +5,8 @@
 #ifndef KOAN_BROWSER_KOAN_AGENT_TABS_H_
 #define KOAN_BROWSER_KOAN_AGENT_TABS_H_
 
+#include <set>
+
 #include "base/callback_list.h"
 #include "base/functional/callback_forward.h"
 #include "base/functional/callback_helpers.h"
@@ -44,6 +46,10 @@ bool IsAgentDotHost(content::WebContents* contents,
 // False while no DevTools client is attached to any page or tab, so a caller
 // can skip asking about each of thousands of tabs.
 bool AnyAgentTabs();
+
+// WebContents currently driven by an agent (for which IsAgentTab() is true).
+// Walks only attached DevTools hosts (O(attached_hosts)), not every open tab.
+std::set<content::WebContents*> GetAgentWebContents();
 
 // Runs `callback` (later, on the UI thread) whenever a DevTools client
 // attaches to or detaches from any page, so IsAgentTab() may have changed.
