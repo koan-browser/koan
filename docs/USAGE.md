@@ -100,6 +100,8 @@ Keys are not configurable yet.
 Every profile gets uBlock Origin (gorhill's Manifest V2 release, unmodified), on from the first start. You can turn it
 off or remove it in `chrome://extensions`, and that sticks; a newer
 Koan updates it and keeps your settings. It stays out of Incognito unless you allow it there.
+When Koan starts, web pages (the tabs it restores among them) wait until uBlock Origin is ready to filter them, for
+at most 10 seconds. Starting Koan with `--disable-features=KoanUBlockStartupHold` turns that wait off.
 
 ## Importing from another browser
 

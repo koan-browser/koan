@@ -5,6 +5,15 @@
 import("//build/config/ui.gni")
 import("//testing/test.gni")
 
+# Koan's own features, its kill switches (koan_features.h).
+source_set("features") {
+  sources = [
+    "koan_features.cc",
+    "koan_features.h",
+  ]
+  public_deps = [ "//base" ]
+}
+
 # Koan's feature defaults (Webium on, background Google requests off). Called
 # from ChromeBrowserFieldTrials::RegisterFeatureOverrides.
 source_set("feature_overrides") {

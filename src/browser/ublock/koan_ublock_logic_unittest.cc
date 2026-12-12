@@ -68,5 +68,83 @@ TEST(KoanUBlockLogicTest, IdComesFromKoansKey) {
   EXPECT_EQ(kUBlockOriginId, crx_file::id_util::GenerateId(key));
 }
 
+using Step = StartupHold::Step;
+using State = StartupHold::State;
+
+TEST(KoanUBlockStartupHoldTest, HoldsUntilUBlockOriginIsReady) {
+  StartupHold hold;
+  EXPECT_TRUE(hold.holds());
+  EXPECT_EQ(Step::kNone, hold.OnExtensionsReady(true));
+  EXPECT_TRUE(hold.holds());
+  EXPECT_EQ(Step::kReleaseReady, hold.OnReadyListener());
+  EXPECT_EQ(State::kDone, hold.state());
+  EXPECT_FALSE(hold.holds());
+  EXPECT_FALSE(hold.watches());
+  // Nothing after: no second release, the limit's timer is moot.
+  EXPECT_EQ(Step::kNone, hold.OnReadyListener());
+  EXPECT_EQ(Step::kNone, hold.OnTimeLimit());
+  EXPECT_EQ(Step::kNone, hold.OnExtensionsReady(false));
+}
+
+// uBlock Origin's page can start before the extension system says it is
+// ready (the profile was added late).
+TEST(KoanUBlockStartupHoldTest, ReadyBeforeTheExtensionsAreLoaded) {
+  StartupHold hold;
+  EXPECT_EQ(Step::kReleaseReady, hold.OnReadyListener());
+  EXPECT_EQ(Step::kNone, hold.OnExtensionsReady(true));
+  EXPECT_EQ(State::kDone, hold.state());
+}
+
+TEST(KoanUBlockStartupHoldTest, NoHoldWithoutAnEnabledUBlockOrigin) {
+  StartupHold hold;
+  EXPECT_EQ(Step::kReleaseNoUBlock, hold.OnExtensionsReady(false));
+  EXPECT_EQ(State::kDone, hold.state());
+  EXPECT_FALSE(hold.watches());
+  EXPECT_EQ(Step::kNone, hold.OnTimeLimit());
+  EXPECT_EQ(Step::kNone, hold.OnReadyListener());
+}
+
+// Past the limit page loads go on unfiltered and are not held again, and a
+// late ready is reported once.
+TEST(KoanUBlockStartupHoldTest, ReleasesAtTheLimitAndReportsALateReady) {
+  StartupHold hold;
+  EXPECT_EQ(Step::kNone, hold.OnExtensionsReady(true));
+  EXPECT_EQ(Step::kReleaseTimeLimit, hold.OnTimeLimit());
+  EXPECT_EQ(State::kLate, hold.state());
+  EXPECT_FALSE(hold.holds());
+  EXPECT_TRUE(hold.watches());
+  EXPECT_EQ(Step::kNone, hold.OnTimeLimit());
+  EXPECT_EQ(Step::kNone, hold.OnExtensionsReady(true));
+  EXPECT_FALSE(hold.holds());
+  EXPECT_EQ(Step::kLateReady, hold.OnReadyListener());
+  EXPECT_EQ(State::kDone, hold.state());
+  EXPECT_FALSE(hold.watches());
+  EXPECT_EQ(Step::kNone, hold.OnReadyListener());
+}
+
+// The limit passed before the extensions loaded, and there is no uBlock
+// Origin: nothing can get ready, so the watch ends quietly.
+TEST(KoanUBlockStartupHoldTest, StopsWatchingAfterTheLimitWithoutUBlock) {
+  StartupHold hold;
+  EXPECT_EQ(Step::kReleaseTimeLimit, hold.OnTimeLimit());
+  EXPECT_EQ(Step::kStopWatching, hold.OnExtensionsReady(false));
+  EXPECT_EQ(State::kDone, hold.state());
+  EXPECT_FALSE(hold.watches());
+  EXPECT_EQ(Step::kNone, hold.OnReadyListener());
+}
+
+TEST(KoanUBlockStartupHoldTest, OnlyUBlockOriginsRunningListenerCounts) {
+  EXPECT_TRUE(IsReadyListener(kUBlockOriginId, false, true));
+  // A registration kept from an earlier run says nothing about the filters.
+  EXPECT_FALSE(IsReadyListener(kUBlockOriginId, true, true));
+  // Another profile's copy.
+  EXPECT_FALSE(IsReadyListener(kUBlockOriginId, false, false));
+  // Another extension, the Web Store's uBlock Origin, or a listener of a
+  // page or content script (no extension ID).
+  EXPECT_FALSE(
+      IsReadyListener("cjpalhdlnbpafiamejdnhcphjbkeiagm", false, true));
+  EXPECT_FALSE(IsReadyListener("", false, true));
+}
+
 }  // namespace
 }  // namespace koan::ublock

@@ -1,0 +1,5 @@
+# The test's ad host goes to its own server on 127.0.0.1 (ublock_startup_hold.mjs).
+--host-resolver-rules=MAP ad.doubleclick.net 127.0.0.1
+# The start-up hold under test: every other test runs with it off
+# (KOAN_TEST_DISABLED_FEATURES in scripts/koan_test_env.sh).
+--enable-features=KoanUBlockStartupHold
