@@ -1,17 +1,18 @@
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index 41b28743dfe526afd45efe1dda643e3750b28a11..f435d3bdec894f11e6e20a85f89df0ff215104a0 100644
+index 41b28743dfe526afd45efe1dda643e3750b28a11..fd5100ecc802514f67aa6dd14610a2649a22908b 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
-@@ -131,6 +131,8 @@
+@@ -131,6 +131,9 @@
  #include "content/public/browser/web_ui_controller_factory.h"
  #include "content/public/common/content_features.h"
  #include "content/public/common/content_switches.h"
 +#include "koan/browser/koan_pinned_tabs.h"
++#include "koan/browser/remote/koan_remote_profiles.h"
 +#include "koan/browser/ublock/koan_ublock.h"
  #include "media/audio/audio_manager.h"
  #include "media/base/localized_strings.h"
  #include "net/base/data_url.h"
-@@ -2110,6 +2112,10 @@ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
+@@ -2110,6 +2113,12 @@ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
  #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
    offline_pages::OfflinePageInfoHandler::Register();
  #endif
@@ -19,6 +20,8 @@ index 41b28743dfe526afd45efe1dda643e3750b28a11..f435d3bdec894f11e6e20a85f89df0ff
 +  koan::StartPinnedTabs();
 +  // Koan: uBlock Origin in every profile (koan_ublock.h).
 +  koan::ublock::Start();
++  // Koan: SSH remote profiles' tunnels (koan_remote_profiles.h).
++  koan::StartRemoteProfiles();
  
    PreBrowserStart();
  

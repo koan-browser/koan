@@ -11,3 +11,11 @@ index 10168a24552b0fdf20bc84858cfbaa062bdc626c..e656d074d47792e62ec3632d22604117
      "//net",
      "//net:extras",
      "//services/device/public/mojom",
+@@ -1844,6 +1846,7 @@ source_set("chrome_extensions_browser_client") {
+     "//extensions/browser/api/content_settings",
+     "//extensions/browser/api/proxy",
+     "//extensions/browser/updater",
++    "//koan/browser/remote:hooks",
+   ]
+ 
+   if (is_android) {

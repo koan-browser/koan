@@ -1,0 +1,207 @@
+# Copyright 2026 The Koan Authors
+# Use of this source code is governed by the MIT license that can be
+# found in the LICENSE file.
+
+import("//testing/test.gni")
+
+# SSH remote profiles (#445): a profile's SSH tunnel. The system ssh runs as a
+# SOCKS5 proxy on loopback, with the user's own config, keys and agent; its
+# prompts come to Koan through an askpass helper. Koan writes the tunnel's
+# port into the profile's own proxy pref. Feature note:
+# .agents/notes/features/remote-profiles.md; OpenSSH facts:
+# .agents/notes/upstream/remote-spaces.md. Unit tested in
+# :koan_remote_unittests.
+
+# The host list, destinations, ssh's command line, failure reasons, the
+# askpass protocol and the tunnel's state machine: //base only, the system
+# behind an interface (SshTunnelPlatform).
+source_set("remote") {
+  sources = [
+    "koan_ssh_askpass.cc",
+    "koan_ssh_askpass.h",
+    "koan_ssh_command.cc",
+    "koan_ssh_command.h",
+    "koan_ssh_config.cc",
+    "koan_ssh_config.h",
+    "koan_ssh_failure.cc",
+    "koan_ssh_failure.h",
+    "koan_ssh_text.cc",
+    "koan_ssh_text.h",
+    "koan_ssh_tunnel.cc",
+    "koan_ssh_tunnel.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [ "//third_party/boringssl" ]
+}
+
+# The real SshTunnelPlatform: processes, FIFOs and sockets (POSIX: macOS and
+# Linux; not used inside the Flatpak, koan_remote_profiles.cc).
+source_set("platform") {
+  sources = [
+    "koan_ssh_askpass_server.cc",
+    "koan_ssh_askpass_server.h",
+    "koan_ssh_tunnel_platform_posix.cc",
+    "koan_ssh_tunnel_platform_posix.h",
+  ]
+  public_deps = [
+    ":remote",
+    "//base",
+  ]
+}
+
+# Sleep, wake and network changes for a tunnel.
+source_set("system_events") {
+  sources = [
+    "koan_ssh_tunnel_system_events.cc",
+    "koan_ssh_tunnel_system_events.h",
+  ]
+  public_deps = [
+    "//base",
+    "//net",
+  ]
+  deps = [ ":remote" ]
+}
+
+# Fakes of the platform and the prompt UI, for the tunnel's and the
+# controller's tests.
+source_set("test_support") {
+  testonly = true
+  sources = [
+    "koan_ssh_test_fakes.cc",
+    "koan_ssh_test_fakes.h",
+  ]
+  public_deps = [
+    ":remote",
+    "//base",
+  ]
+}
+
+# The setting and the proxy and WebRTC prefs Koan derives from it
+# (koan_remote_prefs.h). Over PrefService only. The profile's
+# RegisterProfilePrefs() and CreateProfilePrefService() call it
+# (chrome/browser/profiles/BUILD.gn: profile_util_impl).
+source_set("prefs") {
+  sources = [
+    "koan_remote_prefs.cc",
+    "koan_remote_prefs.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    ":remote",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//components/proxy_config",
+    "//third_party/blink/public/common",
+  ]
+}
+
+# One remote profile's tunnel and prefs, without Profile or Views
+# (koan_remote_profile_controller.h).
+source_set("controller") {
+  sources = [
+    "koan_remote_profile_controller.cc",
+    "koan_remote_profile_controller.h",
+  ]
+  public_deps = [
+    ":prefs",
+    ":remote",
+    "//base",
+    "//components/prefs",
+  ]
+  deps = [
+    ":system_events",
+    "//chrome/common:constants",
+    "//components/proxy_config",
+  ]
+}
+
+# The extension pref store of every profile and of its off-the-record
+# profiles (koan_remote_extension_pref_store.h): upstream's, minus every
+# extension's proxy, WebRTC and override-rules value while the profile is
+# remote. Profile::CreateExtensionPrefStore() makes it
+# (chrome/browser/profiles/BUILD.gn: profile), so no //chrome/browser here.
+source_set("extension_pref_store") {
+  sources = [
+    "koan_remote_extension_pref_store.cc",
+    "koan_remote_extension_pref_store.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    ":prefs",
+    "//components/prefs",
+    "//components/user_prefs",
+    "//content/public/browser",
+    "//extensions/browser",
+  ]
+}
+
+# The header upstream's hooks include (ChromeBrowserMainParts,
+# RegisterTransformers()), so their targets need no Koan dependencies; the
+# definitions link through //chrome/browser/ui/webui_browser:impl.
+source_set("hooks") {
+  sources = [ "koan_remote_profiles.h" ]
+}
+
+# Every remote profile's controller, its tabs, the dev switch, and the
+# extension transformers (koan_remote_profiles.h).
+source_set("profiles") {
+  sources = [ "koan_remote_profiles.cc" ]
+  public_deps = [ ":hooks" ]
+  deps = [
+    ":controller",
+    ":extension_pref_store",
+    ":platform",
+    ":prefs",
+    "//base",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/profiles:profile_manager",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//content/public/common",
+    "//extensions/browser",
+    "//extensions/browser/api/proxy",
+    "//extensions/buildflags",
+    "//extensions/common",
+  ]
+}
+
+# autoninja -C out/Koan koan/browser/remote:koan_remote_unittests
+test("koan_remote_unittests") {
+  sources = [
+    "koan_remote_prefs_unittest.cc",
+    "koan_remote_profile_controller_unittest.cc",
+    "koan_ssh_askpass_server_unittest.cc",
+    "koan_ssh_askpass_unittest.cc",
+    "koan_ssh_command_unittest.cc",
+    "koan_ssh_config_unittest.cc",
+    "koan_ssh_failure_unittest.cc",
+    "koan_ssh_tunnel_platform_posix_unittest.cc",
+    "koan_ssh_tunnel_system_events_unittest.cc",
+    "koan_ssh_tunnel_unittest.cc",
+  ]
+  deps = [
+    ":controller",
+    ":platform",
+    ":prefs",
+    ":remote",
+    ":system_events",
+    ":test_support",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//components/prefs:test_support",
+    "//components/proxy_config",
+    "//net",
+    "//testing/gmock",
+    "//testing/gtest",
+    "//third_party/blink/public/common",
+    "//url",
+  ]
+}

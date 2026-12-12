@@ -1,5 +1,9 @@
 # A proxy per Space (#445): design and upstream audit
 
+> New base (2026-12-08): a profile, not a Space, is remote, and its own proxy pref replaces this note's
+> network hook; see [remote-profiles](../features/remote-profiles.md). The old build's design below is kept as
+> history; the OpenSSH facts still hold for `src/browser/remote/`.
+
 Date: 2026-11-26. Chromium 158 (pin 6449d9f9, pristine `git show HEAD:`). Builds on the containers per Space
 (`space-containers.md`) and the container core (`containers.md`). Brave is MPL-2.0: it was read for behaviour only, and
 none of its code is in Koan.

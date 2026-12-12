@@ -1,0 +1,605 @@
+// Copyright 2026 The Koan Authors
+// Use of this source code is governed by the MIT license that can be
+// found in the LICENSE file.
+
+#include "koan/browser/remote/koan_remote_profiles.h"
+
+#include <unistd.h>
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "base/command_line.h"
+#include "base/functional/bind.h"
+#include "base/location.h"
+#include "base/logging.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
+#include "base/one_shot_event.h"
+#include "base/scoped_multi_source_observation.h"
+#include "base/scoped_observation.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/values.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/profiles/profile_manager_observer.h"
+#include "chrome/browser/profiles/profile_observer.h"
+#include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "chrome/common/chrome_switches.h"
+#include "components/prefs/pref_change_registrar.h"
+#include "components/prefs/pref_service.h"
+#include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/reload_type.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/common/page_type.h"
+#include "extensions/browser/api/proxy/proxy_pref_transformer.h"
+#include "extensions/browser/extension_pref_value_map.h"
+#include "extensions/browser/extension_pref_value_map_factory.h"
+#include "extensions/browser/extension_prefs.h"
+#include "extensions/browser/extension_prefs_helper.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_registry_observer.h"
+#include "extensions/browser/extension_system.h"
+#include "extensions/browser/pref_transformer_interface.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/extension_id.h"
+#include "extensions/common/extension_set.h"
+#include "koan/browser/remote/koan_remote_extension_pref_store.h"
+#include "koan/browser/remote/koan_remote_prefs.h"
+#include "koan/browser/remote/koan_remote_profile_controller.h"
+#include "koan/browser/remote/koan_ssh_tunnel_platform_posix.h"
+
+namespace koan {
+
+namespace {
+
+using remote::RemoteProfileController;
+
+// Flatpak puts /.flatpak-info in every sandbox. Its ssh isn't one Koan can
+// trust and it has no ssh config, keys or agent, so there are no tunnels
+// there until #445's third slice (a remote profile's proxy pref stays DOWN).
+// access(), not base::PathExists(): this runs on the UI thread, once.
+bool IsSandboxed() {
+  static const bool sandboxed = access("/.flatpak-info", F_OK) == 0;
+  return sandboxed;
+}
+
+// Whether an extension may set the proxy or WebRTC policy of `context`: not
+// in a remote profile or one of its off-the-record profiles (which read its
+// proxy value). The rule itself is tested in :prefs.
+bool ExtensionsMayChangeProxyPrefsIn(content::BrowserContext* context) {
+  Profile* profile = context ? Profile::FromBrowserContext(context) : nullptr;
+  return remote::ExtensionsMayChangeProxyPrefs(
+      profile ? profile->GetOriginalProfile()->GetPrefs() : nullptr);
+}
+
+class RemoteProxyPrefTransformer : public extensions::ProxyPrefTransformer {
+ public:
+  // extensions::PrefTransformerInterface:
+  bool IsExtensionModifiable(content::BrowserContext* context) const override {
+    return ExtensionsMayChangeProxyPrefsIn(context) &&
+           extensions::ProxyPrefTransformer::IsExtensionModifiable(context);
+  }
+};
+
+// Upstream has no transformer for the WebRTC policy (PrefMapping's identity
+// one serves it); this is the same, plus the remote profile rule.
+class RemoteWebRtcPrefTransformer
+    : public extensions::PrefTransformerInterface {
+ public:
+  // extensions::PrefTransformerInterface:
+  std::optional<base::Value> ExtensionToBrowserPref(
+      const base::Value& extension_pref,
+      std::string& error,
+      bool& bad_message) override {
+    return extension_pref.Clone();
+  }
+  std::optional<base::Value> BrowserToExtensionPref(
+      const base::Value& browser_pref,
+      bool is_incognito_profile) override {
+    return browser_pref.Clone();
+  }
+  bool IsExtensionModifiable(content::BrowserContext* context) const override {
+    return ExtensionsMayChangeProxyPrefsIn(context);
+  }
+};
+
+// Whether an extension holds an effective value of the remote prefs for
+// `profile` or its Incognito in the profile's ExtensionPrefValueMap. Koan's
+// extension pref store keeps those values out of a remote profile's prefs,
+// so only the map can tell.
+bool ExtensionHoldsRemotePrefs(Profile* profile) {
+  const ExtensionPrefValueMap* values =
+      ExtensionPrefValueMapFactory::GetForBrowserContext(profile);
+  if (!values) {
+    return false;
+  }
+  for (const char* pref : remote::ExtensionBlockedRemotePrefs()) {
+    if (values->GetEffectivePrefValue(pref, /*incognito=*/false, nullptr) ||
+        values->GetEffectivePrefValue(pref, /*incognito=*/true, nullptr)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Removes every installed extension's control of the remote prefs in
+// `profile` (a regular profile; the value map is shared with its Incognito),
+// in all four scopes, as chrome.*.settings.clear() does
+// (ExtensionPrefsHelper::RemoveExtensionControlledPref(), which also drops
+// the value from the Preferences file). Only an extension that controls a
+// pref is touched: ExtensionPrefValueMap CHECKs that an extension is
+// registered with it before removing its value, and a controlling one is.
+// When one goes, the next extension may take over, so it repeats until none
+// controls the pref. The candidates are the installed extensions recorded in
+// ExtensionPrefs as well as the registry's: at start-up an extension's stored
+// values are in the map (ExtensionPrefs::InitPrefStore()) before the
+// registry has the extension, and the removal needs only the map and
+// ExtensionPrefs. Each extension is returned once, with its name if known.
+std::vector<remote::RemovedExtension> RemoveExtensionControl(Profile* profile) {
+  using ChromeSettingScope =
+      extensions::ExtensionPrefsHelper::ChromeSettingScope;
+  std::vector<remote::RemovedExtension> removed;
+  ExtensionPrefValueMap* values =
+      ExtensionPrefValueMapFactory::GetForBrowserContext(profile);
+  extensions::ExtensionPrefsHelper* helper =
+      extensions::ExtensionPrefsHelper::Get(profile);
+  extensions::ExtensionPrefs* extension_prefs =
+      extensions::ExtensionPrefs::Get(profile);
+  extensions::ExtensionRegistry* registry =
+      extensions::ExtensionRegistry::Get(profile);
+  if (!values || !helper || !extension_prefs || !registry) {
+    return removed;  // The controller then keeps the tunnel off.
+  }
+  // Every installed extension and its name: the registry's (localized)
+  // where it has the extension, else the manifest's from the install record
+  // (none for an unpacked extension), unless that is a raw "__MSG_...__"
+  // placeholder of a localized one: then none, and the controller gets the
+  // name when the extension loads (ProfileEntry::OnExtensionLoaded()).
+  std::map<extensions::ExtensionId, std::string> candidates;
+  for (const extensions::ExtensionPrefs::InstallRecord& record :
+       extension_prefs->GetInstalledExtensionsInfo(
+           /*include_component_extensions=*/true)) {
+    const std::string* name =
+        record.extension_manifest
+            ? record.extension_manifest->FindString("name")
+            : nullptr;
+    candidates[record.extension_id] =
+        name && !name->starts_with("__MSG_") ? *name : std::string();
+  }
+  for (const auto& extension : registry->GenerateInstalledExtensionsSet()) {
+    candidates[extension->id()] = extension->name();
+  }
+  std::set<extensions::ExtensionId> recorded;
+  for (const char* pref : remote::ExtensionBlockedRemotePrefs()) {
+    std::set<extensions::ExtensionId> done;
+    bool removed_one = true;
+    while (removed_one) {
+      removed_one = false;
+      for (const auto& [id, name] : candidates) {
+        bool from_incognito = false;
+        if (done.contains(id) ||
+            (!values->DoesExtensionControlPref(id, pref, &from_incognito) &&
+             !values->DoesExtensionControlPref(id, pref, nullptr))) {
+          continue;
+        }
+        for (ChromeSettingScope scope :
+             {ChromeSettingScope::kRegular, ChromeSettingScope::kRegularOnly,
+              ChromeSettingScope::kIncognitoPersistent,
+              ChromeSettingScope::kIncognitoSessionOnly}) {
+          helper->RemoveExtensionControlledPref(id, pref, scope);
+        }
+        done.insert(id);
+        if (recorded.insert(id).second) {
+          removed.push_back({id, name});
+        }
+        removed_one = true;
+      }
+    }
+  }
+  return removed;
+}
+
+// Whether `profile` is the one --koan-remote-profile is for: the folder
+// --profile-directory names, else the last used profile's.
+bool IsSwitchTarget(Profile* profile) {
+  const base::CommandLine& command_line =
+      *base::CommandLine::ForCurrentProcess();
+  if (command_line.HasSwitch(switches::kProfileDirectory)) {
+    return profile->GetPath().BaseName() ==
+           command_line.GetSwitchValuePath(switches::kProfileDirectory);
+  }
+  ProfileManager* manager = g_browser_process->profile_manager();
+  return manager && profile->GetPath() == manager->GetLastUsedProfileDir();
+}
+
+// One regular profile: a controller while its setting makes it remote.
+class ProfileEntry : public extensions::ExtensionRegistryObserver,
+                     public ExtensionPrefValueMap::Observer {
+ public:
+  explicit ProfileEntry(Profile* profile) : profile_(profile) {
+    registrar_.Init(profile->GetPrefs());
+    registrar_.Add(remote::kRemotePref,
+                   base::BindRepeating(&ProfileEntry::OnSettingChanged,
+                                       base::Unretained(this)));
+    OnSettingChanged();
+    // Koan's extension pref store keeps an extension's value of the remote
+    // prefs out of a remote profile's prefs, so its arrival changes no pref
+    // the controller watches: an extension's stored values loading, an
+    // extension enabled again, a value set through an API whose transformer
+    // Koan doesn't wrap (proxyOverrideRulesPrivate). Watch the map itself,
+    // and check again when the extension system is ready and whenever an
+    // extension loads.
+    if (ExtensionPrefValueMap* values =
+            ExtensionPrefValueMapFactory::GetForBrowserContext(profile)) {
+      value_map_.Observe(values);
+    }
+    if (extensions::ExtensionRegistry* registry =
+            extensions::ExtensionRegistry::Get(profile)) {
+      extension_registry_.Observe(registry);
+    }
+    if (extensions::ExtensionSystem* system =
+            extensions::ExtensionSystem::Get(profile)) {
+      system->ready().Post(FROM_HERE,
+                           base::BindOnce(&ProfileEntry::RecheckExtensions,
+                                          weak_factory_.GetWeakPtr()));
+    }
+  }
+  ProfileEntry(const ProfileEntry&) = delete;
+  ProfileEntry& operator=(const ProfileEntry&) = delete;
+  ~ProfileEntry() override {
+    value_map_.Reset();
+    extension_registry_.Reset();
+    registrar_.RemoveAll();
+    // Before the platform it uses; leaves the prefs at rest.
+    controller_.reset();
+  }
+
+  void AddOffTheRecordProfile(Profile* otr) {
+    otr_prefs_.insert(otr->GetPrefs());
+    if (controller_) {
+      controller_->AddOffTheRecordPrefs(otr->GetPrefs());
+    }
+  }
+  void RemoveOffTheRecordProfile(Profile* otr) {
+    otr_prefs_.erase(otr->GetPrefs());
+    if (controller_) {
+      controller_->RemoveOffTheRecordPrefs(otr->GetPrefs());
+    }
+  }
+
+  // Whether the profile or its Incognito has a window with a tab.
+  void Recount() {
+    if (!controller_) {
+      return;
+    }
+    bool has_tabs = false;
+    GlobalBrowserCollection::GetInstance()->ForEach(
+        [&](BrowserWindowInterface* browser) {
+          TabStripModel* model = browser->GetTabStripModel();
+          if (browser->GetProfile()->GetOriginalProfile() == profile_ &&
+              model && model->count() > 0) {
+            has_tabs = true;
+            return false;
+          }
+          return true;
+        });
+    controller_->SetHasTabs(has_tabs);
+  }
+
+  // extensions::ExtensionRegistryObserver:
+  void OnExtensionLoaded(content::BrowserContext* browser_context,
+                         const extensions::Extension* extension) override {
+    if (controller_) {
+      // An extension removed before it loaded may be recorded by id only.
+      controller_->SetRemovedExtensionName(extension->id(), extension->name());
+    }
+    // Posted: not inside the registry's own notification.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ProfileEntry::RecheckExtensions,
+                                  weak_factory_.GetWeakPtr()));
+  }
+  void OnShutdown(extensions::ExtensionRegistry* registry) override {
+    extension_registry_.Reset();
+  }
+
+  // ExtensionPrefValueMap::Observer:
+  void OnPrefValueChanged(const std::string& key) override {
+    // Posted: never inside the map's own notification, which the removal
+    // would change. One check for many keys.
+    if (!controller_ || recheck_pending_ ||
+        !remote::IsExtensionBlockedRemotePref(key)) {
+      return;
+    }
+    recheck_pending_ = true;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ProfileEntry::RecheckExtensions,
+                                  weak_factory_.GetWeakPtr()));
+  }
+  void OnInitializationCompleted() override {}
+  void OnExtensionPrefValueMapDestruction() override { value_map_.Reset(); }
+
+ private:
+  // Only a remote profile has a controller; Update() does nothing new when
+  // no extension controls the prefs.
+  void RecheckExtensions() {
+    recheck_pending_ = false;
+    if (controller_) {
+      controller_->Recheck();
+    }
+  }
+
+  void OnSettingChanged() {
+    PrefService* prefs = profile_->GetPrefs();
+    if (!remote::IsRemote(*prefs)) {
+      // The destructor gives the prefs back what they held before. With no
+      // controller (the setting went while Koan was not running, or before
+      // this entry existed, after the load hook wrote DOWN) the restore is
+      // done here; it does nothing when nothing was saved.
+      controller_.reset();
+      remote::RestoreProxyPrefs(*prefs);
+      // The user's values are back; then an extension's value of the
+      // remote prefs, if one is left, may be the effective one again.
+      remote::UpdateExtensionPrefStores(profile_.get());
+      return;
+    }
+    if (controller_) {
+      return;  // The controller follows a new host itself.
+    }
+    // The profile became remote (or was at load, where this changes
+    // nothing). DOWN goes into the user store first, while an extension's
+    // value may still be the effective one, so the store's change below
+    // makes DOWN, never the user's old value, the next value anything reads.
+    // Then the extension pref stores drop every extension's value of the
+    // remote prefs, and the controller removes that control for good and
+    // records the extension.
+    remote::WriteRemoteProxy(*prefs, std::nullopt);
+    remote::UpdateExtensionPrefStores(profile_.get());
+    if (!IsSandboxed() && !platform_) {
+      // Where the askpass helper goes if the temporary folder is noexec.
+      platform_ = std::make_unique<remote::SshTunnelPlatformPosix>(
+          profile_->GetPath().AppendASCII("KoanSsh"));
+    }
+    RemoteProfileController::Params params;
+    params.prefs = prefs;
+    params.platform = platform_.get();
+    params.prompts = std::make_unique<remote::CancellingSshPromptDelegate>();
+    params.reload_failed_tabs = base::BindRepeating(
+        &ProfileEntry::ReloadFailedTabs, weak_factory_.GetWeakPtr());
+    // The entry owns the controller, so the profile outlives the callback.
+    params.remove_extension_control = base::BindRepeating(
+        &RemoveExtensionControl, base::Unretained(profile_.get()));
+    params.extension_control = base::BindRepeating(
+        &ExtensionHoldsRemotePrefs, base::Unretained(profile_.get()));
+    controller_ = std::make_unique<RemoteProfileController>(std::move(params));
+    for (PrefService* otr_prefs : otr_prefs_) {
+      controller_->AddOffTheRecordPrefs(otr_prefs);
+    }
+    Recount();
+  }
+
+  // Tabs opened before the tunnel was up show an error page: load them now.
+  void ReloadFailedTabs() {
+    GlobalBrowserCollection::GetInstance()->ForEach(
+        [&](BrowserWindowInterface* browser) {
+          TabStripModel* model = browser->GetTabStripModel();
+          if (browser->GetProfile()->GetOriginalProfile() != profile_ ||
+              !model) {
+            return true;
+          }
+          for (int i = 0; i < model->count(); ++i) {
+            content::WebContents* contents =
+                model->GetTabAtIndex(i)->GetContents();
+            content::NavigationEntry* last =
+                contents->GetController().GetLastCommittedEntry();
+            if (last && last->GetPageType() == content::PAGE_TYPE_ERROR) {
+              contents->GetController().Reload(content::ReloadType::NORMAL,
+                                               /*check_for_repost=*/true);
+            }
+          }
+          return true;
+        });
+  }
+
+  const raw_ptr<Profile> profile_;
+  PrefChangeRegistrar registrar_;
+  std::set<raw_ptr<PrefService>> otr_prefs_;
+  // Before the controller, which uses it.
+  std::unique_ptr<remote::SshTunnelPlatform> platform_;
+  std::unique_ptr<RemoteProfileController> controller_;
+  base::ScopedObservation<extensions::ExtensionRegistry,
+                          extensions::ExtensionRegistryObserver>
+      extension_registry_{this};
+  base::ScopedObservation<ExtensionPrefValueMap,
+                          ExtensionPrefValueMap::Observer>
+      value_map_{this};
+  bool recheck_pending_ = false;
+  base::WeakPtrFactory<ProfileEntry> weak_factory_{this};
+};
+
+// Every regular profile's entry, and the windows whose tabs count.
+class RemoteProfiles : public ProfileManagerObserver,
+                       public ProfileObserver,
+                       public BrowserCollectionObserver,
+                       public TabStripModelObserver {
+ public:
+  static RemoteProfiles& Get() {
+    static base::NoDestructor<RemoteProfiles> remote_profiles;
+    return *remote_profiles;
+  }
+
+  void Start(ProfileManager* manager) {
+    profile_manager_.Observe(manager);
+    GlobalBrowserCollection* browsers = GlobalBrowserCollection::GetInstance();
+    browsers_.Observe(browsers);
+    for (Profile* profile : manager->GetLoadedProfiles()) {
+      OnProfileAdded(profile);
+    }
+    browsers->ForEach([this](BrowserWindowInterface* browser) {
+      OnBrowserCreated(browser);
+      return true;
+    });
+  }
+
+  // ProfileManagerObserver:
+  void OnProfileAdded(Profile* profile) override {
+    // Guest and the profile picker's system profile load no user pages;
+    // Incognito follows its original profile.
+    if (!profile->IsRegularProfile() || profile->IsGuestSession() ||
+        profile->IsSystemProfile() || entries_.contains(profile)) {
+      return;
+    }
+    ApplySwitch(profile);
+    profiles_.AddObservation(profile);
+    auto& entry = entries_[profile];
+    entry = std::make_unique<ProfileEntry>(profile);
+    for (Profile* otr : profile->GetAllOffTheRecordProfiles()) {
+      OnOffTheRecordProfileCreated(otr);
+    }
+  }
+
+  // Teardown destroys the profile manager (every window is gone by then)
+  // before GlobalFeatures, which owns the browser collection; this object is
+  // never destroyed, so its observations go now.
+  void OnProfileManagerDestroying() override {
+    entries_.clear();
+    profiles_.RemoveAllObservations();
+    browsers_.Reset();
+    profile_manager_.Reset();
+  }
+
+  // ProfileObserver:
+  void OnOffTheRecordProfileCreated(Profile* off_the_record) override {
+    auto it = entries_.find(off_the_record->GetOriginalProfile());
+    if (it == entries_.end() || profiles_.IsObservingSource(off_the_record)) {
+      return;
+    }
+    profiles_.AddObservation(off_the_record);
+    it->second->AddOffTheRecordProfile(off_the_record);
+  }
+
+  void OnProfileWillBeDestroyed(Profile* profile) override {
+    profiles_.RemoveObservation(profile);
+    if (profile->IsOffTheRecord()) {
+      auto it = entries_.find(profile->GetOriginalProfile());
+      if (it != entries_.end()) {
+        it->second->RemoveOffTheRecordProfile(profile);
+      }
+      return;
+    }
+    // Stops ssh and leaves the proxy pref DOWN before the prefs are saved.
+    entries_.erase(profile);
+  }
+
+  // BrowserCollectionObserver:
+  void OnBrowserCreated(BrowserWindowInterface* browser) override {
+    if (TabStripModel* model = browser->GetTabStripModel()) {
+      model->AddObserver(this);
+    }
+    ScheduleRecount();
+  }
+  void OnBrowserClosed(BrowserWindowInterface* browser) override {
+    ScheduleRecount();
+  }
+
+  // TabStripModelObserver:
+  void OnTabStripModelChanged(
+      TabStripModel* model,
+      const TabStripModelChange& change,
+      const TabStripSelectionChange& selection) override {
+    if (change.type() == TabStripModelChange::kInserted ||
+        change.type() == TabStripModelChange::kRemoved) {
+      ScheduleRecount();
+    }
+  }
+  void OnTabStripModelDestroyed(TabStripModel* model) override {
+    model->RemoveObserver(this);
+    ScheduleRecount();
+  }
+
+ private:
+  friend class base::NoDestructor<RemoteProfiles>;
+
+  RemoteProfiles() = default;
+  ~RemoteProfiles() override = default;
+
+  // --koan-remote-profile or --koan-clear-remote-profile, once, on the
+  // profile it is for, before the profile's entry exists. The load hook
+  // (remote::ApplyRemotePrefsWhenLoaded()) applies it first, before the
+  // profile's extensions and network contexts, whenever it can tell the
+  // profile (always, given Local State); this is only for when it could not,
+  // and does nothing once the hook has applied it.
+  void ApplySwitch(Profile* profile) {
+    const base::CommandLine& command_line =
+        *base::CommandLine::ForCurrentProcess();
+    if ((!command_line.HasSwitch(remote::kRemoteProfileSwitch) &&
+         !command_line.HasSwitch(remote::kClearRemoteProfileSwitch)) ||
+        !IsSwitchTarget(profile) || !remote::ClaimRemoteProfileSwitch()) {
+      return;
+    }
+    remote::ApplyRemoteProfileSwitch(*profile->GetPrefs(), command_line);
+  }
+
+  // Posted: a tab strip notification can't change tabs, and one window
+  // closing removes many tabs.
+  void ScheduleRecount() {
+    if (recount_pending_) {
+      return;
+    }
+    recount_pending_ = true;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&RemoteProfiles::Recount, weak_factory_.GetWeakPtr()));
+  }
+
+  void Recount() {
+    recount_pending_ = false;
+    for (auto& [profile, entry] : entries_) {
+      entry->Recount();
+    }
+  }
+
+  base::ScopedObservation<ProfileManager, ProfileManagerObserver>
+      profile_manager_{this};
+  base::ScopedObservation<GlobalBrowserCollection, BrowserCollectionObserver>
+      browsers_{this};
+  base::ScopedMultiSourceObservation<Profile, ProfileObserver> profiles_{this};
+  std::map<raw_ptr<Profile>, std::unique_ptr<ProfileEntry>> entries_;
+  bool recount_pending_ = false;
+  base::WeakPtrFactory<RemoteProfiles> weak_factory_{this};
+};
+
+}  // namespace
+
+void StartRemoteProfiles() {
+  ProfileManager* manager = g_browser_process->profile_manager();
+  if (!manager) {
+    return;
+  }
+  RemoteProfiles::Get().Start(manager);
+}
+
+std::unique_ptr<extensions::PrefTransformerInterface>
+CreateProxyPrefTransformer() {
+  return std::make_unique<RemoteProxyPrefTransformer>();
+}
+
+std::unique_ptr<extensions::PrefTransformerInterface>
+CreateWebRtcPrefTransformer() {
+  return std::make_unique<RemoteWebRtcPrefTransformer>();
+}
+
+}  // namespace koan

@@ -1,8 +1,20 @@
 diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
-index b4ba2767a973db62482bdae5c46f6767d24df25b..88e6e23c5315b9c2ad4c4d6b69ea8388f1ae0603 100644
+index b4ba2767a973db62482bdae5c46f6767d24df25b..789900d567c54c13e0358094f64e3e4e862050f9 100644
 --- a/chrome/browser/profiles/BUILD.gn
 +++ b/chrome/browser/profiles/BUILD.gn
-@@ -704,6 +704,11 @@ source_set("profile_util_impl") {
+@@ -454,7 +454,10 @@ source_set("profile") {
+     "//extensions/buildflags",
+   ]
+   if (enable_extensions_core) {
+-    deps += [ "//extensions/browser" ]
++    deps += [
++      "//extensions/browser",
++      "//koan/browser/remote:extension_pref_store",
++    ]
+   }
+   if (is_chromeos) {
+     deps += [
+@@ -704,6 +707,12 @@ source_set("profile_util_impl") {
      "//components/variations/service",
      "//components/vector_icons",
      "//content/public/browser",
@@ -10,6 +22,7 @@ index b4ba2767a973db62482bdae5c46f6767d24df25b..88e6e23c5315b9c2ad4c4d6b69ea8388
 +    "//koan/browser:command_ranking_hooks",
 +    "//koan/browser:pinned_tabs_hooks",
 +    "//koan/browser:privacy_defaults",
++    "//koan/browser/remote:prefs",
 +    "//koan/browser/ublock:hooks",
      "//services/preferences/public/mojom",
      "//third_party/icu:icui18n",
