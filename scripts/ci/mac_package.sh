@@ -56,6 +56,15 @@ fi
 if [[ ${KOAN_RELEASE:-0} == 1 ]]; then
   [[ -f VERSION ]] || { echo "KOAN_RELEASE=1 needs a VERSION file" >&2; exit 1; }
   dmg="$name-$version-arm64.dmg"
+  # Stamp KoanVersion / CFBundleShortVersionString / CFBundleVersion so
+  # Koan 0.0.4's macOS updater validates Info.plist before swapping.
+  plist="$app/Contents/Info.plist"
+  chromium="$(sed -n 1p CHROMIUM_VERSION)"
+  short="$(python3 -I src/version/koan_version.py show short)"
+  bundle="$(python3 -I src/version/koan_version.py show bundle --chromium "$chromium")"
+  plutil -replace KoanVersion -string "$version" "$plist"
+  plutil -replace CFBundleShortVersionString -string "$short" "$plist"
+  plutil -replace CFBundleVersion -string "$bundle" "$plist"
 else
   dmg="$name-$version-${sha:0:7}-arm64.dmg"
 fi

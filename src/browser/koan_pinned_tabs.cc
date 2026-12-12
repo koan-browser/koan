@@ -26,6 +26,7 @@
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
@@ -66,6 +67,15 @@
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "ui/base/page_transition_types.h"
 #include "url/gurl.h"
+
+#if BUILDFLAG(IS_MAC)
+#include "base/files/file_path.h"
+#include "base/files/file_util.h"
+#include "base/location.h"
+#include "base/path_service.h"
+#include "base/task/thread_pool.h"
+#include "chrome/common/chrome_paths.h"
+#endif
 
 namespace koan {
 
@@ -999,6 +1009,27 @@ void StartPinnedTabs() {
       ->RegisterExtendedInfoHandler(kPinnedIdKey,
                                     std::make_unique<PinnedIdInfoHandler>());
   PinnedTabsController::Get().Start();
+#if BUILDFLAG(IS_MAC)
+  // Confirm an in-place upgrade from Koan 0.0.4's macOS updater once this build
+  // stays up cleanly for 10 s: removing Updates/install.json tells 0.0.4's
+  // koan-update-helper that launch succeeded so quitting within 2 minutes will
+  // not roll back to 0.0.4.
+  base::FilePath user_data;
+  if (base::PathService::Get(chrome::DIR_USER_DATA, &user_data)) {
+    base::ThreadPool::PostDelayedTask(
+        FROM_HERE,
+        {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
+         base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN},
+        base::BindOnce(
+            [](base::FilePath marker) {
+              if (base::PathExists(marker)) {
+                base::DeleteFile(marker);
+              }
+            },
+            user_data.AppendASCII("Updates").AppendASCII("install.json")),
+        base::Seconds(10));
+  }
+#endif
 }
 
 void RegisterPinnedTabPrefs(PrefRegistrySimple* registry) {
