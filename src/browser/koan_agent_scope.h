@@ -18,6 +18,10 @@ class DevToolsAgentHost;
 class WebContents;
 }  // namespace content
 
+namespace extensions {
+class Extension;
+}  // namespace extensions
+
 namespace sessions {
 struct SessionWindow;
 }  // namespace sessions
@@ -36,9 +40,15 @@ namespace koan {
 // menu (koan_menus.cc) and the URL bar's commands (koan_shell_events.cc).
 // Note: .agents/notes/features/agents.md
 
-// chrome.tabs.create or chrome.windows.create opened `contents` for the
-// extension `extension_id`.
-void OnExtensionOpenedTab(std::string_view extension_id,
+// chrome.tabs.create or chrome.windows.create opened `contents` for
+// `extension`. The hooks pass `ExtensionFunction::extension()`, which is null
+// when a WebUI page with no extension called the API: chrome://bookmarks
+// opens its tabs through bookmarkManagerPrivate, which shares
+// `OpenTabHelper::OpenTab()` with chrome.tabs.create, and chrome.windows.create
+// allows WebUI callers. Such a tab is the user's, not an agent's. The hooks
+// must not call `ExtensionFunction::extension_id()` for it: that dereferences
+// the null extension (#829).
+void OnExtensionOpenedTab(const extensions::Extension* extension,
                           content::WebContents* contents);
 
 // Whether the extension `extension_id` may attach chrome.debugger to `host`.

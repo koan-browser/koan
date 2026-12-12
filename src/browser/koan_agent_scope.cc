@@ -260,13 +260,13 @@ void ForceDetachOthers(content::WebContents* contents) {
 
 }  // namespace
 
-void OnExtensionOpenedTab(std::string_view extension_id,
+void OnExtensionOpenedTab(const extensions::Extension* extension,
                           content::WebContents* contents) {
-  if (!contents || extension_id.empty()) {
+  if (!extension || !contents) {
     return;
   }
   RegisterEntryHandler();
-  DataFor(contents).SetOpenedBy(extension_id);
+  DataFor(contents).SetOpenedBy(extension->id());
 }
 
 bool MayExtensionDebug(std::string_view extension_id,
