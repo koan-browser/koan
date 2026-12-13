@@ -90,3 +90,13 @@ test('">" mode: nothing that is not harmless is pre-selected before two characte
   // Nothing learned: ">" lists in order, New window first (harmless).
   assert.equal(enterId('>', {}), 'new-window');
 });
+
+test('toggle-sidebar-position command matches right/left sidebar queries', () => {
+  const cmd = COMMANDS.find(c => c.id === 'toggle-sidebar-position');
+  assert.ok(cmd && cmd.harmless);
+  for (const query of ['right sidebar', 'sidebar position', 'tabs on the right']) {
+    const matches = matchCommands(query, {}, {});
+    assert.ok(matches.rows.some(r => r.command.id === 'toggle-sidebar-position'),
+              query);
+  }
+});

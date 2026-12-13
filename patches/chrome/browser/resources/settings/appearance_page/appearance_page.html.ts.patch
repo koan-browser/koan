@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71f4fb1500 100644
+index 8755288..b4f1b03 100644
 --- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 @@ -48,7 +48,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
@@ -12,11 +12,23 @@ index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71
        <cr-link-row id="customizeToolbar" label="$i18n{customizeToolbar}"
            @click="${this.onCustomizeToolbarClick_}" external>
        </cr-link-row>
-@@ -160,7 +161,10 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -160,7 +161,22 @@ export function getHtml(this: SettingsAppearancePageElement) {
  </if>
  
  
 -    <div class="cr-row">
++    <!-- Koan: sidebar side (koan.sidebar.on_right); reuses
++         sidePanelAlignmentOptions_ (Left / Right). -->
++    <div class="cr-row" id="koanSidebarPositionRow">
++      <div class="flex cr-padded-text" aria-hidden="true">
++        Sidebar position
++      </div>
++      <settings-dropdown-menu id="koanSidebarPosition"
++          label="Sidebar position" pref-key="koan.sidebar.on_right"
++          .menuOptions="${this.sidePanelAlignmentOptions_}">
++      </settings-dropdown-menu>
++    </div>
++
 +    <!-- Koan: tabs are always in the sidebar, so no tab strip position and
 +         none of the vertical tab strip's options (Koan's shell ignores them);
 +         .agents/notes/features/sidebar-tabs.md. -->
@@ -24,7 +36,7 @@ index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71
        <div class="flex cr-padded-text" aria-hidden="true">
          $i18n{tabStripPosition}
        </div>
-@@ -170,8 +174,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -170,8 +186,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
                this.onTabStripPositionSettingsControlChange_}">
        </settings-dropdown-menu>
      </div>
@@ -34,7 +46,7 @@ index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71
        ${this.showVerticalTabsExpandOnHoverSetting_() ? html`
          <settings-toggle-button id="showVerticalTabsExpandOnHover"
              pref-key="vertical_tabs.expand_on_hover"
-@@ -205,7 +208,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -205,7 +220,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
            @change="${this.onShowOrganizerPanelButtonChange_}">
        </settings-toggle-button>
      ` : html`
@@ -43,7 +55,7 @@ index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71
            pref-key="tab_search.pinned_to_tabstrip"
            label="$i18n{showTabSearchButton}"
            @change="${this.onShowTabSearchButtonChange_}">
-@@ -215,13 +218,12 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -215,13 +230,12 @@ export function getHtml(this: SettingsAppearancePageElement) {
  
      <settings-toggle-button class="hr" id="showSavedTabGroups"
          pref-key="bookmark_bar.show_tab_groups"
@@ -59,7 +71,7 @@ index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71
      </settings-toggle-button>
  
      ${this.showCtrlTabMru_ ? html`
-@@ -230,8 +232,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -230,8 +244,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
        </settings-toggle-button>
      ` : ''}
  
@@ -70,7 +82,7 @@ index 8755288ddf66e32d7a1a79db3ea58db376627a14..a425ae5e1ea20bc8568e896191955d71
        ${this.configurableSidePanels_.map(item => html`
          <div class="cr-row continuation">
            <div class="flex cr-padded-text" aria-hidden="true">
-@@ -337,7 +339,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -337,7 +351,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
      </settings-toggle-button>
  </if>
    </div>

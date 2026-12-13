@@ -16,26 +16,31 @@ export function getHtml(this: WebuiBrowserAppElement) {
       @mouseenter="${this.onSidebarMouseenter_}"
       @mouseleave="${this.onSidebarMouseleave_}">
     <div id="sidebarHeader" @mousedown="${this.onToolbarMousedown_}">
-      <cr-icon-button id="compactButton" iron-icon="webui-browser:sidebar"
+      <cr-icon-button id="compactButton"
+          iron-icon="${
+              this.sidebarRight_ ? 'webui-browser:sidebar-right' :
+                                   'webui-browser:sidebar'}"
           aria-label="${this.compact_ ? 'Show sidebar' : 'Hide sidebar'}"
           @click="${this.onToggleCompactClick_}">
       </cr-icon-button>
       <div class="spacer" id="navSpacer"></div>
-      <cr-icon-button id="backButton" iron-icon="cr:arrow-back"
-          aria-label="Back"
-          ?disabled="${this.backButtonDisabled_}" @click="${this.onBackClick_}"
-          @contextmenu="${this.onBackContextmenu_}">
-      </cr-icon-button>
-      <cr-icon-button id="forwardButton" iron-icon="cr:arrow-forward"
-          aria-label="Forward"
-          ?disabled="${this.forwardButtonDisabled_}"
-          @click="${this.onForwardClick_}"
-          @contextmenu="${this.onForwardContextmenu_}">
-      </cr-icon-button>
-      <cr-icon-button class="${this.reloadOrStopIcon_}"
-          aria-label="${this.reloadOrStopTooltip_()}"
-          @click="${this.onReloadOrStopClick_}">
-      </cr-icon-button>
+      <div id="navButtons">
+        <cr-icon-button id="backButton" iron-icon="cr:arrow-back"
+            aria-label="Back"
+            ?disabled="${this.backButtonDisabled_}" @click="${this.onBackClick_}"
+            @contextmenu="${this.onBackContextmenu_}">
+        </cr-icon-button>
+        <cr-icon-button id="forwardButton" iron-icon="cr:arrow-forward"
+            aria-label="Forward"
+            ?disabled="${this.forwardButtonDisabled_}"
+            @click="${this.onForwardClick_}"
+            @contextmenu="${this.onForwardContextmenu_}">
+        </cr-icon-button>
+        <cr-icon-button class="${this.reloadOrStopIcon_}"
+            aria-label="${this.reloadOrStopTooltip_()}"
+            @click="${this.onReloadOrStopClick_}">
+        </cr-icon-button>
+      </div>
 <if expr="not is_macosx">
       <div class="spacer" id="captionSpacer"></div>
       <div class="captionButtonsDiv">
@@ -153,8 +158,28 @@ export function getHtml(this: WebuiBrowserAppElement) {
           aria-label="$i18n{appMenuTooltip}" @click="${this.onAppMenuClick_}">
       </cr-icon-button>
     </div>
+    <div id="sidebarResizer" role="separator" tabindex="0"
+        aria-orientation="vertical" aria-label="Resize sidebar"
+        aria-valuemin="212" aria-valuemax="480"
+        aria-valuenow="${this.sidebarWidth_ || 248}"
+        @pointerdown="${this.onSidebarResizerPointerdown_}"
+        @pointermove="${this.onSidebarResizerPointermove_}"
+        @pointerup="${this.onSidebarResizerPointerup_}"
+        @pointercancel="${this.onSidebarResizerPointercancel_}"
+        @dblclick="${this.onSidebarResizerDblclick_}"
+        @keydown="${this.onSidebarResizerKeydown_}">
+      <div class="grip"></div>
+    </div>
   </div>
   <div id="main">
+    <div
+        id="topHotZone"
+        @mouseenter="${this.onTopHotZoneMouseenter_}"
+        @mouseleave="${this.onTopHotZoneMouseleave_}"></div>
+    <div
+        id="topLightsBar"
+        @mouseenter="${this.onTopLightsBarMouseenter_}"
+        @mouseleave="${this.onTopLightsBarMouseleave_}"></div>
     <content-region id="contentRegion"
         @koan-pane-focus="${this.onKoanPaneFocus_}"
         @koan-page-attach="${this.onKoanPageAttach_}">

@@ -1,10 +1,10 @@
 # Sidebar and vertical tabs
 
-> Status: new shell (rethink/v1): tab list virtual, keyboard list, active tab kept in view; the rest of the sidebar
-> not yet rethought · Platforms: macOS, Linux (new shell verified on Linux only) · Updated: 2026-12-06
+> Status: new shell (rethink/v1): tab list virtual, keyboard list, active tab kept in view; right sidebar & resizable width added
+> Platforms: macOS, Linux (new shell verified on Linux only) · Updated: 2026-12-13
 > Code: `shell/src/tab_strip/` (`tab_strip.*` list, virtual window, keyboard, FLIP; `tab.*` row; `tab_group.*`;
-> `tab_drag_delegate.ts`; `tab_tree.ts`), `shell/src/app.{ts,html.ts,css}` (sidebar), `src/browser/koan_menus.cc`
-> (tab menu)
+> `tab_drag_delegate.ts`; `tab_tree.ts`), `shell/src/app.{ts,html.ts,css}` (sidebar, right placement, resize),
+> `shell/src/sidebar_resize.ts`, `src/browser/koan_sidebar_prefs*`, `src/browser/koan_menus.cc` (tab menu)
 > Related: [decision: virtual tab list](../decisions/2026-12-06-virtual-tab-list.md),
 > [finding: scale before/after](../findings/tab-list-scale-2026-12-06.md), [pinned-tabs](pinned-tabs.md),
 > [session-restore](session-restore.md), [compact-mode](compact-mode.md), [url-bar](url-bar.md),
@@ -107,9 +107,13 @@ and `koan_tab_*` on `develop`. What it taught: work grew with the tab count unti
 ([#674](https://github.com/koan-browser/koan/issues/674)); bulk changes bloated the session
 ([#670](https://github.com/koan-browser/koan/issues/670)). None of it is ported by default.
 
+- **Right sidebar & resizable width (2026-12-13)**:
+  - `koan.sidebar.on_right` (profile pref, exposed via `chrome://settings/appearance` > `Sidebar position` and the URL bar's `Move sidebar to other side` command) moves `#sidebar` to the right (`flex-direction: row-reverse`), mirrors `#sidebarHeader` (`#navButtons` left, `#compactButton` with `webui-browser:sidebar-right` right, Linux caption buttons at top-right), moves compact mode's `#hotZone`, slide, peek, and `#remoteEdge` to the right edge, and on macOS hides top-left traffic lights by default (full-height page card, `6 px` top gutter) while sliding in a `34 px` `#topLightsBar` (`[top-lights]`, `cy = 17`) on top-edge hover over `#topHotZone` (Zen behavior).
+  - `koan.sidebar.width` (profile pref, `0` = responsive `clamp(212px, 24vw, 248px)`, persisted in `[212, 480]` px and capped at `max(212px, calc(100vw - 320px))`) lets `#sidebarResizer` resize the sidebar by pointer drag, keyboard arrows (`16px` / `Home` / `End`), and double-click reset (`0`).
+
 ## Open questions
 
-- Not yet rethought on the new base: sidebar width and resize, Ctrl+Tab recently-used order, which tab is selected on
+- Not yet rethought on the new base: Ctrl+Tab recently-used order, which tab is selected on
   close, Clear, empty-space clicks, the notification card ([roadmap](../product/roadmap.md)).
 - Main thread per interaction is still ~100-200 ms (shell-wide `Layerize` per frame, dcheck build); a far switch
   builds ~40 rows (~100 ms) ([finding](../findings/tab-list-scale-2026-12-06.md)).

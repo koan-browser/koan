@@ -51,6 +51,7 @@ build_webui("build") {
     "searchbox_match.ts",
     "side_panel.html.ts",
     "side_panel.ts",
+    "sidebar_resize.ts",
     "tab_strip/events.ts",
     "tab_strip/items.ts",
     "tab_strip/tab.html.ts",

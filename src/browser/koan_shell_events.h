@@ -31,7 +31,8 @@ struct BrowserCommands {
 // events, once the shell says "koanShellReady" ("koan-new-tab",
 // "koan-toggle-bookmarks", "koan-search-engine" {name},
 // "koan-window-state" {maximized, fullscreen}, "koan-sidebar" {collapsed},
-// "koan-zoom" {percent, isDefault, changed}, "koan-url-copied",
+// "koan-sidebar-layout" {onRight, width}, "koan-zoom" {percent, isDefault,
+// changed}, "koan-url-copied",
 // "koan-agents-stopped" paused (koan_agent_scope.h),
 // "koan-pinned-tabs" [{id, pinnedUrl, unloaded, tile}], "koan-agent-tabs"
 // [id] (koan_agent_tabs.h), "koan-tab-pages" {loaded: [id], unloaded: [id]}
@@ -41,12 +42,12 @@ struct BrowserCommands {
 // bar's commands, "koanCommandStates" (which of them are enabled now),
 // "koanRunCommand" (run one by name) and "koanRecordCommandUse" [used,
 // [passedOver]] (one engagement, for the ranking), and
-// "koanSetSidebarCollapsed" [collapsed], "koanSetWindowButtonsHidden"
-// [hidden], "koanSetWindowButtonsLayout" [hidden, offsetX, centerY]
-// (koan_window_buttons.h), "koanOpenBookmark" [id, disposition]
-// from the bookmarks panel, "koanClosePinnedTab" [id], "koanResetPinnedTab"
-// [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h),
-// "koanSetTabMuted" [id, muted] (a tab row's speaker),
+// "koanSetSidebarCollapsed" [collapsed], "koanSetSidebarWidth" [width],
+// "koanSetWindowButtonsHidden" [hidden], "koanSetWindowButtonsLayout"
+// [hidden, offsetX, centerY] (koan_window_buttons.h), "koanOpenBookmark"
+// [id, disposition] from the bookmarks panel, "koanClosePinnedTab" [id],
+// "koanResetPinnedTab" [id] and "koanPlacePinnedTab" [id, tile, index]
+// (koan_pinned_tabs.h), "koanSetTabMuted" [id, muted] (a tab row's speaker),
 // "koanDownloadCommand" [id, command] (koan_downloads.h),
 // "koanSetSplitRatio" [id, ratio] (koan_split_view.h). Only
 // the commands named in koan_shell_events.cc can be run this way.
@@ -70,8 +71,9 @@ struct BrowserCommands {
 // on Zen's key Ctrl+S / Cmd+S (koan_accelerators.h). The handler is that
 // controller's delegate while the shell listens, and keeps upstream's tab
 // strip mode vertical, which that command needs. Its state when the shell
-// loads is in `source`'s load-time data ("koanSidebarCollapsed"), so the
-// first frame is already right.
+// loads is in `source`'s load-time data ("koanSidebarCollapsed"), along with
+// "koanSidebarLayoutCore", "koanSidebarOnRight", and "koanSidebarWidth", so
+// the first frame is already right.
 // Note: .agents/notes/features/compact-mode.md
 std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
     BrowserWindowInterface* browser,

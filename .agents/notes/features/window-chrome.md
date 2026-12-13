@@ -94,8 +94,9 @@ job a title bar did (buttons, drag, resize edge, fullscreen strip) needs an owne
 
 - No title bar, ever, in a normal browser window. Popups, apps and horizontal-tab windows keep Chromium's frame.
 - Window buttons belong to the sidebar, as in Zen. macOS: AppKit's traffic lights, always visible in the sidebar's
-  top row; hidden only when compact mode hides the sidebar; with tabs on the right they stay top-left in a strip above
-  the page. Zen's mono controls: three dots in the toolbox text colour until the pointer is over them or a sheet is
+  top row; hidden only when compact mode hides the sidebar; with tabs on the right they stay hidden at rest and reveal
+  in a 34 px top-left bar on top-edge hover. Zen's mono controls: three dots in the toolbox text colour until the
+  pointer is over them or a sheet is
   open. Linux: the frame's own caption buttons (desktop button layout honoured), hidden until the pointer reaches the
   top edge; on the sidebar's side they stay in its top row.
 - Linux: all four corners of a restored window rounded alike (Zen rounds only the top: Koan is deliberately better);

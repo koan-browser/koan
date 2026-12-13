@@ -5,6 +5,7 @@
 #include "koan/browser/koan_shell_events.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <set>
 #include <string>
@@ -61,6 +62,7 @@
 #include "koan/browser/koan_command_ranking_logic.h"
 #include "koan/browser/koan_downloads.h"
 #include "koan/browser/koan_pinned_tabs.h"
+#include "koan/browser/koan_sidebar_prefs.h"
 #include "koan/browser/koan_split_view.h"
 #include "koan/browser/koan_window_buttons.h"
 #include "koan/browser/remote/koan_remote_profile_shell.h"
@@ -149,6 +151,9 @@ constexpr char kResetCommandRanking[] = "reset-command-ranking";
 // whether the window's profile could be made remote (not in Incognito).
 constexpr char kConnectSsh[] = "connect-ssh";
 
+// Moves the sidebar between left and right (koan.sidebar.on_right).
+constexpr char kToggleSidebarPosition[] = "toggle-sidebar-position";
+
 // Where the bookmarks panel opens a bookmark, by the names the shell uses
 // (shell/src/bookmarks/bookmarks_panel.ts).
 constexpr auto kDispositions =
@@ -190,6 +195,7 @@ class ShellEventsHandler
   ~ShellEventsHandler() override {
     remote_.reset();
     engine_observation_.Reset();
+    sidebar_prefs_registrar_.RemoveAll();
     zoom_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
@@ -217,6 +223,10 @@ class ShellEventsHandler
     web_ui()->RegisterMessageCallback(
         "koanSetSidebarCollapsed",
         base::BindRepeating(&ShellEventsHandler::HandleSetSidebarCollapsed,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanSetSidebarWidth",
+        base::BindRepeating(&ShellEventsHandler::HandleSetSidebarWidth,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
         "koanSetWindowButtonsHidden",
@@ -309,6 +319,7 @@ class ShellEventsHandler
     widget_observation_.Reset();
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
+    sidebar_prefs_registrar_.RemoveAll();
     zoom_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
@@ -467,6 +478,7 @@ class ShellEventsHandler
         !args.empty() && args[0].is_bool() && args[0].GetBool();
     AllowJavascript();
     DriveSidebar();
+    WatchSidebarPrefs();
     WatchTabs();
     WatchSearchEngine();
     WatchZoom();
@@ -1240,6 +1252,52 @@ class ShellEventsHandler
     sidebar_->RequestCollapse(args[0].GetBool());
   }
 
+  // Profile prefs for sidebar placement and width: observed across windows and
+  // settings changes ("koan-sidebar-layout" {onRight, width}).
+  void WatchSidebarPrefs() {
+    PrefService* prefs =
+        browser_ ? browser_->GetProfile()->GetPrefs() : nullptr;
+    if (prefs && sidebar_prefs_registrar_.IsEmpty()) {
+      sidebar_prefs_registrar_.Init(prefs);
+      auto cb = base::BindRepeating(&ShellEventsHandler::SendSidebarLayout,
+                                    base::Unretained(this));
+      sidebar_prefs_registrar_.Add(kSidebarOnRightPref, cb);
+      sidebar_prefs_registrar_.Add(kSidebarWidthPref, cb);
+    }
+    SendSidebarLayout();
+  }
+
+  void SendSidebarLayout() {
+    if (!IsJavascriptAllowed() || !browser_) {
+      return;
+    }
+    PrefService* prefs = browser_->GetProfile()->GetPrefs();
+    FireWebUIListener(
+        "koan-sidebar-layout",
+        base::Value(base::DictValue()
+                        .Set("onRight", prefs->GetBoolean(kSidebarOnRightPref))
+                        .Set("width", ClampSidebarWidth(prefs->GetInteger(
+                                          kSidebarWidthPref)))));
+  }
+
+  // [width]: user resized the sidebar or double-clicked the resizer (0).
+  void HandleSetSidebarWidth(const base::ListValue& args) {
+    PrefService* prefs =
+        browser_ ? browser_->GetProfile()->GetPrefs() : nullptr;
+    if (!prefs || args.empty()) {
+      return;
+    }
+    const std::optional<double> raw = args[0].GetIfDouble();
+    if (!raw || !std::isfinite(*raw)) {
+      return;
+    }
+    const int width = ClampSidebarWidth(static_cast<int>(std::lround(
+        std::clamp(*raw, -1.0, static_cast<double>(kSidebarMaxWidth)))));
+    if (prefs->GetInteger(kSidebarWidthPref) != width) {
+      prefs->SetInteger(kSidebarWidthPref, width);
+    }
+  }
+
   // [hidden]: the shell hides the window's buttons (macOS's traffic lights)
   // while compact mode keeps the sidebar out of view, and shows them with the
   // peeking sidebar, whose header has room for them (Zen, Arc). They stay in
@@ -1333,6 +1391,7 @@ class ShellEventsHandler
     // tunnels (a Flatpak without the ssh-auth socket) the dialog says so.
     states.Set(kConnectSsh,
                browser_ && !browser_->GetProfile()->IsOffTheRecord());
+    states.Set(kToggleSidebarPosition, !!browser_);
     ResolveJavascriptCallback(args[0], states);
   }
 
@@ -1392,6 +1451,14 @@ class ShellEventsHandler
           koan::GetAgentExtensions(active);
       if (active && !koan::IsHeldByAgent(active) && agents.size() == 1) {
         koan::LendTab(agents.front().id, active);
+      }
+      return;
+    }
+    if (args[0].GetString() == kToggleSidebarPosition) {
+      if (PrefService* prefs =
+              browser_ ? browser_->GetProfile()->GetPrefs() : nullptr) {
+        prefs->SetBoolean(kSidebarOnRightPref,
+                          !prefs->GetBoolean(kSidebarOnRightPref));
       }
       return;
     }
@@ -1502,6 +1569,7 @@ class ShellEventsHandler
   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
       engine_observation_{this};
   PrefChangeRegistrar ranking_registrar_;
+  PrefChangeRegistrar sidebar_prefs_registrar_;
   // What the shell was last sent of the search engine's name.
   std::optional<std::u16string> search_engine_;
   // The shell's contents, while it listens. Not owned.
@@ -1546,6 +1614,14 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
     BrowserCommands commands) {
   auto* sidebar = tabs::VerticalTabStripStateController::From(browser);
   source->AddBoolean("koanSidebarCollapsed", sidebar && sidebar->IsCollapsed());
+  PrefService* prefs = browser->GetProfile()->GetPrefs();
+  // This core reads and writes koan.sidebar.on_right / koan.sidebar.width and
+  // sends "koan-sidebar-layout".
+  source->AddBoolean("koanSidebarLayoutCore", true);
+  source->AddBoolean("koanSidebarOnRight",
+                     prefs->GetBoolean(kSidebarOnRightPref));
+  source->AddInteger("koanSidebarWidth",
+                     ClampSidebarWidth(prefs->GetInteger(kSidebarWidthPref)));
   // This core takes "koanSetWindowButtonsHidden" and
   // "koanSetWindowButtonsLayout" and sends "fullscreen" in
   // "koan-window-state"; a shell loaded into an older core must not send them
