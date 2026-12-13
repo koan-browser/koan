@@ -42,7 +42,8 @@ struct BrowserCommands {
 // "koanRunCommand" (run one by name) and "koanRecordCommandUse" [used,
 // [passedOver]] (one engagement, for the ranking), and
 // "koanSetSidebarCollapsed" [collapsed], "koanSetWindowButtonsHidden"
-// [hidden] (koan_window_buttons.h), "koanOpenBookmark" [id, disposition]
+// [hidden], "koanSetWindowButtonsLayout" [hidden, offsetX, centerY]
+// (koan_window_buttons.h), "koanOpenBookmark" [id, disposition]
 // from the bookmarks panel, "koanClosePinnedTab" [id], "koanResetPinnedTab"
 // [id] and "koanPlacePinnedTab" [id, tile, index] (koan_pinned_tabs.h),
 // "koanSetTabMuted" [id, muted] (a tab row's speaker),

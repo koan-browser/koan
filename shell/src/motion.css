@@ -23,6 +23,7 @@ html {
   --koan-radius-tile: 10px;
   --koan-radius-popover: 12px;
   --koan-gutter: 6px;
+  --koan-peek-inset: 5px;
   --koan-sidebar-width: clamp(212px, 24vw, 248px);
   --koan-row-height: 32px;
   /* A pinned tile (Essentials). */

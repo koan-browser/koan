@@ -304,12 +304,14 @@ try {
   check('3d. leave compact mode', compactOff.ok, JSON.stringify(compactOff.state));
 
   // 4. Browser fullscreen -> same-origin tab fullscreen -> exit back to browser fullscreen.
+  // Browser fullscreen keeps Koan's sidebar and page card frame (Arc parity).
   await evalOn(shell, `chrome.send('koanRunCommand', ['fullscreen'])`);
   const browserFs = await waitShell(
-      st => st.fsMode === 'browser' && st.winFs && fillsViewport(st),
+      st => st.fsMode === 'browser' && st.winFs && st.sbDisplay === 'flex' &&
+          !st.compact && st.crLeft >= 200 && st.crLeft + st.crW < st.winW,
       8000);
-  check('4a. enter browser fullscreen', browserFs.ok,
-        JSON.stringify(browserFs.state));
+  check('4a. enter browser fullscreen keeps sidebar & page card frame',
+        browserFs.ok, JSON.stringify(browserFs.state));
 
   await clickSelfToggle();
   const bfsSelfEnter = await waitBoth(
@@ -321,9 +323,12 @@ try {
   await clickSelfToggle();
   const bfsSelfExit = await waitBoth(
       (st, ps) => !ps.selfFs && !ps.iframeFs && st.fsMode === 'browser' &&
-          st.winFs && st.sbDisplay === 'flex');
+          st.winFs && st.sbDisplay === 'flex' && st.crLeft >= 200);
   check('4c. browser fs -> exit same-origin tab fs', bfsSelfExit.ok,
         JSON.stringify(bfsSelfExit.state));
+  // Let OOPIF visual/hit-test bounds settle after exiting fullscreen.
+  await evalOn(page, 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  await sleep(400);
 
   // 5. Browser fullscreen -> cross-origin iframe fullscreen -> exit -> Escape.
   await clickIframeToggle();
@@ -365,6 +370,9 @@ try {
           !ps.iframeFs && !ps.selfFs);
   check('5d. page Escape exits tab fs back to browser fs', afterPageEsc.ok,
         JSON.stringify(afterPageEsc.state));
+  // Let OOPIF visual/hit-test bounds settle after exiting fullscreen.
+  await evalOn(page, 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  await sleep(400);
 
   await clickIframeToggle();
   const bfsReenter = await waitBoth(
@@ -382,6 +390,28 @@ try {
           !ps.iframeFs && !ps.selfFs);
   check('5f. shell Escape exits cross-origin tab fs back to browser fs',
         afterEsc.ok, JSON.stringify(afterEsc.state));
+
+  // Compact inside browser fullscreen + video fullscreen roundtrip.
+  await evalOn(shell,
+               `document.querySelector('webui-browser-app').shadowRoot.getElementById('compactButton').click()`);
+  const bfsCompactOn = await waitShell(
+      st => st.fsMode === 'browser' && st.compact && st.hzDisplay === 'block');
+  check('5g. browser fs -> compact mode on keeps hot zone',
+        bfsCompactOn.ok, JSON.stringify(bfsCompactOn.state));
+  await clickSelfToggle();
+  const bfsCompactTab = await waitBoth(
+      (st, ps) => ps.selfFs && st.fsMode === 'tab' && st.hzDisplay === 'none');
+  check('5h. browser fs compact + tab fs hides #hotZone',
+        bfsCompactTab.ok, JSON.stringify(bfsCompactTab.state));
+  await clickSelfToggle();
+  const bfsCompactExit = await waitBoth(
+      (st, ps) => !ps.selfFs && st.fsMode === 'browser' && st.compact &&
+          st.hzDisplay === 'block');
+  check('5i. exit tab fs restores compact browser fs',
+        bfsCompactExit.ok, JSON.stringify(bfsCompactExit.state));
+  await evalOn(shell,
+               `document.querySelector('webui-browser-app').shadowRoot.getElementById('compactButton').click()`);
+  await waitShell(st => !st.compact);
 
   // Leave browser fullscreen cleanly.
   await evalOn(shell, `chrome.send('koanRunCommand', ['fullscreen'])`);

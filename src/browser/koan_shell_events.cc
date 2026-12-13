@@ -223,6 +223,10 @@ class ShellEventsHandler
         base::BindRepeating(&ShellEventsHandler::HandleSetWindowButtonsHidden,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "koanSetWindowButtonsLayout",
+        base::BindRepeating(&ShellEventsHandler::HandleSetWindowButtonsLayout,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "koanOpenBookmark",
         base::BindRepeating(&ShellEventsHandler::HandleOpenBookmark,
                             base::Unretained(this)));
@@ -294,9 +298,11 @@ class ShellEventsHandler
     // window already observed: the contents may be on its way out, so its
     // native view is not asked for its window here.
     buttons_hidden_ = false;
+    buttons_dx_ = 0;
+    buttons_center_y_ = 0;
     widget_retries_ = 0;
     if (views::Widget* widget = widget_observation_.GetSource()) {
-      SetWindowButtonsHidden(widget, false);
+      SetWindowButtonsLayout(widget, false, 0, 0);
     }
     shell_reports_new_tab_bar_ = false;
     SetNewTabBarOpen(false);
@@ -1246,12 +1252,25 @@ class ShellEventsHandler
     ApplyWindowButtons();
   }
 
+  // [hidden, offsetX, centerY]: hides/shows macOS traffic lights and positions
+  // them in the sidebar header or inside the peeking floating card.
+  void HandleSetWindowButtonsLayout(const base::ListValue& args) {
+    if (args.size() < 3 || !args[0].is_bool() || !args[1].is_int() ||
+        !args[2].is_int()) {
+      return;
+    }
+    buttons_hidden_ = args[0].GetBool();
+    buttons_dx_ = std::clamp(args[1].GetInt(), 0, 32);
+    buttons_center_y_ = std::clamp(args[2].GetInt(), 0, 64);
+    ApplyWindowButtons();
+  }
+
   // On the observed window only (WatchWidget()), which also re-applies the
   // request once the window exists.
   void ApplyWindowButtons() {
     if (views::Widget* widget = widget_observation_.GetSource()) {
-      SetWindowButtonsHidden(widget,
-                             buttons_hidden_ && !widget->IsFullscreen());
+      SetWindowButtonsLayout(widget, buttons_hidden_ && !widget->IsFullscreen(),
+                             buttons_dx_, buttons_center_y_);
     }
   }
 
@@ -1462,8 +1481,11 @@ class ShellEventsHandler
   bool maximized_ = false;
   // The window's own fullscreen (macOS's green button too), as last sent.
   bool fullscreen_ = false;
-  // What the shell asked for ("koanSetWindowButtonsHidden").
+  // What the shell asked for ("koanSetWindowButtonsHidden" /
+  // "koanSetWindowButtonsLayout").
   bool buttons_hidden_ = false;
+  int buttons_dx_ = 0;
+  int buttons_center_y_ = 0;
   // WatchWidget()'s tries while the shell's contents has no window yet.
   static constexpr int kWidgetRetries = 50;
   static constexpr base::TimeDelta kWidgetRetryDelay = base::Milliseconds(100);
@@ -1524,10 +1546,12 @@ std::unique_ptr<content::WebUIMessageHandler> CreateShellEventsHandler(
     BrowserCommands commands) {
   auto* sidebar = tabs::VerticalTabStripStateController::From(browser);
   source->AddBoolean("koanSidebarCollapsed", sidebar && sidebar->IsCollapsed());
-  // This core takes "koanSetWindowButtonsHidden" and sends "fullscreen" in
-  // "koan-window-state"; a shell loaded into an older core must not send it
+  // This core takes "koanSetWindowButtonsHidden" and
+  // "koanSetWindowButtonsLayout" and sends "fullscreen" in
+  // "koan-window-state"; a shell loaded into an older core must not send them
   // (an unknown message is fatal).
   source->AddBoolean("koanWindowButtons", true);
+  source->AddBoolean("koanWindowButtonsLayout", true);
   // The URL bar's empty text, "Search $1 or type a URL", as the Views omnibox
   // says it (upstream's searchbox says "Google" whatever the engine is); the
   // shell fills in the default engine's name ("koan-search-engine").
