@@ -686,6 +686,7 @@ export class WebuiBrowserSearchboxElement extends
           this.selection.line, actionIndex, this.selectedMatch.destinationUrl,
           mojoTimeTicks(Date.now()), 0, false, false, false, false);
     }
+    this.resetMatches();
     return true;
   }
 
@@ -751,6 +752,15 @@ export class WebuiBrowserSearchboxElement extends
   setInputText(text: string) {
     this.$.input.setInputText(text);
     this.updateCommands_('');
+  }
+
+  // Drops any cached autocomplete result, selection, pending throttled update,
+  // and keyword mode so a newly opened or dismissed bar cannot carry a
+  // previous match's favicon or state forward.
+  resetMatches() {
+    this.pendingResult_ = null;
+    this.keywordModeManager.exit();
+    this.clearAutocompleteMatches();
   }
 
   selectAll() {

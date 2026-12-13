@@ -1083,6 +1083,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
       return;
     }
     this.setNewTabMode_(true);
+    this.$.address.resetMatches();
     this.$.address.setInputText('');
     this.$.address.focusInput();
   }
@@ -1173,6 +1174,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
     } else {
       this.finishSink_();
     }
+    this.$.address.resetMatches();
     if (this.activeTab_) {
       this.updateUrlForActiveTab_(this.activeTab_, /*revert=*/ true);
     }
@@ -1463,11 +1465,15 @@ export class WebuiBrowserAppElement extends CrLitElement {
     // From the keyboard (Ctrl+L, a new tab) the bar floats over the page, in
     // the middle of the window (Zen, Arc); a click in the sidebar edits it in
     // place. It is in the top layer, so it shows in compact mode too.
+    const wasFloating = this.addressBox_.matches(':popover-open');
     this.floatAddressBar_();
     if (!this.addressBox_.matches(':popover-open')) {
       return;
     }
     this.addressEditing_ = true;
+    if (!wasFloating || this.$.address.newTabMode) {
+      this.$.address.resetMatches();
+    }
     if (this.$.address.newTabMode) {
       this.$.address.setInputText('');
     } else if (
