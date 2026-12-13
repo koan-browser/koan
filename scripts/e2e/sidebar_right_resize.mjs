@@ -177,12 +177,49 @@ check('...resizer sits on left edge of right sidebar',
       Math.abs(s.resizerRect.left + s.resizerRect.width / 2 - s.sbRect.left) < 2,
       `resizer=${JSON.stringify(s.resizerRect)} sbLeft=${s.sbRect.left}`);
 if (s.mac) {
-  const lastLayout = s.sends.filter(e => e.name === 'koanSetWindowButtonsLayout').at(-1);
-  check('macOS: traffic lights stay top-left above page card',
-        s.mainPadTop >= 36 && lastLayout &&
-            lastLayout.args[0] === false && lastLayout.args[1] === 0 &&
-            lastLayout.args[2] === 18,
-        `mainPadTop=${s.mainPadTop} layout=${JSON.stringify(lastLayout)}`);
+  const hiddenLayout =
+      s.sends.filter(e => e.name === 'koanSetWindowButtonsLayout').at(-1);
+  check('macOS: traffic lights hidden at rest with full-height page',
+        s.mainPadTop < 12 &&
+            !(await cdp.evaluate(`${APP}.hasAttribute('top-lights')`)) &&
+            hiddenLayout && hiddenLayout.args[0] === true &&
+            hiddenLayout.args[1] === 0 && hiddenLayout.args[2] === 17,
+        `mainPadTop=${s.mainPadTop} layout=${JSON.stringify(hiddenLayout)}`);
+
+  await cdp.send('Input.dispatchMouseEvent',
+                 {type: 'mouseMoved', x: 100, y: 2});
+  await waitFor('top-lights active on top hover',
+                `${APP}.hasAttribute('top-lights')`);
+  await waitFor('macOS top lights revealed',
+                `window.__koanSidebarSends` +
+                    `.filter(e => e.name === 'koanSetWindowButtonsLayout')` +
+                    `.at(-1)?.args[0] === false`);
+  const topState = await cdp.evaluate(STATE);
+  const shownLayout =
+      topState.sends.filter(e => e.name === 'koanSetWindowButtonsLayout')
+          .at(-1);
+  check('macOS: top-edge hover reveals traffic lights at cy=17 without reflow',
+        topState.mainPadTop < 12 && shownLayout &&
+            shownLayout.args[0] === false && shownLayout.args[1] === 0 &&
+            shownLayout.args[2] === 17,
+        `mainPadTop=${topState.mainPadTop} layout=${JSON.stringify(shownLayout)}`);
+
+  await cdp.send('Input.dispatchMouseEvent',
+                 {type: 'mouseMoved', x: 200,
+                  y: Math.floor(topState.mainRect.bottom) - 3});
+  await waitFor('top-lights dismissed', `!${APP}.hasAttribute('top-lights')`);
+  await waitFor('macOS top lights hidden again',
+                `window.__koanSidebarSends` +
+                    `.filter(e => e.name === 'koanSetWindowButtonsLayout')` +
+                    `.at(-1)?.args[0] === true`);
+  const awayLayout =
+      (await cdp.evaluate(STATE))
+          .sends.filter(e => e.name === 'koanSetWindowButtonsLayout')
+          .at(-1);
+  check('macOS: traffic lights hide again when pointer leaves top bar',
+        awayLayout && awayLayout.args[0] === true &&
+            awayLayout.args[1] === 0 && awayLayout.args[2] === 17,
+        `layout=${JSON.stringify(awayLayout)}`);
 }
 
 // 3. Resize right sidebar leftward to widen and verify bounds.

@@ -113,6 +113,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
       peek_: {type: Boolean, reflect: true, attribute: 'peek'},
       sidebarRight_:
           {type: Boolean, reflect: true, attribute: 'sidebar-right'},
+      topLightsShown_:
+          {type: Boolean, reflect: true, attribute: 'top-lights'},
       sidebarWidth_: {state: true, type: Number},
       sidebarResizing_:
           {type: Boolean, reflect: true, attribute: 'sidebar-resizing'},
@@ -179,6 +181,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor sidebarRight_: boolean =
       loadTimeData.valueExists('koanSidebarOnRight') &&
       loadTimeData.getBoolean('koanSidebarOnRight');
+  protected accessor topLightsShown_: boolean = false;
   protected accessor sidebarWidth_: number =
       loadTimeData.valueExists('koanSidebarWidth') ?
       clampPersistedSidebarWidth(loadTimeData.getInteger('koanSidebarWidth')) :
@@ -210,6 +213,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
   private peekTimer_: number = 0;
   private sidebarHovered_ = false;
   private hotZoneHovered_ = false;
+  private topLightsTimer_: number = 0;
+  private topHotZoneHovered_ = false;
+  private topLightsBarHovered_ = false;
   // What the core was last asked for ("koanSetWindowButtonsHidden" /
   // "koanSetWindowButtonsLayout").
   private windowButtonsHidden_ = false;
@@ -243,11 +249,17 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.sidebarHovered_ = false;
     this.hotZoneHovered_ = false;
     this.maybeDismissPeek_(/*immediate=*/ false);
+    this.topHotZoneHovered_ = false;
+    this.topLightsBarHovered_ = false;
+    this.maybeDismissTopLights_(/*immediate=*/ false);
   };
   private readonly onWindowBlurPeek_ = () => {
     this.sidebarHovered_ = false;
     this.hotZoneHovered_ = false;
     this.maybeDismissPeek_(/*immediate=*/ false);
+    this.topHotZoneHovered_ = false;
+    this.topLightsBarHovered_ = false;
+    this.maybeDismissTopLights_(/*immediate=*/ true);
   };
   // The active tab as last reported, so the pill can show its address again.
   private activeTab_: TabData|null = null;
@@ -351,6 +363,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.addressPopoverTimer_ = 0;
     clearTimeout(this.peekTimer_);
     this.peekTimer_ = 0;
+    clearTimeout(this.topLightsTimer_);
+    this.topLightsTimer_ = 0;
     clearTimeout(this.starTimer_);
     this.starTimer_ = 0;
     clearTimeout(this.toastTimer_);
@@ -966,16 +980,68 @@ export class WebuiBrowserAppElement extends CrLitElement {
             this.setReloadStopState.bind(this));
   }
 
+  protected onTopHotZoneMouseenter_() {
+    if (!this.sidebarRight_ || this.tabStripInset_ <= 0 ||
+        this.fullscreenMode_ === 'tab') {
+      return;
+    }
+    this.topHotZoneHovered_ = true;
+    clearTimeout(this.topLightsTimer_);
+    this.topLightsTimer_ = 0;
+    this.topLightsShown_ = true;
+  }
+
+  protected onTopHotZoneMouseleave_() {
+    this.topHotZoneHovered_ = false;
+    this.maybeDismissTopLights_(/*immediate=*/ false);
+  }
+
+  protected onTopLightsBarMouseenter_() {
+    if (!this.topLightsShown_) {
+      return;
+    }
+    this.topLightsBarHovered_ = true;
+    clearTimeout(this.topLightsTimer_);
+    this.topLightsTimer_ = 0;
+  }
+
+  protected onTopLightsBarMouseleave_() {
+    this.topLightsBarHovered_ = false;
+    this.maybeDismissTopLights_(/*immediate=*/ false);
+  }
+
+  private maybeDismissTopLights_(immediate: boolean) {
+    if (this.topHotZoneHovered_ || this.topLightsBarHovered_) {
+      return;
+    }
+    clearTimeout(this.topLightsTimer_);
+    this.topLightsTimer_ = 0;
+    if (!this.topLightsShown_) {
+      return;
+    }
+    if (immediate) {
+      this.topLightsShown_ = false;
+      return;
+    }
+    this.topLightsTimer_ = window.setTimeout(() => {
+      this.topLightsTimer_ = 0;
+      if (!this.topHotZoneHovered_ && !this.topLightsBarHovered_) {
+        this.topLightsShown_ = false;
+      }
+    }, 200);
+  }
+
   private syncWindowButtonsNow_() {
     clearTimeout(this.windowButtonsShowTimer_);
     this.windowButtonsShowTimer_ = 0;
     const hasLights = this.tabStripInset_ > 0;
-    const hidden =
-        hasLights && !this.sidebarRight_ && this.compact_ && !this.peek_;
+    const hidden = hasLights &&
+        (this.sidebarRight_ ? !this.topLightsShown_ :
+                              (this.compact_ && !this.peek_));
     const dx =
         hasLights && !this.sidebarRight_ && this.compact_ && this.peek_ ? 5 : 0;
     const centerY = hasLights ?
-        (this.sidebarRight_ ? 18 : (this.compact_ && this.peek_ ? 29 : 24)) :
+        (this.sidebarRight_ ? 17 : (this.compact_ && this.peek_ ? 29 : 24)) :
         0;
     if (this.windowButtonsLayoutCore_) {
       if (hidden !== this.windowButtonsHidden_ ||
@@ -1001,17 +1067,21 @@ export class WebuiBrowserAppElement extends CrLitElement {
     // they would stay over the page's top left while compact mode keeps the
     // sidebar away. They go with it and come back with the peeking sidebar,
     // shifted inside the floating card corner (Arc). With the sidebar on the
-    // right they stay visible top-left above the page card. The core keeps
-    // them in fullscreen.
+    // right they stay hidden at rest so the page keeps full height (Zen), and
+    // slide in with the top bar on top-edge hover. The core keeps them in
+    // fullscreen.
     if (this.windowButtonsLayoutCore_ || this.windowButtonsCore_) {
       const hasLights = this.tabStripInset_ > 0;
-      const hidden =
-          hasLights && !this.sidebarRight_ && this.compact_ && !this.peek_;
-      if (hidden || (this.sidebarRight_ && this.windowButtonsHidden_)) {
+      const hidden = hasLights &&
+          (this.sidebarRight_ ? !this.topLightsShown_ :
+                                (this.compact_ && !this.peek_));
+      if (hidden) {
         this.syncWindowButtonsNow_();
       } else if (this.windowButtonsHidden_) {
         if (!this.windowButtonsShowTimer_) {
-          const slideMs = readDurationMs(this, '--koan-dur-slow');
+          const slideMs = readDurationMs(
+              this,
+              this.sidebarRight_ ? '--koan-dur-base' : '--koan-dur-slow');
           const delay =
               slideMs ? Math.min(150, Math.round(slideMs * 0.5)) : 0;
           if (delay > 0) {
@@ -1353,6 +1423,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
     if (this.compact_) {
       this.peek_ = false;
     }
+    this.topHotZoneHovered_ = false;
+    this.topLightsBarHovered_ = false;
+    this.maybeDismissTopLights_(/*immediate=*/ true);
     this.sidebarRight_ = onRight;
     await this.updateComplete;
     this.scheduleBoundsSync_();
@@ -1789,6 +1862,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.peek_ = false;
     this.sidebarHovered_ = false;
     this.hotZoneHovered_ = false;
+    this.topHotZoneHovered_ = false;
+    this.topLightsBarHovered_ = false;
+    this.maybeDismissTopLights_(/*immediate=*/ true);
     if (!isFullscreen) {
       this.fullscreenMode_ = '';
     } else {

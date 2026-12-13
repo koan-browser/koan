@@ -28,7 +28,7 @@ html {
   --koan-sidebar-max-width: 480px;
   --koan-sidebar-default-width: clamp(212px, 24vw, 248px);
   --koan-sidebar-width: var(--koan-sidebar-default-width);
-  --koan-tl-top-strip: 36px;
+  --koan-tl-top-strip: 34px;
   --koan-row-height: 32px;
   /* A pinned tile (Essentials). */
   --koan-tile-height: 40px;

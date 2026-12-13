@@ -18,6 +18,7 @@ Users can drag or keyboard-adjust the sidebar width between 212 px and 480 px, d
 - Focus the separator handle and press `ArrowLeft`, `ArrowRight`, `Home`, or `End`.
 - Open `chrome://settings/appearance` and change `Sidebar position` between `Left` and `Right`.
 - Focus the URL bar, search `Move sidebar to other side` (or `right sidebar`), and press `Enter`.
+- On macOS with the sidebar on the right, traffic lights stay hidden at rest; move the pointer to the top edge (`#topHotZone`) to slide down the 34 px `#topLightsBar` (`[top-lights]`).
 
 ## Driving it with control-koan
 
@@ -40,3 +41,4 @@ Preconditions:
 - An unpatched older release binary running with `--shell-source` does not register `koan.sidebar.on_right` or expose `#koanSidebarPosition` in `chrome://settings/appearance`. When testing `sidebar-position-setting` against such a binary, report the missing control as an unmet core precondition.
 - During drag tests on a narrower window under 800 px wide, the upper bound caps below 480 px (`viewportWidth - 320`) so the page card stays usable.
 - Keyboard `ArrowLeft` widens a right-side sidebar and narrows a left-side sidebar. Check sidebar direction before asserting step sign.
+- On macOS with a right-side sidebar, moving pointer to top gutter `--y 4` triggers `#topHotZone` (`[top-lights]`). To test dismissing `[top-lights]` or `peek` over CDP without hitting `SurfaceEmbed` or `#topHotZone`, move into `#main`'s bottom gutter (`y = winH - 3`).

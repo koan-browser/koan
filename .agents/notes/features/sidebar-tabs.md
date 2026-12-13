@@ -108,7 +108,7 @@ and `koan_tab_*` on `develop`. What it taught: work grew with the tab count unti
 ([#670](https://github.com/koan-browser/koan/issues/670)). None of it is ported by default.
 
 - **Right sidebar & resizable width (2026-12-13)**:
-  - `koan.sidebar.on_right` (profile pref, exposed via `chrome://settings/appearance` > `Sidebar position` and the URL bar's `Move sidebar to other side` command) moves `#sidebar` to the right (`flex-direction: row-reverse`), mirrors `#sidebarHeader` (`#navButtons` left, `#compactButton` with `webui-browser:sidebar-right` right, Linux caption buttons at top-right), moves compact mode's `#hotZone`, slide, peek, and `#remoteEdge` to the right edge, and keeps macOS traffic lights top-left in a compact draggable strip (`--koan-tl-top-strip`) above `#main`.
+  - `koan.sidebar.on_right` (profile pref, exposed via `chrome://settings/appearance` > `Sidebar position` and the URL bar's `Move sidebar to other side` command) moves `#sidebar` to the right (`flex-direction: row-reverse`), mirrors `#sidebarHeader` (`#navButtons` left, `#compactButton` with `webui-browser:sidebar-right` right, Linux caption buttons at top-right), moves compact mode's `#hotZone`, slide, peek, and `#remoteEdge` to the right edge, and on macOS hides top-left traffic lights by default (full-height page card, `6 px` top gutter) while sliding in a `34 px` `#topLightsBar` (`[top-lights]`, `cy = 17`) on top-edge hover over `#topHotZone` (Zen behavior).
   - `koan.sidebar.width` (profile pref, `0` = responsive `clamp(212px, 24vw, 248px)`, persisted in `[212, 480]` px and capped at `max(212px, calc(100vw - 320px))`) lets `#sidebarResizer` resize the sidebar by pointer drag, keyboard arrows (`16px` / `Home` / `End`), and double-click reset (`0`).
 
 ## Open questions

@@ -47,7 +47,8 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
   pick opens in that tab.
 - **Compact mode** (Ctrl+S, or the sidebar's toggle button) hides the sidebar; move the pointer to the edge where the
   sidebar sits to peek at it. Each window keeps its own state, also across restarts. On macOS the window buttons go
-  with a left sidebar and come back when it peeks; with the sidebar on the right they stay top-left above the page card.
+  with a left sidebar and come back when it peeks; with the sidebar on the right they stay hidden at rest so the page
+  keeps full height, and appear in a 34 px top bar when the pointer reaches the top edge.
 - **Reorder tabs** by dragging them in the sidebar. Esc, or letting go anywhere outside the sidebar (over the page,
   outside the window), puts the tab back where it was: a tab never tears off into a new window. The tab menu's "Move
   tab to new window" and "Move tab to another window" move it to another window.

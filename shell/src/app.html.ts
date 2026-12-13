@@ -172,6 +172,14 @@ export function getHtml(this: WebuiBrowserAppElement) {
     </div>
   </div>
   <div id="main">
+    <div
+        id="topHotZone"
+        @mouseenter="${this.onTopHotZoneMouseenter_}"
+        @mouseleave="${this.onTopHotZoneMouseleave_}"></div>
+    <div
+        id="topLightsBar"
+        @mouseenter="${this.onTopLightsBarMouseenter_}"
+        @mouseleave="${this.onTopLightsBarMouseleave_}"></div>
     <content-region id="contentRegion"
         @koan-pane-focus="${this.onKoanPaneFocus_}"
         @koan-page-attach="${this.onKoanPageAttach_}">

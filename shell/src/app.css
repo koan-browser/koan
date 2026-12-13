@@ -913,19 +913,57 @@ koan-bookmarks-panel,
   padding-inline: var(--koan-gutter);
 }
 
-/* With the sidebar on the right on macOS, traffic lights stay top-left in a
- * compact draggable strip above the page card. */
-:host([sidebar-right][traffic-lights]:not([fullscreen-mode='tab'])) #main {
-  padding-top: var(--koan-tl-top-strip);
-  app-region: drag;
-  -webkit-app-region: drag;
+/* With the sidebar on the right on macOS, traffic lights stay hidden at rest
+ * so the page keeps full height (Zen style); hovering the top edge slides in
+ * a 34 px bar for them without resizing the page underneath. */
+#topHotZone,
+#topLightsBar {
+  display: none;
 }
 
-content-region,
-side-panel,
-#toast {
+:host([sidebar-right][traffic-lights]:not([fullscreen-mode='tab'])) #main {
+  position: relative;
+}
+
+:host([sidebar-right][traffic-lights]:not([fullscreen-mode='tab']))
+    #topHotZone {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 12px;
+  height: 8px;
+  z-index: 33;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+}
+
+:host([sidebar-right][traffic-lights]:not([fullscreen-mode='tab']))
+    #topLightsBar {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--koan-tl-top-strip);
+  z-index: 32;
+  border-radius: 0 0 var(--koan-radius-card) var(--koan-radius-card);
+  background-color: var(--color-toolbar);
+  box-shadow: var(--koan-card-shadow);
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  opacity: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([sidebar-right][traffic-lights][top-lights]:not([fullscreen-mode='tab']))
+    #topLightsBar {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
 }
 
 content-region {
