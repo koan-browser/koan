@@ -216,18 +216,17 @@ void SetButtonsHidden(NSWindow* window, BOOL hidden) {
       if (NSHeight(tbv.frame) < desiredH) {
         tbv.frame = NSMakeRect(0.0, 0.0, NSWidth(tbcv.bounds), desiredH);
       }
-      const NSWindowButton types[3] = {
-          NSWindowCloseButton,
-          NSWindowMiniaturizeButton,
-          NSWindowZoomButton,
-      };
-      for (int i = 0; i < 3; i++) {
-        NSButton* b = [win standardWindowButton:types[i]];
+      int i = 0;
+      for (NSWindowButton type :
+           {NSWindowCloseButton, NSWindowMiniaturizeButton,
+            NSWindowZoomButton}) {
+        const int index = i++;
+        NSButton* b = [win standardWindowButton:type];
         if (!b || !b.superview || b.window != win) {
           continue;
         }
-        const CGFloat targetX =
-            defaultOriginX_ + offsetX_ + static_cast<CGFloat>(i) * defaultStep_;
+        const CGFloat targetX = defaultOriginX_ + offsetX_ +
+                                static_cast<CGFloat>(index) * defaultStep_;
         const CGFloat targetTop = centerY_ - NSHeight(b.frame) / 2.0;
         const CGFloat themeY =
             theme.isFlipped
