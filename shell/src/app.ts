@@ -981,7 +981,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   protected onTopHotZoneMouseenter_() {
-    if (!this.sidebarRight_ || this.tabStripInset_ <= 0 ||
+    if (!this.sidebarRight_ || !this.trafficLights_ ||
         this.fullscreenMode_ === 'tab') {
       return;
     }
@@ -1125,7 +1125,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
         (state: {maximized: boolean, fullscreen?: boolean}) => {
           this.maximized_ = state.maximized;
           // Absent from an older core: the header keeps its room.
-          this.windowFullscreen_ = state.fullscreen === true;
+          const fullscreen = state.fullscreen === true;
+          if (fullscreen !== this.windowFullscreen_) {
+            this.windowFullscreen_ = fullscreen;
+            this.topHotZoneHovered_ = false;
+            this.topLightsBarHovered_ = false;
+            this.maybeDismissTopLights_(/*immediate=*/ true);
+          }
         });
     addWebUiListener(
         'koan-sidebar',

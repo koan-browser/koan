@@ -71,6 +71,11 @@
   padding-left: 0;
 }
 
+#sidebarHeader:has(.captionButtonsDiv) {
+  container-type: inline-size;
+  container-name: sidebar-header;
+}
+
 :host([traffic-lights]:not([sidebar-right])) #sidebarHeader {
   padding-left: max(0px, calc(var(--koan-tl-inset, 0px) - var(--koan-gutter) + 2px));
 }
@@ -260,6 +265,22 @@ cr-icon-button:focus-visible {
 
 :host-context([webui-rounded-icons]):host([inactive]) .caption-button {
   --iron-icon-fill-color: var(--color-tab-foreground-active-frame-inactive);
+}
+
+@container sidebar-header (max-width: 224px) {
+  cr-icon-button {
+    --cr-icon-button-size: 26px;
+    --cr-icon-button-icon-size: 16px;
+  }
+
+  #navButtons {
+    gap: 1px;
+  }
+
+  .caption-button {
+    height: 26px;
+    min-width: 26px;
+  }
 }
 
 /* URL pill */
@@ -933,9 +954,14 @@ koan-bookmarks-panel,
   left: 0;
   right: 12px;
   height: 8px;
-  z-index: 33;
+  z-index: 29;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+}
+
+:host([sidebar-right][traffic-lights][maximized]:not([fullscreen-mode='tab']))
+    #topHotZone {
+  height: var(--koan-gutter);
 }
 
 :host([sidebar-right][traffic-lights]:not([fullscreen-mode='tab']))
@@ -946,7 +972,7 @@ koan-bookmarks-panel,
   left: 0;
   right: 0;
   height: var(--koan-tl-top-strip);
-  z-index: 32;
+  z-index: 28;
   border-radius: 0 0 var(--koan-radius-card) var(--koan-radius-card);
   background-color: var(--color-toolbar);
   box-shadow: var(--koan-card-shadow);
