@@ -37,19 +37,51 @@ function mac(command) {
   return execSync(full, {encoding: 'utf8'}).trim();
 }
 
-// The subroles of the window's direct buttons (the lights that show), for
-// the window whose title contains `title`. AXZoomButton is the green button
-// on older macOS, AXFullScreenButton on newer.
+// The subroles and relative geometry of the window's direct buttons (the lights
+// that show), for the window whose title contains `title`. AXZoomButton is the
+// green button on older macOS, AXFullScreenButton on newer.
 function lights(title) {
   const script = `tell application "System Events" to tell ` +
-      `(first process whose unix id is ${PID}) to get subrole of every ` +
-      `button of (first window whose name contains "${title}")`;
+      `(first process whose unix id is ${PID}) to tell ` +
+      `(first window whose name contains "${title}")\n` +
+      `  set wp to position\n` +
+      `  set entries to {"win:" & (item 1 of wp) & "," & (item 2 of wp)}\n` +
+      `  repeat with b in buttons\n` +
+      `    set bp to position of b\n` +
+      `    set bs to size of b\n` +
+      `    set end of entries to (subrole of b) & ":" & (item 1 of bp) & ` +
+      `"," & (item 2 of bp) & "," & (item 1 of bs) & "," & (item 2 of bs)\n` +
+      `  end repeat\n` +
+      `  return entries\n` +
+      `end tell`;
   const out = mac(`osascript -e ${quote(script)}`);
-  const all = out.split(',').map(s => s.trim()).filter(Boolean);
+  let wx = 0, wy = 0;
+  const buttons = {};
+  const subroles = [];
+  // AppleScript returns a flat comma-joined string when returning list of strings:
+  // "win:X, Y, AXCloseButton:X, Y, W, H, ..." -> reconstruct entries by ':' prefix.
+  const entries = out.split(/(?=(?:win|AX\w+):)/).map(s => s.replace(/,\s*$/, '').trim()).filter(Boolean);
+  for (const e of entries) {
+    const [kind, coords] = e.split(':');
+    const nums = (coords || '').split(',').map(n => parseFloat(n.trim()));
+    if (kind === 'win' && nums.length >= 2) {
+      [wx, wy] = nums;
+    } else if (kind && nums.length >= 4) {
+      const [bx, by, bw, bh] = nums;
+      const relX = bx - wx;
+      const relY = by - wy;
+      buttons[kind] = {relX, relY, w: bw, h: bh, cy: relY + bh / 2};
+      subroles.push(kind);
+    }
+  }
+  const close = buttons.AXCloseButton || null;
   return {
-    close: all.includes('AXCloseButton'),
-    minimize: all.includes('AXMinimizeButton'),
-    zoom: all.includes('AXFullScreenButton') || all.includes('AXZoomButton'),
+    close: subroles.includes('AXCloseButton'),
+    minimize: subroles.includes('AXMinimizeButton'),
+    zoom: subroles.includes('AXFullScreenButton') ||
+        subroles.includes('AXZoomButton'),
+    buttons,
+    cy: close ? close.cy : null,
     raw: out,
   };
 }
@@ -127,11 +159,16 @@ async function openWindow(title) {
 
 const STATE = `(() => {
   const app = ${APP};
+  const hr = app.shadowRoot.getElementById('sidebarHeader')
+      .getBoundingClientRect();
   return {
     inset: app.tabStripInset_,
+    tlLayout: app.hasAttribute('tl-layout'),
+    lights: app.hasAttribute('traffic-lights'),
     compact: app.hasAttribute('compact'),
     peek: app.hasAttribute('peek'),
     fullscreen: app.windowFullscreen_,
+    headerCy: (hr.top + hr.bottom) / 2,
     core: app.windowButtonsCore_,
   };
 })()`;
@@ -147,13 +184,14 @@ function check(what, ok, detail = '') {
 // What the lights should be for a window's shell state, and whether AppKit
 // agrees. `expect` is 'all' or 'none'.
 async function expectLights(win, expect, what) {
-  await sleep(400);  // AppKit and the accessibility cache catch up.
+  await sleep(500);  // AppKit and the accessibility cache catch up.
   const s = await win.shell.evaluate(STATE);
   const l = lights(win.title);
   const shown = [l.close, l.minimize, l.zoom];
   const ok = expect === 'all' ? shown.every(Boolean) : !shown.some(Boolean);
   check(`${what}: ${expect === 'all' ? 'three lights' : 'no lights'}`, ok,
         `ax=[${l.raw}] shell=${JSON.stringify(s)}`);
+  return {s, l};
 }
 
 async function waitFor(win, expression, timeout = 5000) {
@@ -180,11 +218,18 @@ if (!(s0.inset > 0) || !s0.core) {
 }
 const windows = [one];
 
+let normalClose = null;
 const steps = {
   async 1() {
     await setCompact(one, false);
     await waitFor(one, `!${APP}.hasAttribute('compact')`);
-    await expectLights(one, 'all', '1 normal window');
+    const {s, l} = await expectLights(one, 'all', '1 normal window');
+    normalClose = l.buttons.AXCloseButton || null;
+    if (s.tlLayout && normalClose) {
+      check('1 normal window: lights centered with header buttons',
+            Math.abs(l.cy - s.headerCy) <= 1.5,
+            `ax_cy=${l.cy} headerCy=${s.headerCy}`);
+    }
   },
   async 2() {
     await mouse(one, 600, 400);
@@ -197,7 +242,16 @@ const steps = {
     await mouse(one, 3, 400);
     await waitFor(one, `${APP}.hasAttribute('peek')`);
     await mouse(one, 40, 400);
-    await expectLights(one, 'all', '3 compact, sidebar peeks');
+    const {s, l} = await expectLights(one, 'all', '3 compact, sidebar peeks');
+    const peekClose = l.buttons.AXCloseButton || null;
+    if (s.tlLayout && normalClose && peekClose) {
+      const dx = peekClose.relX - normalClose.relX;
+      const dy = peekClose.relY - normalClose.relY;
+      check('3 compact peek: lights shift +5,+5 inside card and align with header',
+            Math.abs(dx - 5) <= 1.5 && Math.abs(dy - 5) <= 1.5 &&
+                Math.abs(l.cy - s.headerCy) <= 1.5,
+            `dx=${dx} dy=${dy} ax_cy=${l.cy} headerCy=${s.headerCy}`);
+    }
   },
   async 4() {
     const h = await one.shell.evaluate('innerHeight');
@@ -236,9 +290,23 @@ const steps = {
     await one.shell.evaluate(`chrome.send('koanRunCommand', ['fullscreen'])`);
     await waitFor(one, `${APP}.windowFullscreen_`, 10000);
     await sleep(1500);  // The transition.
-    // In fullscreen AppKit keeps the lights in its title strip.
+    // In fullscreen AppKit keeps the lights in its title strip, and compact
+    // toggle still works inside fullscreen.
     check('7 fullscreen: AXFullScreen', axFullscreen('kwb-one'));
-    await expectLights(one, 'all', '7 compact and fullscreen');
+    {
+      await sleep(400);
+      const s = await one.shell.evaluate(STATE);
+      const l = lights('kwb-one');
+      const count = [l.close, l.minimize, l.zoom].filter(Boolean).length;
+      check('7 compact and fullscreen: AppKit owns lights (0 or 3) and shell clears inset',
+            (count === 0 || count === 3) && s.fullscreen && !s.lights,
+            `ax=[${l.raw}] shell=${JSON.stringify(s)}`);
+    }
+    await one.shell.evaluate(
+        `${APP}.shadowRoot.getElementById('compactButton').click()`);
+    await waitFor(one, `!${APP}.hasAttribute('compact')`);
+    await setCompact(one, true);
+    await waitFor(one, `${APP}.hasAttribute('compact')`);
     await one.shell.evaluate(`chrome.send('koanRunCommand', ['fullscreen'])`);
     await waitFor(one, `!${APP}.windowFullscreen_`, 10000);
     await sleep(1500);

@@ -9,15 +9,18 @@ import type {WebuiBrowserAppElement} from './app.js';
 export function getHtml(this: WebuiBrowserAppElement) {
   return html`<!--_html_template_start_-->
 <div id="rootContainer">
-  <div id="hotZone" @mouseenter="${this.onHotZoneMouseenter_}"></div>
+  <div id="hotZone" @mouseenter="${this.onHotZoneMouseenter_}"
+      @mouseleave="${this.onHotZoneMouseleave_}"></div>
   <div id="sidebar"
       style="--koan-tl-inset: ${this.trafficLights_ ? this.tabStripInset_ : 0}px"
       @mouseenter="${this.onSidebarMouseenter_}"
       @mouseleave="${this.onSidebarMouseleave_}">
     <div id="sidebarHeader" @mousedown="${this.onToolbarMousedown_}">
       <cr-icon-button id="compactButton" iron-icon="webui-browser:sidebar"
-          aria-label="Toggle sidebar" @click="${this.onToggleCompactClick_}">
+          aria-label="${this.compact_ ? 'Show sidebar' : 'Hide sidebar'}"
+          @click="${this.onToggleCompactClick_}">
       </cr-icon-button>
+      <div class="spacer" id="navSpacer"></div>
       <cr-icon-button id="backButton" iron-icon="cr:arrow-back"
           aria-label="Back"
           ?disabled="${this.backButtonDisabled_}" @click="${this.onBackClick_}"
@@ -33,8 +36,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
           aria-label="${this.reloadOrStopTooltip_()}"
           @click="${this.onReloadOrStopClick_}">
       </cr-icon-button>
-      <div class="spacer"></div>
 <if expr="not is_macosx">
+      <div class="spacer" id="captionSpacer"></div>
       <div class="captionButtonsDiv">
         <cr-button id="minimizeButton" type="button" class="caption-button"
             aria-label="Minimize" @click="${this.onMinimizeClick_}">
@@ -87,6 +90,7 @@ export function getHtml(this: WebuiBrowserAppElement) {
       <div class="tabstripDiv" @mousedown="${this.onTabDragMousedown_}"
           ?inert="${this.bookmarksShown_}">
         <webui-browser-tab-strip id="tabstrip"
+            ?compact="${this.compact_}"
             ?inactive-frame="${this.inactive_}" @tab-added="${this.onTabAdded_}"
             @tab-closed="${this.onTabClosed_}"
             @tab-updated="${this.onTabUpdated_}"

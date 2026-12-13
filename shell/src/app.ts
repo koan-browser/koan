@@ -61,6 +61,7 @@ export interface WebuiBrowserAppElement {
     forwardButton: HTMLElement,
     locationIconButton: HTMLElement,
     contentRegion: ContentRegionElement,
+    hotZone: HTMLElement,
     sidePanel: SidePanelElement,
     main: HTMLElement,
     sidebar: HTMLElement,
@@ -88,7 +89,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
       fullscreenMode_:
           {type: String, reflect: true, attribute: 'fullscreen-mode'},
       // From the core ("koan-window-state"): the maximize button restores.
-      maximized_: {state: true, type: Boolean},
+      maximized_: {type: Boolean, reflect: true, attribute: 'maximized'},
       reloadOrStopIcon_: {state: true, type: String},
       showLocationIconButton_: {type: Boolean, reflect: true},
       locationIcon_: {state: true, type: String},
@@ -100,6 +101,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // sidebar's header keeps room for them (tabStripInset_).
       trafficLights_:
           {type: Boolean, reflect: true, attribute: 'traffic-lights'},
+      // The core positions the traffic lights via "koanSetWindowButtonsLayout".
+      tlLayout_: {type: Boolean, reflect: true, attribute: 'tl-layout'},
       // Compact mode: the sidebar hides and peeks over the page when the
       // pointer reaches the window's left edge. The core owns it ("koan-sidebar",
       // upstream's vertical tab strip collapse state: per window, restored
@@ -158,6 +161,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
       0;
   protected accessor windowFullscreen_: boolean = false;
   protected accessor trafficLights_: boolean = false;
+  protected accessor tlLayout_: boolean =
+      loadTimeData.valueExists('koanWindowButtonsLayout') &&
+      loadTimeData.getBoolean('koanWindowButtonsLayout');
   protected accessor inactive_: boolean = false;
   protected accessor compact_: boolean =
       loadTimeData.valueExists('koanSidebarCollapsed') &&
@@ -187,13 +193,31 @@ export class WebuiBrowserAppElement extends CrLitElement {
   // Where focus goes when the bookmark editor closes.
   private editorFromStar_ = false;
   private peekTimer_: number = 0;
-  // What the core was last asked for ("koanSetWindowButtonsHidden").
+  private sidebarHovered_ = false;
+  private hotZoneHovered_ = false;
+  // What the core was last asked for ("koanSetWindowButtonsHidden" /
+  // "koanSetWindowButtonsLayout").
   private windowButtonsHidden_ = false;
+  private windowButtonsDx_ = 0;
+  private windowButtonsCenterY_ = 0;
   // The core takes "koanSetWindowButtonsHidden" and reports fullscreen. An
   // older core has neither, and an unknown message is fatal there.
   private readonly windowButtonsCore_ =
       loadTimeData.valueExists('koanWindowButtons') &&
       loadTimeData.getBoolean('koanWindowButtons');
+  private readonly windowButtonsLayoutCore_ =
+      loadTimeData.valueExists('koanWindowButtonsLayout') &&
+      loadTimeData.getBoolean('koanWindowButtonsLayout');
+  private readonly onDocumentMouseleave_ = () => {
+    this.sidebarHovered_ = false;
+    this.hotZoneHovered_ = false;
+    this.maybeDismissPeek_(/*immediate=*/ false);
+  };
+  private readonly onWindowBlurPeek_ = () => {
+    this.sidebarHovered_ = false;
+    this.hotZoneHovered_ = false;
+    this.maybeDismissPeek_(/*immediate=*/ false);
+  };
   // The active tab as last reported, so the pill can show its address again.
   private activeTab_: TabData|null = null;
   // Whether the URL bar currently holds focus / raw editable URL text.
@@ -202,6 +226,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
   private addressPopoverTimer_ = 0;
   // Generation counter for compact sidebar slide animations.
   private slideGen_ = 0;
+  private slideAnim_: Animation|null = null;
+  private windowButtonsShowTimer_ = 0;
   // The window lost focus while the bar had it, and the bar stayed
   // (sinkKeptAddressBar_).
   private addressKeptOnBlur_ = false;
@@ -264,6 +290,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
         this.$.contentRegion, 'kContentsContainerViewElementId');
     this.setUpLongPress_(this.$.backButton, /*isBack=*/ true);
     this.setUpLongPress_(this.$.forwardButton, /*isBack=*/ false);
+    document.addEventListener('mouseleave', this.onDocumentMouseleave_);
+    window.addEventListener('blur', this.onWindowBlurPeek_);
     const {width} =
         await browserProxyFactory.getInstance().handler.getTabStripInset();
     this.tabStripInset_ = width;
@@ -271,6 +299,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   override disconnectedCallback() {
     super.disconnectedCallback();
+    document.removeEventListener('mouseleave', this.onDocumentMouseleave_);
+    window.removeEventListener('blur', this.onWindowBlurPeek_);
+    this.slideAnim_?.cancel();
+    this.slideAnim_ = null;
+    clearTimeout(this.windowButtonsShowTimer_);
+    this.windowButtonsShowTimer_ = 0;
     clearTimeout(this.addressPopoverTimer_);
     this.addressPopoverTimer_ = 0;
     clearTimeout(this.peekTimer_);
@@ -884,19 +918,60 @@ export class WebuiBrowserAppElement extends CrLitElement {
             this.setReloadStopState.bind(this));
   }
 
+  private syncWindowButtonsNow_() {
+    clearTimeout(this.windowButtonsShowTimer_);
+    this.windowButtonsShowTimer_ = 0;
+    const hasLights = this.tabStripInset_ > 0;
+    const hidden = hasLights && this.compact_ && !this.peek_;
+    const dx = hasLights && this.compact_ && this.peek_ ? 5 : 0;
+    const centerY = hasLights ? (this.compact_ && this.peek_ ? 29 : 24) : 0;
+    if (this.windowButtonsLayoutCore_) {
+      if (hidden !== this.windowButtonsHidden_ ||
+          dx !== this.windowButtonsDx_ ||
+          centerY !== this.windowButtonsCenterY_) {
+        this.windowButtonsHidden_ = hidden;
+        this.windowButtonsDx_ = dx;
+        this.windowButtonsCenterY_ = centerY;
+        // eslint-disable-next-line no-restricted-properties
+        chrome.send('koanSetWindowButtonsLayout', [hidden, dx, centerY]);
+      }
+    } else if (this.windowButtonsCore_ &&
+               hidden !== this.windowButtonsHidden_) {
+      this.windowButtonsHidden_ = hidden;
+      // eslint-disable-next-line no-restricted-properties
+      chrome.send('koanSetWindowButtonsHidden', [hidden]);
+    }
+  }
+
   override updated(changed: PropertyValues<this>) {
     super.updated(changed);
     // macOS: the traffic lights belong to the window, not the sidebar, so
     // they would stay over the page's top left while compact mode keeps the
     // sidebar away. They go with it and come back with the peeking sidebar,
-    // in its header (Zen, Arc). The core keeps them in fullscreen.
-    // The buttons appear and vanish at once while the sidebar slides; a
-    // fade could follow.
-    const hidden = this.tabStripInset_ > 0 && this.compact_ && !this.peek_;
-    if (this.windowButtonsCore_ && hidden !== this.windowButtonsHidden_) {
-      this.windowButtonsHidden_ = hidden;
-      // eslint-disable-next-line no-restricted-properties
-      chrome.send('koanSetWindowButtonsHidden', [hidden]);
+    // shifted inside the floating card corner (Arc). The core keeps them in
+    // fullscreen.
+    if (this.windowButtonsLayoutCore_ || this.windowButtonsCore_) {
+      const hasLights = this.tabStripInset_ > 0;
+      const hidden = hasLights && this.compact_ && !this.peek_;
+      if (hidden) {
+        this.syncWindowButtonsNow_();
+      } else if (this.windowButtonsHidden_) {
+        if (!this.windowButtonsShowTimer_) {
+          const slideMs = readDurationMs(this, '--koan-dur-slow');
+          const delay =
+              slideMs ? Math.min(150, Math.round(slideMs * 0.5)) : 0;
+          if (delay > 0) {
+            this.windowButtonsShowTimer_ = window.setTimeout(() => {
+              this.windowButtonsShowTimer_ = 0;
+              this.syncWindowButtonsNow_();
+            }, delay);
+          } else {
+            this.syncWindowButtonsNow_();
+          }
+        }
+      } else {
+        this.syncWindowButtonsNow_();
+      }
     }
   }
 
@@ -1038,6 +1113,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
     if (this.hasOpenModalDialog_()) {
       return;
     }
+    this.slideAnim_?.cancel();
+    this.slideAnim_ = null;
+    clearTimeout(this.windowButtonsShowTimer_);
+    this.windowButtonsShowTimer_ = 0;
     clearTimeout(this.addressPopoverTimer_);
     this.addressPopoverTimer_ = 0;
     const box = this.addressBox_;
@@ -1049,6 +1128,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   private finishSink_() {
+    this.slideAnim_?.cancel();
+    this.slideAnim_ = null;
+    clearTimeout(this.windowButtonsShowTimer_);
+    this.windowButtonsShowTimer_ = 0;
     clearTimeout(this.addressPopoverTimer_);
     this.addressPopoverTimer_ = 0;
     const box = this.addressBox_;
@@ -1073,6 +1156,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
     this.addressKeptOnBlur_ = false;
     this.addressEditing_ = false;
     this.setNewTabMode_(false);
+    this.slideAnim_?.cancel();
+    this.slideAnim_ = null;
+    clearTimeout(this.windowButtonsShowTimer_);
+    this.windowButtonsShowTimer_ = 0;
     clearTimeout(this.addressPopoverTimer_);
     this.addressPopoverTimer_ = 0;
     const box = this.addressBox_;
@@ -1176,42 +1263,63 @@ export class WebuiBrowserAppElement extends CrLitElement {
     }
     const wasPeeking = this.peek_;
     const sidebar = this.$.sidebar;
+    const wasAnimating =
+        this.hasAttribute('sliding') || this.slideAnim_ !== null;
+    const startX = wasAnimating ? sidebar.getBoundingClientRect().left : null;
+    this.slideAnim_?.cancel();
+    this.slideAnim_ = null;
+    this.removeAttribute('peek-handoff');
+    const gen = ++this.slideGen_;
+    const duration = readDurationMs(this, '--koan-dur-slow');
+    const shouldSlide = duration > 0 && !(!compact && wasPeeking);
+    if (shouldSlide) {
+      // Set [sliding] before Lit reflects [compact] so #sidebar keeps docked
+      // geometry with CSS transition disabled on Frame 0 (no +5px jump, no
+      // 248px blank void, and no WAAPI-vs-CSS-transition fight).
+      this.setAttribute('sliding', compact ? 'out' : 'in');
+    } else {
+      this.removeAttribute('sliding');
+    }
     this.compact_ = compact;
     this.peek_ = false;
-    const gen = ++this.slideGen_;
+    this.sidebarHovered_ = false;
+    this.hotZoneHovered_ = false;
     await this.updateComplete;
     if (gen !== this.slideGen_) {
       return;
     }
-    if (!compact && wasPeeking) {
-      this.toggleAttribute('sliding', false);
-      return;
-    }
-    const duration = readDurationMs(this, '--koan-dur-slow');
-    if (!duration) {
-      this.toggleAttribute('sliding', false);
+    if (!shouldSlide) {
+      this.removeAttribute('sliding');
       return;
     }
     const style = getComputedStyle(this);
     const easing = style.getPropertyValue('--koan-ease-sheet').trim() ||
         style.getPropertyValue('--koan-ease-out').trim() ||
         'cubic-bezier(0.2, 0.9, 0.25, 1)';
-    this.toggleAttribute('sliding', true);
-    const from = compact ? 'none' : 'translateX(-100%)';
-    const to = compact ? 'translateX(calc(-100% - 30px))' : 'none';
+    const offscreen =
+        'translateX(calc(-100% - var(--koan-peek-inset) - 24px))';
+    const from = startX !== null ? `translateX(${startX}px)` :
+                                   (compact ? 'none' : 'translateX(-100%)');
+    const to = compact ? offscreen : 'none';
     const slide = sidebar.animate(
         [{transform: from}, {transform: to}], {duration, easing});
+    this.slideAnim_ = slide;
     slide.finished.catch(() => {}).finally(() => {
       if (gen === this.slideGen_) {
-        this.toggleAttribute('sliding', false);
+        this.slideAnim_ = null;
+        this.removeAttribute('sliding');
       }
     });
   }
 
-  // The sidebar is off screen and peeks from the left edge: compact mode, or
-  // the window in browser fullscreen (F11).
+  // The sidebar is off screen and peeks from the left edge when compact mode
+  // is on (including in browser fullscreen, matching Arc).
   private sidebarAway_(): boolean {
-    return this.compact_ || this.fullscreenMode_ === 'browser';
+    return this.compact_;
+  }
+
+  private isPeekHovered_(): boolean {
+    return this.sidebarHovered_ || this.hotZoneHovered_;
   }
 
   private hasOpenModalDialog_(): boolean {
@@ -1258,33 +1366,90 @@ export class WebuiBrowserAppElement extends CrLitElement {
 
   private maybeDismissPeek_(immediate: boolean) {
     if (!this.sidebarAway_() || !this.peek_ || this.shouldKeepPeek_() ||
-        this.$.sidebar.matches(':hover')) {
+        this.isPeekHovered_()) {
       return;
     }
     clearTimeout(this.peekTimer_);
-    if (immediate) {
+    const dismiss = () => {
+      if (this.slideAnim_) {
+        ++this.slideGen_;
+        this.slideAnim_.cancel();
+        this.slideAnim_ = null;
+      }
+      this.removeAttribute('peek-handoff');
       this.peek_ = false;
+    };
+    if (immediate) {
+      dismiss();
       return;
     }
     this.peekTimer_ = setTimeout(() => {
-      if (!this.shouldKeepPeek_() && !this.$.sidebar.matches(':hover')) {
-        this.peek_ = false;
+      if (!this.shouldKeepPeek_() && !this.isPeekHovered_()) {
+        dismiss();
       }
     }, 350);
   }
 
-  protected onHotZoneMouseenter_() {
+  protected async onHotZoneMouseenter_() {
+    if (!this.sidebarAway_()) {
+      return;
+    }
+    this.hotZoneHovered_ = true;
     clearTimeout(this.peekTimer_);
+    const wasSliding =
+        this.hasAttribute('sliding') || this.slideAnim_ !== null;
+    if (!wasSliding) {
+      this.peek_ = true;
+      return;
+    }
+    const sidebar = this.$.sidebar;
+    const curX = sidebar.getBoundingClientRect().left;
+    const style = getComputedStyle(this);
+    const peekInset = parseFloat(style.getPropertyValue('--koan-peek-inset')) || 5;
+    const duration = readDurationMs(this, '--koan-dur-slow');
+    const gen = ++this.slideGen_;
+    this.slideAnim_?.cancel();
+    this.slideAnim_ = null;
+    this.removeAttribute('sliding');
+    this.toggleAttribute('peek-handoff', duration > 0);
     this.peek_ = true;
+    if (!duration) {
+      return;
+    }
+    await this.updateComplete;
+    if (gen !== this.slideGen_ || !this.peek_) {
+      this.removeAttribute('peek-handoff');
+      return;
+    }
+    const easing = style.getPropertyValue('--koan-ease-sheet').trim() ||
+        style.getPropertyValue('--koan-ease-out').trim() ||
+        'cubic-bezier(0.2, 0.9, 0.25, 1)';
+    const anim = sidebar.animate(
+        [{transform: `translateX(${curX - peekInset}px)`}, {transform: 'none'}],
+        {duration, easing});
+    this.slideAnim_ = anim;
+    anim.finished.catch(() => {}).finally(() => {
+      if (gen === this.slideGen_) {
+        this.slideAnim_ = null;
+        this.removeAttribute('peek-handoff');
+      }
+    });
+  }
+
+  protected onHotZoneMouseleave_() {
+    this.hotZoneHovered_ = false;
+    this.maybeDismissPeek_(/*immediate=*/ false);
   }
 
   protected onSidebarMouseenter_() {
+    this.sidebarHovered_ = true;
     clearTimeout(this.peekTimer_);
   }
 
   // A short delay, so the sidebar doesn't snap away when the pointer brushes
   // past its edge, while staying open for popovers, menus, dialogs, and drags.
   protected onSidebarMouseleave_() {
+    this.sidebarHovered_ = false;
     this.maybeDismissPeek_(/*immediate=*/ false);
   }
 
@@ -1363,6 +1528,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected onFullscreenModeChanged_(
       isFullscreen: boolean, context: FullscreenContext|null) {
     this.peek_ = false;
+    this.sidebarHovered_ = false;
+    this.hotZoneHovered_ = false;
     if (!isFullscreen) {
       this.fullscreenMode_ = '';
     } else {

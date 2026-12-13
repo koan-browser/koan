@@ -26,6 +26,11 @@
   min-height: 0;
 }
 
+:host([compact]) #tabstrip {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
 /* Essentials tiles + Pinned rows: fixed at top, bounded to 45% height so
  * Today tabs always have room to scroll underneath. */
 #pinnedSection {

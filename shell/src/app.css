@@ -43,24 +43,37 @@
   flex-direction: column;
   gap: 6px;
   width: var(--koan-sidebar-width);
-  padding: 6px 4px var(--koan-gutter) var(--koan-gutter);
+  padding: 8px var(--koan-gutter) var(--koan-gutter) var(--koan-gutter);
   box-sizing: border-box;
   min-height: 0;
   transition: transform var(--koan-dur-slow) var(--koan-ease-sheet);
 }
 
+:host([traffic-lights]:not([tl-layout]):not([compact])) #sidebar {
+  padding-top: 4px;
+}
+
 #sidebarHeader {
-  padding-left: var(--koan-tl-inset, 0);
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  min-height: 32px;
+  padding-left: 0;
 }
 
-/* While the page slides after compact mode turns off, it passes under the
- * sidebar sliding back in, not over it. */
-:host([sliding]) #sidebar {
-  position: relative;
-  z-index: 30;
+:host([traffic-lights]) #sidebarHeader {
+  padding-left: max(0px, calc(var(--koan-tl-inset, 0px) - var(--koan-gutter) + 2px));
 }
 
-#sidebarHeader,
+/* Linux non-fullscreen: keep navigation buttons clear of caption buttons.
+ * macOS and Linux fullscreen: match Arc with sidebar toggle on the left
+ * and Back/Forward/Reload right-aligned. */
+:host(:not([fullscreen-mode='browser']))
+    #sidebarHeader:has(.captionButtonsDiv) #navSpacer {
+  display: none;
+}
+
 #sidebarFooter {
   display: flex;
   align-items: center;
@@ -310,8 +323,7 @@ webui-browser-searchbox {
       display var(--koan-dur-fast) allow-discrete;
 }
 
-:host([compact]) #addressBox[popover],
-:host([fullscreen-mode='browser']) #addressBox[popover] {
+:host([compact]) #addressBox[popover] {
   left: 50%;
 }
 
@@ -671,46 +683,97 @@ koan-bookmarks-panel,
   display: none;
 }
 
-:host([compact]) #hotZone,
-:host([fullscreen-mode='browser']) #hotZone {
+:host([compact]) #hotZone {
   app-region: no-drag;
   -webkit-app-region: no-drag;
   display: block;
   position: absolute;
   inset: 0 auto 0 0;
-  /* Wider than the 6px resize border, which takes the pointer first in a
-   * window that isn't maximized. */
-  width: 16px;
+  /* Wider than the 6px resize border when windowed; exact gutter width
+   * (0px over web content) when maximized or in browser fullscreen. */
+  width: 10px;
   z-index: 20;
 }
 
-:host([compact]) #sidebar,
-:host([fullscreen-mode='browser']) #sidebar {
-  position: absolute;
-  inset: var(--koan-gutter) auto var(--koan-gutter) var(--koan-gutter);
-  z-index: 30;
-  padding: 4px var(--koan-gutter) var(--koan-gutter);
-  background-color: var(--color-frame-active);
-  border-radius: var(--koan-radius-popover);
-  transform: translateX(calc(-100% - var(--koan-gutter) - 24px));
+:host([compact][maximized]) #hotZone,
+:host([compact][fullscreen-mode='browser']) #hotZone {
+  width: var(--koan-gutter);
 }
 
-:host([compact][peek]) #sidebar,
-:host([fullscreen-mode='browser'][peek]) #sidebar {
+:host([compact]) #sidebar {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  position: absolute;
+  inset: var(--koan-peek-inset) auto var(--koan-peek-inset)
+      var(--koan-peek-inset);
+  z-index: 30;
+  padding: 7px 5px 5px;
+  background-color: var(--color-frame-active);
+  border: 1px solid color-mix(in srgb, var(--color-toolbar-text) 12%,
+      transparent);
+  border-radius: var(--koan-radius-popover);
+  transform: translateX(calc(-100% - var(--koan-peek-inset) - 24px));
+}
+
+:host([compact][peek]) #sidebar {
   transform: none;
-  box-shadow: 0 16px 48px rgb(0 0 0 / 34%), 0 4px 12px rgb(0 0 0 / 14%);
+  box-shadow: 0 18px 44px rgb(0 0 0 / 38%), 0 4px 14px rgb(0 0 0 / 18%);
+}
+
+:host([compact]:not([peek])) #sidebar {
+  pointer-events: none;
 }
 
 :host([compact]) #main {
   padding-inline-start: var(--koan-gutter);
 }
 
-/* macOS: the floating peek card is inset by --koan-gutter from the left edge,
- * so header padding compensates by the same gutter to stay aligned with native
- * traffic lights. */
-:host([compact][traffic-lights]) #sidebarHeader,
-:host([fullscreen-mode='browser'][traffic-lights]) #sidebarHeader {
-  padding-left: max(0px, calc(var(--koan-tl-inset, 0px) - var(--koan-gutter)));
+/* macOS: the floating peek card is inset by --koan-peek-inset and shifts the
+ * traffic lights inside its corner; align the header toggle cleanly next to
+ * them. */
+:host([compact]:not([sliding])[traffic-lights][tl-layout]) #sidebarHeader {
+  padding-left: max(0px, calc(var(--koan-tl-inset, 0px) - 4px));
+}
+
+:host([compact]:not([sliding])[traffic-lights]:not([tl-layout])) #sidebarHeader {
+  padding-left: max(0px,
+      calc(var(--koan-tl-inset, 0px) - var(--koan-peek-inset) - 4px));
+}
+
+/* Compositor-only slide during compact toggle: disable CSS transition so
+ * Web Animations has sole control (no WAAPI vs CSS fight), keep docked
+ * full-height geometry (no +5px peek-card jump), and overlay the full-width
+ * page until the sidebar reaches x=0 so neither side exposes a blank gap. */
+:host([sliding]) #sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  padding: 8px var(--koan-gutter) var(--koan-gutter) var(--koan-gutter);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  transition: none;
+  background-color: var(--color-frame-active);
+}
+
+:host([sliding='in']) #sidebar {
+  transform: none;
+}
+
+:host([sliding='out']) #sidebar {
+  transform: translateX(calc(-100% - var(--koan-peek-inset) - 24px));
+}
+
+:host([sliding][traffic-lights]:not([tl-layout])) #sidebar {
+  padding-top: 4px;
+}
+
+:host([sliding]) #main {
+  padding-inline-start: var(--koan-gutter);
+}
+
+:host([peek-handoff]) #sidebar {
+  transition: none;
 }
 
 /* Page card ---------------------------------------------------------------- */
@@ -743,20 +806,11 @@ side-panel {
   overflow: hidden;
 }
 
-/* Browser fullscreen (F11): the page card fills the screen, the sidebar peeks
- * from the left edge as in compact mode, and the window buttons go, since
- * the window has no frame to minimize or restore. */
+/* Browser fullscreen: keep Koan's sidebar and page card frame (Arc parity);
+ * only hide Linux caption buttons where the window frame has none. */
+:host([fullscreen-mode='browser']) #captionSpacer,
 :host([fullscreen-mode='browser']) .captionButtonsDiv {
   display: none;
-}
-
-:host([fullscreen-mode='browser']) #main {
-  padding: 0;
-}
-
-:host([fullscreen-mode='browser']) #contentRegion {
-  border-radius: 0;
-  box-shadow: none;
 }
 
 /* A short message ("Copied", "Agents stopped"): a small chip over the top of
@@ -927,8 +981,7 @@ side-panel {
   --light: var(--koan-group-red);
 }
 
-:host([remote][compact]:not([peek])) #remoteEdge,
-:host([remote][fullscreen-mode='browser']:not([peek])) #remoteEdge {
+:host([remote][compact]:not([peek])) #remoteEdge {
   opacity: 1;
 }
 
