@@ -972,30 +972,34 @@ export class TabStripElement extends CrLitElement implements
         this.viewport_ = scrollHeight;
         this.requestUpdate();
       }
-      if (!this.dropTargetRegistration_) {
-        return;
-      }
-      const hostRect = this.getBoundingClientRect();
-      const tabstripRect = this.$.tabstrip.getBoundingClientRect();
-      const x = tabstripRect.left;
-      const y = tabstripRect.top;
-      const width = Math.max(0, hostRect.right - tabstripRect.left);
-      const height = tabstripRect.height;
-      this.stripWidth_ = this.$.pinnedSection.clientWidth || tabstripRect.width;
-
-      this.dropTargetRegistration_.onBoundsChanged({
-        x: Math.round(x),
-        y: Math.round(y),
-        width: Math.round(width),
-        height: Math.round(height),
-      });
-
-      this.dragDelegate_.onRecalculateBounds();
+      this.updateDropTargetBounds();
     });
     this.resizeObserver_.observe(this);
     this.resizeObserver_.observe(this.$.tabstrip);
     this.resizeObserver_.observe(this.$.tabScroll);
     this.resizeObserver_.observe(this.$.pinnedSection);
+  }
+
+  updateDropTargetBounds() {
+    if (!this.dropTargetRegistration_) {
+      return;
+    }
+    const hostRect = this.getBoundingClientRect();
+    const tabstripRect = this.$.tabstrip.getBoundingClientRect();
+    const x = tabstripRect.left;
+    const y = tabstripRect.top;
+    const width = Math.max(0, hostRect.right - tabstripRect.left);
+    const height = tabstripRect.height;
+    this.stripWidth_ = this.$.pinnedSection.clientWidth || tabstripRect.width;
+
+    this.dropTargetRegistration_.onBoundsChanged({
+      x: Math.round(x),
+      y: Math.round(y),
+      width: Math.round(width),
+      height: Math.round(height),
+    });
+
+    this.dragDelegate_.onRecalculateBounds();
   }
 
   /* TODO(webium): get this working.

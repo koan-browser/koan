@@ -166,6 +166,43 @@ source_set("command_ranking") {
   deps = [ "//components/prefs" ]
 }
 
+# Sidebar placement and custom width prefs (koan_sidebar_prefs.h). The header
+# alone is what upstream's pref registration and settingsPrivate hooks include;
+# the definitions link through //chrome/browser/ui/webui_browser:impl (via
+# :shell_events).
+source_set("sidebar_prefs_hooks") {
+  sources = [
+    "koan_sidebar_prefs.h",
+    "koan_sidebar_prefs_logic.h",
+  ]
+}
+
+source_set("sidebar_prefs_logic") {
+  sources = [
+    "koan_sidebar_prefs_logic.cc",
+    "koan_sidebar_prefs_logic.h",
+  ]
+}
+
+source_set("sidebar_prefs") {
+  sources = [ "koan_sidebar_prefs.cc" ]
+  public_deps = [
+    ":sidebar_prefs_hooks",
+    ":sidebar_prefs_logic",
+  ]
+  deps = [ "//components/prefs" ]
+}
+
+# autoninja -C out/Koan koan/browser:koan_sidebar_prefs_unittests
+test("koan_sidebar_prefs_unittests") {
+  sources = [ "koan_sidebar_prefs_logic_unittest.cc" ]
+  deps = [
+    ":sidebar_prefs_logic",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+  ]
+}
+
 # autoninja -C out/Koan koan/browser:koan_command_ranking_unittests
 test("koan_command_ranking_unittests") {
   sources = [ "koan_command_ranking_logic_unittest.cc" ]
@@ -325,6 +362,7 @@ source_set("shell_events") {
     ":command_ranking",
     ":downloads",
     ":pinned_tabs",
+    ":sidebar_prefs",
     ":split_view",
     "//chrome/app:command_ids",
     "//chrome/app:generated_resources",

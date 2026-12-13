@@ -29,10 +29,13 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
 
 ## Layout
 
-- **Sidebar** on the left: compact-mode, back, forward and reload buttons and the window buttons at the top; the URL
-  bar under them; the tab list; a footer with extensions, downloads, bookmarks, your profile and the app menu.
-  The profile button lists your other profiles (a click switches to one) and can add a profile, open the Guest
-  profile, customize or close this one and manage them all. Tabs are always vertical. Middle click closes a tab; right click opens Chrome's tab menu.
+- **Sidebar** on the left or right (Settings > Appearance > Sidebar position, or the URL bar command "Move sidebar to
+  other side"): compact-mode, back, forward and reload buttons and the window buttons at the top; the URL bar under
+  them; the tab list; a footer with extensions, downloads, bookmarks, your profile and the app menu. Drag the
+  sidebar's inner edge to resize it between 212 px and 480 px (double-click the divider to reset, or focus it and use
+  ArrowLeft, ArrowRight, Home and End). The profile button lists your other profiles (a click switches to one) and can
+  add a profile, open the Guest profile, customize or close this one and manage them all. Tabs are always vertical.
+  Middle click closes a tab; right click opens Chrome's tab menu.
 - **The page** sits in a rounded card next to the sidebar.
 - **URL bar**: type an address or a search (Brave Search). Open tabs match as "Switch to tab". It also runs
   commands: type a few letters of one ("reload", "settings", "split") or start with `>` to list them all. Commands
@@ -42,9 +45,9 @@ says Ctrl, the Mac build will use Cmd, except for the few keys the shortcuts tab
   makes nothing, and so does Ctrl+W, which closes that bar and leaves the tab behind it open. A new window on a
   blank tab (Ctrl+N, Ctrl+Shift+N, the first start) opens with the URL bar floating, ready to type in; what you
   pick opens in that tab.
-- **Compact mode** (Ctrl+S, or the sidebar's top-left button) hides the sidebar; move the pointer to the left edge
-  to peek at it. Each window keeps its own state, also across restarts. On macOS the window buttons go with the
-  sidebar and come back when it peeks.
+- **Compact mode** (Ctrl+S, or the sidebar's toggle button) hides the sidebar; move the pointer to the edge where the
+  sidebar sits to peek at it. Each window keeps its own state, also across restarts. On macOS the window buttons go
+  with a left sidebar and come back when it peeks; with the sidebar on the right they stay top-left above the page card.
 - **Reorder tabs** by dragging them in the sidebar. Esc, or letting go anywhere outside the sidebar (over the page,
   outside the window), puts the tab back where it was: a tab never tears off into a new window. The tab menu's "Move
   tab to new window" and "Move tab to another window" move it to another window.

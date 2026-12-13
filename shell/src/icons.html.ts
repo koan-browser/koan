@@ -62,6 +62,9 @@ if (document.documentElement.hasAttribute('webui-rounded-icons')) {
       <g id="sidebar">
         <path d="M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v14q0 .825-.587 1.413T19 21Zm3-2V5H5v14Zm2 0h9V5h-9Z"></path>
       </g>
+      <g id="sidebar-right">
+        <path d="M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v14q0 .825-.587 1.413T19 21Zm14-2V5h-3v14Zm-14 0h9V5H5Z"></path>
+      </g>
 </svg>
 </cr-iconset>`;
 } else {
@@ -114,6 +117,9 @@ if (document.documentElement.hasAttribute('webui-rounded-icons')) {
       <!-- Material Symbols "left_panel_close" (Apache 2.0). -->
       <g id="sidebar">
         <path d="M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v14q0 .825-.587 1.413T19 21Zm3-2V5H5v14Zm2 0h9V5h-9Z"></path>
+      </g>
+      <g id="sidebar-right">
+        <path d="M5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h14q.825 0 1.413.588T21 5v14q0 .825-.587 1.413T19 21Zm14-2V5h-3v14Zm-14 0h9V5H5Z"></path>
       </g>
     </defs>
   </svg>

@@ -70,7 +70,7 @@ export class BookmarkEditorElement extends CrLitElement {
   // Opens for `url`, under the point (x, y) unless `centered`.
   async show(
       url: string, alreadyBookmarked: boolean, fallbackTitle: string,
-      at: {x: number, y: number}|null) {
+      at: {x: number, y: number, align?: 'start'|'end'}|null) {
     this.url_ = url;
     this.removed_ = false;
     this.alreadyBookmarked_ = alreadyBookmarked;
@@ -91,7 +91,9 @@ export class BookmarkEditorElement extends CrLitElement {
       card.showPopover();
     }
     if (at) {
-      placePopover(card, pointAnchor(at.x, at.y));
+      placePopover(
+          card, pointAnchor(at.x, at.y),
+          at.align ? {align: at.align} : undefined);
     }
     const name = this.shadowRoot.querySelector<HTMLInputElement>('#name')!;
     name.focus();

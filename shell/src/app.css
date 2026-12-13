@@ -10,6 +10,9 @@
  * #css_wrapper_metadata_end */
 
 :host {
+  --koan-sidebar-width: min(
+      var(--koan-sidebar-custom-width, var(--koan-sidebar-default-width)),
+      max(var(--koan-sidebar-min-width), calc(100vw - 320px)));
   display: block;
   height: 100%;
   margin: 0;
@@ -33,11 +36,16 @@
   height: 100%;
 }
 
+:host([sidebar-right]) #rootContainer {
+  flex-direction: row-reverse;
+}
+
 /* Sidebar ------------------------------------------------------------------ */
 
 #sidebar {
   app-region: drag;
   -webkit-app-region: drag;
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -49,7 +57,8 @@
   transition: transform var(--koan-dur-slow) var(--koan-ease-sheet);
 }
 
-:host([traffic-lights]:not([tl-layout]):not([compact])) #sidebar {
+:host([traffic-lights]:not([sidebar-right]):not([tl-layout]):not([compact]))
+    #sidebar {
   padding-top: 4px;
 }
 
@@ -62,8 +71,97 @@
   padding-left: 0;
 }
 
-:host([traffic-lights]) #sidebarHeader {
+:host([traffic-lights]:not([sidebar-right])) #sidebarHeader {
   padding-left: max(0px, calc(var(--koan-tl-inset, 0px) - var(--koan-gutter) + 2px));
+}
+
+#navButtons {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+}
+
+:host([sidebar-right]) #navButtons {
+  order: 1;
+}
+
+:host([sidebar-right]) #navSpacer {
+  order: 2;
+}
+
+:host([sidebar-right]) #compactButton {
+  order: 3;
+}
+
+:host([sidebar-right]) #captionSpacer {
+  order: 4;
+}
+
+:host([sidebar-right]) .captionButtonsDiv {
+  order: 5;
+}
+
+/* Sidebar resize handle along the page-facing edge. */
+#sidebarResizer {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  position: absolute;
+  top: var(--koan-gutter);
+  bottom: var(--koan-gutter);
+  inset-inline-end: -5px;
+  width: 10px;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+
+:host([sidebar-right]) #sidebarResizer {
+  inset-inline-end: auto;
+  inset-inline-start: -5px;
+}
+
+:host([sliding]) #sidebarResizer {
+  pointer-events: none;
+}
+
+#sidebarResizer .grip {
+  width: 3px;
+  height: 36px;
+  border-radius: 2px;
+  background-color: var(--koan-hairline-strong);
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#sidebarResizer:hover .grip,
+#sidebarResizer:focus-visible .grip,
+:host([sidebar-resizing]) #sidebarResizer .grip {
+  opacity: 1;
+  transform: none;
+}
+
+#sidebarResizer:focus-visible .grip,
+:host([sidebar-resizing]) #sidebarResizer .grip {
+  background-color: var(--color-sys-primary);
+}
+
+:host([sidebar-resizing]) {
+  cursor: col-resize;
+}
+
+:host([sidebar-resizing]) #sidebar {
+  transition: none;
+}
+
+:host([sidebar-resizing]) #main {
+  pointer-events: none;
 }
 
 /* Linux non-fullscreen: keep navigation buttons clear of caption buttons.
@@ -323,12 +421,17 @@ webui-browser-searchbox {
       display var(--koan-dur-fast) allow-discrete;
 }
 
+:host([sidebar-right]:not([compact])) #addressBox[popover] {
+  left: calc(50% - var(--koan-sidebar-width) / 2);
+}
+
 :host([compact]) #addressBox[popover] {
   left: 50%;
 }
 
 @media (max-width: 900px) {
-  #addressBox[popover] {
+  #addressBox[popover],
+  :host([sidebar-right]:not([compact])) #addressBox[popover] {
     left: 50%;
     width: min(88vw, 640px);
     min-width: min(88vw, 360px);
@@ -695,6 +798,10 @@ koan-bookmarks-panel,
   z-index: 20;
 }
 
+:host([sidebar-right][compact]) #hotZone {
+  inset: 0 0 0 auto;
+}
+
 :host([compact][maximized]) #hotZone,
 :host([compact][fullscreen-mode='browser']) #hotZone {
   width: var(--koan-gutter);
@@ -715,6 +822,12 @@ koan-bookmarks-panel,
   transform: translateX(calc(-100% - var(--koan-peek-inset) - 24px));
 }
 
+:host([sidebar-right][compact]) #sidebar {
+  inset: var(--koan-peek-inset) var(--koan-peek-inset) var(--koan-peek-inset)
+      auto;
+  transform: translateX(calc(100% + var(--koan-peek-inset) + 24px));
+}
+
 :host([compact][peek]) #sidebar {
   transform: none;
   box-shadow: 0 18px 44px rgb(0 0 0 / 38%), 0 4px 14px rgb(0 0 0 / 18%);
@@ -724,18 +837,16 @@ koan-bookmarks-panel,
   pointer-events: none;
 }
 
-:host([compact]) #main {
-  padding-inline-start: var(--koan-gutter);
-}
-
 /* macOS: the floating peek card is inset by --koan-peek-inset and shifts the
  * traffic lights inside its corner; align the header toggle cleanly next to
  * them. */
-:host([compact]:not([sliding])[traffic-lights][tl-layout]) #sidebarHeader {
+:host([compact]:not([sliding]):not([sidebar-right])[traffic-lights][tl-layout])
+    #sidebarHeader {
   padding-left: max(0px, calc(var(--koan-tl-inset, 0px) - 4px));
 }
 
-:host([compact]:not([sliding])[traffic-lights]:not([tl-layout])) #sidebarHeader {
+:host([compact]:not([sliding]):not([sidebar-right])[traffic-lights]:not([tl-layout]))
+    #sidebarHeader {
   padding-left: max(0px,
       calc(var(--koan-tl-inset, 0px) - var(--koan-peek-inset) - 4px));
 }
@@ -756,6 +867,10 @@ koan-bookmarks-panel,
   background-color: var(--color-frame-active);
 }
 
+:host([sidebar-right][sliding]) #sidebar {
+  inset: 0 0 0 auto;
+}
+
 :host([sliding='in']) #sidebar {
   transform: none;
 }
@@ -764,12 +879,12 @@ koan-bookmarks-panel,
   transform: translateX(calc(-100% - var(--koan-peek-inset) - 24px));
 }
 
-:host([sliding][traffic-lights]:not([tl-layout])) #sidebar {
-  padding-top: 4px;
+:host([sidebar-right][sliding='out']) #sidebar {
+  transform: translateX(calc(100% + var(--koan-peek-inset) + 24px));
 }
 
-:host([sliding]) #main {
-  padding-inline-start: var(--koan-gutter);
+:host([sliding][traffic-lights]:not([sidebar-right]):not([tl-layout])) #sidebar {
+  padding-top: 4px;
 }
 
 :host([peek-handoff]) #sidebar {
@@ -784,8 +899,33 @@ koan-bookmarks-panel,
   gap: var(--koan-gutter);
   flex: 1;
   min-width: 0;
-  padding: var(--koan-gutter) var(--koan-gutter) var(--koan-gutter) 4px;
+  padding-block: var(--koan-gutter);
+  padding-inline: 4px var(--koan-gutter);
   box-sizing: border-box;
+}
+
+:host([sidebar-right]) #main {
+  padding-inline: var(--koan-gutter) 4px;
+}
+
+:host([compact]) #main,
+:host([sliding]) #main {
+  padding-inline: var(--koan-gutter);
+}
+
+/* With the sidebar on the right on macOS, traffic lights stay top-left in a
+ * compact draggable strip above the page card. */
+:host([sidebar-right][traffic-lights]:not([fullscreen-mode='tab'])) #main {
+  padding-top: var(--koan-tl-top-strip);
+  app-region: drag;
+  -webkit-app-region: drag;
+}
+
+content-region,
+side-panel,
+#toast {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
 }
 
 content-region {
@@ -967,6 +1107,11 @@ side-panel {
   opacity: 0;
   transition: opacity var(--koan-dur-base) var(--koan-ease-out),
       background-color var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([remote][sidebar-right]) #remoteEdge {
+  inset: calc(var(--koan-gutter) + var(--koan-radius-card)) 1px
+      calc(var(--koan-gutter) + var(--koan-radius-card)) auto;
 }
 
 :host([remote='green']) #remoteEdge {

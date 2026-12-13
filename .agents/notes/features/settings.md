@@ -1,15 +1,16 @@
 # Settings
 
-> Status: built · Platforms: Linux (new base; macOS unbuilt) · Updated: 2026-12-06
+> Status: built · Platforms: Linux (new base; macOS unbuilt) · Updated: 2026-12-13
 > Code: `patches/chrome/browser/resources/settings/page_visibility.ts.patch`,
 > `patches/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts.patch`,
+> `patches/chrome/browser/extensions/api/settings_private/prefs_util.cc.patch`,
 > `patches/chrome/browser/resources/settings/performance_page/performance_page.html.ts.patch`,
 > `shell/src/omnibox_commands.ts` (`settings`), `src/browser/koan_shell_events.cc` (`settings` → `IDC_OPTIONS`)
 > Related: [decision](../decisions/2026-12-06-settings-new-base.md), [sidebar-tabs](sidebar-tabs.md),
 > [upstream audit (old build)](../upstream/settings.md)
 
-Settings are Chrome's own chrome://settings, in a tab like any page, with the rows Koan's shell doesn't back hidden.
-Koan adds no settings of its own (agent decision, owner to review).
+Settings are Chrome's own chrome://settings, in a tab like any page, with the rows Koan's shell doesn't back hidden and
+Koan's `Sidebar position` row in Appearance.
 
 ## Product
 
@@ -22,12 +23,14 @@ Koan adds no settings of its own (agent decision, owner to review).
     preview card, split view drag-and-drop to window edges;
   - Performance: performance issue alerts, inactive tabs appearance, the tab hover preview link.
 - Hidden rows don't show in search either ("bookmarks bar" finds nothing).
-- Appearance keeps Theme (GTK / Classic / QT; Classic or a theme offers Mode: Light, Dark, Device), Ctrl+Tab order,
-  fonts and zoom. Mode and the profile's theme colour (You and Google > Your Koan) recolour the shell and its pages.
+- Appearance keeps Theme (GTK / Classic / QT; Classic or a theme offers Mode: Light, Dark, Device), Sidebar position
+  (Left / Right, bound to `koan.sidebar.on_right` via `settingsPrivate`), Ctrl+Tab order, fonts and zoom. Mode and the
+  profile's theme colour (You and Google > Your Koan) recolour the shell and its pages.
 - Kept on purpose, with reasons, in the [decision](../decisions/2026-12-06-settings-new-base.md): You and Google
   (profile, Import, Google services' suggestion switch), Safety Check (says Safe Browsing is off: true, the user's
   call), Security, Search engine (Brave), Memory Saver, On startup.
-- No Koan section: no Koan behaviour needs a setting today. Add one only when a setting clearly earns it.
+- No Koan section: sidebar side lives directly inside Appearance (`#koanSidebarPositionRow`). Add a separate Koan
+  section only if future settings warrant it.
 
 ## Tech
 

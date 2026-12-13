@@ -152,9 +152,10 @@ export class RemoteDotElement extends CrLitElement {
     }
     menu.showPopover();
     // The footer is at the window's bottom: the menu opens above the dot.
+    const rect = this.button_.getBoundingClientRect();
+    const onRight = rect.left > window.innerWidth / 2;
     placePopover(
-        menu, this.button_.getBoundingClientRect(),
-        {prefer: 'above', align: 'start', gap: 6});
+        menu, rect, {prefer: 'above', align: onRight ? 'end' : 'start', gap: 6});
     this.items_()[0]?.focus();
   }
 

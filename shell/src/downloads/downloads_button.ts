@@ -220,10 +220,12 @@ export class DownloadsButtonElement extends CrLitElement {
     if (!card.matches(':popover-open')) {
       card.showPopover();
     }
-    const left = (sidebar?.left ?? rect.left) + 6;
+    const onRight = !!sidebar && sidebar.left > window.innerWidth / 2;
+    const edge =
+        onRight ? sidebar.right - 6 : (sidebar?.left ?? rect.left) + 6;
     placePopover(
-        card, {left, top: rect.top, right: left, bottom: rect.bottom},
-        {prefer: 'above', gap: 6});
+        card, {left: edge, top: rect.top, right: edge, bottom: rect.bottom},
+        {prefer: 'above', align: onRight ? 'end' : 'start', gap: 6});
     if (focusFirstRow) {
       this.rows_()[0]?.focus();
     }
