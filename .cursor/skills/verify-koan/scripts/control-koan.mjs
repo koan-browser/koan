@@ -255,6 +255,20 @@ function readState(stateFile) {
   return JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 }
 
+function resolveState(repoRoot, flags) {
+  if (flags['cdp-port'] !== undefined) {
+    const cdpPort = Number(flags['cdp-port']);
+    if (!Number.isInteger(cdpPort) || cdpPort <= 0 || cdpPort > 65535) {
+      die(`Invalid --cdp-port: ${flags['cdp-port']}`);
+    }
+    const evidenceDir = typeof flags['evidence-dir'] === 'string' ?
+        path.resolve(flags['evidence-dir']) :
+        path.join(repoRoot, '.tmp', 'verify-koan', 'remote');
+    return {cdpPort, evidenceDir, external: true};
+  }
+  return readState(defaultStateFile(repoRoot, flags));
+}
+
 async function resolveTarget(state, flags) {
   const list = await fetchJson(`http://127.0.0.1:${state.cdpPort}/json/list`);
   const want = typeof flags.target === 'string' ? flags.target : 'shell';
@@ -268,8 +282,29 @@ async function resolveTarget(state, flags) {
   } else if (want === 'settings') {
     target = list.find(t => t.type === 'page' && t.url.startsWith('chrome://settings'));
   } else if (want === 'page') {
-    target = list.find(t => t.type === 'page' && !t.url.startsWith('chrome://settings')) ||
-        list.find(t => t.type === 'page');
+    const candidates = list.filter(
+        t => t.type === 'page' && !t.url.startsWith('chrome://settings'));
+    if (candidates.length > 1) {
+      for (const cand of candidates) {
+        if (!cand.webSocketDebuggerUrl) {
+          continue;
+        }
+        try {
+          const c = await connectCdp(cand.webSocketDebuggerUrl, 2000);
+          try {
+            if (await c.evaluate('document.visibilityState === "visible"')) {
+              target = cand;
+              break;
+            }
+          } finally {
+            c.close();
+          }
+        } catch {}
+      }
+    }
+    if (!target) {
+      target = candidates[0] || list.find(t => t.type === 'page');
+    }
   } else {
     target = list.find(t => t.id === want || t.type === want);
   }
@@ -356,6 +391,8 @@ async function cmdLaunch(repoRoot, flags) {
 
   const width = Number(flags.width || 1280);
   const height = Number(flags.height || 800);
+  const screenWidth = Number(flags['screen-width'] || width);
+  const screenHeight = Number(flags['screen-height'] || height);
   const url = typeof flags.url === 'string' ?
       flags.url :
       'data:text/html,%3Ctitle%3EKoan%20Verify%3C/title%3E%3Ch1%3EKoan%3C/h1%3E';
@@ -385,7 +422,7 @@ async function cmdLaunch(repoRoot, flags) {
     '--disable-component-update',
     '--password-store=basic',
     `--window-size=${width},${height}`,
-    `--ozone-override-screen-size=${width},${height}`,
+    `--ozone-override-screen-size=${screenWidth},${screenHeight}`,
     '--disable-features=KoanUBlockStartupHold',
   ];
   if (shellSource) {
@@ -487,13 +524,14 @@ async function cmdLaunch(repoRoot, flags) {
 }
 
 async function cmdDoctor(repoRoot, flags) {
-  const stateFile = defaultStateFile(repoRoot, flags);
-  const state = readState(stateFile);
-  const pidAlive = isPidAlive(state.pid);
-  const stderrText = fs.existsSync(state.logFile) ?
+  const state = resolveState(repoRoot, flags);
+  const external = Boolean(state.external);
+  const pidAlive = external ? null : isPidAlive(state.pid);
+  const stderrText = !external && state.logFile && fs.existsSync(state.logFile) ?
       fs.readFileSync(state.logFile, 'utf8') :
       '';
-  const shellSourceRefused = /--koan-shell-source=.*refused/i.test(stderrText);
+  const shellSourceRefused =
+      external ? false : /--koan-shell-source=.*refused/i.test(stderrText);
 
   let version = null;
   let targets = [];
@@ -520,17 +558,17 @@ async function cmdDoctor(repoRoot, flags) {
   }
 
   const ok = Boolean(
-      pidAlive && version && hasSidebar && !error &&
+      (external || pidAlive) && version && hasSidebar && !error &&
       (!state.shellSource || !shellSourceRefused));
   const report = {
     ok,
-    runId: state.runId,
-    mode: state.mode,
+    runId: state.runId || null,
+    mode: external ? 'cdp-port' : state.mode,
     pidAlive,
     browserVersion: version,
     cdpPort: state.cdpPort,
-    profileDir: state.profileDir,
-    shellSource: state.shellSource,
+    profileDir: state.profileDir || null,
+    shellSource: state.shellSource || null,
     shellSourceRefused,
     hasSidebar,
     targets,
@@ -543,7 +581,7 @@ async function cmdDoctor(repoRoot, flags) {
 }
 
 async function withTargetCdp(repoRoot, flags, fn) {
-  const state = readState(defaultStateFile(repoRoot, flags));
+  const state = resolveState(repoRoot, flags);
   const {target} = await resolveTarget(state, flags);
   const cdp = await connectCdp(target.webSocketDebuggerUrl);
   try {
@@ -565,7 +603,7 @@ async function locateElementBox(cdp, flags) {
   }
 
   const box = await cdp.evaluate(`(() => {
-    const q = ${JSON.stringify(query)};
+    const q = ${JSON.stringify({...query, allowOffscreen: Boolean(flags['allow-offscreen'])})};
     const matches = [];
     const seen = new Set();
 
@@ -620,8 +658,11 @@ async function locateElementBox(cdp, flags) {
           if (ok) {
             const style = getComputedStyle(el);
             const rect = el.getBoundingClientRect();
+            const inViewport = rect.right > 0 && rect.bottom > 0 &&
+                rect.left < window.innerWidth && rect.top < window.innerHeight;
             if (style.display !== 'none' && style.visibility !== 'hidden' &&
-                rect.width > 0 && rect.height > 0) {
+                rect.width > 0 && rect.height > 0 &&
+                (q.allowOffscreen || inViewport)) {
               matches.push({
                 tag: el.tagName.toLowerCase(),
                 id: el.id || '',
@@ -705,6 +746,11 @@ async function cmdAria(repoRoot, flags) {
 }
 
 async function cmdClick(repoRoot, flags, doubleClick = false) {
+  const button = typeof flags.button === 'string' ? flags.button : 'left';
+  const buttonsMask = {left: 1, right: 2, middle: 4}[button];
+  if (!buttonsMask) {
+    die(`Invalid --button '${button}'. Expected left, middle, or right.`);
+  }
   await withTargetCdp(repoRoot, flags, async cdp => {
     const box = await locateElementBox(cdp, flags);
     await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: box.cx, y: box.cy});
@@ -712,15 +758,15 @@ async function cmdClick(repoRoot, flags, doubleClick = false) {
       type: 'mousePressed',
       x: box.cx,
       y: box.cy,
-      button: 'left',
-      buttons: 1,
+      button,
+      buttons: buttonsMask,
       clickCount: 1,
     });
     await cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseReleased',
       x: box.cx,
       y: box.cy,
-      button: 'left',
+      button,
       buttons: 0,
       clickCount: 1,
     });
@@ -729,21 +775,21 @@ async function cmdClick(repoRoot, flags, doubleClick = false) {
         type: 'mousePressed',
         x: box.cx,
         y: box.cy,
-        button: 'left',
-        buttons: 1,
+        button,
+        buttons: buttonsMask,
         clickCount: 2,
       });
       await cdp.send('Input.dispatchMouseEvent', {
         type: 'mouseReleased',
         x: box.cx,
         y: box.cy,
-        button: 'left',
+        button,
         buttons: 0,
         clickCount: 2,
       });
     }
     await sleep(80);
-    process.stdout.write(JSON.stringify({clicked: box, doubleClick}) + '\n');
+    process.stdout.write(JSON.stringify({clicked: box, button, doubleClick}) + '\n');
   });
 }
 
@@ -845,6 +891,52 @@ async function cmdFocus(repoRoot, flags) {
   });
 }
 
+// Windows VK -> macOS virtual key code (HIToolbox/Events.h) so CDP shortcuts
+// reach Chromium's accelerator table through NSEvent synthesis on macOS.
+const MAC_VK = {
+  8: 51, 9: 48, 13: 36, 27: 53, 32: 49, 33: 116, 34: 121, 35: 119, 36: 115,
+  37: 123, 38: 126, 39: 124, 40: 125, 46: 117,
+};
+'asdfhgzxcv_bqweryt'.split('').forEach((ch, i) => {
+  if (ch !== '_') {
+    MAC_VK[ch.toUpperCase().charCodeAt(0)] = i;
+  }
+});
+Object.assign(MAC_VK, {79: 31, 85: 32, 73: 34, 80: 35, 76: 37, 74: 38, 75: 40, 78: 45, 77: 46});
+[29, 18, 19, 20, 21, 23, 22, 26, 28, 25].forEach((mac, n) => {
+  MAC_VK[48 + n] = mac;
+});
+const MAC_TEXT = {8: '\x7f', 9: '\t', 13: '\r', 27: '\x1b', 32: ' '};
+
+function macKeyText(spec, modifiers) {
+  if (/^Key/.test(spec.code)) {
+    const unmodified = spec.code.slice(3).toLowerCase();
+    return {
+      text: modifiers & 8 ? unmodified.toUpperCase() : unmodified,
+      unmodifiedText: unmodified,
+    };
+  }
+  if (/^Digit/.test(spec.code)) {
+    const unmodified = spec.code.slice(5);
+    return {text: unmodified, unmodifiedText: unmodified};
+  }
+  const ch = MAC_TEXT[spec.windowsVirtualKeyCode];
+  return ch !== undefined ? {text: ch, unmodifiedText: ch} : null;
+}
+
+async function detectMacTarget(cdpPort) {
+  try {
+    const ver = await fetchJson(`http://127.0.0.1:${cdpPort}/json/version`, 1500);
+    const ua = ver['User-Agent'] || '';
+    if (ua) {
+      return /Macintosh|Mac OS X/i.test(ua);
+    }
+  } catch {
+    // Fall back to local host platform if /json/version is unreachable.
+  }
+  return process.platform === 'darwin';
+}
+
 function keySpec(keyName) {
   const special = {
     ArrowLeft: {key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37},
@@ -900,24 +992,39 @@ async function cmdKey(repoRoot, flags) {
   }
   const spec = keySpec(keyName);
   const useRaw = Boolean(modifiers) || !spec.text;
-  await withTargetCdp(repoRoot, flags, async cdp => {
+  await withTargetCdp(repoRoot, flags, async (cdp, state) => {
+    const isMacTarget = await detectMacTarget(state.cdpPort);
+    const nativeVirtualKeyCode = isMacTarget ?
+        (MAC_VK[spec.windowsVirtualKeyCode] ?? spec.windowsVirtualKeyCode) :
+        spec.windowsVirtualKeyCode;
+    const textFields = isMacTarget ?
+        (macKeyText(spec, modifiers) ?? {}) :
+        (useRaw ? {} : {text: spec.text, unmodifiedText: spec.text});
     await cdp.send('Input.dispatchKeyEvent', {
       type: useRaw ? 'rawKeyDown' : 'keyDown',
       key: spec.key,
       code: spec.code,
       windowsVirtualKeyCode: spec.windowsVirtualKeyCode,
+      nativeVirtualKeyCode,
       modifiers,
-      ...(useRaw ? {} : {text: spec.text, unmodifiedText: spec.text}),
+      ...textFields,
     });
     await cdp.send('Input.dispatchKeyEvent', {
       type: 'keyUp',
       key: spec.key,
       code: spec.code,
       windowsVirtualKeyCode: spec.windowsVirtualKeyCode,
+      nativeVirtualKeyCode,
       modifiers,
+      ...(isMacTarget ? textFields : {}),
     });
     await sleep(80);
-    process.stdout.write(JSON.stringify({key: keyName, modifiers}) + '\n');
+    process.stdout.write(JSON.stringify({
+      key: keyName,
+      modifiers,
+      nativeVirtualKeyCode,
+      isMacTarget,
+    }) + '\n');
   });
 }
 
@@ -949,7 +1056,7 @@ async function cmdOpen(repoRoot, flags) {
 }
 
 async function cmdScreenshot(repoRoot, flags) {
-  const state = readState(defaultStateFile(repoRoot, flags));
+  const state = resolveState(repoRoot, flags);
   const outPath = typeof flags.out === 'string' ?
       path.resolve(flags.out) :
       path.join(state.evidenceDir, `shot-${Date.now()}.png`);
@@ -963,6 +1070,62 @@ async function cmdScreenshot(repoRoot, flags) {
     fs.writeFileSync(outPath, buf);
     process.stdout.write(JSON.stringify({path: outPath, bytes: buf.length}) + '\n');
   });
+}
+
+async function cmdWindowState(repoRoot, flags) {
+  const state = resolveState(repoRoot, flags);
+  const ver = await fetchJson(`http://127.0.0.1:${state.cdpPort}/json/version`, 3000);
+  if (!ver.webSocketDebuggerUrl) {
+    die('Browser DevTools endpoint did not return webSocketDebuggerUrl.');
+  }
+  const list = await fetchJson(`http://127.0.0.1:${state.cdpPort}/json/list`, 3000);
+  const target =
+      list.find(t => t.type === 'page') ||
+      list.find(t => t.type === 'browser_ui') ||
+      list[0];
+  if (!target?.id) {
+    die('No target available to query window bounds.');
+  }
+  const cdp = await connectCdp(ver.webSocketDebuggerUrl, 5000);
+  try {
+    const winRes = await cdp.send('Browser.getWindowForTarget', {targetId: target.id});
+    if (winRes.error || !winRes.result?.windowId) {
+      die(`Browser.getWindowForTarget failed: ${winRes.error?.message || 'no windowId'}`);
+    }
+    const {windowId} = winRes.result;
+    if (typeof flags.set === 'string') {
+      const allowed = ['normal', 'maximized', 'minimized', 'fullscreen'];
+      if (!allowed.includes(flags.set)) {
+        die(`Invalid --set '${flags.set}'. Expected one of: ${allowed.join(', ')}`);
+      }
+      const setRes = await cdp.send(
+          'Browser.setWindowBounds', {windowId, bounds: {windowState: flags.set}});
+      if (setRes.error) {
+        die(`Browser.setWindowBounds failed: ${setRes.error.message}`);
+      }
+      await sleep(Number(flags.wait ?? 500));
+    }
+    const boundsRes = await cdp.send('Browser.getWindowBounds', {windowId});
+    if (boundsRes.error) {
+      die(`Browser.getWindowBounds failed: ${boundsRes.error.message}`);
+    }
+    process.stdout.write(JSON.stringify({
+      windowId,
+      bounds: boundsRes.result?.bounds || null,
+    }, null, 2) + '\n');
+  } finally {
+    cdp.close();
+  }
+}
+
+async function cmdWait(flags) {
+  const raw = flags.ms ?? 250;
+  const ms = Number(raw);
+  if (!Number.isFinite(ms) || ms < 0 || ms > 30000) {
+    die(`Invalid --ms '${raw}'. Expected 0..30000.`);
+  }
+  await sleep(ms);
+  process.stdout.write(JSON.stringify({waitedMs: ms}) + '\n');
 }
 
 async function cmdEval(repoRoot, flags, positionals) {
@@ -995,9 +1158,43 @@ async function cmdCleanup(repoRoot, flags) {
   }, null, 2) + '\n');
 }
 
+const LEADING_VALUE_FLAGS = new Set(['cdp-port', 'state', 'evidence-dir', 'target', 'target-url']);
+
+function splitSubcommandAndArgs(argv) {
+  const leading = {};
+  let i = 0;
+  while (i < argv.length && argv[i].startsWith('--') && argv[i] !== '--') {
+    const arg = argv[i];
+    const eq = arg.indexOf('=');
+    if (eq !== -1) {
+      const k = arg.slice(2, eq);
+      if (!LEADING_VALUE_FLAGS.has(k)) {
+        break;
+      }
+      leading[k] = arg.slice(eq + 1);
+      i++;
+      continue;
+    }
+    const k = arg.slice(2);
+    if (!LEADING_VALUE_FLAGS.has(k)) {
+      break;
+    }
+    if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) {
+      leading[k] = argv[i + 1];
+      i += 2;
+    } else {
+      leading[k] = true;
+      i++;
+    }
+  }
+  const subcommand = argv[i];
+  const rest = argv.slice(i + 1);
+  const {flags, positionals} = parseFlags(rest);
+  return {subcommand, flags: {...leading, ...flags}, positionals};
+}
+
 const repoRoot = findRepoRoot();
-const [subcommand, ...rest] = process.argv.slice(2);
-const {flags, positionals} = parseFlags(rest);
+const {subcommand, flags, positionals} = splitSubcommandAndArgs(process.argv.slice(2));
 
 switch (subcommand) {
   case 'launch':
@@ -1036,6 +1233,12 @@ switch (subcommand) {
   case 'screenshot':
     await cmdScreenshot(repoRoot, flags);
     break;
+  case 'window-state':
+    await cmdWindowState(repoRoot, flags);
+    break;
+  case 'wait':
+    await cmdWait(flags);
+    break;
   case 'eval':
     await cmdEval(repoRoot, flags, positionals);
     break;
@@ -1044,6 +1247,6 @@ switch (subcommand) {
     break;
   default:
     die(
-        'Usage: control-koan.mjs <launch|doctor|open|aria|click|dblclick|drag|move|focus|key|type|screenshot|eval|cleanup> [flags]',
+        'Usage: control-koan.mjs <launch|doctor|open|aria|click|dblclick|drag|move|focus|key|type|screenshot|window-state|wait|eval|cleanup> [flags]',
         2);
 }

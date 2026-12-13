@@ -22,13 +22,13 @@ Preconditions:
 
 - Koan is healthy via `control-koan.mjs doctor` with an active tab open.
 
-- **Float URL bar.** Run `control-koan.mjs key --key l --modifiers ctrl`. Check `eval` on `#addressBox` popover state and capture `<evidenceDir>/urlbar-float.png`. `#addressBox` opens as a centered top-layer popover with focus inside the searchbox input.
+- **Float URL bar.** Run `control-koan.mjs key --target page --key l --modifiers ctrl`. Check `eval "(() => { const b = document.querySelector('webui-browser-app').shadowRoot.getElementById('addressBox'); return {open: b.matches(':popover-open'), attr: b.getAttribute('popover')}; })()"` and capture `<evidenceDir>/urlbar-float.png`. `#addressBox` opens as a centered top-layer popover with focus inside the searchbox input.
 - **List commands.** Run `control-koan.mjs type --text ">"` and capture `<evidenceDir>/urlbar-commands.aria.txt`. A `listbox` named `Commands` becomes visible with `option` entries.
 - **Filter for a command.** Press `Backspace` or clear input, then run `control-koan.mjs type --text ">sidebar"`. The `Commands` listbox narrows to sidebar-related commands including `Toggle sidebar`.
-- **Dismiss with Escape.** Run `control-koan.mjs key --key Escape`. `#addressBox` closes `:popover-open` and restores the active tab host text in the pill.
+- **Dismiss with Escape.** Run `control-koan.mjs key --key Escape` twice when a `Commands` list is visible (first `Escape` clears the typed query and hides `dropdown-is-visible`; second `Escape` closes `#addressBox` `:popover-open` and restores the active tab host text in the pill).
 
 ## Gotchas
 
 - Pressing `Ctrl+T` opens the URL bar in new-tab mode and creates no tab unless the user submits an entry.
-- Destructive commands (closing tabs, quitting) are marked non-harmless and require more than two typed characters before `Enter` selects them over URL search results.
-- Target `--target page` or ensure window focus if dispatching `Ctrl+L` when content holds focus, or `--target shell` when the shell holds focus.
+- Destructive commands (closing tabs, quitting) are marked non-harmless; in commands mode (`>`), `Enter` runs a non-harmless first row at 2 or more typed characters (`query.length >= 2`), whereas outside `>` mode `Enter` only picks a harmless exact-label match learned by usage.
+- CDP browser shortcuts (`Ctrl+L`, `Ctrl+T`) require `--target page` so unhandled `rawKeyDown` events reach Chromium's browser accelerator handler; keep `type` and `Escape` on default `--target shell`.
