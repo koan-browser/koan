@@ -1,10 +1,12 @@
 # Split view
 
 > Status: built on the new base (rethink/v1), Linux verified (light theme not checked) · Platforms: macOS, Linux ·
-> Updated: 2026-12-10
+> Updated: 2026-12-14
 > Code: `src/browser/koan_split_view.{h,cc}`, `src/browser/koan_shell_events.{h,cc}` (`koanSetSplitRatio`, commands
-> `split-tabs` / `split-stacked` / `unsplit`), `src/browser/koan_accelerators.cc`, `shell/src/content_region.{ts,css}`,
-> `shell/src/tab_strip/{tab_tree.ts,tab_strip.ts,tab.css}`, `shell/src/omnibox_commands.ts`
+> `split-tabs` / `split-stacked` / `unsplit`), `src/browser/koan_accelerators.cc`,
+> `patches/chrome/browser/ui/webui_browser/webui_browser_window.cc.patch` (`OnActiveTabChanged`),
+> `shell/src/content_region.{ts,css}`, `shell/src/tab_strip/{tab_tree.ts,tab_strip.ts,tab.css}`,
+> `shell/src/omnibox_commands.ts`
 > Related: [decision](../decisions/2026-12-06-split-view-upstream-glance-deferred.md) (agent decision, owner to
 > review), [glance](glance.md), [sidebar-tabs](sidebar-tabs.md), [shortcuts](shortcuts.md),
 > [session-restore](session-restore.md), [upstream audit §1](../upstream/split-glance-library-media.md)
@@ -72,6 +74,13 @@ view. It is Chromium's split tabs, drawn by the shell: Koan adds keys and the dr
   to the core on release (`koanSetSplitRatio` [tab handle, ratio]).
 - A hidden tab's webview is full-card size; shown in a pane, its page needs a frame at the new size, and until it
   paints Surface Embed stretches the old one. The slide-in starts 100 ms late to hide it.
+- Unfocused pane visibility: upstream `WebUIBrowserWindow::OnActiveTabChanged` assumed one visible tab per window and
+  called `old_contents->UpdateWebContentsVisibility(Visibility::HIDDEN)` even when switching panes within a split,
+  stopping the unfocused pane's compositor until resized or re-focused (while `SurfaceEmbedWebPlugin` kept skipping
+  `SynchronizeVisualProperties` because CSS `visibility` and bounds stayed unchanged). `koan::AreInSameSplit`
+  (`koan_split_view.cc`) guards that call in `webui_browser_window.cc` so both split panes stay `VISIBLE`; switching
+  away to another tab still hides both panes (`OnActiveTabChanged` + `SurfaceEmbedConnectorImpl::OnVisibilityChanged`).
+  Test: `scripts/e2e/split_visibility.mjs`.
 
 ## Decisions
 

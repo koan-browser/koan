@@ -92,4 +92,14 @@ void SetSplitRatio(BrowserWindowInterface* browser,
   model->UpdateSplitRatio(*tab->GetSplit(), std::clamp(ratio, 0.1, 0.9));
 }
 
+bool AreInSameSplit(content::WebContents* a, content::WebContents* b) {
+  if (!a || !b) {
+    return false;
+  }
+  const tabs::TabInterface* tab_a = tabs::TabInterface::MaybeGetFromContents(a);
+  const tabs::TabInterface* tab_b = tabs::TabInterface::MaybeGetFromContents(b);
+  return tab_a && tab_b && tab_a->IsSplit() &&
+         tab_a->GetSplit() == tab_b->GetSplit();
+}
+
 }  // namespace koan
