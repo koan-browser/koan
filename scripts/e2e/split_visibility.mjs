@@ -14,7 +14,6 @@ import path from 'node:path';
 const port = process.env.CDP_PORT || '9222';
 const baseUrl = `http://127.0.0.1:${port}`;
 const recordDir = process.env.RECORD_DIR || '';
-const mac = process.platform === 'darwin';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 let failed = 0;
@@ -418,26 +417,10 @@ try {
   }
   await sleep(400);
 
-  // Trigger side-by-side split from active Pane B with Pane A via real key.
-  const splitKey = mac ?
-      {modifiers: 12, code: 'Backslash', key: '\\', vk: 220} :
-      {modifiers: 3, code: 'KeyV', key: 'v', vk: 86};
-  await paneB.client.send('Input.dispatchKeyEvent', {
-    type: 'rawKeyDown',
-    modifiers: splitKey.modifiers,
-    code: splitKey.code,
-    key: splitKey.key,
-    windowsVirtualKeyCode: splitKey.vk,
-    nativeVirtualKeyCode: splitKey.vk,
-  });
-  await paneB.client.send('Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    modifiers: splitKey.modifiers,
-    code: splitKey.code,
-    key: splitKey.key,
-    windowsVirtualKeyCode: splitKey.vk,
-    nativeVirtualKeyCode: splitKey.vk,
-  });
+  // Trigger side-by-side split from active Pane B with Pane A via the shell
+  // command handler (same C++ path as the shortcut, works on both Linux and
+  // macOS where synthetic CDP key events have no native NSEvent).
+  await shell.evaluate(`chrome.send('koanRunCommand', ['split-tabs'])`);
 
   // Wait for split attribute.
   for (let i = 0; i < 30; i++) {
