@@ -4,6 +4,7 @@ One line per Koan release, newest first. The full notes are in
 [docs/releases/](docs/releases/) and on the release pages; how releases are
 made is in [docs/RELEASING.md](docs/RELEASING.md).
 
+- **0.0.8-alpha.1** (2026-12-15): Keep unfocused split-view panes visible and rendering at full frame rate when switching focus between panes on macOS and Linux. [Notes](docs/releases/0.0.8-alpha.1.md) · [Release](https://github.com/koan-browser/koan/releases/tag/v0.0.8-alpha.1)
 - **0.0.7-alpha.1** (2026-12-14): Right-side sidebar placement (Settings and URL bar command), drag/keyboard/double-click resizable sidebar (212–480 px) with narrow header fit, and auto-hiding macOS traffic lights on the right sidebar across windowed, maximized, and fullscreen modes. [Notes](docs/releases/0.0.7-alpha.1.md) · [Release](https://github.com/koan-browser/koan/releases/tag/v0.0.7-alpha.1)
 - **0.0.6-alpha.1** (2026-12-13): Arc-parity sidebar hide/show motion, peek sidebar in macOS Space fullscreen, traffic light alignment across windowed/maximized/fullscreen modes, and clear stale favicons in the new-tab URL bar popup. [Notes](docs/releases/0.0.6-alpha.1.md) · [Release](https://github.com/koan-browser/koan/releases/tag/v0.0.6-alpha.1)
 - **0.0.5-alpha.2** (2026-12-12): Fix HTML5 video fullscreen enter/exit inside fullscreen windows and cross-origin iframes (macOS & Linux), plus Arc-style borderless shell UI, URL bar, compact peek, and tab-strip polish. [Notes](docs/releases/0.0.5-alpha.2.md) · [Release](https://github.com/koan-browser/koan/releases/tag/v0.0.5-alpha.2)
