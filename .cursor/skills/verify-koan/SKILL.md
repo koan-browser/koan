@@ -21,7 +21,7 @@ When testing changes inside `shell/src/`, rebuild the Linux shell output folder 
   --url "data:text/html,%3Ctitle%3EKoan%20Verify%3C/title%3E%3Ch1%3EKoan%3C/h1%3E"
 ```
 
-When testing a full built binary with C++ changes in `src/browser/` or upstream patches in `patches/`, pass `--bin` or omit `--shell-source` when the built `chromium/src/out/Koan/chrome` matches `CHROMIUM_VERSION`.
+When testing a full built binary with C++ changes in `src/browser/` or upstream patches in `patches/`, pass `--bin <path|flatpak>` (`--bin flatpak` forces the installed Flatpak `dev.koan.Koan` even when a matching local binary exists) or omit `--shell-source` when the built `chromium/src/out/Koan/chrome` matches `CHROMIUM_VERSION`.
 
 ```sh
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs launch \
@@ -64,13 +64,13 @@ Stable accessible handles are preferred over pixel coordinates. Use `--target sh
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs move --x 2 --y 300
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs focus --label "Resize sidebar"
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs key --key ArrowRight
-./.cursor/skills/verify-koan/scripts/control-koan.mjs key --target page --key l --modifiers ctrl
+./.cursor/skills/verify-koan/scripts/control-koan.mjs key --target page --key l --modifiers ctrl   # modifiers: alt,ctrl,control,meta,cmd,shift
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs type --text "settings"
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs open --url "chrome://settings/appearance"
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs screenshot --out <evidenceDir>/shot.png
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs wait --ms 450
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs window-state
-./.cursor/skills/verify-koan/scripts/control-koan.mjs window-state --set maximized --wait 600
+./.cursor/skills/verify-koan/scripts/control-koan.mjs window-state --set maximized --wait 600   # --set: normal|maximized|minimized|fullscreen
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs --cdp-port 9445 doctor
 ./.cursor/skills/verify-koan/scripts/control-koan.mjs eval "document.querySelector('webui-browser-app').getBoundingClientRect().toJSON()"
 ```
@@ -105,7 +105,7 @@ After `cleanup`, verify two facts: `cleanup` printed `"pidAlive": false` and `"r
 
 Two helpers ship with this skill:
 
-- [control-koan.mjs](scripts/control-koan.mjs) runs `launch`, `doctor`, `open`, `aria`, `click` (supports `--button left|middle|right`, `--role`, and refuses off-screen targets unless `--allow-offscreen` is set), `dblclick`, `drag`, `move`, `focus`, `key`, `type`, `screenshot`, `window-state`, `wait`, `eval`, and `cleanup` using Node built-in modules with zero npm dependencies. Leading global flags (`--cdp-port`, `--state`, `--evidence-dir`, `--target`, `--target-url`) work either before or after the subcommand.
+- [control-koan.mjs](scripts/control-koan.mjs) runs `launch`, `doctor`, `open`, `aria`, `click` (supports `--label`, `--id`, `--selector`, `--role`, `--button left|middle|right`, skips `pointer-events: none` elements, and refuses off-screen targets unless `--allow-offscreen` is set), `dblclick`, `drag`, `move`, `focus` (also supports `--label`, `--id`, `--selector`, `--role`), `key`, `type`, `screenshot`, `window-state`, `wait`, `eval`, and `cleanup` using Node built-in modules with zero npm dependencies. Leading global flags (`--cdp-port`, `--state`, `--evidence-dir`, `--target`, `--target-url`) work either before or after the subcommand.
 - [mac-ax-probe.swift](scripts/mac-ax-probe.swift) compiles on macOS (`swiftc -O mac-ax-probe.swift -o axprobe`) to inspect AppKit window bounds, `AXFullScreen` state, `CGWindowID`, and traffic-light coordinates (`inspect <pid>`), or press the real green traffic-light button (`press-green <pid>`) to enter native macOS fullscreen Space.
 
 ## Feature map
@@ -116,4 +116,5 @@ Read [features/README.md](features/README.md) for baseline preconditions, drivin
 - [features/compact-mode.md](features/compact-mode.md)
 - [features/url-bar-and-commands.md](features/url-bar-and-commands.md)
 - [features/tabs-and-pins.md](features/tabs-and-pins.md)
+- [features/split-view.md](features/split-view.md)
 - [features/bookmarks.md](features/bookmarks.md)

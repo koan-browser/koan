@@ -591,7 +591,7 @@ async function withTargetCdp(repoRoot, flags, fn) {
   }
 }
 
-async function locateElementBox(cdp, flags) {
+async function locateElementBox(cdp, flags, {requirePointerEvents = false} = {}) {
   const query = {
     label: typeof flags.label === 'string' ? flags.label : null,
     role: typeof flags.role === 'string' ? flags.role : null,
@@ -603,7 +603,11 @@ async function locateElementBox(cdp, flags) {
   }
 
   const box = await cdp.evaluate(`(() => {
-    const q = ${JSON.stringify({...query, allowOffscreen: Boolean(flags['allow-offscreen'])})};
+    const q = ${JSON.stringify({
+      ...query,
+      allowOffscreen: Boolean(flags['allow-offscreen']),
+      requirePointerEvents,
+    })};
     const matches = [];
     const seen = new Set();
 
@@ -661,6 +665,7 @@ async function locateElementBox(cdp, flags) {
             const inViewport = rect.right > 0 && rect.bottom > 0 &&
                 rect.left < window.innerWidth && rect.top < window.innerHeight;
             if (style.display !== 'none' && style.visibility !== 'hidden' &&
+                (!q.requirePointerEvents || style.pointerEvents !== 'none') &&
                 rect.width > 0 && rect.height > 0 &&
                 (q.allowOffscreen || inViewport)) {
               matches.push({
@@ -752,7 +757,7 @@ async function cmdClick(repoRoot, flags, doubleClick = false) {
     die(`Invalid --button '${button}'. Expected left, middle, or right.`);
   }
   await withTargetCdp(repoRoot, flags, async cdp => {
-    const box = await locateElementBox(cdp, flags);
+    const box = await locateElementBox(cdp, flags, {requirePointerEvents: true});
     await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: box.cx, y: box.cy});
     await cdp.send('Input.dispatchMouseEvent', {
       type: 'mousePressed',
@@ -798,7 +803,7 @@ async function cmdDrag(repoRoot, flags) {
   const dy = Number(flags.dy ?? 0);
   const steps = Math.max(1, Number(flags.steps ?? 8));
   await withTargetCdp(repoRoot, flags, async cdp => {
-    const box = await locateElementBox(cdp, flags);
+    const box = await locateElementBox(cdp, flags, {requirePointerEvents: true});
     await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: box.cx, y: box.cy});
     await cdp.send('Input.dispatchMouseEvent', {
       type: 'mousePressed',
