@@ -7,6 +7,10 @@
 
 class BrowserWindowInterface;
 
+namespace content {
+class WebContents;
+}  // namespace content
+
 namespace tabs {
 class TabInterface;
 }  // namespace tabs
@@ -38,6 +42,10 @@ bool UnsplitActiveTab(BrowserWindowInterface* browser);
 void SetSplitRatio(BrowserWindowInterface* browser,
                    tabs::TabInterface* tab,
                    double ratio);
+
+// True when both pages belong to the same split, so switching focus between
+// them keeps the outgoing pane visible.
+bool AreInSameSplit(content::WebContents* a, content::WebContents* b);
 
 }  // namespace koan
 
