@@ -13,7 +13,7 @@ This directory is the maintained source for verifying user-facing behavior in Ko
 ## Driving conventions
 
 - Start each recipe from an expanded sidebar on the default state unless the recipe states otherwise.
-- Target controls by `--label` or `--id` through [control-koan.mjs](../scripts/control-koan.mjs), keeping pixel coordinates only for edge-hover peek zones.
+- Target controls by `--label`, `--id`, or `--selector` through [control-koan.mjs](../scripts/control-koan.mjs), keeping pixel coordinates only for edge-hover peek zones.
 - Treat every command and quoted accessible label as literal.
 - Verify C++ core or patch behavior only against a binary built from the code under test, never through WebUI event simulation.
 - Keep proof files inside `evidenceDir` intact during and after cleanup.
@@ -42,4 +42,5 @@ Each feature file starts with an H1 title and one paragraph describing user-visi
 - [Compact mode](./compact-mode.md) covers hiding the sidebar, pointer edge peek, dismiss on leave, and keyboard shortcut entry.
 - [URL bar and commands](./url-bar-and-commands.md) covers floating URL entry, command search, running harmless commands, and Escape dismissal.
 - [Tabs and pinned tabs](./tabs-and-pins.md) covers opening tabs, switching tabs, pinning, unloading pinned tabs, and closing tabs.
+- [Split view](./split-view.md) covers side-by-side and stacked split layouts, divider drag and keyboard resize, double-click reset, and unsplitting.
 - [Bookmarks](./bookmarks.md) covers bookmarking a page with the star editor, toggling the sidebar bookmarks panel, searching, and returning to tabs.
