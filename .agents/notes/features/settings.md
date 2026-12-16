@@ -1,16 +1,17 @@
 # Settings
 
-> Status: built · Platforms: Linux (new base; macOS unbuilt) · Updated: 2026-12-13
+> Status: built · Platforms: Linux (new base; macOS unbuilt) · Updated: 2026-12-16
 > Code: `patches/chrome/browser/resources/settings/page_visibility.ts.patch`,
 > `patches/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts.patch`,
+> `patches/chrome/browser/resources/settings/about_page/about_page.{ts,html.ts}.patch`,
 > `patches/chrome/browser/extensions/api/settings_private/prefs_util.cc.patch`,
 > `patches/chrome/browser/resources/settings/performance_page/performance_page.html.ts.patch`,
 > `shell/src/omnibox_commands.ts` (`settings`), `src/browser/koan_shell_events.cc` (`settings` → `IDC_OPTIONS`)
-> Related: [decision](../decisions/2026-12-06-settings-new-base.md), [sidebar-tabs](sidebar-tabs.md),
+> Related: [decision](../decisions/2026-12-06-settings-new-base.md), [sidebar-tabs](sidebar-tabs.md), [updates](updates.md),
 > [upstream audit (old build)](../upstream/settings.md)
 
-Settings are Chrome's own chrome://settings, in a tab like any page, with the rows Koan's shell doesn't back hidden and
-Koan's `Sidebar position` row in Appearance.
+Settings are Chrome's own chrome://settings, in a tab like any page, with the rows Koan's shell doesn't back hidden,
+Koan's `Sidebar position` row in Appearance, and Koan's `Include nightly updates` toggle in About Koan.
 
 ## Product
 
@@ -29,8 +30,8 @@ Koan's `Sidebar position` row in Appearance.
 - Kept on purpose, with reasons, in the [decision](../decisions/2026-12-06-settings-new-base.md): You and Google
   (profile, Import, Google services' suggestion switch), Safety Check (says Safe Browsing is off: true, the user's
   call), Security, Search engine (Brave), Memory Saver, On startup.
-- No Koan section: sidebar side lives directly inside Appearance (`#koanSidebarPositionRow`). Add a separate Koan
-  section only if future settings warrant it.
+- About Koan (`chrome://settings/help`) adds **Include nightly updates** (`#koanNightlyUpdates`, bound to Local State `koan.updates.include_nightlies` via `settingsPrivate`, on by default): when on, Koan notifies about both nightlies and releases; when off, releases only.
+- No Koan section: sidebar side lives directly inside Appearance (`#koanSidebarPositionRow`) and nightly updates live directly inside About Koan (`#koanNightlyUpdates`). Add a separate Koan section only if future settings warrant it.
 
 ## Tech
 

@@ -117,7 +117,7 @@ Links go to notes on the current build (what it does today, what went wrong), fo
   bookmarks and history; passwords, Arc and a first-run hint for the owner ([note](../features/importer.md),
   [decision](../decisions/2026-12-06-import-and-first-run.md),
   [decision](../decisions/2026-12-06-chromium-import.md))
-- [ ] Updates ([current](../features/updates.md))
+- [x] Updates: 6-hour check of signed `koan-update.json`, Lit shell update banner ("Update & Restart", inline agent confirmation, release-page fallback), macOS signed `.dmg` swap helper and Linux Flatpak portal self-update, About Koan + `chrome://version` + `--version` showing both Koan and Chromium versions ([note](../features/updates.md), [decision](../decisions/2026-12-16-auto-updates-new-base.md))
 - [ ] Ad blocking, uBlock Origin ([current](../features/ublock.md))
 - [ ] DRM video, Widevine ([current](../features/drm-video.md))
 - [ ] Packaging and release: macOS `.dmg`, Linux Flatpak ([architecture](../architecture/overview.md))

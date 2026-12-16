@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/webui/settings/BUILD.gn b/chrome/browser/ui/webui/settings/BUILD.gn
+index 9b02231934cfaa23ec19db021c334e4ae6dbc89b..5e38c3ffb4cf9f943e76a2b3526d56b6f4d29f02 100644
+--- a/chrome/browser/ui/webui/settings/BUILD.gn
++++ b/chrome/browser/ui/webui/settings/BUILD.gn
+@@ -364,6 +364,7 @@ source_set("impl") {
+     "//components/webapps/isolated_web_apps:scheme",
+     "//components/webauthn/core/browser:passkey_model",
+     "//extensions/browser",
++    "//koan/browser/updates:hooks",
+     "//services/device/public/cpp:device_features",
+     "//third_party/blink/public:buildflags",
+     "//ui/base",

@@ -38,8 +38,10 @@ struct BrowserCommands {
 // [id] (koan_agent_tabs.h), "koan-tab-pages" {loaded: [id], unloaded: [id]}
 // (which tabs hold a page; the shell gives only those and the active tab a
 // webview), "koan-command-ranking" {id: score} (koan_command_ranking.h),
-// "koan-downloads" (koan_downloads.h)). Shell to core: the URL
-// bar's commands, "koanCommandStates" (which of them are enabled now),
+// "koan-downloads" (koan_downloads.h), "koan-update" {kind, channel, version,
+// notesUrl, downloadUrl, flatpakCommand, percent, canInstall, agentActive,
+// error} (koan_update_service.h; never to an Incognito window). Shell to core:
+// the URL bar's commands, "koanCommandStates" (which of them are enabled now),
 // "koanRunCommand" (run one by name) and "koanRecordCommandUse" [used,
 // [passedOver]] (one engagement, for the ranking), and
 // "koanSetSidebarCollapsed" [collapsed], "koanSetSidebarWidth" [width],
@@ -49,7 +51,8 @@ struct BrowserCommands {
 // "koanResetPinnedTab" [id] and "koanPlacePinnedTab" [id, tile, index]
 // (koan_pinned_tabs.h), "koanSetTabMuted" [id, muted] (a tab row's speaker),
 // "koanDownloadCommand" [id, command] (koan_downloads.h),
-// "koanSetSplitRatio" [id, ratio] (koan_split_view.h). Only
+// "koanSetSplitRatio" [id, ratio] (koan_split_view.h),
+// "koanUpdateAction" [action] (koan_update_service.h). Only
 // the commands named in koan_shell_events.cc can be run this way.
 //
 // SSH remote profiles (#445, koan_remote_profile_shell.h): "koan-remote"

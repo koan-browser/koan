@@ -758,6 +758,11 @@ koan-bookmarks-panel,
   --koan-downloads-play: paused;
 }
 
+/* The same for the update banner's indeterminate bar. */
+:host([compact]:not([peek])) koan-update-banner {
+  --koan-update-play: paused;
+}
+
 /* The footer's bookmarks button reads as on while the panel shows. */
 #bookmarksButton[aria-pressed='true'] {
   background-color: color-mix(in srgb, currentColor 12%, transparent);

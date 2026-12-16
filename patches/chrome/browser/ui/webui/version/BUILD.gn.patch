@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/webui/version/BUILD.gn b/chrome/browser/ui/webui/version/BUILD.gn
+index fed01e41d5074aea05d0b7870f208635ec1a0246..1b0e45d113a18c96e7a8e0d6e6165985b6884ea1 100644
+--- a/chrome/browser/ui/webui/version/BUILD.gn
++++ b/chrome/browser/ui/webui/version/BUILD.gn
+@@ -30,6 +30,7 @@ source_set("version") {
+     "//components/webui/version",
+     "//components/webui/version/resources",
+     "//content/public/common",
++    "//koan/version",
+     "//ui/base",
+     "//v8:v8_version",
+   ]

@@ -1,0 +1,17 @@
+diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
+--- a/chrome/browser/resources/settings/about_page/about_page.html.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -84,6 +84,13 @@ export function getHtml(this: SettingsAboutPageElement) {
+     </div>
+   ` : ''}
+ </if>
++  <!-- Koan: notify about both nightly builds and releases when on, or
++       releases only when off (.agents/notes/features/updates.md). -->
++  <settings-toggle-button class="hr" id="koanNightlyUpdates"
++      pref-key="koan.updates.include_nightlies"
++      label="Include nightly updates"
++      sub-label="Notify about both nightly builds and releases. Turn off for releases only.">
++  </settings-toggle-button>
+   <cr-link-row class="hr" id="help" @click="${this.onHelpClick_}"
+       label="$i18n{aboutGetHelpUsingChrome}" external>
+   </cr-link-row>
