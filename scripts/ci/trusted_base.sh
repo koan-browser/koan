@@ -10,8 +10,7 @@
 #     a schedule or workflow_dispatch (macos.yml or linux.yml): develop's
 #     nightlies, and the dispatched builds of ci/rethink-v1, the new base's
 #     integration branch until PR #741 is merged (KOAN_TRUSTED_LINES below);
-#   - RELEASE_WORKFLOW's runs (none on the new base; the old build's
-#     release.yml), from a pushed
+#   - RELEASE_WORKFLOW's runs (release.yml; empty for none), from a pushed
 #     v* tag or a workflow_dispatch, either from BRANCH or from that tag.
 #     A release builds the tag's commit, and only org admins may create v*
 #     tags (the "release tags (v*)" ruleset); release.yml checks that it is

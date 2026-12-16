@@ -77,7 +77,7 @@ flatpak-check ┘                (.flatpak)          (nightly-linux)
 ```
 
 - `linux.yml`: triggers and the plan job as in `macos.yml` (nightly
-  `53 1 * * *`, `workflow_dispatch`, the `linux-build` label on a pull
+  `53 */6 * * *`, every 6 h; `workflow_dispatch`, the `linux-build` label on a pull
   request from the same repository), then `linux-chain.yml`, then the
   `nightly-linux` pre-release on develop. A tag of its own, because the
   macOS release job deletes and recreates `nightly` with only the .dmg.

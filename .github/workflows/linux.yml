@@ -26,7 +26,7 @@ name: Linux nightly
 
 on:
   schedule:
-    - cron: "53 1 * * *"
+    - cron: "53 */6 * * *"
   workflow_dispatch:
     inputs:
       ref:

@@ -162,11 +162,8 @@ class FindBaseTest(unittest.TestCase):
                GH_REPO='owner/repo', RUN=run, CHROMIUM=M159.rstrip('\n'),
                GH_API_DELAY='0')
     for key in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'FAKE_GH_FAIL',
-                'GH_API_TRIES', 'BRANCHES', 'LINE', 'SHA'):
+                'GH_API_TRIES', 'BRANCHES', 'LINE', 'SHA', 'RELEASE_WORKFLOW'):
       env.pop(key, None)
-    # The scripts still take release runs as bases when asked to; the new
-    # base has no release workflow, so none is the default.
-    env['RELEASE_WORKFLOW'] = 'release.yml'
     env.update(extra)
     env = {k: v for k, v in env.items() if v is not None}
     return subprocess.run(['bash', str(SCRIPT), workflow, prefix], env=env,
@@ -296,14 +293,14 @@ class FindBaseTest(unittest.TestCase):
     self.assertEqual(self.find(RELEASE_WORKFLOW=''), f'base_run={nightly}')
     self.assertNotIn('release.yml', self.log.read_text())
 
-  def test_no_release_workflow_by_default(self):
-    nightly = self.add_run(artifacts=BOTH)
-    self.add_release(artifacts=BOTH)
+  def test_release_workflow_is_default(self):
+    self.add_run(artifacts=BOTH)
+    release = self.add_release(artifacts=BOTH)
     result = self.run_find(RELEASE_WORKFLOW=None)
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertEqual(result.stdout.strip().splitlines()[-1],
-                     f'base_run={nightly}')
-    self.assertNotIn('release.yml', self.log.read_text())
+                     f'base_run={release}')
+    self.assertIn('release.yml', self.log.read_text())
 
   # Two trusted lines (2026-12-10): develop (the old build, Chromium 158)
   # and ci/rethink-v1 (the new base, 159), until #741 is merged.
