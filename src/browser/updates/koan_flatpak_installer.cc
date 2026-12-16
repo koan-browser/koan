@@ -244,8 +244,8 @@ void FlatpakInstaller::CancelIfNightly() {
   flow_.Reset();
   update_.reset();
   if (was_ready) {
-    g_browser_process->GetBuildState()->SetUpdate(BuildState::UpdateType::kNone,
-                                                  std::nullopt, std::nullopt);
+    g_browser_process->GetBuildState()->SetUpdate(
+        BuildState::UpdateType::kNone, base::Version(), std::nullopt);
   }
   NotifyStatus();
 }

@@ -559,7 +559,7 @@ void UpdateInstaller::CancelIfNightly() {
       file_runner_->PostTask(
           FROM_HERE, base::BindOnce(&RemoveInstall, marker, updates_dir_));
       g_browser_process->GetBuildState()->SetUpdate(
-          BuildState::UpdateType::kNone, std::nullopt, std::nullopt);
+          BuildState::UpdateType::kNone, base::Version(), std::nullopt);
     }
     flow_.Reset();
     update_ = UpdateInfo();

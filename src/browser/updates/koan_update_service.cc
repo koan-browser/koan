@@ -14,12 +14,10 @@
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
-#include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
-#include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
@@ -48,8 +46,13 @@
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/fetch_api.mojom-shared.h"
+
+#if BUILDFLAG(IS_LINUX)
+#include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/download/download_prefs.h"
 #include "ui/base/clipboard/clipboard_buffer.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
+#endif
 
 namespace koan::updates {
 
@@ -473,6 +476,7 @@ class Updater {
  private:
   PrefService* local_state() { return g_browser_process->local_state(); }
 
+#if BUILDFLAG(IS_LINUX)
   // The release's Flatpak file goes to the profile's download folder; the
   // command that installs it names the path.
   std::string DownloadDir(Profile* profile) {
@@ -483,6 +487,7 @@ class Updater {
         ->DownloadPath()
         .AsUTF8Unsafe();
   }
+#endif
 
   void OnAgentTabsChanged() {
     if (!koan::AnyAgentTabs()) {
