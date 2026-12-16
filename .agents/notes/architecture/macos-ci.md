@@ -19,7 +19,7 @@ fetch ──► build-01 ──► build-02 ──► … ──► build-16 ─
  (src)     (out-1)      (out-2)            (.dmg)                (develop)
 ```
 
-- **Triggers:** the nightly (`cron 23 1 * * *`), `workflow_dispatch`
+- **Triggers:** the nightly (`cron 23 */6 * * *`, every 6 h), `workflow_dispatch`
   (optional `ref`), and the `macos-build` label on a pull request (its
   head, once per labelling). Never on pushes: in the first two hours after
   review, every push to #70 started a 16 h chain that the next push
@@ -121,10 +121,8 @@ Likely broken on the Mac, by reading (check on the first build; each fix is a pa
 
 ## Incremental builds
 
-> On the new base there is no release workflow: only the trusted lines' builds are bases (develop's nightlies and,
-> until #741 is merged, `ci/rethink-v1`'s dispatched builds; "New base" above). `find_base.sh` and `prune_bases.sh`
-> take no release runs unless `RELEASE_WORKFLOW` is set, and `find_base.sh` takes only a base of the built commit's
-> `CHROMIUM_VERSION`. The release-run parts below are the old build's.
+> Both nightlies (`macos.yml`) and releases (`release.yml`) are bases (`RELEASE_WORKFLOW` defaults to `release.yml`
+> in `find_base.sh` and `prune_bases.sh`), and `find_base.sh` takes only a base of the built commit's `CHROMIUM_VERSION`.
 
 A full build is ~16 h, but most nightlies change a few files. Runs of
 `macos.yml` and `release.yml` pass `incremental: true` to `macos-chain.yml`.

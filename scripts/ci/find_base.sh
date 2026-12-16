@@ -7,7 +7,7 @@
 #   GH_TOKEN=... GH_REPO=owner/repo RUN=<this run id> \
 #     [BRANCHES="<trusted lines>"] [LINE=<this run's line> SHA=<its commit>] \
 #     [CHROMIUM=<CHROMIUM_VERSION's content>] \
-#     [RELEASE_WORKFLOW=<release workflow file>] \
+#     [RELEASE_WORKFLOW=release.yml] \
 #     scripts/ci/find_base.sh <workflow file> <artifact prefix>
 #   e.g. scripts/ci/find_base.sh macos.yml koan-mac
 #
@@ -15,8 +15,7 @@
 # nightly workflow (<workflow file>) on a trusted line (BRANCHES, default
 # all of KOAN_TRUSTED_LINES: develop, and ci/rethink-v1 until the new base
 # is merged) as a schedule or workflow_dispatch event, and the release
-# workflow's (RELEASE_WORKFLOW, default none: the new base has no release
-# workflow) for a v* tag. The newest of them wins (created_at), so the
+# workflow's (RELEASE_WORKFLOW, default release.yml; empty for none) for a v* tag. The newest of them wins (created_at), so the
 # first build after a full one builds on it, and so does every later one.
 # Pull-request runs and other branches never are, and the chains only
 # upload <prefix>-out-final.tar.zst for trusted runs (keep_base), so objects
@@ -48,7 +47,7 @@ set -euo pipefail
 WORKFLOW="${1:?usage: $0 <workflow file> <artifact prefix>}"
 PREFIX="${2:?usage: $0 <workflow file> <artifact prefix>}"
 : "${GH_REPO:?set GH_REPO}" "${RUN:?set RUN}"
-RELEASE_WORKFLOW="${RELEASE_WORKFLOW:-}"
+RELEASE_WORKFLOW="${RELEASE_WORKFLOW-release.yml}"
 # shellcheck source=scripts/ci/trusted_base.sh
 source "$(dirname "$0")/trusted_base.sh"
 BRANCHES="${BRANCHES:-$KOAN_TRUSTED_LINES}"

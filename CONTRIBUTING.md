@@ -471,7 +471,8 @@ Use `enhancement` and `docs`, not their older duplicates `feature` and
 ## Releases and Chromium updates
 
 - `develop` is the default branch. The `nightly-linux` (and, once the Mac
-  build runs, `nightly`) pre-release is rebuilt from it every night. The
+  build runs, `nightly`) pre-release is rebuilt from it every 6 hours when
+  app inputs changed. The
   new base's Linux alpha is a nightly published by hand as the `alpha-linux`
   pre-release; there are no tagged releases or updates on the new base yet:
   [docs/RELEASING.md](docs/RELEASING.md). The old build's tagged releases

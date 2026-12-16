@@ -36,7 +36,7 @@ name: macOS nightly
 
 on:
   schedule:
-    - cron: "23 1 * * *"
+    - cron: "23 */6 * * *"
   workflow_dispatch:
     inputs:
       ref:
