@@ -1,0 +1,250 @@
+/* Copyright 2026 The Koan Authors
+ * Use of this source code is governed by the MIT license that can be found in
+ * the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+/* A soft card on the sidebar's frame, as the downloads list's rows are soft:
+ * the theme's colours, a hairline, calm type. Only transform and opacity
+ * animate. Colours are the theme's (--color-*) or tints of its text. */
+
+:host {
+  --dim: color-mix(in srgb, currentColor 58%, transparent);
+  --focus-ring: var(--color-sys-state-focus-ring);
+  --accent: var(--color-sys-primary);
+  --on-accent: var(--color-sys-on-primary);
+  --warn: var(--color-sys-error);
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  display: block;
+  font-size: 13px;
+}
+
+/* "none": no DOM height, no idle cost. The app keeps the attribute in step
+ * with the core's state. */
+:host([hidden]) {
+  display: none;
+}
+
+#banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--koan-hairline);
+  border-radius: var(--koan-radius-card);
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+button:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+#head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+#glyph {
+  flex: none;
+  margin-top: 1px;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--dim);
+}
+
+#banner[data-kind='downloading'] #glyph,
+#banner[data-kind='preparing'] #glyph,
+#banner[data-kind='ready'] #glyph {
+  --iron-icon-fill-color: var(--accent);
+}
+
+#banner[data-kind='updated'] #glyph {
+  --iron-icon-fill-color: var(--koan-group-green);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+#title {
+  font-weight: 600;
+}
+
+#meta {
+  color: var(--dim);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The way out is always visible, not on hover: a notification is dismissed
+ * in one reach. */
+#dismiss {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background: transparent;
+  --iron-icon-width: 14px;
+  --iron-icon-height: 14px;
+  --iron-icon-fill-color: var(--dim);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#dismiss:hover {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#dismiss:active {
+  scale: 0.92;
+}
+
+/* A thin recessed well; the fill scales on the compositor, per progress
+ * event. An unknown size slides a short arc (app.css pauses it while the
+ * sidebar is away). */
+.bar {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.barFill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--accent);
+  transform-origin: left;
+  transition: transform var(--koan-dur-slow) var(--koan-ease-out);
+}
+
+.bar[data-uncertain] .barFill {
+  width: 30%;
+  transform: none !important;
+  animation: koan-slide 1.2s var(--koan-ease-out) infinite;
+  animation-play-state: var(--koan-update-play, running);
+}
+
+@keyframes koan-slide {
+  from {
+    translate: -100% 0;
+  }
+
+  to {
+    translate: 340% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar[data-uncertain] .barFill {
+    animation: none;
+  }
+}
+
+#error {
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The agent confirmation replaces the actions: it is the question the
+ * restart button asked, with its two answers. */
+#confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--koan-radius-row);
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+#confirmText {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.confirmRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+#actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* A raised chip, as the downloads row's primary action. */
+.chip {
+  flex: none;
+  height: 26px;
+  padding-inline: 9px;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.chip:hover {
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+/* The ready state's button, and "Restart anyway": the accent, as the
+ * bookmark editor's Done. */
+.accent {
+  flex: none;
+  height: 26px;
+  padding-inline: 9px;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background-color: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.accent:hover {
+  background-color:
+      color-mix(in srgb, var(--accent) 88%, var(--on-accent));
+}
+
+.chip:active,
+.accent:active {
+  scale: 0.92;
+}

@@ -1,18 +1,19 @@
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index 41b28743dfe526afd45efe1dda643e3750b28a11..fd5100ecc802514f67aa6dd14610a2649a22908b 100644
+index 41b28743dfe526afd45efe1dda643e3750b28a11..532e8859588fa4f804802533072815fbf9a58378 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
-@@ -131,6 +131,9 @@
+@@ -131,6 +131,10 @@
  #include "content/public/browser/web_ui_controller_factory.h"
  #include "content/public/common/content_features.h"
  #include "content/public/common/content_switches.h"
 +#include "koan/browser/koan_pinned_tabs.h"
 +#include "koan/browser/remote/koan_remote_profiles.h"
 +#include "koan/browser/ublock/koan_ublock.h"
++#include "koan/browser/updates/koan_update_hooks.h"
  #include "media/audio/audio_manager.h"
  #include "media/base/localized_strings.h"
  #include "net/base/data_url.h"
-@@ -2110,6 +2113,12 @@ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
+@@ -2110,6 +2114,15 @@ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
  #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
    offline_pages::OfflinePageInfoHandler::Register();
  #endif
@@ -22,6 +23,9 @@ index 41b28743dfe526afd45efe1dda643e3750b28a11..fd5100ecc802514f67aa6dd14610a264
 +  koan::ublock::Start();
 +  // Koan: SSH remote profiles' tunnels (koan_remote_profiles.h).
 +  koan::StartRemoteProfiles();
++  // Koan: its own updater (koan_update_service.h): what the last install
++  // left, then the 6-hour check once a shell window is up.
++  koan::updates::Start();
  
    PreBrowserStart();
  

@@ -1,0 +1,25 @@
+diff --git a/chrome/browser/ui/webui/settings/browser_lifetime_handler.cc b/chrome/browser/ui/webui/settings/browser_lifetime_handler.cc
+index d7a133cff0cfa0baadb372f410470a968d527f4e..c8cfe8463eda30e56fdcfe80211dcf436508424b 100644
+--- a/chrome/browser/ui/webui/settings/browser_lifetime_handler.cc
++++ b/chrome/browser/ui/webui/settings/browser_lifetime_handler.cc
+@@ -11,6 +11,7 @@
+ #include "chrome/browser/lifetime/application_lifetime.h"
+ #include "chrome/grit/branded_strings.h"
+ #include "components/policy/core/common/management/management_service.h"
++#include "koan/browser/updates/koan_update_hooks.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "ash/constants/ash_pref_names.h"
+@@ -102,6 +103,12 @@ void BrowserLifetimeHandler::HandleRestart(const base::ListValue& args) {
+ }
+ 
+ void BrowserLifetimeHandler::HandleRelaunch(const base::ListValue& args) {
++  // Koan: with an update ready, Koan's "Update & Restart"
++  // (koan_update_service.h), so the update is swapped in or the new
++  // version starts, and an agent using Koan is asked first.
++  if (koan::updates::RelaunchToUpdate(web_ui()->GetWebContents())) {
++    return;
++  }
+   chrome::AttemptRelaunch();
+ }
+ 

@@ -162,7 +162,13 @@ export const COMMANDS: OmniboxCommand[] = [
    keywords: ['turn agents back on', 'enable', 'unpause'], icon: 'cr:history',
    needsState: true},
   {id: 'lend-tab', label: 'Let agent use this tab',
-   keywords: ['lend', 'share tab with agent'], icon: 'koan:tab'},
+    keywords: ['lend', 'share tab with agent'], icon: 'koan:tab'},
+  // Koan's own updater (.agents/notes/features/updates.md): the About page
+  // and a check now.
+  {id: 'about-koan', label: 'About Koan', keywords: ['version'],
+   icon: 'webui-browser:info', harmless: true},
+  {id: 'check-for-updates', label: 'Check for Updates',
+   keywords: ['update', 'update now'], icon: 'koan:refresh', harmless: true},
   {id: 'quit', label: 'Quit Koan', keywords: ['exit'], icon: 'cr:close',
    shortcut: ['⌘Q', 'Ctrl+Q']},
   // Shows only once something was learned, and never in Incognito.

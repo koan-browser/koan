@@ -1,0 +1,26 @@
+diff --git a/chrome/browser/ui/webui/help/BUILD.gn b/chrome/browser/ui/webui/help/BUILD.gn
+index 45aa60407f87a07de21eec49145ffd78db903903..4d34d677f5042466db1d59332730b9c869d47dbf 100644
+--- a/chrome/browser/ui/webui/help/BUILD.gn
++++ b/chrome/browser/ui/webui/help/BUILD.gn
+@@ -39,7 +39,10 @@ source_set("help") {
+     ]
+   }
+ 
+-  if (is_mac) {
++  # Koan: VersionUpdater is Koan's on the Mac and Linux, a front end for
++  # its own updater (koan_version_updater.cc in
++  # //koan/browser/updates:updates).
++  if (is_mac && false) {
+     sources = [ "version_updater_mac.mm" ]
+     deps += [
+       "//base:i18n",
+@@ -70,7 +73,8 @@ source_set("help") {
+     }
+   }
+ 
+-  if (is_linux) {
++  # Koan: as on the Mac.
++  if (is_linux && false) {
+     sources = [ "version_updater_basic.cc" ]
+   }
+ }

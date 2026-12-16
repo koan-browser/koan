@@ -13,6 +13,7 @@ import './remote/remote_dot.js';
 import './side_panel.js';
 import '/strings.m.js';
 import './tab_strip/tab_strip.js';
+import './updates/update_banner.js';
 import './webview.js';
 import './webui_browser_searchbox.js';
 import 'chrome://resources/cr_elements/cr_button/cr_button.js';
@@ -50,6 +51,8 @@ import {clampPersistedSidebarWidth, computeDraggedSidebarWidth, computeKeyboardS
 import type {TabAdded, TabClosed, TabUpdated} from './tab_strip/events.js';
 import type {Split} from './tab_strip/tab_tree.js';
 import {TabStripElement} from './tab_strip/tab_strip.js';
+import {NO_UPDATE} from './updates/update_banner.js';
+import type {KoanUpdateState} from './updates/update_banner.js';
 import type {WebuiBrowserSearchboxElement} from './webui_browser_searchbox.js';
 
 export interface WebuiBrowserAppElement {
@@ -149,6 +152,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // The state dot's colour while the profile is remote, for compact
       // mode's edge marker; no attribute while direct.
       remoteColor_: {type: String, reflect: true, attribute: 'remote'},
+      // The window's update, from the core ("koan-update";
+      // updates/update_banner.ts): the banner above the sidebar's footer.
+      update_: {state: true, type: Object},
       // The SSH dialogs, built the first time they are needed.
       connectCreated_: {state: true, type: Boolean},
       promptsCreated_: {state: true, type: Boolean},
@@ -201,6 +207,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor remote_: RemoteState = DIRECT;
   protected accessor sshPrompts_: SshPrompt[] = [];
   protected accessor remoteColor_: string|undefined = undefined;
+  protected accessor update_: KoanUpdateState = NO_UPDATE;
   protected accessor connectCreated_: boolean = false;
   protected accessor promptsCreated_: boolean = false;
   // The profile menu was open when the press on its button began.
@@ -1162,6 +1169,14 @@ export class WebuiBrowserAppElement extends CrLitElement {
         (paused: number) => this.showAgentsStopped_(paused));
     addWebUiListener(
         'koan-downloads', (downloads: Downloads) => this.downloads_ = downloads);
+    addWebUiListener(
+        'koan-update', (update: Partial<KoanUpdateState>) => {
+          this.update_ = {
+            ...NO_UPDATE,
+            ...update,
+            channel: update.channel === 'nightly' ? 'nightly' : 'release',
+          };
+        });
     addWebUiListener(
         'koan-bookmark-editor',
         (event: {url: string, alreadyBookmarked: boolean}) =>

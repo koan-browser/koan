@@ -67,6 +67,7 @@
 #include "koan/browser/koan_window_buttons.h"
 #include "koan/browser/remote/koan_remote_profile_shell.h"
 #include "koan/browser/remote/koan_remote_shell.h"
+#include "koan/browser/updates/koan_update_service.h"
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/views/widget/widget.h"
@@ -86,6 +87,7 @@ constexpr base::TimeDelta kNewTabBarConfirmTime = base::Seconds(3);
 // (shell/src/omnibox_commands.ts). The shell is privileged, but a short list
 // keeps what it can trigger reviewable.
 constexpr auto kCommands = base::MakeFixedFlatMap<std::string_view, int>({
+    {"about-koan", IDC_ABOUT},
     {"bookmark-manager", IDC_SHOW_BOOKMARK_MANAGER},
     {"bookmark-tab", IDC_BOOKMARK_THIS_TAB},
     {"clear-browsing-data", IDC_CLEAR_BROWSING_DATA},
@@ -151,6 +153,10 @@ constexpr char kResetCommandRanking[] = "reset-command-ranking";
 // whether the window's profile could be made remote (not in Incognito).
 constexpr char kConnectSsh[] = "connect-ssh";
 
+// Updates (koan_update_service.h): About Koan is a browser command
+// ("about-koan"); this one checks for updates first, then opens it.
+constexpr char kCheckForUpdates[] = "check-for-updates";
+
 // Moves the sidebar between left and right (koan.sidebar.on_right).
 constexpr char kToggleSidebarPosition[] = "toggle-sidebar-position";
 
@@ -196,7 +202,9 @@ class ShellEventsHandler
     remote_.reset();
     engine_observation_.Reset();
     sidebar_prefs_registrar_.RemoveAll();
+    update_subscription_ = {};
     zoom_subscription_ = {};
+    update_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
     downloads_.reset();
@@ -290,6 +298,10 @@ class ShellEventsHandler
         "koanNewTabBar",
         base::BindRepeating(&ShellEventsHandler::HandleNewTabBar,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "koanUpdateAction",
+        base::BindRepeating(&ShellEventsHandler::HandleUpdateAction,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptAllowed() override {
@@ -320,7 +332,9 @@ class ShellEventsHandler
     engine_observation_.Reset();
     ranking_registrar_.RemoveAll();
     sidebar_prefs_registrar_.RemoveAll();
+    update_subscription_ = {};
     zoom_subscription_ = {};
+    update_subscription_ = {};
     StopDrivingSidebar();
     StopWatchingTabs();
     downloads_.reset();
@@ -485,6 +499,7 @@ class ShellEventsHandler
     WatchCommandRanking();
     WatchDownloads();
     WatchRemote();
+    WatchUpdates();
     widget_retries_ = 0;
     WatchWidget();
   }
@@ -1392,6 +1407,8 @@ class ShellEventsHandler
     states.Set(kConnectSsh,
                browser_ && !browser_->GetProfile()->IsOffTheRecord());
     states.Set(kToggleSidebarPosition, !!browser_);
+    // Checks for updates now, then opens About Koan.
+    states.Set(kCheckForUpdates, !!browser_);
     ResolveJavascriptCallback(args[0], states);
   }
 
@@ -1454,6 +1471,13 @@ class ShellEventsHandler
       }
       return;
     }
+    if (args[0].GetString() == kCheckForUpdates) {
+      koan::updates::CheckForAbout();
+      if (commands_.is_enabled.Run(IDC_ABOUT)) {
+        commands_.execute.Run(IDC_ABOUT);
+      }
+      return;
+    }
     if (args[0].GetString() == kToggleSidebarPosition) {
       if (PrefService* prefs =
               browser_ ? browser_->GetProfile()->GetPrefs() : nullptr) {
@@ -1505,6 +1529,45 @@ class ShellEventsHandler
     downloads_->RunCommand(args[0].GetString(), args[1].GetString());
   }
 
+  // Updates ------------------------------------------------------------------
+
+  // The shell's update banner (koan_update_service.h): "koan-update" with
+  // the updater's state on every change, and the shell's actions back. An
+  // Incognito window starts nothing and hears nothing: no check runs for it
+  // and no notice shows in it.
+  void WatchUpdates() {
+    if (!browser_ || browser_->GetProfile()->IsOffTheRecord()) {
+      return;
+    }
+    // The first normal shell window starts the update check (the first a
+    // minute later, then at most every 6 hours).
+    koan::updates::OnShellReady();
+    if (!update_subscription_) {
+      update_subscription_ =
+          koan::updates::AddShellObserver(base::BindRepeating(
+              &ShellEventsHandler::SendUpdateState, base::Unretained(this)));
+    }
+    SendUpdateState();
+  }
+
+  void SendUpdateState() {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    Profile* profile = browser_ ? browser_->GetProfile() : nullptr;
+    FireWebUIListener("koan-update",
+                      base::Value(koan::updates::GetShellUpdateState(profile)));
+  }
+
+  // [action]: the shell's update action (install, restart, dismiss, ...),
+  // strictly validated by the service (RunShellAction()).
+  void HandleUpdateAction(const base::ListValue& args) {
+    if (args.size() != 1 || !args[0].is_string()) {
+      return;
+    }
+    koan::updates::RunShellAction(browser_, args[0].GetString());
+  }
+
   void HandleOpenBookmark(const base::ListValue& args) {
     int64_t id = 0;
     if (args.size() < 2 || !args[0].is_string() || !args[1].is_string() ||
@@ -1545,6 +1608,7 @@ class ShellEventsHandler
   base::CallbackListSubscription collapse_subscription_;
   base::CallbackListSubscription mode_subscription_;
   base::CallbackListSubscription zoom_subscription_;
+  base::CallbackListSubscription update_subscription_;
   bool maximized_ = false;
   // The window's own fullscreen (macOS's green button too), as last sent.
   bool fullscreen_ = false;

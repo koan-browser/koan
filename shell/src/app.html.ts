@@ -112,6 +112,9 @@ export function getHtml(this: WebuiBrowserAppElement) {
         </koan-bookmarks-panel>
       ` : html``}
     </div>
+    <koan-update-banner .state="${this.update_}"
+        ?hidden="${this.update_.kind === 'none'}">
+    </koan-update-banner>
     <div id="sidebarFooter" @mousedown="${this.onToolbarMousedown_}">
       <webui-browser-extensions-bar id="extensionsBar">
       </webui-browser-extensions-bar>

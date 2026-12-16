@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
+--- a/chrome/browser/resources/settings/about_page/about_page.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.ts
+@@ -7,6 +7,8 @@
+  * information.
+  */
+ 
++// Koan: About Koan > Include nightly updates (koan.updates.include_nightlies).
++import '../controls/settings_toggle_button.js';
+ // <if expr="not is_chromeos">
+ import '../relaunch_confirmation_dialog.js';
+ // </if>

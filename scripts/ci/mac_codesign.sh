@@ -7,15 +7,21 @@
 #
 # Tagged releases are signed with one fixed self-signed certificate, "Koan
 # Release Signing", so macOS sees every release as the same app (a stable
-# keychain identity across in-app updates). There is no Developer ID and no
-# notarization. The nightly stays ad hoc and never calls this script.
+# keychain identity across in-app updates). Develop nightlies are signed the
+# same way with a certificate of their own, from the "nightly" environment
+# (macos.yml), never the release one. There is no Developer ID and no
+# notarization.
 #
 # setup (real): KOAN_CODESIGN_P12 (base64 of the .p12) and
 #   KOAN_CODESIGN_P12_PASSWORD, the secrets of the protected "release"
-#   environment. It makes a keychain under $RUNNER_TEMP with a random
-#   password, imports the identity (codesign may use its key without a
-#   prompt), puts the keychain on the user's search list, and fails unless
-#   the identity's SHA-1 is the one in scripts/ci/codesign_identity.txt.
+#   environment (macos.yml passes the "nightly" environment's
+#   KOAN_NIGHTLY_CODESIGN_P12 and its password in the same variables). It
+#   makes a keychain under $RUNNER_TEMP with a random password, imports the
+#   identity (codesign may use its key without a prompt), puts the keychain
+#   on the user's search list, and fails unless the identity's SHA-1 is the
+#   one in KOAN_CODESIGN_IDENTITY_FILE (default
+#   scripts/ci/codesign_identity.txt, the release certificate; the nightly's
+#   is scripts/ci/codesign_identity_nightly.txt).
 #   Writes identity=<sha1> and keychain=<path> to $GITHUB_OUTPUT (when set)
 #   and prints them; mac_package.sh takes them as KOAN_CODESIGN_IDENTITY and
 #   KOAN_CODESIGN_KEYCHAIN.
@@ -46,7 +52,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STATE="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/koan-codesign"
-EXPECTED_FILE="$ROOT/scripts/ci/codesign_identity.txt"
+EXPECTED_FILE="${KOAN_CODESIGN_IDENTITY_FILE:-$ROOT/scripts/ci/codesign_identity.txt}"
 
 usage() {
   echo "usage: $0 setup [--throwaway] | teardown" >&2
@@ -166,7 +172,7 @@ EOF
     local want
     want="$(tr -d '[:space:]:' < "$EXPECTED_FILE" | tr '[:lower:]' '[:upper:]')"
     if [[ $identity != "$want" ]]; then
-      echo "the .p12's identity is $identity, not $want (scripts/ci/codesign_identity.txt)" >&2
+      echo "the .p12's identity is $identity, not $want ($EXPECTED_FILE)" >&2
       exit 1
     fi
   fi
