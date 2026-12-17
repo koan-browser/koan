@@ -1,6 +1,6 @@
 # Compact mode and layouts
 
-> Status: partly on the new base: compact mode (upstream vertical-tab collapse, Ctrl+S, edge peek) yes; layouts, toolbar hiding, content card controller no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
+> Status: partly on the new base: compact mode (upstream vertical-tab collapse, Ctrl+S, edge peek) yes; layouts, toolbar hiding, content card controller no, old build only · Platforms: macOS, Linux · Updated: 2026-12-17
 > Code: `src/browser/ui/views/koan_compact_mode_controller.*`, `koan_compact_mode.h`, `koan_content_card.*`,
 > `koan_content_radius.h`, `koan_outside_window_tracker.*`; prefs in `src/browser/koan_prefs.{h,cc}`
 > Related: [sidebar-tabs](sidebar-tabs.md), [window-chrome](window-chrome.md), [url-bar](url-bar.md),
@@ -24,6 +24,17 @@ per-window controller owns all three; every state is a profile pref shared by al
   sidebar sits above it (`:host([sliding])`). [Feel pass](../findings/shell-feel-pass-2026-12-06.md).
 - **macOS window buttons** (#840, 2026-12-10): the traffic lights hide with the sidebar and come back with the
   peek, in its header; details in [window-chrome](window-chrome.md).
+- **Page card border and borderless fullscreen** (2026-12-17): in windowed and docked fullscreen modes, the page card
+  keeps a uniform 8 px shell border (`--koan-gutter: 8px`, docked `#main` inline-start padding `0` so `#sidebar`'s 8 px
+  padding gives a uniform 8 px gap), concentric 8 px corner radius (`--koan-radius-card: 8px`), and hairline rim +
+  ambient shadow (`--koan-card-shadow`). In macOS native fullscreen (`window-fullscreen`, reflected from
+  `koan-window-state`) and browser fullscreen (`fullscreen-mode='browser'`), compact mode drops `#main` padding and
+  `content-region` border-radius/shadow so a single page fills 100% edge-to-edge while the peeking sidebar floats inset
+  over the canvas with zero page jump. Split view (`#contentRegion[split]`) and an open side panel
+  (`#sidePanel[mounted]`) keep the rounded card borders. `#hotZone` narrows to `--koan-gutter` (8 px) in
+  `window-fullscreen`, fullscreen enter/exit clears hover state and dismisses any active peek, and peek uses a 250 ms
+  physical spring-in, 190 ms tuck-out, and 150 ms keep-hover dismiss (`shell/src/motion.css`, `shell/src/app.ts`,
+  `shell/src/app.css`).
 
 The Lit shell's compact mode (sidebar hidden, peeks at the left edge) is **upstream's vertical tab strip collapse
 state**, not a Koan pref: `tabs::VerticalTabStripStateController` already keeps it per window, writes it into the

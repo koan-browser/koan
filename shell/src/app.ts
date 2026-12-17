@@ -101,7 +101,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
       tabStripInset_: {state: true, type: Number},
       // The window is fullscreen (macOS's green button too), from the core
       // ("koan-window-state"). AppKit then hides the traffic lights.
-      windowFullscreen_: {state: true, type: Boolean},
+      windowFullscreen_:
+          {type: Boolean, reflect: true, attribute: 'window-fullscreen'},
       // macOS: the traffic lights are at the window's top left, so the
       // sidebar's header keeps room for them (tabStripInset_).
       trafficLights_:
@@ -1135,6 +1136,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
           const fullscreen = state.fullscreen === true;
           if (fullscreen !== this.windowFullscreen_) {
             this.windowFullscreen_ = fullscreen;
+            this.hotZoneHovered_ = false;
+            this.sidebarHovered_ = false;
+            this.maybeDismissPeek_(/*immediate=*/ true);
             this.topHotZoneHovered_ = false;
             this.topLightsBarHovered_ = false;
             this.maybeDismissTopLights_(/*immediate=*/ true);
@@ -1732,7 +1736,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
       if (!this.shouldKeepPeek_() && !this.isPeekHovered_()) {
         dismiss();
       }
-    }, 350);
+    }, 150);
   }
 
   protected async onHotZoneMouseenter_() {

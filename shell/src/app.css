@@ -207,7 +207,7 @@ cr-icon-button {
   --cr-icon-button-focus-outline-color: transparent;
   border-radius: var(--koan-radius-row);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
-      transform var(--koan-dur-fast) var(--koan-ease-out);
+      transform var(--koan-dur-fast) var(--koan-ease-spring);
 }
 
 cr-icon-button:active {
@@ -240,7 +240,7 @@ cr-icon-button:focus-visible {
   padding: 0;
   shape-rendering: crispEdges;
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
-      transform var(--koan-dur-fast) var(--koan-ease-out);
+      transform var(--koan-dur-fast) var(--koan-ease-spring);
 }
 
 .caption-button:active {
@@ -389,6 +389,8 @@ webui-browser-searchbox {
   flex: 1;
   min-width: 0;
   border-radius: var(--koan-radius-row);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      box-shadow var(--koan-dur-base) var(--koan-ease-out);
 }
 
 /* Inline editing: elevate #addressBox and style #inputWrapper as one unified
@@ -829,6 +831,7 @@ koan-bookmarks-panel,
 }
 
 :host([compact][maximized]) #hotZone,
+:host([compact][window-fullscreen]) #hotZone,
 :host([compact][fullscreen-mode='browser']) #hotZone {
   width: var(--koan-gutter);
 }
@@ -846,6 +849,9 @@ koan-bookmarks-panel,
       transparent);
   border-radius: var(--koan-radius-popover);
   transform: translateX(calc(-100% - var(--koan-peek-inset) - 24px));
+  transition: transform var(--koan-dur-base) var(--koan-ease-peek-out),
+      opacity var(--koan-dur-base) var(--koan-ease-out),
+      box-shadow var(--koan-dur-base) var(--koan-ease-out);
 }
 
 :host([sidebar-right][compact]) #sidebar {
@@ -855,12 +861,21 @@ koan-bookmarks-panel,
 }
 
 :host([compact][peek]) #sidebar {
+  opacity: 1;
   transform: none;
-  box-shadow: 0 18px 44px rgb(0 0 0 / 38%), 0 4px 14px rgb(0 0 0 / 18%);
+  box-shadow: var(--koan-popover-shadow);
+  transition: transform var(--koan-dur-peek) var(--koan-ease-peek-in),
+      opacity var(--koan-dur-fast) var(--koan-ease-out),
+      box-shadow var(--koan-dur-base) var(--koan-ease-out);
 }
 
 :host([compact]:not([peek])) #sidebar {
   pointer-events: none;
+}
+
+:host([compact]:not([peek]):not([sliding])) #sidebar {
+  opacity: 0;
+  box-shadow: none;
 }
 
 /* macOS: the floating peek card is inset by --koan-peek-inset and shifts the
@@ -889,6 +904,7 @@ koan-bookmarks-panel,
   border: none;
   border-radius: 0;
   box-shadow: none;
+  opacity: 1;
   transition: none;
   background-color: var(--color-frame-active);
 }
@@ -926,12 +942,12 @@ koan-bookmarks-panel,
   flex: 1;
   min-width: 0;
   padding-block: var(--koan-gutter);
-  padding-inline: 4px var(--koan-gutter);
+  padding-inline: 0 var(--koan-gutter);
   box-sizing: border-box;
 }
 
 :host([sidebar-right]) #main {
-  padding-inline: var(--koan-gutter) 4px;
+  padding-inline: var(--koan-gutter) 0;
 }
 
 :host([compact]) #main,
@@ -1001,6 +1017,8 @@ content-region {
   border-radius: var(--koan-radius-card);
   background-color: var(--color-toolbar);
   box-shadow: var(--koan-card-shadow);
+  transition: border-radius var(--koan-dur-base) var(--koan-ease-out),
+      box-shadow var(--koan-dur-base) var(--koan-ease-out);
 }
 
 /* Split view: each page is a card of its own (content_region.css). */
@@ -1015,8 +1033,27 @@ side-panel {
   overflow: hidden;
 }
 
-/* Browser fullscreen: keep Koan's sidebar and page card frame (Arc parity);
- * only hide Linux caption buttons where the window frame has none. */
+/* Fullscreen + compact mode (single page, no open side panel): drop shell
+ * borders so the page fills 100% edge-to-edge while the peeking sidebar
+ * floats inset over it. Split view and open side panels keep card borders. */
+:host([compact][window-fullscreen]:not([fullscreen-mode='tab']))
+    #main:not(:has(#contentRegion[split], #sidePanel[mounted])),
+:host([compact][fullscreen-mode='browser'])
+    #main:not(:has(#contentRegion[split], #sidePanel[mounted])) {
+  padding: 0;
+}
+
+:host([compact][window-fullscreen]:not([fullscreen-mode='tab']))
+    #main:not(:has(#contentRegion[split], #sidePanel[mounted])) content-region,
+:host([compact][fullscreen-mode='browser'])
+    #main:not(:has(#contentRegion[split], #sidePanel[mounted])) content-region {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Browser fullscreen: keep Koan's sidebar and page card frame while docked
+ * (compact mode goes borderless above); hide Linux caption buttons where the
+ * window frame has none. */
 :host([fullscreen-mode='browser']) #captionSpacer,
 :host([fullscreen-mode='browser']) .captionButtonsDiv {
   display: none;
