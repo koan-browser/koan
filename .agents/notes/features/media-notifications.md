@@ -1,6 +1,6 @@
 # Media and notifications
 
-> Status: new base: permission prompts, page info, page dialogs and tab sound/capture indicators work in the shell; media card, toasts, download animation not ported · Platforms: Linux verified, macOS unbuilt · Updated: 2026-12-06
+> Status: new base: permission prompts, page info, page dialogs and tab sound/capture indicators work in the shell; download indication and animation rebuilt in the Lit shell ([library](library.md)); media card and old toasts not ported · Platforms: Linux verified, macOS unbuilt · Updated: 2026-12-16
 > Code (new base): `patches/chrome/browser/ui/webui_browser/webui_stub_location_bar.cc.patch` (`IsDrawn`), `src/browser/koan_shell_events.cc` (`koanSetTabMuted`), `shell/src/tab_strip/tab.{ts,html.ts,css}` (speaker, capture icons)
 > Related: [decision 2026-12-06](../decisions/2026-12-06-permissions-media-indicators.md), [sidebar-tabs](sidebar-tabs.md), [library](library.md), [url-bar](url-bar.md), [upstream audit §4 media](../upstream/split-glance-library-media.md)
 

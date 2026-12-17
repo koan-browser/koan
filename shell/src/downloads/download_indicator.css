@@ -1,0 +1,368 @@
+/* Copyright 2026 The Koan Authors
+ * Use of this source code is governed by the MIT license that can be found in
+ * the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #scheme=relative
+ * #css_wrapper_metadata_end */
+
+:host {
+  --dim: color-mix(in srgb, currentColor 58%, transparent);
+  --focus-ring: var(--color-sys-state-focus-ring);
+  --warn: var(--color-sys-error);
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  display: block;
+  box-sizing: border-box;
+  opacity: 0;
+  transform: translateY(10px) scale(0.95);
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out),
+      visibility 0s linear var(--koan-dur-base);
+}
+
+:host([shown]) {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  visibility: visible;
+  transition: opacity var(--koan-dur-base) var(--koan-ease-out),
+      transform var(--koan-dur-slow) var(--koan-ease-spring),
+      visibility 0s;
+}
+
+#card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--koan-hairline);
+  border-radius: var(--koan-radius-popover);
+  outline: none;
+  background-color: var(--color-toolbar);
+  color: var(--color-toolbar-text);
+  box-shadow: var(--koan-card-shadow);
+  font-size: 12.5px;
+  cursor: default;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      border-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+:host([floating]) #card {
+  border-color: var(--koan-hairline-strong);
+  box-shadow: var(--koan-popover-shadow);
+}
+
+#card:hover {
+  background-color: color-mix(in srgb, var(--color-toolbar-text) 4%,
+      var(--color-toolbar));
+}
+
+#card:focus-visible,
+.iconBtn:focus-visible,
+.chip:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* Leading 28x28 visual well: progress ring while downloading, tinted circle
+ * for completed / warning / failed states. */
+#well {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+#well[data-phase='completed'] {
+  background-color: color-mix(in srgb, var(--koan-group-green) 16%,
+      transparent);
+}
+
+#well[data-phase='warning'],
+#well[data-phase='failed'] {
+  background-color: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+#ring,
+.wellIcon {
+  grid-area: 1 / 1;
+}
+
+#ring {
+  width: 26px;
+  height: 26px;
+  transform: rotate(-90deg);
+}
+
+#ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+.track {
+  stroke: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.fill {
+  stroke: var(--color-sys-primary);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 180ms var(--koan-ease-out),
+      stroke var(--koan-dur-base) var(--koan-ease-out);
+}
+
+#well[data-paused] .fill {
+  stroke: var(--dim);
+}
+
+#well[data-uncertain] .fill {
+  stroke-dasharray: 0.28 1;
+  stroke-dashoffset: 0;
+  transition: none;
+}
+
+#well[data-uncertain]:not([data-paused]) #ring {
+  animation: koan-pill-spin 1s linear infinite;
+}
+
+:host(:not([shown])) #well[data-uncertain] #ring {
+  animation-play-state: paused;
+}
+
+.wellIcon {
+  --iron-icon-width: 14px;
+  --iron-icon-height: 14px;
+  --iron-icon-fill-color: var(--color-sys-primary);
+}
+
+#well[data-paused] .wellIcon {
+  --iron-icon-fill-color: var(--dim);
+}
+
+#well[data-phase='completed'] .wellIcon {
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--koan-group-green);
+  animation: koan-pill-pop var(--koan-dur-slow) var(--koan-ease-spring);
+}
+
+#well[data-phase='warning'] .wellIcon,
+#well[data-phase='failed'] .wellIcon {
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: var(--warn);
+}
+
+@keyframes koan-pill-spin {
+  from {
+    transform: rotate(-90deg);
+  }
+
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+@keyframes koan-pill-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+#body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+#title,
+#subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#title {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+#subtitle {
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: var(--dim);
+}
+
+#card[data-phase='warning'] #subtitle,
+#card[data-phase='failed'] #subtitle {
+  color: var(--warn);
+}
+
+/* Thin recessed progress track; fill scales on the compositor. */
+#bar {
+  position: relative;
+  height: 2.5px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#barFill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--color-sys-primary);
+  transform-origin: left;
+  transition: transform var(--koan-dur-slow) var(--koan-ease-out);
+}
+
+#bar[data-paused] #barFill {
+  background-color: var(--dim);
+}
+
+#bar[data-uncertain] #barFill {
+  width: 30%;
+  transform: none !important;
+}
+
+#bar[data-uncertain]:not([data-paused]) #barFill {
+  animation: koan-pill-slide 1.2s var(--koan-ease-out) infinite;
+}
+
+:host(:not([shown])) #bar[data-uncertain] #barFill {
+  animation-play-state: paused;
+}
+
+@keyframes koan-pill-slide {
+  from {
+    translate: -100% 0;
+  }
+
+  to {
+    translate: 340% 0;
+  }
+}
+
+#actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.progressSlot {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+}
+
+.progressSlot > * {
+  grid-area: 1 / 1;
+}
+
+#percent {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--dim);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#card:hover .progressSlot:has(.cancelBtn) #percent,
+#card:focus-within .progressSlot:has(.cancelBtn) #percent {
+  opacity: 0;
+}
+
+.iconBtn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background: transparent;
+  color: inherit;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+  --iron-icon-width: 15px;
+  --iron-icon-height: 15px;
+  --iron-icon-fill-color: var(--dim);
+}
+
+.iconBtn:hover {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  --iron-icon-fill-color: currentColor;
+}
+
+.iconBtn:active,
+.chip:active {
+  scale: 0.92;
+}
+
+.cancelBtn {
+  opacity: 0;
+}
+
+#card:hover .cancelBtn,
+#card:focus-within .cancelBtn {
+  opacity: 1;
+}
+
+.chip {
+  height: 24px;
+  padding-inline: 9px;
+  border: none;
+  border-radius: var(--koan-radius-row);
+  outline: none;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      scale var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.chip:hover {
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill {
+    transition: none;
+  }
+
+  #well[data-uncertain]:not([data-paused]) #ring,
+  #well[data-phase='completed'] .wellIcon,
+  #bar[data-uncertain]:not([data-paused]) #barFill {
+    animation: none;
+  }
+}
