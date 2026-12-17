@@ -1,6 +1,6 @@
 # Window chrome
 
-> Status: partly on the new base: frameless shell window, fullscreen, Incognito chip, tab-modal placement yes (Linux); traffic lights, glass, swipes, haptics no, old build only · Platforms: macOS, Linux · Updated: 2026-12-10
+> Status: partly on the new base: frameless shell window, fullscreen, Incognito chip, tab-modal placement yes (Linux); traffic lights, glass, swipes, haptics no, old build only · Platforms: macOS, Linux · Updated: 2026-12-17
 > Code: `src/browser/ui/views/koan_traffic_lights*`, `koan_lights_geometry.*`, `koan_window_{controls,corners,corners_geometry,edges,drag,glass,glass_mac}.*`, `koan_zen_window_drag.h`, `koan_native_window_move_mac.mm`, `koan_glass_{state,tint}.*`, `koan_haptics*`, `koan_swipe_{input,tracker,edge_actions}.*`, `koan_scroll_{capture,direction}*`, `src/browser/ui/cocoa/koan_swipe.h`; patches listed under Tech
 > Related: [compact-mode](compact-mode.md), [sidebar-tabs](sidebar-tabs.md), [themes-look](themes-look.md), [spaces](spaces.md), [library](library.md), [quick-window](quick-window.md), [settings](settings.md), [glass design](../design/zen-glass.md), [glass audit](../upstream/themes-glass-ntp.md) §2, [macOS fullscreen audit](../upstream/tab-groups-omnibox-fullscreen.md) §3, [Linux fullscreen audit](../upstream/linux-fullscreen.md), [Zen overrides](../upstream/zen-firefox-overrides.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
@@ -8,10 +8,9 @@
 
 **New shell, 2026-12-06 (fullscreen, Incognito, dialogs):**
 
-- **Browser fullscreen (F11)**: the page card fills the screen edge to edge, the sidebar leaves and peeks from the
-  left edge as in compact mode (same hot zone and slide), and the window buttons hide (`app.css`,
-  `fullscreen-mode="browser"`; `app.ts` `sidebarAway_()`). Agent decision, owner to review: F11 hides the sidebar
-  like Chrome hides its toolbar and Zen its sidebar, rather than only the buttons. The "press and hold Esc" bubble is
+- **Browser fullscreen (F11 / macOS native fullscreen)**: docked mode keeps the sidebar and 8 px rounded page card
+  frame, compact mode drops shell borders and card radius so a single page fills edge to edge while the sidebar peeks
+  inset from the edge (`app.css`, `window-fullscreen`, `fullscreen-mode="browser"`), and Linux caption buttons hide. The "press and hold Esc" bubble is
   upstream's `ExclusiveAccessBubbleViews`; its widget exists while fullscreen and is gone right after leaving it
   (read through AT-SPI), so the earlier "still painted" screenshot was a stale capture.
 - **Incognito marker**: in an Incognito window the profile button is a labelled chip (Chrome's Incognito icon and
