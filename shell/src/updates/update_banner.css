@@ -12,8 +12,8 @@
  * animate. Colours are the theme's (--color-*) or tints of its text. */
 
 :host {
-  --dim: color-mix(in srgb, currentColor 58%, transparent);
-  --focus-ring: var(--color-sys-state-focus-ring);
+  --dim: var(--koan-fg-subtle);
+  --focus-ring: var(--koan-focus-ring);
   --accent: var(--color-sys-primary);
   --on-accent: var(--color-sys-on-primary);
   --warn: var(--color-sys-error);
@@ -34,9 +34,10 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border: 1px solid var(--koan-hairline);
+  border: 1px solid var(--koan-border-subtle);
   border-radius: var(--koan-radius-card);
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  background-color: var(--koan-surface-well);
+  color: var(--koan-fg);
 }
 
 button {
@@ -113,7 +114,8 @@ button:focus-visible {
 }
 
 #dismiss:hover {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  background-color: var(--koan-state-hover);
+  --iron-icon-fill-color: var(--koan-fg);
 }
 
 #dismiss:active {
@@ -178,7 +180,8 @@ button:focus-visible {
   gap: 6px;
   padding: 8px;
   border-radius: var(--koan-radius-row);
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
 }
 
 #confirmText {
@@ -209,7 +212,8 @@ button:focus-visible {
   border: none;
   border-radius: var(--koan-radius-row);
   outline: none;
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: var(--koan-surface-active);
+  box-shadow: 0 0 0 1px var(--koan-border-subtle);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -218,7 +222,7 @@ button:focus-visible {
 }
 
 .chip:hover {
-  background-color: color-mix(in srgb, currentColor 14%, transparent);
+  background-color: var(--koan-surface-active-hover);
 }
 
 /* The ready state's button, and "Restart anyway": the accent, as the

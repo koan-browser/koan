@@ -20,18 +20,24 @@ cr-icon-button {
   --cr-icon-button-margin-end: 0;
   --cr-icon-button-margin-start: 0;
   --cr-icon-button-size: 30px;
-  --cr-icon-button-fill-color: var(--color-toolbar-button-icon);
+  --cr-icon-button-fill-color: var(--koan-fg-muted);
   --cr-icon-button-focus-outline-color: transparent;
   border-radius: var(--koan-radius-row);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
-cr-icon-button:active {
+cr-icon-button:hover:not([disabled]) {
+  background-color: var(--koan-state-hover);
+  --cr-icon-button-fill-color: var(--koan-fg);
+}
+
+cr-icon-button:active:not([disabled]) {
+  background-color: var(--koan-state-press);
   transform: scale(0.92);
 }
 
 cr-icon-button:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline: 2px solid var(--koan-focus-ring);
   outline-offset: -2px;
 }

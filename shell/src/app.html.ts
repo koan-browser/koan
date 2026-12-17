@@ -121,6 +121,8 @@ export function getHtml(this: WebuiBrowserAppElement) {
       <div class="spacer"></div>
       <koan-downloads-button id="downloadsButton"
           .downloads="${this.downloads_}"
+          .pulse="${this.downloadPulse_}"
+          @koan-downloads-open-changed="${this.onKoanDownloadsOpenChanged_}"
           @koan-popover-closed="${this.onKoanPopoverClosed_}">
       </koan-downloads-button>
       <cr-icon-button id="bookmarksButton"
@@ -194,6 +196,16 @@ export function getHtml(this: WebuiBrowserAppElement) {
       <span class="announce">${this.toastShown_ ? this.toastText_ : ''}</span>
     </div>
   </div>
+  <koan-download-indicator id="downloadIndicator"
+      .state="${this.downloadIndicator_}"
+      ?floating="${this.compact_ && !this.peek_}"
+      @mouseenter="${this.onDownloadIndicatorMouseenter_}"
+      @mouseleave="${this.onDownloadIndicatorMouseleave_}"
+      @koan-download-dismiss="${this.onKoanDownloadDismiss_}"
+      @koan-download-open-list="${this.onKoanDownloadOpenList_}"
+      @koan-download-action="${this.onKoanDownloadAction_}"
+      @koan-download-review="${this.onKoanDownloadReview_}">
+  </koan-download-indicator>
 </div>
 
 <koan-bookmark-editor id="bookmarkEditor"

@@ -120,3 +120,4 @@ Decided by: **owner** (the product owner), **maintainer**, or **agent (reviewed)
 | 2026-12-10 | [The new base's integration branch is a second trusted base line, and nothing is published from it](2026-12-10-new-base-trusted-line.md) | accepted (owner's instruction; base rule agent decision, owner to review) |
 | 2026-12-10 | [With several profiles, a start reopens their windows; the profile picker is not shown first](2026-12-10-no-profile-picker-on-start.md) | agent decision, owner to review |
 | 2026-12-16 | [6-hour auto-updates and Koan + Chromium version in About on the Webium base](2026-12-16-auto-updates-new-base.md) | accepted |
+| 2026-12-16 | [Semantic Chrome Material 3 surface tokens and unified active states in the Webium shell](2026-12-16-shell-semantic-tokens-active-states.md) | agent decision, owner to review |

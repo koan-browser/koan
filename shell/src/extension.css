@@ -20,9 +20,10 @@
 
 cr-button {
   padding: 0;
+  color: var(--koan-fg-muted);
+  --cr-button-text-color: var(--koan-fg-muted);
   --cr-button-background-color: transparent;
-  --cr-button-hover-background-color:
-      color-mix(in srgb, currentColor 10%, transparent);
+  --cr-button-hover-background-color: var(--koan-state-hover);
   --cr-button-border-color: transparent;
   --cr-button-border: 0;
   min-width: 30px;
@@ -32,8 +33,20 @@ cr-button {
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
+cr-button:hover {
+  color: var(--koan-fg);
+  --cr-button-text-color: var(--koan-fg);
+}
+
 cr-button:active {
+  --cr-button-hover-background-color: var(--koan-state-press);
+  background-color: var(--koan-state-press);
   transform: scale(0.92);
+}
+
+cr-button:focus-visible {
+  outline: 2px solid var(--koan-focus-ring);
+  outline-offset: -2px;
 }
 
 icon-from-table {
@@ -46,5 +59,9 @@ icon-from-table {
 
 #text {
   font-size: 13px;
-  color: var(--color-toolbar-button-text, currentColor);
+  color: var(--koan-fg-muted);
+}
+
+cr-button:hover #text {
+  color: var(--koan-fg);
 }

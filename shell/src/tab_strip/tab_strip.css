@@ -145,21 +145,25 @@ webui-browser-tab-group {
 #pinnedDivider .line {
   flex: 1;
   height: 1px;
-  background-color: currentColor;
-  opacity: 0.12;
-  transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
+  background-color: var(--koan-hairline-strong);
+  opacity: 1;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      opacity var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 :host([drag-in-progress]) #pinnedDivider .line {
-  opacity: 0.3;
+  background-color: color-mix(in srgb, var(--color-sys-primary) 45%,
+      transparent);
+  opacity: 1;
 }
 
 .divider .hint {
   display: none;
   align-items: center;
   gap: 10px;
+  color: var(--koan-fg-subtle);
   font-size: var(--koan-font-row);
-  opacity: 0.6;
+  opacity: 1;
   --iron-icon-width: 16px;
   --iron-icon-height: 16px;
   --iron-icon-fill-color: currentColor;
@@ -175,7 +179,7 @@ webui-browser-tab-group {
   height: 100%;
   padding: 0 10px;
   margin: 0 -10px;
-  border: 1px dashed color-mix(in srgb, currentColor 30%, transparent);
+  border: 1px dashed var(--koan-border-default);
   border-radius: var(--koan-radius-row);
 }
 
@@ -190,29 +194,31 @@ webui-browser-tab-group {
   border: none;
   border-radius: var(--koan-radius-row);
   background: transparent;
-  color: inherit;
+  color: var(--koan-fg-subtle);
   font: inherit;
   font-size: var(--koan-font-row);
   text-align: start;
-  opacity: 0.65;
+  opacity: 1;
   cursor: default;
   --iron-icon-width: 16px;
   --iron-icon-height: 16px;
   --iron-icon-fill-color: currentColor;
-  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+  transition: color var(--koan-dur-fast) var(--koan-ease-out),
       background-color var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 #newTabButton:hover {
-  opacity: 1;
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--koan-fg);
+  background-color: var(--koan-state-hover);
 }
 
 #newTabButton:active {
+  background-color: var(--koan-state-press);
   transform: scale(0.985);
 }
 
 #newTabButton:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+  outline: 2px solid var(--koan-focus-ring);
+  outline-offset: -2px;
 }

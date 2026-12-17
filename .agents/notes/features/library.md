@@ -1,10 +1,7 @@
 # Library
 
-> Status: built on the new base (rethink/v1), Linux verified · Platforms: macOS, Linux · Updated: 2026-12-06
-> Code: `shell/src/downloads/` (`downloads_button.{ts,html.ts,css}`), `shell/src/app.*` (footer button,
-> "koan-downloads" listener), `src/browser/koan_downloads.{h,cc}`, `src/browser/koan_shell_events.{h,cc}`
-> (`koanDownloadCommand`), `patches/chrome/browser/ui/webui_browser/webui_browser_window.cc.patch`
-> (`ConfirmBrowserCloseWithPendingDownloads`)
+> Status: built on the new base (rethink/v1), Linux verified · Platforms: macOS, Linux · Updated: 2026-12-16
+> Code: `shell/src/downloads/` (`download_activity.ts`, `download_indicator.{ts,html.ts,css}`, `downloads_button.{ts,html.ts,css}`), `shell/src/app.*` (footer button, spatial download indicator, "koan-downloads" listener), `src/browser/koan_downloads.{h,cc}`, `src/browser/koan_shell_events.{h,cc}` (`koanDownloadCommand`), `patches/chrome/browser/ui/webui_browser/webui_browser_window.cc.patch` (`ConfirmBrowserCloseWithPendingDownloads`)
 > Related: [decision: history and downloads](../decisions/2026-12-06-library-downloads-history.md) (agent decision,
 > owner to review), [sidebar-tabs](sidebar-tabs.md), [compact-mode](compact-mode.md), [shortcuts](shortcuts.md),
 > [shell/AGENTS.md](../../../shell/AGENTS.md), [upstream audit 3 §3](../upstream/split-glance-library-media.md)
@@ -21,9 +18,19 @@ own history, downloads and Spaces UI over the sidebar) is not rebuilt.
 - **All downloads:** Ctrl+J opens `chrome://downloads`. Unchanged; it is also where every held-back (dangerous,
   unverified) download is decided.
 - **Downloads button**, in the sidebar footer before the bookmarks button. Hidden until there is a download from the
-  last 24 hours (Chrome's bubble window, max 30). While anything downloads, a ring around it fills with the combined
-  progress (spins a short arc when a size is unknown); a started or finished download gives the glyph one small
-  nudge. A download held back for a decision puts a dot in the warning colour on it. Nothing ever opens by itself.
+  last 24 hours (Chrome's bubble window, max 30). While anything downloads, a smooth `stroke-dashoffset` progress ring
+  fills around it with an accent tint (spins a short arc when size is unknown); a started download triggers a kinetic
+  drop on the glyph plus an accent halo pulse; a completed download (including fast <50 ms completions) fills the ring
+  green, morphs the glyph into a green checkmark for 2.6 s, and emits a soft completion halo. A download held back for
+  a decision puts a warning dot on it with a subtle warning pulse. Nothing ever opens the full list by itself.
+- **Spatial download pill** (`koan-download-indicator`): appears automatically on live download activity without
+  shifting the tab list or opening the full popover. Docked above the sidebar footer when the sidebar is visible (zero
+  page overlap), and floats at the bottom corner on the sidebar's side when compact mode hides the sidebar (hidden in
+  tab fullscreen and whenever the full downloads list is open). Shows a circular progress ring / completion check /
+  warning / error well, filename, live status, sleek progress bar, and contextual 1-click actions (hover-swap Cancel
+  during progress, Show in folder / Open on click when complete, Resume/Retry on failure, Review on warning).
+  Auto-dismisses cleanly after completion/failure/warning (paused while hovered or focused); historical 24 h downloads
+  never replay animations on startup or shell reload.
 - **The list:** click the button (or Enter / Space on it): a card grows from the footer's corner, newest first, focus
   on the first row. Each row: icon by state, name, Chrome's own status text ("3.2 MB of 40 MB, 8 s left",
   "Failed - Network error", "Unverified download blocked"), a thin bar while running. Hover or focus shows the
@@ -64,9 +71,14 @@ own history, downloads and Spaces UI over the sidebar) is not rebuilt.
   destroyed. Koan's wrapper posts `UnloadController::OnWindowClosing()` after an Exit when the tab strip is empty
   and no delete is scheduled. Verified: Exit quits in ~2 s; Continue keeps the window and opens
   `chrome://downloads`.
-- Shell: `koan-downloads-button` keeps only shell state (open, commands in flight). The card is a `popover="auto"`,
-  placed above the button at the sidebar footer's left edge. Animations are transform / opacity only. Icons
-  `koan:download`, `koan:pause`, `koan:play` added to `icons.html.ts`.
+- Shell: `download_activity.ts` (pure TS state machine, unit-tested via `shell/tools/test_download_activity.mjs`) diffs
+  `koan-downloads` snapshots once in `app.ts` to drive both `koan-downloads-button` pulses and `koan-download-indicator`
+  phases (`idle`, `downloading`, `completed`, `warning`, `failed`). `koan-download-indicator` mounts inside
+  `#rootContainer` outside `#sidebar` so compact mode's sidebar transform never clips it. `koan-downloads-button` keeps
+  only shell state (open, commands in flight, transient `done` beat). The card is a `popover="auto"`, placed above the
+  button at the sidebar footer's left edge. Animations are compositor-only (`transform`, `opacity`, SVG
+  `stroke-dashoffset`); reduced motion disables spins, drops, and halos. Icons `koan:download`, `koan:pause`,
+  `koan:play`, `koan:check` live in `icons.html.ts`.
 - REBASE row: "Closing a window with downloads asks first".
 
 - **No "Sync history" card on `chrome://history`** (agent decision, owner to review, 2026-12-06): Chrome showed

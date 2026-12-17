@@ -8,8 +8,8 @@
  * #css_wrapper_metadata_end */
 
 :host {
-  --dim: color-mix(in srgb, currentColor 58%, transparent);
-  --focus-ring: var(--color-sys-state-focus-ring);
+  --dim: var(--koan-fg-subtle);
+  --focus-ring: var(--koan-focus-ring);
   --warn: var(--color-sys-error);
   display: contents;
 }
@@ -29,8 +29,9 @@
   border-radius: var(--koan-radius-row);
   outline: none;
   background: transparent;
-  color: var(--color-toolbar-button-icon);
+  color: var(--koan-fg-muted);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      color var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out),
       opacity var(--koan-dur-base) var(--koan-ease-out);
   --iron-icon-width: 16px;
@@ -49,27 +50,99 @@
   display: none;
 }
 
-#button:hover,
-#button[aria-expanded='true'] {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+#button:hover {
+  background-color: var(--koan-state-hover);
+  color: var(--koan-fg);
+}
+
+:host([active]) #button {
+  background-color: color-mix(in srgb, var(--color-sys-primary) 11%,
+      transparent);
+}
+
+:host([active]) #button:hover,
+:host([active]) #button[aria-expanded='true'] {
+  background-color: color-mix(in srgb, var(--color-sys-primary) 18%,
+      transparent);
+}
+
+:host([done]) #button {
+  background-color: color-mix(in srgb, var(--koan-group-green) 12%,
+      transparent);
 }
 
 #button:active {
+  background-color: var(--koan-state-press);
   transform: scale(0.92);
+}
+
+#button[aria-expanded='true'] {
+  background-color: var(--koan-state-toggled-bg);
+  color: var(--koan-state-toggled-fg);
+  box-shadow: inset 0 0 0 1px var(--koan-state-selected-border);
 }
 
 #button:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
+#halo,
 #glyph,
+#checkGlyph,
 #ring {
   grid-area: 1 / 1;
 }
 
-/* The ring: a track and a fill, only while something downloads. The fill
- * changes per progress event (no transition: nothing runs between events);
- * an unknown size spins a short arc, on the compositor. */
+#halo {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background-color: var(--color-sys-primary);
+  opacity: 0;
+  pointer-events: none;
+}
+
+#halo[data-tone='success'] {
+  background-color: var(--koan-group-green);
+}
+
+#halo[data-tone='warn'] {
+  background-color: var(--warn);
+}
+
+#glyph {
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([active]) #glyph {
+  --iron-icon-fill-color: var(--color-sys-primary);
+}
+
+#checkGlyph {
+  opacity: 0;
+  transform: scale(0.55);
+  pointer-events: none;
+  --iron-icon-fill-color: var(--koan-group-green);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-base) var(--koan-ease-spring);
+}
+
+:host([done]) #glyph {
+  opacity: 0;
+  transform: scale(0.65);
+}
+
+:host([done]) #checkGlyph {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* The ring: a track and a smooth stroke-dashoffset fill while downloading or
+ * during the brief green completion beat; an unknown size spins a short arc
+ * on the compositor. */
 #ring {
   width: 26px;
   height: 26px;
@@ -78,7 +151,8 @@
   transition: opacity var(--koan-dur-base) var(--koan-ease-out);
 }
 
-:host([active]) #ring {
+:host([active]) #ring,
+:host([done]) #ring {
   opacity: 1;
 }
 
@@ -94,10 +168,19 @@
 .fill {
   stroke: var(--color-sys-primary);
   stroke-linecap: round;
+  transition: stroke-dashoffset 180ms var(--koan-ease-out),
+      stroke var(--koan-dur-base) var(--koan-ease-out);
+}
+
+:host([done]) .fill {
+  stroke: var(--koan-group-green);
+  stroke-dashoffset: 0;
 }
 
 :host([uncertain]) .fill {
-  stroke-dasharray: 0.25 1;
+  stroke-dasharray: 0.28 1;
+  stroke-dashoffset: 0;
+  transition: none;
 }
 
 :host([uncertain]) #ring {
@@ -117,6 +200,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .fill {
+    transition: none;
+  }
+
   :host([uncertain]) #ring {
     animation: none;
   }
@@ -131,7 +218,7 @@
   height: 7px;
   border-radius: 50%;
   background-color: var(--warn);
-  box-shadow: 0 0 0 1.5px var(--color-toolbar);
+  box-shadow: 0 0 0 1.5px var(--koan-surface-frame);
   opacity: 0;
   transform: scale(0.4);
   transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
@@ -158,8 +245,8 @@
   box-sizing: border-box;
   border: none;
   border-radius: var(--koan-radius-popover);
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   box-shadow: var(--koan-popover-shadow);
   font-size: 13px;
   transform-origin: bottom left;
@@ -261,7 +348,7 @@
 
 .row:hover,
 .row:focus-within {
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 .row[data-clickable] {
@@ -269,7 +356,7 @@
 }
 
 .row[data-clickable]:active {
-  background-color: color-mix(in srgb, currentColor 11%, transparent);
+  background-color: var(--koan-state-press);
 }
 
 .file {
@@ -393,7 +480,7 @@
 }
 
 .action:hover {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 .action:active,
@@ -408,7 +495,8 @@
   border: none;
   border-radius: var(--koan-radius-row);
   outline: none;
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   color: inherit;
   font: inherit;
   font-size: 12px;
@@ -418,7 +506,7 @@
 }
 
 .primary:hover {
-  background-color: color-mix(in srgb, currentColor 14%, transparent);
+  background-color: var(--koan-surface-well-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {
