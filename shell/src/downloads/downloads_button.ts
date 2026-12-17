@@ -19,46 +19,10 @@ import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {placePopover, readDurationMs} from '../popover_place.js';
 
+import {NO_DOWNLOAD_PULSE, NO_DOWNLOADS} from './download_activity.js';
+import type {DownloadAction, DownloadPulse, DownloadPulseKind, DownloadRow, Downloads} from './download_activity.js';
 import {getCss} from './downloads_button.css.js';
 import {getHtml} from './downloads_button.html.js';
-
-export interface DownloadAction {
-  command: string;
-  label: string;
-}
-
-export interface DownloadRow {
-  id: string;
-  name: string;
-  status: string;
-  // 'progress' | 'complete' | 'failed' | 'cancelled'
-  state: string;
-  // -1 while the size is unknown.
-  percent: number;
-  progress: boolean;
-  paused: boolean;
-  warning: boolean;
-  // Chrome's bubble would open a page about it: chrome://downloads here.
-  review: boolean;
-  // A click opens the file.
-  open: boolean;
-  actions: DownloadAction[];
-  primary: DownloadAction|null;
-}
-
-export interface Downloads {
-  // Downloads in progress, their combined percent, and whether every size is
-  // known.
-  count: number;
-  percent: number;
-  certain: boolean;
-  // A download is held back until someone decides.
-  warning: boolean;
-  items: DownloadRow[];
-}
-
-export const NO_DOWNLOADS: Downloads =
-    {count: 0, percent: 0, certain: true, warning: false, items: []};
 
 const ICONS: {[command: string]: string} = {
   cancel: 'cr:close',
@@ -84,19 +48,23 @@ export class DownloadsButtonElement extends CrLitElement {
   static override get properties() {
     return {
       downloads: {type: Object},
+      pulse: {type: Object},
       open_: {state: true, type: Boolean},
       // Reflected for the CSS: the button's look follows the downloads.
       shown: {type: Boolean, reflect: true},
       active: {type: Boolean, reflect: true},
+      done: {type: Boolean, reflect: true},
       uncertain: {type: Boolean, reflect: true},
       warning: {type: Boolean, reflect: true},
     };
   }
 
   accessor downloads: Downloads = NO_DOWNLOADS;
+  accessor pulse: DownloadPulse = NO_DOWNLOAD_PULSE;
   protected accessor open_: boolean = false;
   accessor shown: boolean = false;
   accessor active: boolean = false;
+  accessor done: boolean = false;
   accessor uncertain: boolean = false;
   accessor warning: boolean = false;
 
@@ -115,35 +83,61 @@ export class DownloadsButtonElement extends CrLitElement {
   // Captured in `beforetoggle` (while focus is still inside #card) so `toggle`
   // can restore focus to #button on keyboard Escape dismissal.
   private hadFocusOnClose_: boolean = false;
+  private lastPulseSeq_: number = 0;
+  private doneTimer_: number = 0;
+  private glyphAnim_: Animation|null = null;
+  private haloAnim_: Animation|null = null;
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    this.clearDone_();
+    this.glyphAnim_?.cancel();
+    this.glyphAnim_ = null;
+    this.haloAnim_?.cancel();
+    this.haloAnim_ = null;
+  }
 
   override willUpdate(changed: PropertyValues<this>) {
     super.willUpdate(changed);
-    if (!changed.has('downloads')) {
-      return;
+    if (changed.has('downloads')) {
+      const now = this.downloads;
+      this.pending_.clear();
+      this.shown = now.items.length > 0;
+      this.active = now.count > 0;
+      this.uncertain = now.count > 0 && !now.certain;
+      this.warning = now.warning;
+      if (this.active) {
+        this.clearDone_();
+      }
+      if (!this.shown && this.open_) {
+        this.close_();
+      }
     }
-    const before = changed.get('downloads');
-    const now = this.downloads;
-    this.pending_.clear();
-    this.shown = now.items.length > 0;
-    this.active = now.count > 0;
-    this.uncertain = now.count > 0 && !now.certain;
-    this.warning = now.warning;
-    if (!this.shown && this.open_) {
-      this.close_();
-    }
-    // A download started, or the last one finished: one small nudge, so the
-    // change is seen without anything opening over the page.
-    if (before && (now.count > before.count ||
-                   (before.count > 0 && now.count === 0))) {
-      this.nudge_();
+    if (changed.has('pulse') && this.pulse &&
+        this.pulse.seq !== this.lastPulseSeq_) {
+      this.lastPulseSeq_ = this.pulse.seq;
+      const kind = this.pulse.kind;
+      if (kind !== 'none') {
+        if (kind === 'completed' && !this.active) {
+          this.showDone_();
+        } else if (kind === 'started') {
+          this.clearDone_();
+        }
+        this.playPulse_(kind);
+      }
     }
   }
 
-  // The ring's fill, 0 to 1.
-  protected fraction_(): number {
-    return this.active && this.downloads.certain ?
-        Math.max(0.04, this.downloads.percent / 100) :
-        0;
+  // The ring's stroke-dashoffset, 1 (empty) to 0 (full).
+  protected ringOffset_(): number {
+    if (this.done) {
+      return 0;
+    }
+    if (!this.active || !this.downloads.certain) {
+      return 1;
+    }
+    const fraction = Math.max(0.04, Math.min(1, this.downloads.percent / 100));
+    return 1 - fraction;
   }
 
   protected buttonLabel_(): string {
@@ -159,22 +153,96 @@ export class DownloadsButtonElement extends CrLitElement {
     return 'Downloads';
   }
 
-  private async nudge_() {
+  private showDone_() {
+    clearTimeout(this.doneTimer_);
+    this.done = true;
+    this.doneTimer_ = window.setTimeout(() => {
+      this.doneTimer_ = 0;
+      this.done = false;
+    }, 2600);
+  }
+
+  private clearDone_() {
+    clearTimeout(this.doneTimer_);
+    this.doneTimer_ = 0;
+    this.done = false;
+  }
+
+  private async playPulse_(kind: DownloadPulseKind) {
     await this.updateComplete;
-    const icon = this.shadowRoot.querySelector<HTMLElement>('#glyph');
-    if (!icon) {
+    if (!this.isConnected) {
       return;
     }
-    const duration = readDurationMs(this, '--koan-dur-slow');
-    if (!duration) {
+    const slow = readDurationMs(this, '--koan-dur-slow');
+    if (!slow) {
       return;
     }
     const style = getComputedStyle(this);
-    const easing = style.getPropertyValue('--koan-ease-spring').trim() ||
-        'cubic-bezier(0.34, 1.35, 0.64, 1)';
-    icon.animate(
-        [{transform: 'translateY(-3px) scale(0.9)'}, {transform: 'none'}],
-        {duration, easing});
+    const easeOut = style.getPropertyValue('--koan-ease-out').trim() ||
+        'cubic-bezier(0.22, 1, 0.36, 1)';
+    const glyph = this.shadowRoot.querySelector<HTMLElement>('#glyph');
+    const halo = this.shadowRoot.querySelector<HTMLElement>('#halo');
+
+    if (kind === 'started') {
+      if (glyph) {
+        this.glyphAnim_?.cancel();
+        this.glyphAnim_ = glyph.animate(
+            [
+              {transform: 'translateY(-5px) scale(0.84)'},
+              {transform: 'translateY(1.5px) scale(1.04)', offset: 0.65},
+              {transform: 'none'},
+            ],
+            {duration: 300, easing: easeOut});
+      }
+      if (halo) {
+        halo.dataset['tone'] = 'accent';
+        this.haloAnim_?.cancel();
+        this.haloAnim_ = halo.animate(
+            [
+              {opacity: 0.45, transform: 'scale(0.75)'},
+              {opacity: 0, transform: 'scale(1.45)'},
+            ],
+            {duration: 480, easing: easeOut});
+      }
+    } else if (kind === 'completed') {
+      if (halo) {
+        halo.dataset['tone'] = 'success';
+        this.haloAnim_?.cancel();
+        this.haloAnim_ = halo.animate(
+            [
+              {opacity: 0.42, transform: 'scale(0.78)'},
+              {opacity: 0, transform: 'scale(1.48)'},
+            ],
+            {duration: 500, easing: easeOut});
+      }
+    } else if (kind === 'warning' || kind === 'failed') {
+      if (halo) {
+        halo.dataset['tone'] = 'warn';
+        this.haloAnim_?.cancel();
+        this.haloAnim_ = halo.animate(
+            [
+              {opacity: 0.45, transform: 'scale(0.78)'},
+              {opacity: 0, transform: 'scale(1.45)'},
+            ],
+            {duration: 460, easing: easeOut});
+      }
+    }
+  }
+
+  openPopover(focusFirstRow: boolean = false) {
+    if (!this.shown) {
+      return;
+    }
+    this.clearDone_();
+    this.openList_(focusFirstRow);
+  }
+
+  private setOpen_(open: boolean) {
+    if (this.open_ === open) {
+      return;
+    }
+    this.open_ = open;
+    this.fire('koan-downloads-open-changed', {open});
   }
 
   private get card_(): HTMLElement {
@@ -194,6 +262,7 @@ export class DownloadsButtonElement extends CrLitElement {
   }
 
   protected onButtonClick_(e: MouseEvent) {
+    this.clearDone_();
     const byPointer = this.pointerClick_ || e.detail > 0;
     this.pointerClick_ = false;
     const wasOpen = byPointer && this.wasOpen_;
@@ -209,7 +278,7 @@ export class DownloadsButtonElement extends CrLitElement {
   // Opens the list above the button; focuses its first row for keyboard users.
   private async openList_(focusFirstRow: boolean) {
     this.pointerClosing_ = false;
-    this.open_ = true;
+    this.setOpen_(true);
     await this.updateComplete;
     // Over the sidebar, its left edge on the sidebar's gutter, just above
     // the footer.
@@ -236,7 +305,7 @@ export class DownloadsButtonElement extends CrLitElement {
     if (card?.matches(':popover-open')) {
       card.hidePopover();
     }
-    this.open_ = false;
+    this.setOpen_(false);
   }
 
   protected onBeforetoggle_(e: ToggleEvent) {
@@ -253,7 +322,7 @@ export class DownloadsButtonElement extends CrLitElement {
     this.pointerClosing_ = false;
     const hadFocus = this.hadFocusOnClose_ || this.card_.matches(':focus-within');
     this.hadFocusOnClose_ = false;
-    this.open_ = false;
+    this.setOpen_(false);
     if (hadFocus && !pointerClosing) {
       this.shadowRoot.querySelector<HTMLElement>('#button')?.focus();
     }
