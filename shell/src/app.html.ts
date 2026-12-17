@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import {html} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+import {html, nothing} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import type {WebuiBrowserAppElement} from './app.js';
 
@@ -13,6 +13,7 @@ export function getHtml(this: WebuiBrowserAppElement) {
       @mouseleave="${this.onHotZoneMouseleave_}"></div>
   <div id="sidebar"
       style="--koan-tl-inset: ${this.trafficLights_ ? this.tabStripInset_ : 0}px"
+      @contextmenu="${this.onSidebarContextmenu_}"
       @mouseenter="${this.onSidebarMouseenter_}"
       @mouseleave="${this.onSidebarMouseleave_}">
     <div id="sidebarHeader" @mousedown="${this.onToolbarMousedown_}">
@@ -100,6 +101,7 @@ export function getHtml(this: WebuiBrowserAppElement) {
             @tab-closed="${this.onTabClosed_}"
             @tab-updated="${this.onTabUpdated_}"
             @splits-changed="${this.onSplitsChanged_}"
+            @koan-popover-closed="${this.onKoanPopoverClosed_}"
             @koan-drag-ended="${this.onKoanDragEnded_}">
         </webui-browser-tab-strip>
       </div>
@@ -211,6 +213,19 @@ export function getHtml(this: WebuiBrowserAppElement) {
 <koan-bookmark-editor id="bookmarkEditor"
     @editor-closed="${this.onBookmarkEditorClosed_}">
 </koan-bookmark-editor>
+<div id="sidebarMenu" class="sidebarMenu" popover="auto" role="menu"
+    aria-label="Sidebar" @toggle="${this.onSidebarMenuToggle_}"
+    @keydown="${this.onSidebarMenuKeydown_}">
+  ${this.sidebarMenuItems_().map(item => html`${
+      item.type === 'separator' ? html`<hr>` : html`
+    <button class="menuItem" type="button" role="menuitem"
+        data-action="${item.id}" ?disabled="${item.disabled}"
+        @click="${this.onSidebarMenuItemClick_}">
+      <span>${item.label}</span>
+      ${item.shortcut ? html`<span class="menuShortcut">${item.shortcut}</span>` :
+                        nothing}
+    </button>`}`)}
+</div>
 ${this.remote_.remote ? html`
   <div id="remoteEdge" aria-hidden="true"></div>
 ` : html``}

@@ -1,9 +1,10 @@
 # Sidebar and vertical tabs
 
-> Status: new shell (rethink/v1): tab list virtual, keyboard list, active tab kept in view; right sidebar & resizable width added
-> Platforms: macOS, Linux (new shell verified on Linux only) · Updated: 2026-12-13
+> Status: new shell (rethink/v1): tab list virtual, keyboard list, active tab kept in view; right sidebar, resizable width, sidebar context menu & tab group menu added
+> Platforms: macOS, Linux (new shell verified on Linux only) · Updated: 2026-12-16
 > Code: `shell/src/tab_strip/` (`tab_strip.*` list, virtual window, keyboard, FLIP; `tab.*` row; `tab_group.*`;
-> `tab_drag_delegate.ts`; `tab_tree.ts`), `shell/src/app.{ts,html.ts,css}` (sidebar, right placement, resize),
+> `tab_group_menu.*`; `tab_drag_delegate.ts`; `tab_tree.ts`), `shell/src/sidebar_menu.ts`,
+> `shell/src/app.{ts,html.ts,css}` (sidebar, right placement, resize, sidebar context menu),
 > `shell/src/sidebar_resize.ts`, `src/browser/koan_sidebar_prefs*`, `src/browser/koan_menus.cc` (tab menu)
 > Related: [decision: virtual tab list](../decisions/2026-12-06-virtual-tab-list.md),
 > [finding: scale before/after](../findings/tab-list-scale-2026-12-06.md), [pinned-tabs](pinned-tabs.md),
@@ -110,6 +111,9 @@ and `koan_tab_*` on `develop`. What it taught: work grew with the tab count unti
 - **Right sidebar & resizable width (2026-12-13)**:
   - `koan.sidebar.on_right` (profile pref, exposed via `chrome://settings/appearance` > `Sidebar position` and the URL bar's `Move sidebar to other side` command) moves `#sidebar` to the right (`flex-direction: row-reverse`), mirrors `#sidebarHeader` (`#navButtons` left, `#compactButton` with `webui-browser:sidebar-right` right, Linux caption buttons at top-right), moves compact mode's `#hotZone`, slide, peek, and `#remoteEdge` to the right edge, and on macOS hides top-left traffic lights by default (full-height page card, `6 px` top gutter) while sliding in a `34 px` `#topLightsBar` (`[top-lights]`, `cy = 17`) on top-edge hover over `#topHotZone` (Zen behavior).
   - `koan.sidebar.width` (profile pref, `0` = responsive `clamp(212px, 24vw, 248px)`, persisted in `[212, 480]` px and capped at `max(212px, calc(100vw - 320px))`) lets `#sidebarResizer` resize the sidebar by pointer drag, keyboard arrows (`16px` / `Home` / `End`), and double-click reset (`0`).
+- **Sidebar right-click context menu & tab group menu (2026-12-16)**:
+  - Right-clicking empty sidebar space opens `#sidebarMenu` (`popover="auto"`, built by pure `buildSidebarMenuItems()` in `shell/src/sidebar_menu.ts`, tested by `shell/tools/test_sidebar_menu.mjs`): New tab, Reopen closed tab (live enabled state via `koanCommandStates`), New window, New incognito window, Hide/Show sidebar, Move sidebar to right/left (when `koanSidebarLayoutCore` is set), Reset sidebar width (when custom width is set), Bookmarks / Back to tabs, History, Downloads, Settings. `#pinnedSection` and `#tabScroll` set `app-region: no-drag` so Linux `WindowEventFilterLinux` does not intercept tab-list right-clicks as `HTCAPTION` while `#sidebarHeader` and `#sidebarFooter` remain draggable.
+  - Tab group headers (`webui-browser-tab-group`) open `<koan-tab-group-menu>` (`shell/src/tab_strip/tab_group_menu.*`) on right-click, hover/focus `⋯` (`Edit group`) click, `ContextMenu` / `Shift+F10` keyboard trigger, and automatically on newly created untitled expanded groups (`onCollectionCreated` after initial snapshot). Provides live rename (`TabStripService.update` `['title']`), 9-colour picker (`GROUP_COLORS`, `['color']`), New tab in group (`createTabAt` at `lastAbsIdx + 1`), Collapse/Expand (`['is_collapsed']`), Ungroup (`moveNode` to `{components: []}` using `TabTree.unpinnedTabIds()`), and Close group (`closeNodes([id])`). Both popovers integrate with compact-mode peek via `hasOpenPopover_()` and `koan-popover-closed`.
 
 ## Open questions
 

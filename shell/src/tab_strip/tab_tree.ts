@@ -216,6 +216,13 @@ export class TabTree {
     return ids;
   }
 
+  // Every unpinned tab's id in tree order, including tabs inside collapsed
+  // groups.
+  unpinnedTabIds(): string[] {
+    const unpinned = [...this.nodes_.values()].find(n => n.kind === 'unpinned');
+    return unpinned ? this.tabIdsIn(unpinned.id) : [];
+  }
+
   // The path (window, tab strip, collection) to the pinned tabs' collection,
   // as the tab strip API's positions take it; null before the snapshot has
   // one.

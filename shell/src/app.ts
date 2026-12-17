@@ -26,7 +26,7 @@ import {assert, assertNotReachedCase} from '//resources/js/assert.js';
 // TODO(koan): shell events and commands move to Mojo with the core API
 // (shell/AGENTS.md); today they ride WebUIMessageHandler.
 // eslint-disable-next-line no-restricted-imports
-import {addWebUiListener} from '//resources/js/cr.js';
+import {addWebUiListener, sendWithPromise} from '//resources/js/cr.js';
 import {loadTimeData} from '//resources/js/load_time_data.js';
 import type {Tab as TabData} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
 import {TrackedElementManager} from 'chrome://resources/js/tracked_element/tracked_element_manager.js';
@@ -43,12 +43,15 @@ import type {ContentRegionElement} from './content_region.js';
 import {createDownloadTrackerState, dismissDownloadIndicator, IDLE_DOWNLOAD_INDICATOR, NO_DOWNLOAD_PULSE, NO_DOWNLOADS, reduceDownloadSnapshot, setDownloadsPopoverOpen} from './downloads/download_activity.js';
 import type {DownloadIndicatorState, DownloadPulse, Downloads, DownloadTrackerState} from './downloads/download_activity.js';
 import type {DownloadsButtonElement} from './downloads/downloads_button.js';
-import {placePopover, readDurationMs} from './popover_place.js';
+import {placePopover, pointAnchor, readDurationMs} from './popover_place.js';
+import type {PopoverAnchor} from './popover_place.js';
 import type {ConnectDialogElement} from './remote/connect_dialog.js';
 import {dotColor} from './remote/remote_dot.js';
 import {DIRECT, remoteCore, setRemoteCoreForDevelopment} from './remote/remote_core.js';
 import type {RemoteState, SshPrompt} from './remote/remote_core.js';
 import type {SidePanelElement} from './side_panel.js';
+import {buildSidebarMenuItems} from './sidebar_menu.js';
+import type {SidebarMenuActionId, SidebarMenuEntry} from './sidebar_menu.js';
 import {clampPersistedSidebarWidth, computeDraggedSidebarWidth, computeKeyboardSidebarWidth} from './sidebar_resize.js';
 import type {TabAdded, TabClosed, TabUpdated} from './tab_strip/events.js';
 import type {Split} from './tab_strip/tab_tree.js';
@@ -71,6 +74,7 @@ export interface WebuiBrowserAppElement {
     sidePanel: SidePanelElement,
     main: HTMLElement,
     sidebar: HTMLElement,
+    sidebarMenu: HTMLElement,
     sidebarResizer: HTMLElement,
     tabstrip: TabStripElement,
   };
@@ -162,6 +166,7 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // The SSH dialogs, built the first time they are needed.
       connectCreated_: {state: true, type: Boolean},
       promptsCreated_: {state: true, type: Boolean},
+      sidebarCommandStates_: {state: true, type: Object},
     };
   }
 
@@ -221,6 +226,9 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor update_: KoanUpdateState = NO_UPDATE;
   protected accessor connectCreated_: boolean = false;
   protected accessor promptsCreated_: boolean = false;
+  protected accessor sidebarCommandStates_: Record<string, boolean> = {};
+  private sidebarMenuAnchor_: PopoverAnchor|null = null;
+  private sidebarMenuGen_ = 0;
   // The profile menu was open when the press on its button began.
   private profileMenuWasOpen_: boolean = false;
   private toastTimer_: number = 0;
@@ -740,6 +748,136 @@ export class WebuiBrowserAppElement extends CrLitElement {
     const at = items.indexOf(this.shadowRoot.activeElement as HTMLElement);
     const step = e.key === 'ArrowDown' ? 1 : -1;
     items[(at + step + items.length) % items.length]?.focus();
+  }
+
+  // Sidebar context menu ----------------------------------------------------
+
+  protected sidebarMenuItems_(): SidebarMenuEntry[] {
+    return buildSidebarMenuItems({
+      compact: this.compact_,
+      sidebarRight: this.sidebarRight_,
+      sidebarLayoutCore: this.sidebarLayoutCore_,
+      hasCustomWidth: this.sidebarWidth_ > 0,
+      bookmarksShown: this.bookmarksShown_,
+      isMac: navigator.userAgent.includes('Mac'),
+      commandStates: this.sidebarCommandStates_,
+    });
+  }
+
+  protected async onSidebarContextmenu_(e: MouseEvent) {
+    if (e.defaultPrevented) {
+      return;
+    }
+    const skip = e.composedPath().some(
+        el => el instanceof HTMLInputElement ||
+            el instanceof HTMLTextAreaElement ||
+            (el instanceof HTMLElement &&
+             (el.isContentEditable || el.classList.contains('quote') ||
+              el.tagName === 'KOAN-BOOKMARKS-PANEL' ||
+              el.id === 'sidebarMenu' || el.id === 'profileMenu' ||
+              el.matches(':popover-open') || el.matches('dialog[open]'))));
+    if (skip) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const menu = this.$.sidebarMenu;
+    const anchor = pointAnchor(e.clientX, e.clientY);
+    this.sidebarMenuAnchor_ = anchor;
+    const gen = ++this.sidebarMenuGen_;
+    if (!menu.matches(':popover-open')) {
+      menu.showPopover();
+    }
+    placePopover(menu, anchor);
+    menu.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
+    try {
+      const states =
+          await sendWithPromise<Record<string, boolean>>('koanCommandStates');
+      if (gen !== this.sidebarMenuGen_ || !menu.matches(':popover-open')) {
+        return;
+      }
+      this.sidebarCommandStates_ = states ?? {};
+      await this.updateComplete;
+      if (gen !== this.sidebarMenuGen_ || !menu.matches(':popover-open')) {
+        return;
+      }
+      if (this.sidebarMenuAnchor_) {
+        placePopover(menu, this.sidebarMenuAnchor_);
+      }
+      const active = this.shadowRoot.activeElement as HTMLButtonElement | null;
+      if (active && menu.contains(active) && active.disabled) {
+        menu.querySelector<HTMLButtonElement>('button:not([disabled])')
+            ?.focus();
+      }
+    } catch {
+      // Older core without koanCommandStates: keep current command states.
+    }
+  }
+
+  protected onSidebarMenuToggle_(e: ToggleEvent) {
+    if (e.newState === 'closed') {
+      this.sidebarMenuAnchor_ = null;
+      ++this.sidebarMenuGen_;
+      this.maybeDismissPeek_(/*immediate=*/ false);
+    }
+  }
+
+  protected onSidebarMenuKeydown_(e: KeyboardEvent) {
+    const items = [
+      ...this.$.sidebarMenu.querySelectorAll<HTMLButtonElement>(
+          'button:not([disabled])'),
+    ];
+    if (!items.length) {
+      return;
+    }
+    const at = items.indexOf(this.shadowRoot.activeElement as HTMLButtonElement);
+    let next = -1;
+    if (e.key === 'ArrowDown') {
+      next = at === -1 ? 0 : (at + 1) % items.length;
+    } else if (e.key === 'ArrowUp') {
+      next = at === -1 ? items.length - 1 :
+                         (at - 1 + items.length) % items.length;
+    } else if (e.key === 'Home') {
+      next = 0;
+    } else if (e.key === 'End') {
+      next = items.length - 1;
+    }
+    if (next !== -1) {
+      e.preventDefault();
+      items[next]!.focus();
+    }
+  }
+
+  protected onSidebarMenuItemClick_(e: Event) {
+    const action = (e.currentTarget as HTMLElement).dataset['action'] as
+        SidebarMenuActionId | undefined;
+    const menu = this.$.sidebarMenu;
+    if (menu.matches(':popover-open')) {
+      menu.hidePopover();
+    }
+    if (!action) {
+      return;
+    }
+    switch (action) {
+      case 'new-tab':
+        this.openUrlBarForNewTab_();
+        return;
+      case 'toggle-sidebar':
+        this.onToggleCompactClick_();
+        return;
+      case 'reset-sidebar-width':
+        this.applySidebarWidth_(0);
+        this.commitSidebarWidth_(0);
+        return;
+      case 'bookmarks-panel':
+        this.showBookmarks_(!this.bookmarksShown_);
+        return;
+      default:
+        this.$.contentRegion.activeWebview?.setActive(true);
+        // eslint-disable-next-line no-restricted-properties
+        chrome.send('koanRunCommand', [action]);
+        return;
+    }
   }
 
   // SSH remote profile ------------------------------------------------------
@@ -1742,6 +1880,12 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   private hasOpenPopover_(): boolean {
+    if (this.$.sidebarMenu?.matches(':popover-open')) {
+      return true;
+    }
+    if (this.$.tabstrip.hasOpenPopover()) {
+      return true;
+    }
     if (!this.incognito_ && this.profileMenu_?.matches(':popover-open')) {
       return true;
     }
