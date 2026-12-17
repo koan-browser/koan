@@ -4,6 +4,7 @@
 
 import './bookmarks/bookmark_editor.js';
 import './bookmarks/bookmarks_panel.js';
+import './downloads/download_indicator.js';
 import './downloads/downloads_button.js';
 import './content_region.js';
 import './extensions_bar.js';
@@ -39,8 +40,9 @@ import type {BookmarksPanelElement} from './bookmarks/bookmarks_panel.js';
 import {bookmarksStore} from './bookmarks/bookmarks_store.js';
 import {browserProxyFactory, FullscreenContext, SecurityIcon} from './browser.mojom-webui.js';
 import type {ContentRegionElement} from './content_region.js';
-import {NO_DOWNLOADS} from './downloads/downloads_button.js';
-import type {Downloads} from './downloads/downloads_button.js';
+import {createDownloadTrackerState, dismissDownloadIndicator, IDLE_DOWNLOAD_INDICATOR, NO_DOWNLOAD_PULSE, NO_DOWNLOADS, reduceDownloadSnapshot, setDownloadsPopoverOpen} from './downloads/download_activity.js';
+import type {DownloadIndicatorState, DownloadPulse, Downloads, DownloadTrackerState} from './downloads/download_activity.js';
+import type {DownloadsButtonElement} from './downloads/downloads_button.js';
 import {placePopover, pointAnchor, readDurationMs} from './popover_place.js';
 import type {PopoverAnchor} from './popover_place.js';
 import type {ConnectDialogElement} from './remote/connect_dialog.js';
@@ -147,8 +149,10 @@ export class WebuiBrowserAppElement extends CrLitElement {
       // An Incognito window: the profile button says so.
       incognito_: {type: Boolean, reflect: true, attribute: 'incognito'},
       // The window's downloads, from the core ("koan-downloads"): the
-      // footer's downloads button and its list.
+      // footer's downloads button, its list, and the spatial download pill.
       downloads_: {state: true, type: Object},
+      downloadIndicator_: {state: true, type: Object},
+      downloadPulse_: {state: true, type: Object},
       // The profile's SSH remote and ssh's prompts, from the core
       // ("koan-remote", "koan-ssh-prompts"; remote/remote_core.ts).
       remote_: {state: true, type: Object},
@@ -206,6 +210,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
   protected accessor toastShown_: boolean = false;
   protected accessor toastText_: string = '';
   protected accessor downloads_: Downloads = NO_DOWNLOADS;
+  protected accessor downloadIndicator_: DownloadIndicatorState =
+      IDLE_DOWNLOAD_INDICATOR;
+  protected accessor downloadPulse_: DownloadPulse = NO_DOWNLOAD_PULSE;
+  private downloadTracker_: DownloadTrackerState =
+      createDownloadTrackerState();
+  private downloadsPopoverOpen_ = false;
+  private downloadIndicatorHovered_ = false;
   protected accessor incognito_: boolean =
       loadTimeData.valueExists('koanIncognito') &&
       loadTimeData.getBoolean('koanIncognito');
@@ -503,6 +514,53 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   protected onKoanPopoverClosed_() {
+    this.maybeDismissPeek_(/*immediate=*/ false);
+  }
+
+  protected onKoanDownloadsOpenChanged_(e: CustomEvent<{open: boolean}>) {
+    this.downloadsPopoverOpen_ = e.detail.open;
+    this.downloadTracker_ = setDownloadsPopoverOpen(
+        this.downloadTracker_, this.downloadsPopoverOpen_);
+    this.downloadIndicator_ = this.downloadTracker_.indicator;
+  }
+
+  protected onKoanDownloadDismiss_() {
+    this.downloadTracker_ = dismissDownloadIndicator(this.downloadTracker_);
+    this.downloadIndicator_ = this.downloadTracker_.indicator;
+  }
+
+  protected async onKoanDownloadOpenList_() {
+    if (this.sidebarAway_() && !this.peek_) {
+      clearTimeout(this.peekTimer_);
+      this.peek_ = true;
+      await this.updateComplete;
+    }
+    const button = this.shadowRoot.querySelector<DownloadsButtonElement>(
+        '#downloadsButton');
+    button?.openPopover(/*focusFirstRow=*/ false);
+  }
+
+  protected onKoanDownloadAction_(
+      e: CustomEvent<{id: string, command: string}>) {
+    const {id, command} = e.detail;
+    // eslint-disable-next-line no-restricted-properties
+    chrome.send('koanDownloadCommand', [id, command]);
+  }
+
+  protected onKoanDownloadReview_() {
+    // eslint-disable-next-line no-restricted-properties
+    chrome.send('koanRunCommand', ['downloads']);
+  }
+
+  protected onDownloadIndicatorMouseenter_() {
+    this.downloadIndicatorHovered_ = true;
+    if (this.peek_) {
+      clearTimeout(this.peekTimer_);
+    }
+  }
+
+  protected onDownloadIndicatorMouseleave_() {
+    this.downloadIndicatorHovered_ = false;
     this.maybeDismissPeek_(/*immediate=*/ false);
   }
 
@@ -1305,8 +1363,13 @@ export class WebuiBrowserAppElement extends CrLitElement {
     addWebUiListener(
         'koan-agents-stopped',
         (paused: number) => this.showAgentsStopped_(paused));
-    addWebUiListener(
-        'koan-downloads', (downloads: Downloads) => this.downloads_ = downloads);
+    addWebUiListener('koan-downloads', (downloads: Downloads) => {
+      this.downloadTracker_ = reduceDownloadSnapshot(
+          this.downloadTracker_, downloads, this.downloadsPopoverOpen_);
+      this.downloads_ = downloads;
+      this.downloadIndicator_ = this.downloadTracker_.indicator;
+      this.downloadPulse_ = this.downloadTracker_.pulse;
+    });
     addWebUiListener(
         'koan-update', (update: Partial<KoanUpdateState>) => {
           this.update_ = {
@@ -1802,7 +1865,8 @@ export class WebuiBrowserAppElement extends CrLitElement {
   }
 
   private isPeekHovered_(): boolean {
-    return this.sidebarHovered_ || this.hotZoneHovered_;
+    return this.sidebarHovered_ || this.hotZoneHovered_ ||
+        (this.peek_ && this.downloadIndicatorHovered_);
   }
 
   private hasOpenModalDialog_(): boolean {

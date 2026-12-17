@@ -1065,8 +1065,50 @@ side-panel {
 
 /* A page in fullscreen gets the whole window. */
 :host([fullscreen-mode='tab']) #sidebar,
-:host([fullscreen-mode='tab']) #hotZone {
+:host([fullscreen-mode='tab']) #hotZone,
+:host([fullscreen-mode='tab']) #downloadIndicator {
   display: none;
+}
+
+/* Calm spatial download pill: lives outside #sidebar in #rootContainer so
+ * compact mode's sidebar transform never clips it, docking above the footer
+ * when the sidebar is visible and floating over the page corner otherwise. */
+#downloadIndicator {
+  position: absolute;
+  left: var(--koan-gutter);
+  bottom: 44px;
+  width: calc(var(--koan-sidebar-width) - var(--koan-gutter) * 2);
+  z-index: 38;
+}
+
+:host([sidebar-right]) #downloadIndicator {
+  left: auto;
+  right: var(--koan-gutter);
+}
+
+:host([compact][peek]) #downloadIndicator {
+  left: calc(var(--koan-peek-inset) + var(--koan-gutter));
+  right: auto;
+  bottom: 48px;
+  width: calc(var(--koan-sidebar-width) - var(--koan-gutter) * 2);
+}
+
+:host([sidebar-right][compact][peek]) #downloadIndicator {
+  left: auto;
+  right: calc(var(--koan-peek-inset) + var(--koan-gutter));
+}
+
+:host([compact]:not([peek])) #downloadIndicator {
+  left: 14px;
+  right: auto;
+  bottom: 14px;
+  width: 268px;
+  max-width: calc(100vw - 28px);
+}
+
+:host([sidebar-right][compact]:not([peek])) #downloadIndicator {
+  left: auto;
+  right: 14px;
 }
 
 :host([fullscreen-mode='tab']) #main {

@@ -15,12 +15,15 @@ export function getHtml(this: DownloadsButtonElement) {
     @mousedown="${this.onButtonMousedown_}"
     @pointerdown="${this.onButtonPointerdown_}"
     @click="${this.onButtonClick_}">
+  <span id="halo" aria-hidden="true"></span>
   <svg id="ring" viewBox="0 0 30 30" aria-hidden="true">
     <circle class="track" cx="15" cy="15" r="13"></circle>
     <circle class="fill" cx="15" cy="15" r="13" pathLength="1"
-        stroke-dasharray="${this.fraction_()} 1"></circle>
+        stroke-dasharray="1"
+        stroke-dashoffset="${this.ringOffset_()}"></circle>
   </svg>
   <cr-icon id="glyph" icon="koan:download"></cr-icon>
+  <cr-icon id="checkGlyph" icon="koan:check" aria-hidden="true"></cr-icon>
   <span id="badge"></span>
 </button>
 <div id="card" popover="auto" role="dialog" aria-labelledby="heading"
