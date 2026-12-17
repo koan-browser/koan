@@ -14,17 +14,26 @@ import {Color} from '../tab_group_types.mojom-webui.js';
 import {getCss} from './tab_group.css.js';
 import {getHtml} from './tab_group.html.js';
 
-const colorMap = new Map<Color, string>([
-  [Color.kGrey, 'grey'],
-  [Color.kBlue, 'blue'],
-  [Color.kRed, 'red'],
-  [Color.kYellow, 'yellow'],
-  [Color.kGreen, 'green'],
-  [Color.kPink, 'pink'],
-  [Color.kPurple, 'purple'],
-  [Color.kCyan, 'cyan'],
-  [Color.kOrange, 'orange'],
-]);
+export interface GroupColorInfo {
+  color: Color;
+  cssName: string;
+  label: string;
+}
+
+export const GROUP_COLORS: readonly GroupColorInfo[] = [
+  {color: Color.kGrey, cssName: 'grey', label: 'Grey'},
+  {color: Color.kBlue, cssName: 'blue', label: 'Blue'},
+  {color: Color.kRed, cssName: 'red', label: 'Red'},
+  {color: Color.kYellow, cssName: 'yellow', label: 'Yellow'},
+  {color: Color.kGreen, cssName: 'green', label: 'Green'},
+  {color: Color.kPink, cssName: 'pink', label: 'Pink'},
+  {color: Color.kPurple, cssName: 'purple', label: 'Purple'},
+  {color: Color.kCyan, cssName: 'cyan', label: 'Cyan'},
+  {color: Color.kOrange, cssName: 'orange', label: 'Orange'},
+];
+
+const colorMap =
+    new Map<Color, string>(GROUP_COLORS.map(c => [c.color, c.cssName]));
 
 // The CSS name of a group colour, e.g. 'blue' for --koan-group-blue.
 export function groupColorName(color: Color): string {
@@ -55,6 +64,7 @@ export class TabGroupElement extends CrLitElement {
       // The header is the tab list's one Tab stop (roving tabindex,
       // tab_strip.ts).
       focusable: {type: Boolean},
+      menuOpen: {type: Boolean, reflect: true, attribute: 'menu-open'},
     };
   }
 
@@ -68,6 +78,23 @@ export class TabGroupElement extends CrLitElement {
   accessor collapsed: boolean = false;
   accessor agent: boolean = false;
   accessor focusable: boolean = false;
+  accessor menuOpen: boolean = false;
+
+  constructor() {
+    super();
+    this.addEventListener('contextmenu', this.onContextMenu_.bind(this));
+  }
+
+  private onContextMenu_(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.fire('group-menu', {
+      id: this.collectionId,
+      x: e.clientX,
+      y: e.clientY,
+      focusName: false,
+    });
+  }
 
   override focus(options?: FocusOptions) {
     this.shadowRoot.querySelector<HTMLElement>('#header')?.focus(options);
@@ -76,6 +103,20 @@ export class TabGroupElement extends CrLitElement {
   // A click on the header collapses or expands the group.
   protected onClick_() {
     this.fire('group-toggle', {id: this.collectionId});
+  }
+
+  protected onMoreMousedown_(e: MouseEvent) {
+    e.stopPropagation();
+  }
+
+  protected onMoreClick_(e: MouseEvent) {
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    this.fire('group-menu', {
+      id: this.collectionId,
+      anchor: rect,
+      focusName: true,
+    });
   }
 
   protected get colorName_(): string {

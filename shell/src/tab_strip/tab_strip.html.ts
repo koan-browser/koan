@@ -94,7 +94,9 @@ export function getHtml(this: TabStripElement) {
             .groupData="${row.groupData}" .tabCount="${row.tabCount}"
             .focusable="${this.tabIndexFor_(row.id) === 0}"
             ?agent="${this.isAgentGroup_(row)}"
-            @group-toggle="${this.onGroupToggle_}">
+            ?menu-open="${row.id === this.openGroupMenuId_}"
+            @group-toggle="${this.onGroupToggle_}"
+            @group-menu="${this.onGroupMenu_}">
         </webui-browser-tab-group>` : nothing}`}`}`)}
       ${repeat(this.leavingUnpinnedRows_(), item => item.row.id,
           (item: LeavingRow) => html`
@@ -115,5 +117,14 @@ export function getHtml(this: TabStripElement) {
     </div>
   </div>
 </div>
+<koan-tab-group-menu id="groupMenu"
+    @group-update-title="${this.onGroupUpdateTitle_}"
+    @group-update-color="${this.onGroupUpdateColor_}"
+    @group-new-tab="${this.onGroupNewTab_}"
+    @group-toggle="${this.onGroupToggle_}"
+    @group-ungroup="${this.onGroupUngroup_}"
+    @group-close="${this.onGroupClose_}"
+    @koan-popover-closed="${this.onGroupMenuKoanPopoverClosed_}">
+</koan-tab-group-menu>
 <!--_html_template_end_-->`;
 }

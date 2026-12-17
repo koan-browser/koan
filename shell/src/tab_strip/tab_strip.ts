@@ -4,6 +4,7 @@
 
 import './tab.js';
 import './tab_group.js';
+import './tab_group_menu.js';
 import '//resources/cr_elements/cr_icon/cr_icon.js';
 import '//resources/cr_elements/cr_icon_button/cr_icon_button.js';
 import '//resources/cr_elements/icons.html.js';
@@ -26,22 +27,26 @@ import type {NodeId, Position} from '/tab_strip_api/tab_strip_api_types.mojom-we
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
-import {readDurationMs} from '../popover_place.js';
+import {pointAnchor, readDurationMs} from '../popover_place.js';
+import type {PopoverAnchor} from '../popover_place.js';
 import {DropTargetReceiver, DropTargetRegistrationRemote, TabDragService} from '../tab_drag_api.mojom-webui.js';
 import type {DropTargetInterface, DropTargetRegistrationRemote as DropTargetRegistrationRemoteType, TabDragServiceRemote} from '../tab_drag_api.mojom-webui.js';
+import type {Color} from '../tab_group_types.mojom-webui.js';
 
 import type {TabAdded, TabClosed, TabUpdated} from './events.js';
 import type {TabStripItem} from './items.js';
 import type {TabElement} from './tab.js';
 import {TabDragDelegate} from './tab_drag_delegate.js';
-import {DIVIDER_ID, TILE_DIVIDER_ID, TabTree} from './tab_tree.js';
-import type {GroupRow, Row, Split, TabRow} from './tab_tree.js';
 import type {TabDragHost} from './tab_drag_host.js';
+import type {TabGroupMenuElement, TabGroupMenuTarget} from './tab_group_menu.js';
 import {getCss} from './tab_strip.css.js';
 import {getHtml} from './tab_strip.html.js';
+import {DIVIDER_ID, TILE_DIVIDER_ID, TabTree} from './tab_tree.js';
+import type {GroupRow, Row, Split, TabRow} from './tab_tree.js';
 
 export interface TabStripElement {
   $: {
+    groupMenu: TabGroupMenuElement,
     pinnedSection: HTMLElement,
     tabScroll: HTMLElement,
     tabstrip: HTMLElement,
@@ -205,6 +210,10 @@ export class TabStripElement extends CrLitElement implements
         type: Object,
         state: true,
       },
+      openGroupMenuId_: {
+        type: String,
+        state: true,
+      },
     };
   }
 
@@ -320,7 +329,9 @@ export class TabStripElement extends CrLitElement implements
   // The row holding the keyboard focus (roving tabindex), and whether to
   // move focus to it once it is drawn.
   protected accessor focusRow_ = '';
+  protected accessor openGroupMenuId_ = '';
   private focusPending_ = false;
+  private initialized_ = false;
 
   constructor() {
     super();
@@ -345,6 +356,10 @@ export class TabStripElement extends CrLitElement implements
 
   get dragInProgress(): boolean {
     return this.dragInProgress_;
+  }
+
+  hasOpenPopover(): boolean {
+    return this.$.groupMenu?.isOpen() === true;
   }
 
   private onVisibilityChange_ = () => {
@@ -428,6 +443,7 @@ export class TabStripElement extends CrLitElement implements
 
     // Now initial state is processed, start listening to events.
     observation.bind(tabSnapshot.stream.handle);
+    this.initialized_ = true;
 
     // The initial data load should contain at least one active tab.
     assert(this.activeTab_ !== '', 'initial snapshot contains no active tab');
@@ -727,7 +743,7 @@ export class TabStripElement extends CrLitElement implements
     const rows: DrawnRow[] = [];
     const extra = new Set<number>();
     for (const id
-             of [this.activeTab_, this.focusRow_,
+             of [this.activeTab_, this.focusRow_, this.openGroupMenuId_,
                  this.dragDelegate_.draggedTabId ?? '']) {
       const i = this.index_.get(id);
       if (i !== undefined && i >= listStart && (i < start || i >= end)) {
@@ -940,6 +956,17 @@ export class TabStripElement extends CrLitElement implements
         next = this.focusableFrom_(i, 1) || this.focusableFrom_(i, -1);
         this.closeTab_(id);
         break;
+      case 'ContextMenu':
+      case 'F10':
+        if (e.key === 'F10' && !e.shiftKey) {
+          return;
+        }
+        if (row.type !== 'group') {
+          return;
+        }
+        e.preventDefault();
+        this.openGroupMenuForElement_(id, /*focusName=*/ false);
+        return;
       default:
         return;
     }
@@ -1044,6 +1071,11 @@ export class TabStripElement extends CrLitElement implements
     this.scheduleRebuild_();
     for (const tabId of this.tree_.tabIdsIn(id)) {
       this.tabArrived_(this.tree_.tab(tabId)!);
+    }
+    const group = event.collection.data.tabGroup;
+    if (this.initialized_ && group && !document.hidden && !this.inBurst_() &&
+        group.data.title === '' && !group.data.isCollapsed) {
+      this.autoOpenGroupMenu_(group.id);
     }
   }
 
@@ -1202,7 +1234,81 @@ export class TabStripElement extends CrLitElement implements
 
   private updateTabGroup(group: TabGroup) {
     this.tree_?.updateGroup(group.id, group.data);
+    this.syncGroupMenu_();
     this.scheduleRebuild_();
+  }
+
+  private groupMenuTarget_(id: string): TabGroupMenuTarget|null {
+    const data = this.tree_?.group(id);
+    if (!data) {
+      return null;
+    }
+    return {
+      id,
+      title: data.title,
+      color: data.color,
+      isCollapsed: data.isCollapsed,
+      tabCount: this.tree_!.tabIdsIn(id).length,
+    };
+  }
+
+  private syncGroupMenu_() {
+    const id = this.$.groupMenu?.openGroupId;
+    if (!id) {
+      return;
+    }
+    this.$.groupMenu.sync(this.groupMenuTarget_(id));
+  }
+
+  private openGroupMenuForElement_(id: string, focusName: boolean) {
+    const target = this.groupMenuTarget_(id);
+    if (!target) {
+      return;
+    }
+    const el = this.getRowElementForDrag(id);
+    const rect = el?.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) {
+      return;
+    }
+    this.openGroupMenuId_ = id;
+    this.$.groupMenu.open(target, rect, {focusName, gap: 4});
+  }
+
+  private async autoOpenGroupMenu_(id: string) {
+    this.reveal_ = id;
+    this.flushRows_();
+    await this.updateComplete;
+    if (!this.isConnected || document.hidden || !this.tree_?.group(id)) {
+      return;
+    }
+    this.openGroupMenuForElement_(id, /*focusName=*/ true);
+  }
+
+  protected onGroupMenu_(
+      e: CustomEvent<{
+        id: string,
+        x?: number,
+        y?: number,
+        anchor?: PopoverAnchor,
+        focusName?: boolean,
+      }>) {
+    const {id, x, y, anchor, focusName} = e.detail;
+    const target = this.groupMenuTarget_(id);
+    if (!target) {
+      return;
+    }
+    const menuAnchor = anchor ?? pointAnchor(x ?? 0, y ?? 0);
+    this.openGroupMenuId_ = id;
+    this.$.groupMenu.open(target, menuAnchor, {
+      focusName: !!focusName,
+      gap: anchor ? 4 : 0,
+    });
+  }
+
+  protected onGroupMenuKoanPopoverClosed_(e: Event) {
+    e.stopPropagation();
+    this.openGroupMenuId_ = '';
+    this.fire('koan-popover-closed');
   }
 
   // A group header's click: collapse or expand it in Chrome; the change comes
@@ -1221,6 +1327,84 @@ export class TabStripElement extends CrLitElement implements
           },
         },
         ['is_collapsed']);
+  }
+
+  protected onGroupUpdateTitle_(e: CustomEvent<{id: string, title: string}>) {
+    const {id, title} = e.detail;
+    const data = this.tree_?.group(id);
+    if (!data) {
+      return;
+    }
+    this.tabStripService_.update(
+        {
+          tabGroup: {
+            id,
+            data: {...data, title},
+            isEphemeral: false,
+          },
+        },
+        ['title']);
+  }
+
+  protected onGroupUpdateColor_(e: CustomEvent<{id: string, color: Color}>) {
+    const {id, color} = e.detail;
+    const data = this.tree_?.group(id);
+    if (!data) {
+      return;
+    }
+    this.tabStripService_.update(
+        {
+          tabGroup: {
+            id,
+            data: {...data, color},
+            isEphemeral: false,
+          },
+        },
+        ['color']);
+  }
+
+  protected onGroupNewTab_(e: CustomEvent<{id: string}>) {
+    if (!this.tree_) {
+      return;
+    }
+    const {id} = e.detail;
+    const path = this.tree_.pathTo(id);
+    if (!path) {
+      return;
+    }
+    const groupTabs = this.tree_.tabIdsIn(id);
+    const allTabs = this.tree_.tabs();
+    const lastIdx = groupTabs.length ?
+        allTabs.findIndex(t => t.id === groupTabs[groupTabs.length - 1]) :
+        -1;
+    this.tabStripService_.createTabAt(
+        {
+          path: {components: path},
+          index: lastIdx >= 0 ? lastIdx + 1 : allTabs.length,
+        },
+        null);
+  }
+
+  protected async onGroupUngroup_(e: CustomEvent<{id: string}>) {
+    if (!this.tree_) {
+      return;
+    }
+    const groupTabs = this.tree_.tabIdsIn(e.detail.id);
+    if (!groupTabs.length) {
+      return;
+    }
+    const startUnpinned = this.tree_.unpinnedTabIds().indexOf(groupTabs[0]!);
+    if (startUnpinned < 0) {
+      return;
+    }
+    for (let i = 0; i < groupTabs.length; ++i) {
+      await this.tabStripService_.moveNode(
+          groupTabs[i]!, {path: {components: []}, index: startUnpinned + i});
+    }
+  }
+
+  protected onGroupClose_(e: CustomEvent<{id: string}>) {
+    this.tabStripService_.closeNodes([e.detail.id]);
   }
 
   // Only the fields the change's mask marks are new; the rest keep what the
@@ -1259,6 +1443,7 @@ export class TabStripElement extends CrLitElement implements
   private removeItem(id: NodeId) {
     const tabIds = this.tree_?.tabIdsIn(id) ?? [];
     this.tree_?.remove(id);
+    this.syncGroupMenu_();
     // Keep contentRegion.splits_ in sync before 'tab-closed' fires so closing
     // a split pane never leaves a stale split pointing at a dead tab id.
     this.fireSplits_();
@@ -1294,9 +1479,13 @@ export class TabStripElement extends CrLitElement implements
     this.queueFlush_();
   }
 
-  private queueFlush_() {
-    const inBurst = this.rebuildPending_ && this.burstCount_ >= 2 &&
+  private inBurst_(): boolean {
+    return this.burstCount_ >= 2 &&
         performance.now() - this.lastRebuildAt_ < BURST_WINDOW_MS;
+  }
+
+  private queueFlush_() {
+    const inBurst = this.rebuildPending_ && this.inBurst_();
     if (document.hidden || inBurst) {
       // rAF pauses while minimised or occluded, and sustained multi-frame
       // bursts would otherwise rebuild on every 60-120 Hz frame while the
@@ -1489,6 +1678,7 @@ export class TabStripElement extends CrLitElement implements
     }
     this.added_.clear();
     this.setItems_(rows);
+    this.syncGroupMenu_();
   }
 
   private scheduleLeavingPrune_() {

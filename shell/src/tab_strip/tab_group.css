@@ -14,6 +14,13 @@
   -webkit-app-region: no-drag;
 }
 
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+
 /* A group is a header row: chevron, colour dot, title, and the tab count. */
 #header {
   display: flex;
@@ -21,7 +28,6 @@
   gap: 8px;
   width: 100%;
   height: 30px;
-  margin-top: 6px;
   padding: 0 8px 0 6px;
   border: none;
   border-radius: var(--koan-radius-row);
@@ -37,7 +43,8 @@
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
-#header:hover {
+.row:hover #header,
+:host([menu-open]) #header {
   background-color: color-mix(in srgb, currentColor 7%, transparent);
 }
 
@@ -71,7 +78,8 @@
   transition: transform var(--koan-dur-base) var(--koan-ease-spring);
 }
 
-#header:hover #dot {
+.row:hover #dot,
+:host([menu-open]) #dot {
   transform: scale(1.25);
 }
 
@@ -117,7 +125,55 @@
   transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
 }
 
-:host([collapsed]) #count,
-#header:hover #count {
+:host([collapsed]) #count {
   opacity: 0.55;
+}
+
+.row:hover #count,
+.row:focus-within #count,
+:host([menu-open]) #count {
+  opacity: 0;
+}
+
+#more {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  pointer-events: none;
+  --iron-icon-width: 16px;
+  --iron-icon-height: 16px;
+  --iron-icon-fill-color: color-mix(in srgb, currentColor 58%, transparent);
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
+      background-color var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+.row:hover #more,
+.row:focus-within #more,
+:host([menu-open]) #more {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#more:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+#more:active {
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+#more:focus-visible {
+  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+  outline-offset: -2px;
 }
