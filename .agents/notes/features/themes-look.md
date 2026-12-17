@@ -1,7 +1,7 @@
 # Themes and Look
 
-> Status: partly on the new base: Aside-style shell look and tokens (`shell/src/motion.css`) yes; shadcn/Zen looks, Space themes, picker, accent, Geist no, old build only · Platforms: macOS, Linux · Updated: 2026-12-06
-> Code: `src/browser/ui/color/`, `src/browser/ui/fonts/`, `src/browser/ui/vector_icons/`, `src/browser/ui/views/koan_{theme_controller,theme_picker,theme_platform,space_theme,space_background,look_controller,look_hooks,system_accent*,color_scheme_sync,system_theme_lock_linux,widget_color_key,window_background}.*`
+> Status: partly on the new base: semantic Chrome Material 3 surface/state tokens and unified active states (`shell/src/motion.css` + shell CSS) yes; shadcn/Zen looks, Space themes, picker, accent, Geist no, old build only · Platforms: macOS, Linux · Updated: 2026-12-16
+> Code: `shell/src/motion.css`, `shell/src/*.css`, `src/browser/ui/color/`, `src/browser/ui/fonts/`, `src/browser/ui/vector_icons/`, `src/browser/ui/views/koan_{theme_controller,theme_picker,theme_platform,space_theme,space_background,look_controller,look_hooks,system_accent*,color_scheme_sync,system_theme_lock_linux,widget_color_key,window_background}.*`
 > Related: [spaces](spaces.md), [settings](settings.md), [welcome](welcome.md), [window-chrome](window-chrome.md), [url-bar](url-bar.md), [upstream audit](../upstream/themes-glass-ntp.md), [shadcn plan](../design/shadcn-look-plan.md), [glass](../design/zen-glass.md), [icons](../design/koan-icons.md)
 > **Current build, before the 2026-12-05 rethink: evidence of what was built and what went wrong, not the spec.**
 > The feature is redesigned from scratch ([roadmap](../product/roadmap.md)); Zen parity was dropped on 2026-11-21.
@@ -10,9 +10,12 @@ How Koan looks: two browser-wide looks (shadcn/ui, the default, and Zen's), Zen'
 picker (Zen look only), the system accent, Geist, and Zen's icon vocabulary drawn in Lucide. Exists so that every
 surface, Chromium's own included, reads as one product instead of "typical Chrome" (#48).
 
-**New shell (2026-12-06):** the Lit shell's shape and depth follow Aside's browser, by the owner's call: soft 32 px
-rows, the selected row a raised chip, tiles and the URL pill as recessed wells, the page card on a hairline
-([decision](../decisions/2026-12-06-shell-look-after-aside.md)). Tokens in `shell/src/motion.css`.
+**New shell (2026-12-16):** the Lit Webium shell derives one semantic surface, foreground, elevation and active-state
+token table in `shell/src/motion.css` from Chrome's live Material 3 `--color-sys-*` / `--color-toolbar` variables
+(neutral `#f2f1f1` light / `#1b1c1c` dark frame, `#ffffff` / `#2d2d2d` active tab chip with leading accent pip,
+`#ffffff` / `#292929` popovers, `1px` dark-safe borders and top specular rims, accent-tinted toggled buttons and
+omnibox selection; [decision](../decisions/2026-12-16-shell-semantic-tokens-active-states.md), building on
+[Aside direction](../decisions/2026-12-06-shell-look-after-aside.md)).
 
 ## Product
 

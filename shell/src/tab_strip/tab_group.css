@@ -45,15 +45,17 @@
 
 .row:hover #header,
 :host([menu-open]) #header {
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 #header:active {
+  background-color: var(--koan-state-press);
   transform: scale(0.985);
 }
 
 #header:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+  outline: 2px solid var(--koan-focus-ring);
+  outline-offset: -2px;
 }
 
 #chevron {
@@ -120,13 +122,20 @@
 }
 
 #count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background-color: var(--koan-surface-well);
+  color: var(--koan-fg-subtle);
+  text-align: center;
+  font-size: 11px;
   font-weight: 500;
   opacity: 0;
   transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 :host([collapsed]) #count {
-  opacity: 0.55;
+  opacity: 1;
 }
 
 .row:hover #count,
@@ -153,7 +162,7 @@
   pointer-events: none;
   --iron-icon-width: 16px;
   --iron-icon-height: 16px;
-  --iron-icon-fill-color: color-mix(in srgb, currentColor 58%, transparent);
+  --iron-icon-fill-color: var(--koan-fg-subtle);
   transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
       background-color var(--koan-dur-fast) var(--koan-ease-out);
 }
@@ -166,14 +175,14 @@
 }
 
 #more:hover {
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 #more:active {
-  background-color: color-mix(in srgb, currentColor 14%, transparent);
+  background-color: var(--koan-state-press);
 }
 
 #more:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+  outline: 2px solid var(--koan-focus-ring);
   outline-offset: -2px;
 }

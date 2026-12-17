@@ -10,8 +10,8 @@
 /* The SSH dialogs (connect, ssh's prompts): modal cards at the top of the
  * window, where the floating URL bar sits, in the bookmark editor's look. */
 :host {
-  --dim: color-mix(in srgb, currentColor 58%, transparent);
-  --focus-ring: var(--color-sys-state-focus-ring);
+  --dim: var(--koan-fg-subtle);
+  --focus-ring: var(--koan-focus-ring);
 }
 
 dialog {
@@ -29,8 +29,8 @@ dialog {
   border: none;
   outline: none;
   border-radius: var(--koan-radius-popover);
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   box-shadow: var(--koan-popover-shadow);
   font-size: 13px;
   transform-origin: top center;
@@ -102,7 +102,8 @@ p {
 .quote {
   padding: 8px 10px;
   border-radius: var(--koan-radius-row);
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   font-family: ui-monospace, monospace;
   font-size: 12px;
   line-height: 1.45;
@@ -120,7 +121,8 @@ input {
   border: none;
   border-radius: var(--koan-radius-row);
   outline: none;
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   color: inherit;
   font: inherit;
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
@@ -128,7 +130,7 @@ input {
 }
 
 input:hover {
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  background-color: var(--koan-surface-well-hover);
 }
 
 input:focus-visible {
@@ -150,7 +152,8 @@ button {
   font: inherit;
   font-weight: 500;
   outline: none;
-  background-color: color-mix(in srgb, currentColor 8%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   color: inherit;
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       scale var(--koan-dur-fast) var(--koan-ease-out),
@@ -158,7 +161,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background-color: color-mix(in srgb, currentColor 13%, transparent);
+  background-color: var(--koan-surface-well-hover);
 }
 
 button:active:not(:disabled) {
@@ -178,6 +181,7 @@ button:disabled {
 .primary {
   background-color: var(--color-sys-primary);
   color: var(--color-sys-on-primary);
+  box-shadow: none;
 }
 
 .primary:hover:not(:disabled) {

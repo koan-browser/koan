@@ -84,6 +84,9 @@ koanRowSheet.replaceSync(`
     border-radius: var(--koan-radius-row);
     transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
   }
+  :host([selected]) .container:not(.actions) {
+    box-shadow: inset 0 0 0 1px var(--koan-state-selected-border);
+  }
   /* The query keeps its room in a narrow row; the description ("- Microsoft
      Bing Search") is cut first. Title-and-URL rows with an action chip give
      #primaryText priority so titles stay readable while the URL shrinks. */
@@ -137,17 +140,24 @@ koanRowSheet.replaceSync(`
     -webkit-mask: url(//resources/images/icon_search.svg) no-repeat center / contain;
     pointer-events: none;
   }
-  /* Borderless soft Arc-style "Switch to this tab" action pill. */
+  /* Soft Arc-style "Switch to this tab" action pill. */
   cr-searchbox-action {
     --cr-searchbox-action-height: 24px;
     flex-shrink: 0;
     white-space: nowrap;
-    background-color: color-mix(in srgb, currentColor 8%, transparent);
+    background-color: var(--koan-surface-well);
+    box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
     border-radius: 6px;
-    transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+    transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+        box-shadow var(--koan-dur-fast) var(--koan-ease-out);
+  }
+  :host([selected]) cr-searchbox-action {
+    background-color: var(--koan-surface-active);
+    box-shadow: inset 0 0 0 1px var(--koan-border-default);
   }
   cr-searchbox-action:hover {
-    background-color: color-mix(in srgb, currentColor 14%, transparent);
+    background-color: var(--koan-surface-active-hover);
+    box-shadow: inset 0 0 0 1px var(--koan-border-default);
   }
   @container (max-width: 560px) {
     cr-searchbox-action {
