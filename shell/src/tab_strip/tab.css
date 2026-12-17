@@ -16,11 +16,11 @@
 }
 
 .tab {
-  color: var(--color-tab-foreground-inactive-frame-active);
+  color: var(--koan-fg-muted);
   background-color: transparent;
   border-radius: var(--koan-radius-row);
   height: var(--koan-row-height);
-  padding: 0 10px;
+  padding-inline: 11px 10px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -28,7 +28,9 @@
   /* The chip below stays behind the row's content. */
   isolation: isolate;
   font-size: var(--koan-font-row);
+  font-weight: 400;
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      color var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
@@ -79,7 +81,8 @@
 }
 
 :host(:not([drag-in-progress]):not([active])) .tab:hover {
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-state-hover);
+  color: var(--koan-fg-hover);
 }
 
 .tab:active {
@@ -92,7 +95,7 @@
 }
 
 :host(:focus-visible) .tab {
-  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+  outline: 2px solid var(--koan-focus-ring);
   outline-offset: -2px;
 }
 
@@ -104,11 +107,24 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background-color: color-mix(in srgb, var(--color-toolbar) 92%, transparent);
+  background-color: var(--koan-surface-active);
   box-shadow: var(--koan-raised);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--koan-dur-base) var(--koan-ease-out);
+}
+
+#chip::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 2.5px;
+  top: 50%;
+  width: 2.5px;
+  height: 14px;
+  border-radius: 99px;
+  transform: translateY(-50%);
+  background-color: var(--tab-group-color, var(--color-sys-primary));
+  opacity: 0.9;
 }
 
 :host([active]) #chip {
@@ -116,15 +132,28 @@
 }
 
 :host([active]) .tab {
-  color: var(--color-tab-foreground-active-frame-active);
+  color: var(--koan-fg);
+  font-weight: 500;
+}
+
+:host([active]:not([drag-in-progress])) .tab:hover #chip {
+  background-color: var(--koan-surface-active-hover);
 }
 
 :host([inactive-frame]) .tab {
-  color: var(--color-tab-foreground-inactive-frame-inactive);
+  color: var(--koan-fg-inactive-window);
 }
 
 :host([inactive-frame][active]) .tab {
-  color: var(--color-tab-foreground-active-frame-inactive);
+  color: var(--koan-fg-muted);
+}
+
+:host([inactive-frame][active]) #chip {
+  opacity: 0.72;
+}
+
+:host([inactive-frame][active]) #chip::before {
+  opacity: 0.35;
 }
 
 #faviconContainer {
@@ -155,13 +184,13 @@
   height: 7px;
   border-radius: 50%;
   background-color: var(--color-sys-primary);
-  box-shadow: 0 0 0 2px var(--color-frame-active);
+  box-shadow: 0 0 0 2px var(--koan-surface-frame);
   transition: transform var(--koan-dur-base) var(--koan-ease-spring),
       opacity var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 :host([active]) #agentDot {
-  box-shadow: 0 0 0 2px var(--color-toolbar);
+  box-shadow: 0 0 0 2px var(--koan-surface-active);
 }
 
 #agentDot[hidden] {
@@ -220,7 +249,7 @@
 
 .mute:hover {
   opacity: 1;
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 .mute:active {
@@ -276,15 +305,16 @@
   height: 16px;
   margin: 0;
   border-radius: 50%;
-  background-color: color-mix(in srgb, var(--color-toolbar) 86%, transparent);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+  background-color: color-mix(in srgb, var(--koan-surface-popover) 90%,
+      transparent);
+  box-shadow: 0 0 0 1px var(--koan-border-subtle), 0 1px 3px rgb(0 0 0 / 22%);
   opacity: 0.92;
   z-index: 2;
 }
 
 :host([tile]) .mute:hover {
   opacity: 1;
-  background-color: var(--color-toolbar);
+  background-color: var(--koan-surface-popover);
   transform: scale(1.08);
 }
 
@@ -301,13 +331,13 @@
   height: 6px;
   border-radius: 50%;
   background-color: var(--color-sys-error, #d93025);
-  box-shadow: 0 0 0 1.5px var(--color-frame-active);
+  box-shadow: 0 0 0 1.5px var(--koan-surface-frame);
   z-index: 2;
   pointer-events: none;
 }
 
 :host([tile][active]) #capture {
-  box-shadow: 0 0 0 1.5px var(--color-toolbar);
+  box-shadow: 0 0 0 1.5px var(--koan-surface-active);
 }
 
 :host([tile]) #capture svg {
@@ -339,7 +369,7 @@
 }
 
 .close:hover {
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  background-color: var(--koan-state-press);
 }
 
 .close:active {
@@ -352,8 +382,14 @@
   fill: currentColor;
 }
 
-:host([closable]) .tab:hover .close,
 :host([active][closable]) .close {
+  opacity: 0.55;
+  pointer-events: auto;
+}
+
+:host([closable]) .tab:hover .close,
+:host([closable]) .close:hover,
+:host([closable]) .close:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
@@ -406,11 +442,17 @@
   inset-inline-start: -8px;
   top: -1px;
   bottom: -1px;
-  width: 1.5px;
+  width: 2px;
   border-radius: 0;
   background-color: var(--tab-group-color);
-  opacity: 0.42;
+  opacity: 0.48;
   pointer-events: none;
+  transition: opacity var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+:host([in-group][active]) .tab::before,
+:host([in-group]) .tab:hover::before {
+  opacity: 0.85;
 }
 
 :host([in-group][group-pos='first']) .tab::before {
@@ -436,12 +478,15 @@
   position: absolute;
   inset: 0;
   z-index: -2;
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  box-sizing: border-box;
+  background-color: var(--koan-surface-well);
+  border-inline: 1px solid var(--koan-border-subtle);
   pointer-events: none;
 }
 
 :host([split='start']) .tab::after {
   bottom: -2px;
+  border-top: 1px solid var(--koan-border-subtle);
   border-radius: var(--koan-radius-row) var(--koan-radius-row) 0 0;
 }
 
@@ -450,6 +495,7 @@
 }
 
 :host([split='end']) .tab::after {
+  border-bottom: 1px solid var(--koan-border-subtle);
   border-radius: 0 0 var(--koan-radius-row) var(--koan-radius-row);
 }
 
@@ -475,15 +521,27 @@
   gap: 0;
   justify-content: center;
   border-radius: var(--koan-radius-tile);
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
 }
 
 :host([tile]:not([drag-in-progress]):not([active])) .tab:hover {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  background-color: var(--koan-surface-well-hover);
+  box-shadow: inset 0 0 0 1px var(--koan-border-default);
 }
 
 :host([tile]) #chip {
-  background-color: var(--color-toolbar);
+  background-color: var(--koan-surface-active);
+  box-shadow: var(--koan-raised),
+      0 0 0 1.5px color-mix(in srgb, var(--color-sys-primary) 50%, transparent);
+}
+
+:host([tile]) #chip::before {
+  display: none;
+}
+
+:host([inactive-frame][tile][active]) #chip {
+  box-shadow: var(--koan-raised);
 }
 
 :host([tile]) #title,
@@ -559,7 +617,7 @@
 }
 
 .reset:hover {
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 .reset:active {
@@ -567,7 +625,7 @@
 }
 
 .reset:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring, #1a73e8);
+  outline: 2px solid var(--koan-focus-ring);
 }
 
 :host([away]) #faviconContainer:hover #favicon,
@@ -584,8 +642,8 @@
 
 :host([dragging]) .tab {
   transform: scale(1.02);
-  box-shadow: 0 10px 28px rgb(0 0 0 / 24%);
-  background-color: var(--color-toolbar);
+  box-shadow: var(--koan-popover-shadow);
+  background-color: var(--koan-surface-popover);
   animation: none;
 }
 

@@ -13,10 +13,10 @@
 
 :host {
   --row-height: 32px;
-  --dim: color-mix(in srgb, currentColor 58%, transparent);
-  --tint-hover: color-mix(in srgb, currentColor 7%, transparent);
-  --tint-press: color-mix(in srgb, currentColor 11%, transparent);
-  --focus-ring: var(--color-sys-state-focus-ring);
+  --dim: var(--koan-fg-subtle);
+  --tint-hover: var(--koan-state-hover);
+  --tint-press: var(--koan-state-press);
+  --focus-ring: var(--koan-focus-ring);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -59,13 +59,14 @@ button {
   background-color: transparent;
   --iron-icon-width: 16px;
   --iron-icon-height: 16px;
-  --iron-icon-fill-color: var(--color-toolbar-button-icon);
+  --iron-icon-fill-color: var(--koan-fg-muted);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       scale var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 .icon-button:hover {
   background-color: var(--tint-hover);
+  --iron-icon-fill-color: var(--koan-fg);
 }
 
 .icon-button:active {
@@ -93,7 +94,8 @@ button {
   height: 32px;
   padding-inline: 10px 6px;
   border-radius: var(--koan-radius-row);
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       box-shadow var(--koan-dur-fast) var(--koan-ease-out);
   --iron-icon-width: 16px;
@@ -102,13 +104,15 @@ button {
 }
 
 #searchBox:hover {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  background-color: var(--koan-surface-well-hover);
+  box-shadow: inset 0 0 0 1px var(--koan-border-default);
 }
 
 /* Inset: the sidebar clips anything outside the panel. */
 #searchBox:focus-within {
+  background-color: var(--koan-surface-popover);
   box-shadow: inset 0 0 0 1.5px
-      color-mix(in srgb, var(--focus-ring) 55%, transparent);
+      color-mix(in srgb, var(--focus-ring) 60%, transparent);
 }
 
 #search {
@@ -159,24 +163,27 @@ button {
   padding-inline: calc(10px + var(--depth, 0) * 16px) 8px;
   box-sizing: border-box;
   border-radius: var(--koan-radius-row);
+  color: var(--koan-fg-muted);
   outline: none;
   cursor: default;
   /* A row that changes place slides there (a move, a folder opening above
    * it, a deleted row's neighbours closing the gap). */
   transition: transform var(--koan-dur-base) var(--koan-ease-out),
       background-color var(--koan-dur-fast) var(--koan-ease-out),
+      color var(--koan-dur-fast) var(--koan-ease-out),
       scale var(--koan-dur-fast) var(--koan-ease-out),
       box-shadow var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 /* A search re-sorts on every key: rows jump, they don't travel. */
 #list[searching] .row {
-  transition: background-color var(--koan-dur-fast) var(--koan-ease-out);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      color var(--koan-dur-fast) var(--koan-ease-out);
 }
 
-.row:hover,
-.row[menu-open] {
+.row:hover {
   background-color: var(--tint-hover);
+  color: var(--koan-fg);
 }
 
 .row:active {
@@ -184,7 +191,14 @@ button {
   scale: 0.985;
 }
 
+.row[menu-open] {
+  background-color: var(--koan-state-selected);
+  color: var(--koan-fg);
+  box-shadow: inset 0 0 0 1px var(--koan-state-selected-border);
+}
+
 .row:focus-visible {
+  color: var(--koan-fg);
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
@@ -279,8 +293,8 @@ button {
   border: none;
   border-radius: 5px;
   outline: 2px solid var(--focus-ring);
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   font: inherit;
 }
 
@@ -331,8 +345,8 @@ button {
 
 .row[drag-source] {
   z-index: 2;
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   box-shadow: 0 8px 24px rgb(0 0 0 / 24%), 0 0 0 1px rgb(0 0 0 / 6%);
   scale: 1.02;
   transition: scale var(--koan-dur-fast) var(--koan-ease-out),
@@ -379,7 +393,8 @@ button {
   height: 44px;
   margin-bottom: 6px;
   border-radius: 50%;
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   --iron-icon-width: 22px;
   --iron-icon-height: 22px;
   --iron-icon-fill-color: var(--dim);
@@ -397,7 +412,8 @@ button {
 kbd {
   padding: 1px 5px;
   border-radius: 4px;
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   font: inherit;
   font-size: 12px;
 }
@@ -414,9 +430,9 @@ kbd {
   height: 40px;
   padding-inline: 12px 4px;
   border-radius: var(--koan-radius-card);
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
+  box-shadow: var(--koan-popover-shadow);
   opacity: 0;
   transform: translateY(12px);
   pointer-events: none;
@@ -479,8 +495,8 @@ kbd {
   overflow-y: auto;
   border: none;
   border-radius: var(--koan-radius-popover);
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   box-shadow: var(--koan-popover-shadow);
   font-size: 13px;
   transform-origin: top left;
@@ -540,5 +556,5 @@ kbd {
   height: 1px;
   margin: 4px 0;
   border: none;
-  background-color: var(--color-sys-divider);
+  background-color: var(--koan-hairline);
 }

@@ -8,8 +8,8 @@
  * #css_wrapper_metadata_end */
 
 :host {
-  --dim: color-mix(in srgb, currentColor 58%, transparent);
-  --focus-ring: var(--color-sys-state-focus-ring);
+  --dim: var(--koan-fg-subtle);
+  --focus-ring: var(--koan-focus-ring);
   --warn: var(--color-sys-error);
   display: contents;
 }
@@ -29,8 +29,9 @@
   border-radius: var(--koan-radius-row);
   outline: none;
   background: transparent;
-  color: var(--color-toolbar-button-icon);
+  color: var(--koan-fg-muted);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      color var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out),
       opacity var(--koan-dur-base) var(--koan-ease-out);
   --iron-icon-width: 16px;
@@ -49,13 +50,20 @@
   display: none;
 }
 
-#button:hover,
-#button[aria-expanded='true'] {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+#button:hover {
+  background-color: var(--koan-state-hover);
+  color: var(--koan-fg);
 }
 
 #button:active {
+  background-color: var(--koan-state-press);
   transform: scale(0.92);
+}
+
+#button[aria-expanded='true'] {
+  background-color: var(--koan-state-toggled-bg);
+  color: var(--koan-state-toggled-fg);
+  box-shadow: inset 0 0 0 1px var(--koan-state-selected-border);
 }
 
 #button:focus-visible {
@@ -131,7 +139,7 @@
   height: 7px;
   border-radius: 50%;
   background-color: var(--warn);
-  box-shadow: 0 0 0 1.5px var(--color-toolbar);
+  box-shadow: 0 0 0 1.5px var(--koan-surface-frame);
   opacity: 0;
   transform: scale(0.4);
   transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
@@ -158,8 +166,8 @@
   box-sizing: border-box;
   border: none;
   border-radius: var(--koan-radius-popover);
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   box-shadow: var(--koan-popover-shadow);
   font-size: 13px;
   transform-origin: bottom left;
@@ -261,7 +269,7 @@
 
 .row:hover,
 .row:focus-within {
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 .row[data-clickable] {
@@ -269,7 +277,7 @@
 }
 
 .row[data-clickable]:active {
-  background-color: color-mix(in srgb, currentColor 11%, transparent);
+  background-color: var(--koan-state-press);
 }
 
 .file {
@@ -393,7 +401,7 @@
 }
 
 .action:hover {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 .action:active,
@@ -408,7 +416,8 @@
   border: none;
   border-radius: var(--koan-radius-row);
   outline: none;
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   color: inherit;
   font: inherit;
   font-size: 12px;
@@ -418,7 +427,7 @@
 }
 
 .primary:hover {
-  background-color: color-mix(in srgb, currentColor 14%, transparent);
+  background-color: var(--koan-surface-well-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

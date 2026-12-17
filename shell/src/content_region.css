@@ -57,16 +57,16 @@ cr-tab-webview.leaving {
   height: auto;
   border-radius: var(--koan-radius-card);
   overflow: hidden;
-  background-color: var(--color-toolbar);
+  background-color: var(--koan-surface-card);
   box-shadow: var(--koan-card-shadow);
   transition: box-shadow var(--koan-dur-fast) var(--koan-ease-out);
 }
 
 /* The pane whose tab is active: crisp accent rim and subtle lift. */
 cr-tab-webview.pane.focused {
-  box-shadow: 0 0 0 1px
-      color-mix(in srgb, var(--color-sys-primary) 38%, transparent),
-      0 4px 16px rgb(0 0 0 / 12%);
+  box-shadow: 0 0 0 1.5px
+      color-mix(in srgb, var(--color-sys-primary) 62%, transparent),
+      0 4px 16px rgb(0 0 0 / 14%);
 }
 
 :host(:not([stacked])) .pane-start {

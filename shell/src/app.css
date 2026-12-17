@@ -18,8 +18,8 @@
   margin: 0;
   padding: 0;
   /* The sidebar sits on the window frame's colour, like Zen and Arc. */
-  background-color: var(--color-frame-active);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-frame);
+  color: var(--koan-fg);
   position: relative;
   overflow: hidden;
   user-select: none;
@@ -27,7 +27,7 @@
 }
 
 :host([inactive]) {
-  background-color: var(--color-frame-inactive);
+  background-color: var(--koan-surface-frame-inactive);
 }
 
 #rootContainer {
@@ -203,19 +203,29 @@ cr-icon-button {
   --cr-icon-button-margin-end: 0;
   --cr-icon-button-margin-start: 0;
   --cr-icon-button-size: 30px;
-  --cr-icon-button-fill-color: var(--color-toolbar-button-icon);
+  --cr-icon-button-fill-color: var(--koan-fg-muted);
   --cr-icon-button-focus-outline-color: transparent;
   border-radius: var(--koan-radius-row);
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
-cr-icon-button:active {
+:host([inactive]) cr-icon-button {
+  --cr-icon-button-fill-color: var(--koan-fg-inactive-window);
+}
+
+cr-icon-button:hover:not([disabled]) {
+  background-color: var(--koan-state-hover);
+  --cr-icon-button-fill-color: var(--koan-fg);
+}
+
+cr-icon-button:active:not([disabled]) {
+  background-color: var(--koan-state-press);
   transform: scale(0.92);
 }
 
 cr-icon-button:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline: 2px solid var(--koan-focus-ring);
   outline-offset: -2px;
 }
 
@@ -229,10 +239,10 @@ cr-icon-button:focus-visible {
   border-radius: var(--koan-radius-row);
   --cr-button-background-color: transparent;
   --cr-button-border-color: transparent;
-  --cr-button-hover-background-color: var(--color-tab-background-highlighted);
+  --cr-button-hover-background-color: var(--koan-state-hover);
   --iron-icon-width: 14px;
   --iron-icon-height: 14px;
-  --iron-icon-stroke-color: var(--color-toolbar-button-icon);
+  --iron-icon-stroke-color: var(--koan-fg-muted);
   --iron-icon-fill-color: transparent;
   stroke-width: 3px;
   height: 30px;
@@ -243,28 +253,47 @@ cr-icon-button:focus-visible {
       transform var(--koan-dur-fast) var(--koan-ease-out);
 }
 
+.caption-button:hover {
+  --iron-icon-stroke-color: var(--koan-fg);
+}
+
 .caption-button:active {
   transform: scale(0.92);
 }
 
 :host-context([webui-rounded-icons]) .caption-button {
-  --iron-icon-fill-color: var(--color-toolbar-button-icon);
+  --iron-icon-fill-color: var(--koan-fg-muted);
   --iron-icon-stroke-color: none;
   stroke-width: 0;
   shape-rendering: geometricPrecision;
 }
 
+:host-context([webui-rounded-icons]) .caption-button:hover {
+  --iron-icon-fill-color: var(--koan-fg);
+}
+
 /* Under the scrim of ssh's modal prompt, which takes the pointer. */
 .caption-button[scrim-hover] {
-  --cr-button-background-color: var(--color-tab-background-highlighted);
+  --cr-button-background-color: var(--koan-state-hover);
 }
 
-:host([inactive]) .caption-button {
-  --iron-icon-stroke-color: var(--color-tab-foreground-active-frame-inactive);
+:host([inactive]) .caption-button:not(:hover) {
+  --iron-icon-stroke-color: var(--koan-fg-inactive-window);
 }
 
-:host-context([webui-rounded-icons]):host([inactive]) .caption-button {
-  --iron-icon-fill-color: var(--color-tab-foreground-active-frame-inactive);
+:host-context([webui-rounded-icons]):host([inactive])
+    .caption-button:not(:hover) {
+  --iron-icon-fill-color: var(--koan-fg-inactive-window);
+}
+
+#closeButton:hover {
+  --cr-button-hover-background-color:
+      color-mix(in srgb, var(--color-sys-error) 18%, transparent);
+  --iron-icon-stroke-color: var(--color-sys-error);
+}
+
+:host-context([webui-rounded-icons]) #closeButton:hover {
+  --iron-icon-fill-color: var(--color-sys-error);
 }
 
 @container sidebar-header (max-width: 224px) {
@@ -301,7 +330,8 @@ cr-icon-button:focus-visible {
   position: absolute;
   inset: 0;
   border-radius: var(--koan-radius-row);
-  background-color: color-mix(in srgb, currentColor 5%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   pointer-events: none;
 }
 
@@ -323,10 +353,8 @@ cr-icon-button:focus-visible {
   --color-searchbox-results-background: var(--color-omnibox-results-background);
   /* Fills that tint whatever is under them: the floating card is
    * translucent, and an opaque fill there reads darker than a hover. */
-  --color-searchbox-results-background-hovered:
-      color-mix(in srgb, var(--color-omnibox-text) 6%, transparent);
-  --color-searchbox-results-background-selected:
-      color-mix(in srgb, var(--color-omnibox-text) 13%, transparent);
+  --color-searchbox-results-background-hovered: var(--koan-state-hover);
+  --color-searchbox-results-background-selected: var(--koan-state-selected);
   --color-searchbox-results-button-hover:
       var(--color-omnibox-results-button-ink-drop-row-hovered);
   --color-searchbox-results-button-selected-hover:
@@ -368,27 +396,33 @@ cr-icon-button:focus-visible {
       var(--color-omnibox-selection-background);
   --color-searchbox-selection-foreground:
       var(--color-omnibox-selection-foreground);
-  --color-searchbox-dropdown-divider: var(--color-sys-divider);
+  --color-searchbox-dropdown-divider: var(--koan-hairline);
 }
 
 webui-browser-searchbox {
   --cr-searchbox-font-size: var(--koan-font-row);
   --cr-searchbox-height: var(--koan-row-height);
   --cr-searchbox-input-height: var(--koan-row-height);
-  --cr-searchbox-shadow: none;
+  --cr-searchbox-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   --cr-searchbox-icon-left-position: 10px;
   --cr-searchbox-icon-size-in-searchbox: 16px;
   --cr-searchbox-icon-top-position: 0;
   --cr-searchbox-match-padding: 4px 0;
   --cr-searchbox-border-radius: var(--koan-radius-row);
-  /* Flat translucent Arc pill fill with zero recessed inset shadow. */
-  --color-searchbox-background: color-mix(in srgb, currentColor 7%, transparent);
-  --color-searchbox-background-hovered:
-      color-mix(in srgb, currentColor 12%, transparent);
+  --color-searchbox-background: var(--koan-surface-well);
+  --color-searchbox-background-hovered: var(--koan-surface-well-hover);
+  --color-searchbox-foreground: var(--koan-fg-muted);
   display: block;
   flex: 1;
   min-width: 0;
   border-radius: var(--koan-radius-row);
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      box-shadow var(--koan-dur-base) var(--koan-ease-out);
+}
+
+webui-browser-searchbox:hover {
+  --color-searchbox-foreground: var(--koan-fg);
+  --cr-searchbox-shadow: inset 0 0 0 1px var(--koan-border-default);
 }
 
 /* Inline editing: elevate #addressBox and style #inputWrapper as one unified
@@ -399,13 +433,13 @@ webui-browser-searchbox {
 
 #addressBox:not([popover]):has(webui-browser-searchbox:focus-within)
     webui-browser-searchbox {
-  --color-searchbox-background: var(--color-toolbar);
-  --color-searchbox-background-hovered: var(--color-toolbar);
+  --color-searchbox-background: var(--koan-surface-popover);
+  --color-searchbox-background-hovered: var(--koan-surface-popover);
+  --color-searchbox-foreground: var(--koan-fg);
   --cr-searchbox-border-radius: var(--koan-radius-popover);
-  --cr-searchbox-shadow: 0 0 0 1.5px
-      color-mix(in srgb, var(--color-sys-state-focus-ring, #1a73e8) 48%,
-          transparent),
-      0 12px 32px rgb(0 0 0 / 24%);
+  --cr-searchbox-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--koan-focus-ring) 60%, transparent),
+      var(--koan-popover-shadow);
 }
 
 /* Floating: from the keyboard, a centred Arc command card over the page area
@@ -427,12 +461,15 @@ webui-browser-searchbox {
   align-items: stretch;
   box-sizing: border-box;
   max-height: calc(100vh - max(48px, 24vh) - 16px);
-  color: var(--color-toolbar-text);
+  color: var(--koan-fg);
   /* Opaque, no backdrop blur: under a translucent card the page changes how
    * light the rows are, a blur costs GPU every frame the page moves, and
    * Chromium clips the shadow of an element with a backdrop-filter. */
-  background-color: var(--color-toolbar);
-  box-shadow: 0 24px 64px rgb(0 0 0 / 32%), 0 4px 16px rgb(0 0 0 / 12%);
+  background-color: var(--koan-surface-popover);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%),
+      0 0 0 1px var(--koan-border-default),
+      0 24px 64px rgb(0 0 0 / 34%),
+      0 4px 16px rgb(0 0 0 / 14%);
   overflow: visible;
   opacity: 0;
   transform: translateY(-6px) scale(0.985);
@@ -480,7 +517,7 @@ webui-browser-searchbox {
 }
 
 #addressBox[popover]:popover-open::backdrop {
-  background-color: rgb(0 0 0 / 12%);
+  background-color: rgb(0 0 0 / 16%);
 }
 
 @starting-style {
@@ -500,6 +537,7 @@ webui-browser-searchbox {
   --cr-searchbox-border-radius: var(--koan-radius-card);
   --color-searchbox-background: transparent;
   --color-searchbox-background-hovered: transparent;
+  --color-searchbox-foreground: var(--koan-fg);
   --color-searchbox-results-background: transparent;
   --cr-searchbox-shadow: none;
   display: flex;
@@ -549,15 +587,24 @@ webui-browser-searchbox {
 }
 
 #locationIconButton:hover {
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  background-color: var(--koan-state-hover);
+}
+
+#locationIconButton:active {
+  background-color: var(--koan-state-press);
 }
 
 #locationIcon {
-  fill: var(--color-searchbox-foreground);
-  stroke: var(--color-searchbox-foreground);
+  fill: var(--koan-fg-muted);
+  stroke: var(--koan-fg-muted);
   stroke-width: 0;
   stroke-linecap: round;
   shape-rendering: geometricPrecision;
+}
+
+#locationIconButton:hover #locationIcon {
+  fill: var(--koan-fg);
+  stroke: var(--koan-fg);
 }
 
 /* The star: on the pill's right, shown on hover or focus, and always when
@@ -578,7 +625,7 @@ webui-browser-searchbox {
   opacity: 0;
   --iron-icon-width: 16px;
   --iron-icon-height: 16px;
-  --iron-icon-fill-color: var(--color-searchbox-foreground);
+  --iron-icon-fill-color: var(--koan-fg-muted);
   transition: opacity var(--koan-dur-fast) var(--koan-ease-out),
       background-color var(--koan-dur-fast) var(--koan-ease-out),
       scale var(--koan-dur-fast) var(--koan-ease-out);
@@ -595,15 +642,17 @@ webui-browser-searchbox {
 }
 
 #starButton:hover {
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  background-color: var(--koan-state-hover);
+  --iron-icon-fill-color: var(--koan-fg);
 }
 
 #starButton:active {
+  background-color: var(--koan-state-press);
   scale: 0.9;
 }
 
 #starButton:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline: 2px solid var(--koan-focus-ring);
   outline-offset: -2px;
 }
 
@@ -635,10 +684,10 @@ webui-browser-searchbox {
   font: inherit;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--color-searchbox-foreground);
+  color: var(--koan-fg);
   /* Opaque, so the address under it doesn't show through. */
-  background-color: color-mix(in srgb, var(--color-searchbox-foreground) 14%,
-      var(--color-frame-active));
+  background-color: color-mix(in srgb, var(--koan-fg) 13%,
+      var(--koan-surface-frame));
   transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
       scale var(--koan-dur-fast) var(--koan-ease-out);
 }
@@ -660,8 +709,8 @@ webui-browser-searchbox {
 }
 
 #zoomChip:hover {
-  background-color: color-mix(in srgb, var(--color-searchbox-foreground) 22%,
-      var(--color-frame-active));
+  background-color: color-mix(in srgb, var(--koan-fg) 20%,
+      var(--koan-surface-frame));
 }
 
 #zoomChip:active {
@@ -669,7 +718,7 @@ webui-browser-searchbox {
 }
 
 #zoomChip:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline: 2px solid var(--koan-focus-ring);
   outline-offset: -2px;
 }
 
@@ -765,7 +814,9 @@ koan-bookmarks-panel,
 
 /* The footer's bookmarks button reads as on while the panel shows. */
 #bookmarksButton[aria-pressed='true'] {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  background-color: var(--koan-state-toggled-bg);
+  --cr-icon-button-fill-color: var(--koan-state-toggled-fg);
+  box-shadow: inset 0 0 0 1px var(--koan-state-selected-border);
 }
 
 /* Incognito: the profile button becomes a labelled chip, so the window says
@@ -782,8 +833,9 @@ koan-bookmarks-panel,
   border-radius: 15px;
   font: inherit;
   font-size: 12px;
-  color: var(--color-toolbar-text);
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--koan-fg);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   --iron-icon-width: 18px;
   --iron-icon-height: 18px;
   --iron-icon-fill-color: currentColor;
@@ -792,7 +844,7 @@ koan-bookmarks-panel,
 }
 
 .incognito-chip:hover {
-  background-color: color-mix(in srgb, currentColor 16%, transparent);
+  background-color: var(--koan-surface-well-hover);
 }
 
 .incognito-chip:active {
@@ -800,7 +852,7 @@ koan-bookmarks-panel,
 }
 
 .incognito-chip:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline: 2px solid var(--koan-focus-ring);
   outline-offset: 1px;
 }
 
@@ -841,9 +893,8 @@ koan-bookmarks-panel,
       var(--koan-peek-inset);
   z-index: 30;
   padding: 7px 5px 5px;
-  background-color: var(--color-frame-active);
-  border: 1px solid color-mix(in srgb, var(--color-toolbar-text) 12%,
-      transparent);
+  background-color: var(--koan-surface-frame);
+  border: 1px solid var(--koan-border-default);
   border-radius: var(--koan-radius-popover);
   transform: translateX(calc(-100% - var(--koan-peek-inset) - 24px));
 }
@@ -856,7 +907,8 @@ koan-bookmarks-panel,
 
 :host([compact][peek]) #sidebar {
   transform: none;
-  box-shadow: 0 18px 44px rgb(0 0 0 / 38%), 0 4px 14px rgb(0 0 0 / 18%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%),
+      0 18px 44px rgb(0 0 0 / 38%), 0 4px 14px rgb(0 0 0 / 18%);
 }
 
 :host([compact]:not([peek])) #sidebar {
@@ -890,7 +942,7 @@ koan-bookmarks-panel,
   border-radius: 0;
   box-shadow: none;
   transition: none;
-  background-color: var(--color-frame-active);
+  background-color: var(--koan-surface-frame);
 }
 
 :host([sidebar-right][sliding]) #sidebar {
@@ -979,7 +1031,7 @@ koan-bookmarks-panel,
   height: var(--koan-tl-top-strip);
   z-index: 28;
   border-radius: 0 0 var(--koan-radius-card) var(--koan-radius-card);
-  background-color: var(--color-toolbar);
+  background-color: var(--koan-surface-popover);
   box-shadow: var(--koan-card-shadow);
   app-region: no-drag;
   -webkit-app-region: no-drag;
@@ -999,7 +1051,7 @@ koan-bookmarks-panel,
 
 content-region {
   border-radius: var(--koan-radius-card);
-  background-color: var(--color-toolbar);
+  background-color: var(--koan-surface-card);
   box-shadow: var(--koan-card-shadow);
 }
 
@@ -1037,9 +1089,9 @@ side-panel {
   padding: 0 12px 0 10px;
   border-radius: 15px;
   font-size: 12px;
-  color: var(--color-toolbar-text);
-  background-color: var(--color-toolbar);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+  color: var(--koan-fg);
+  background-color: var(--koan-surface-popover);
+  box-shadow: var(--koan-popover-shadow);
   --iron-icon-width: 16px;
   --iron-icon-height: 16px;
   --iron-icon-fill-color: var(--color-sys-primary);
@@ -1099,8 +1151,8 @@ side-panel {
   box-sizing: border-box;
   border: none;
   border-radius: var(--koan-radius-popover);
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   box-shadow: var(--koan-popover-shadow);
   font-size: 13px;
   transform-origin: bottom right;
@@ -1147,11 +1199,11 @@ side-panel {
 
 .menuItem:hover,
 .menuItem:focus-visible {
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 .menuItem:active {
-  background-color: color-mix(in srgb, currentColor 13%, transparent);
+  background-color: var(--koan-state-press);
 }
 
 /* Compact mode hides the dot with the sidebar, so a remote window keeps a
