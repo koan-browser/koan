@@ -10,8 +10,8 @@
 /* The dot's colours are the theme's tab group colours (motion.css), so they
  * follow light, dark and custom themes as Chrome's own do. */
 :host {
-  --dim: color-mix(in srgb, currentColor 58%, transparent);
-  --focus-ring: var(--color-sys-state-focus-ring);
+  --dim: var(--koan-fg-subtle);
+  --focus-ring: var(--koan-focus-ring);
   --light: var(--koan-group-grey);
   display: contents;
 }
@@ -53,13 +53,17 @@
   }
 }
 
-#dot:hover,
-#dot[aria-expanded='true'] {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+#dot:hover {
+  background-color: var(--koan-state-hover);
 }
 
 #dot:active {
   transform: scale(0.92);
+}
+
+#dot[aria-expanded='true'] {
+  background-color: var(--koan-state-toggled-bg);
+  box-shadow: inset 0 0 0 1px var(--koan-state-selected-border);
 }
 
 #dot:focus-visible {
@@ -95,8 +99,8 @@
   box-sizing: border-box;
   border: none;
   border-radius: var(--koan-radius-popover);
-  background-color: var(--color-toolbar);
-  color: var(--color-toolbar-text);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   box-shadow: var(--koan-popover-shadow);
   font-size: 13px;
   transform-origin: bottom left;
@@ -176,7 +180,8 @@
   margin: 2px 8px 4px;
   padding: 6px 8px;
   border-radius: 8px;
-  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-color: var(--koan-surface-well);
+  box-shadow: inset 0 0 0 1px var(--koan-border-subtle);
   font-family: ui-monospace, monospace;
   font-size: 11.5px;
   overflow-wrap: anywhere;
@@ -216,11 +221,11 @@
 
 .item:hover:not(:disabled),
 .item:focus-visible {
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: var(--koan-state-hover);
 }
 
 .item:active:not(:disabled) {
-  background-color: color-mix(in srgb, currentColor 13%, transparent);
+  background-color: var(--koan-state-press);
 }
 
 .item:disabled {

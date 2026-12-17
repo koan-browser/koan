@@ -33,16 +33,71 @@ html {
   /* A pinned tile (Essentials). */
   --koan-tile-height: 40px;
   --koan-font-row: 13px;
-  /* Subtle dividers in the theme's text colour, so they read in light and dark. */
-  --koan-hairline: color-mix(in srgb, var(--color-toolbar-text) 9%,
+  /* Semantic surfaces: derived strictly from Chrome's live Material 3 colour
+   * tokens (chrome://theme/colors.css?sets=ui,chrome), so light, dark and
+   * custom browser themes stay consistent without prefers-color-scheme. */
+  --koan-surface-frame: color-mix(in srgb,
+      var(--color-sys-surface-container) 78%,
+      var(--color-sys-surface-container-lowest));
+  --koan-surface-frame-inactive: var(--color-sys-surface-container-low);
+  --koan-surface-card: var(--color-sys-surface);
+  --koan-surface-well: color-mix(in srgb, var(--color-sys-on-surface) 5.5%,
       transparent);
-  --koan-hairline-strong: color-mix(in srgb, var(--color-toolbar-text) 16%,
+  --koan-surface-well-hover: color-mix(in srgb, var(--color-sys-on-surface) 9%,
       transparent);
-  /* Borderless ambient shadows: tonal contrast + soft elevation, no 0.5px ring. */
-  --koan-raised: 0 1px 3px rgb(0 0 0 / 10%), 0 1px 1px rgb(0 0 0 / 5%);
-  --koan-card-shadow: 0 2px 10px rgb(0 0 0 / 8%);
-  --koan-popover-shadow: 0 16px 40px rgb(0 0 0 / 26%),
-      0 2px 8px rgb(0 0 0 / 10%);
+  --koan-surface-active: color-mix(in srgb, var(--color-toolbar) 48%,
+      var(--color-sys-surface));
+  --koan-surface-active-hover: color-mix(in srgb, var(--color-toolbar) 56%,
+      var(--color-sys-surface));
+  --koan-surface-popover: color-mix(in srgb, var(--color-toolbar) 34%,
+      var(--color-sys-surface));
+
+  /* Semantic foregrounds: calibrated contrast hierarchy between active,
+   * hovered, idle and unfocused states. */
+  --koan-fg: var(--color-sys-on-surface);
+  --koan-fg-muted: color-mix(in srgb, var(--color-sys-on-surface) 70%,
+      var(--koan-surface-frame));
+  --koan-fg-subtle: color-mix(in srgb, var(--color-sys-on-surface) 52%,
+      var(--koan-surface-frame));
+  --koan-fg-hover: color-mix(in srgb, var(--color-sys-on-surface) 90%,
+      var(--koan-surface-frame));
+  --koan-fg-inactive-window: color-mix(in srgb,
+      var(--color-sys-on-surface) 56%, var(--koan-surface-frame-inactive));
+
+  /* Interaction and active-state tokens shared across the shell. */
+  --koan-state-hover: color-mix(in srgb, var(--color-sys-on-surface) 6%,
+      transparent);
+  --koan-state-press: color-mix(in srgb, var(--color-sys-on-surface) 11%,
+      transparent);
+  --koan-state-selected: color-mix(in srgb, var(--color-sys-primary) 13%,
+      transparent);
+  --koan-state-selected-border: color-mix(in srgb,
+      var(--color-sys-primary) 26%, transparent);
+  --koan-state-toggled-bg: color-mix(in srgb, var(--color-sys-primary) 14%,
+      transparent);
+  --koan-state-toggled-fg: var(--color-sys-primary);
+  --koan-focus-ring: var(--color-sys-state-focus-ring);
+
+  /* Subtle dividers and crisp borders in the theme's text colour. */
+  --koan-hairline: color-mix(in srgb, var(--color-sys-on-surface) 9%,
+      transparent);
+  --koan-hairline-strong: color-mix(in srgb, var(--color-sys-on-surface) 16%,
+      transparent);
+  --koan-border-subtle: color-mix(in srgb, var(--color-sys-on-surface) 8%,
+      transparent);
+  --koan-border-default: color-mix(in srgb, var(--color-sys-on-surface) 13%,
+      transparent);
+
+  /* Elevation shadows: crisp hairline rim + dark-safe top specular highlight +
+   * ambient depth so active tabs, page cards and popovers read on dark. */
+  --koan-raised: inset 0 1px 0 rgb(255 255 255 / 8%),
+      0 0 0 1px var(--koan-border-subtle),
+      0 1px 3px rgb(0 0 0 / 10%), 0 1px 1px rgb(0 0 0 / 5%);
+  --koan-card-shadow: 0 0 0 1px var(--koan-border-subtle),
+      0 2px 10px rgb(0 0 0 / 8%);
+  --koan-popover-shadow: inset 0 1px 0 rgb(255 255 255 / 7%),
+      0 0 0 1px var(--koan-border-default),
+      0 16px 40px rgb(0 0 0 / 28%), 0 2px 8px rgb(0 0 0 / 12%);
 
   /* Tab group colours: Chrome's own, so they follow its theme (light, dark,
    * custom) exactly as its tab strip does. */

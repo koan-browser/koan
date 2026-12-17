@@ -248,6 +248,7 @@ cr-searchbox-input {
 /* A command row holds the selection: the result row doesn't look selected. */
 :host([commands-active]) #matches {
   --color-searchbox-results-background-selected: transparent;
+  --koan-state-selected-border: transparent;
 }
 
 /* Same geometry as a result row (koan-searchbox-match): 32px tall, a 32px icon
@@ -270,6 +271,11 @@ cr-searchbox-input {
 
 .command[selected] {
   background-color: var(--color-searchbox-results-background-selected);
+  box-shadow: inset 0 0 0 1px var(--koan-state-selected-border);
+}
+
+.command[selected] .command-icon {
+  --iron-icon-fill-color: var(--color-sys-primary);
 }
 
 .command-icon {
@@ -297,7 +303,7 @@ cr-searchbox-input {
 
 .command-shortcut {
   flex: none;
-  color: var(--color-searchbox-results-foreground-dimmed);
+  color: var(--koan-fg-subtle);
   font-size: 0.85em;
   letter-spacing: 0.02em;
 }

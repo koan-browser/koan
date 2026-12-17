@@ -40,7 +40,8 @@
   flex-direction: column;
   gap: 4px;
   height: 100%;
-  background-color: var(--color-toolbar);
+  background-color: var(--koan-surface-popover);
+  color: var(--koan-fg);
   padding: 6px;
   box-sizing: border-box;
 }
@@ -62,14 +63,27 @@
 #closeButton {
   --cr-icon-button-icon-size: 16px;
   --cr-icon-button-size: 28px;
+  --cr-icon-button-fill-color: var(--koan-fg-muted);
   --cr-icon-button-focus-outline-color: transparent;
   border-radius: var(--koan-radius-row);
   /* Put button at the header tail */
   margin-left: auto;
+  transition: background-color var(--koan-dur-fast) var(--koan-ease-out),
+      transform var(--koan-dur-fast) var(--koan-ease-out);
+}
+
+#closeButton:hover {
+  background-color: var(--koan-state-hover);
+  --cr-icon-button-fill-color: var(--koan-fg);
+}
+
+#closeButton:active {
+  background-color: var(--koan-state-press);
+  transform: scale(0.92);
 }
 
 #closeButton:focus-visible {
-  outline: 2px solid var(--color-sys-state-focus-ring);
+  outline: 2px solid var(--koan-focus-ring);
   outline-offset: -2px;
 }
 
